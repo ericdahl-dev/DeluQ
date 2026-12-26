@@ -368,7 +368,7 @@ def secure(folder, new_path, share, notes):
         except (settings.Damaged, OSError, ValueError) as problem:
             only.append("%s (%s)" % (file.path, why(problem)))
     if carried:
-        name(carried, "card: only on the old card, so put into the shared folder (the engine takes it from there, but not a .bak):")
+        name(carried, "card: only on the old card, so put into the shared folder (the engine copies from there what belongs on its card, but no .bak):")
     if only:
         name(only, "card: only on the old card, and it couldn't be put into the shared folder:")
     return only

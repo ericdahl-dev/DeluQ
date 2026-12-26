@@ -1213,21 +1213,38 @@ What to know:
     `DELUQ_COPY_SPEED=0` as fast as it goes.
   - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
     full speed, as before.
+  - After the copy, the board compares the old card with the new one and the shared folder, file by file, while the engine plays:
+    about 1 to 2 minutes more at the usual speed. The engine is then silent for its stop, a moment for the swap (well under a second
+    on a PC), and its start. (Not yet tried on the board.)
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
   cleaned up, and the old card and engine play on.
 - **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
-  installed, what you save on the board is already in the share, and the next start puts it back on the new card.
+  installed, what you save on the board is already in the share, and the next start puts it back on the new card. The deploy
+  makes sure of it: with the engine stopped it compares the contents of every file, also of one saved in the last
+  second, and puts what only the old card has into the shared folder. If the folder has another version of it, the newer
+  keeps the name and the other is beside it as `.bak`.
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
   folder, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`) and take the song out with mtools
   on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
 - **The settings on the card stay** (its `SETTINGS` folder): the deploy carries them over to the new card. See
   [Where they are kept](#where-they-are-kept).
-- **What a deploy takes off the card for good** is what is only there: any other folder you added to the card yourself,
-  or a file whose copy into the shared folder failed. The deploy names each one before it replaces the card, under
-  `card: only on the old card`, and goes on. They are still on `card.img.prev`, until the next deploy. What you put in
-  your own folder (`DELUQ_CARD_EXTRA`) is on every new card. (Not yet tried on the board.)
+- **No deploy deletes the only copy of a file.** What is only on the old card goes into the shared folder, a folder you added to the
+  card yourself and the recordings of a song not yet saved (`SAMPLES/CLIPS/TEMP`) too. Those two stay there: the engine
+  doesn't copy them back to the card. If something can't go into the shared folder (there is none, or it is full),
+  the deploy names it, and the next deploy doesn't delete that `card.img.prev` but sets it aside as
+  `card.img.keep-<date>`, saying what only it has. Those stay until you delete them; each is as big as the card. (Not yet
+  tried on the board.)
+- **If a deploy goes wrong,** the old card and engine are as they were, or back in place, and the engine is started again. Once the
+  engine is stopped the board does the rest by itself, so a lost connection or a closed laptop doesn't leave it silent:
+  `~/deluq-kiosk/deploy.log` on the board says how it went. (Not yet tried on the board.)
+- **Back to the version before:** `./hdmi-kiosk.sh back`, or over ssh alone,
+  `ssh arduino@<board> sh deluq-kiosk/hdmi-kiosk-board.sh back`. The card and engine before the last deploy are in place again,
+  with that card's settings, and what you saved since goes into the shared folder first. A second `back` undoes it. It goes back one
+  deploy, and needs one deploy with this in it first. If even that fails, by hand on the board:
+  `sudo systemctl stop deluq-engine; cd ~/deluq-kiosk; mv card.img card.img.new; mv card.img.prev card.img; mv deluq.prev deluq; sudo systemctl start deluq-engine`.
+  (Not yet tried on the board.)
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
 
 ### The shared folder on your network
@@ -1251,8 +1268,8 @@ What you save on the board comes back into the folder.
 | `RECORDINGS` | WAV takes and bounces. These stay in the folder. |
 
 The engine makes the ones that are missing when it starts. `PATTERNS`, `MIDI`, `MIDI_DEVICES` and `DX7` are new here,
-and not yet tried on the board. **The first deploy with them** takes what was already in those four off the card, since
-the engine before it never copied them into the folder: the deploy names the files, and `card.img.prev` has them.
+and not yet tried on the board. The first deploy with them puts what was already in those four on the card into the folder, as the engine before it
+never copied them there.
 
 **A DX7 bank:** put it in `DX7`, and sync (below) or restart the engine. Then, in the menu of a synth whose oscillator
 is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a voice. A file that is no DX7 bank, or a
@@ -1374,12 +1391,11 @@ Global MIDI commands you learn outside the menu (Play, Record, Loop and the rest
   ones. The log says `settings: saved to ...`, or `settings: NOT saved to ...` and why (a full disk, say).
 - **Community features, MIDI devices, MIDI Follow, mic velocity, the performance view's defaults and favorites:** on
   the card, in `SETTINGS`, as on a Deluge. **A deploy keeps these too:** it carries the folder over from the old card to
-  the new one, just before it swaps them, and prints `card settings: kept ...` with the files' names. There is nothing
+  the new one, with the engine stopped, all of them or none, and prints `card settings: kept ...` with the files' names. There is nothing
   for you to do. (Not yet tried on the board; tested on a PC.)
-  - Don't change a setting in the last seconds of a deploy, between that line and the engine's restart: it would go on
-    the old card.
   - A file that is damaged or cut short stays behind, and the deploy says which: the engine starts with its defaults for
-    it. Settings that can't be read never stop a deploy.
+    it. Settings that can't be read never stop a deploy: the new card is then as built, and the old one is kept
+    (`card.img.prev`, then `card.img.keep-<date>`).
   - The shared folder doesn't copy `SETTINGS`.
   - If your own folder for the card (`DELUQ_CARD_EXTRA`) has a `SETTINGS` folder, the board's files win over the same
     ones in it. To use your folder's instead, deploy once with `DELUQ_KEEP_SETTINGS=0`.
@@ -2087,7 +2103,7 @@ changing any older WAV at that path, and exits 1.
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| A deploy replaces the card, and with it any file that is only there; the deploy names each one ([what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card)). Songs, sounds, samples, note patterns, MIDI presets, device definitions and DX7 banks come back from the shared folder, and the [settings](#the-deluges-settings) stay. | zrpaae49 |
+| A deploy replaces the card. What is only there goes into the shared folder first ([what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card)). Songs, sounds, samples, note patterns, MIDI presets, device definitions and DX7 banks come back from the shared folder, and the [settings](#the-deluges-settings) stay. | zrpaae49 |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
