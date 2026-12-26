@@ -36,7 +36,7 @@ index a9e560674893bb8832e5929734456a7b7a8125ae..958a04e5c79ca439c405fd32395f41b7
  
  	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
 diff --git a/deluge/src/deluge/io/midi/midi_follow.cpp b/deluge/src/deluge/io/midi/midi_follow.cpp
-index 9b7180d857743597e184764f31a1e5f4451c9785..348da719b504e7530494d6a530279560fd03aff0 100644
+index 9b7180d857743597e184764f31a1e5f4451c9785..fc1cb71fad1f4cc62af32d479035e7e15ce811bc 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.cpp
 +++ b/deluge/src/deluge/io/midi/midi_follow.cpp
 @@ -26,6 +26,7 @@
@@ -58,7 +58,7 @@ index 9b7180d857743597e184764f31a1e5f4451c9785..348da719b504e7530494d6a530279560
 +			// DeluQ patch 0062: release only the notes routed here. In the destructor, just forget them.
 +			if (modelStack != nullptr) {
 +				// A non-MPE note-off without MIDI thru doesn't use the input cable or channel.
-+				sendNoteToClip(dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
++				sendNoteToClip(MIDIDeviceManager::dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
 +				               modelStack, false);
 +			}
  			clipForLastNoteReceived[i] = nullptr;

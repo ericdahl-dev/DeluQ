@@ -732,7 +732,7 @@ void MidiFollow::removeClip(Clip* clip, ModelStack* modelStack) {
 			// DeluQ patch 0062: release only the notes routed here. In the destructor, just forget them.
 			if (modelStack != nullptr) {
 				// A non-MPE note-off without MIDI thru doesn't use the input cable or channel.
-				sendNoteToClip(dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
+				sendNoteToClip(MIDIDeviceManager::dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
 				               modelStack, false);
 			}
 			clipForLastNoteReceived[i] = nullptr;

@@ -210,11 +210,11 @@ TEST(ClipCommands, DeleteAndRedoReleaseOnlyTheDeletedClipsMidiFollowNotes) {
 
 	auto& followA = midiEngine.midiFollowChannelType[0];
 	followWas = followA;
-	followA.cable = &dinMIDIPorts;
+	followA.cable = &MIDIDeviceManager::dinMIDIPorts;
 	followA.channelOrZone = 0;
 	auto const key = [](bool on, int note) {
 		bool thru = false;
-		playbackHandler.noteMessageReceived(dinMIDIPorts, on, 0, note, on ? 100 : kDefaultLiftValue, &thru);
+		playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, on, 0, note, on ? 100 : kDefaultLiftValue, &thru);
 	};
 	currentSong->setCurrentClip(before[0]);
 	key(true, 64);
