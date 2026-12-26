@@ -1,0 +1,29 @@
+Subject: A note recorded right before its clip is stopped keeps what its finger did
+Purpose: Recording quantizes a note to the nearest step, often a little later. Played just before a launch stops its clip, the
+  note goes to where the clip stops, or past it. What an MPE player's finger did is written from there to the next note,
+  but no further than where the clip stops: nothing was left to write to, and the firmware froze, E428, or HHHH or E445 in a
+  clip that plays backwards. An example: Record on, a clip of two bars playing, another track's of one bar armed to solo, and
+  a note a few ticks before the bar. A release build doesn't freeze, but loses the finger's part of the note. The stop is
+  about the time round that is playing now, and the note will be heard in a later one, so it no longer counts for such a note.
+Why not host-side: inside InstrumentClip::recordNoteOn().
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex gwuzcyjg; found by scripts/stress.sh, 2026-12-26)
+Test: HeadlessTests, NoteAtTheLaunch (deluge/tests/unit/headless/note_at_the_launch_tests.cpp). Both tests freeze without the
+  patch
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index c43ad41d3600369b96e0bfb489c7981ca9200071..47f80a2479b6ff9d100912a42412f489c416d089 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -4743,6 +4743,10 @@ doNormal: // Wrap it back to the start.
+ 	}
+ 
+ 	int32_t posAtWhichClipWillCut = modelStack->getPosAtWhichPlaybackWillCut();
++	// DeluQ patch 0075: quantized to there or past it, the note waits for a later time round, which this doesn't cut
++	if (reversed ? quantizedPos <= posAtWhichClipWillCut : quantizedPos >= posAtWhichClipWillCut) {
++		posAtWhichClipWillCut = reversed ? -2147483648 : 2147483647;
++	}
+ 
+ 	ModelStackWithParamCollection* modelStackWithParamCollection =
+ 	    modelStack->addOtherTwoThingsAutomaticallyGivenNoteRow()->addParamCollection(mpeParams, mpeParamsSummary);

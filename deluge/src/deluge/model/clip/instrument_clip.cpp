@@ -4743,6 +4743,10 @@ doNormal: // Wrap it back to the start.
 	}
 
 	int32_t posAtWhichClipWillCut = modelStack->getPosAtWhichPlaybackWillCut();
+	// DeluQ patch 0075: quantized to there or past it, the note waits for a later time round, which this doesn't cut
+	if (reversed ? quantizedPos <= posAtWhichClipWillCut : quantizedPos >= posAtWhichClipWillCut) {
+		posAtWhichClipWillCut = reversed ? -2147483648 : 2147483647;
+	}
 
 	ModelStackWithParamCollection* modelStackWithParamCollection =
 	    modelStack->addOtherTwoThingsAutomaticallyGivenNoteRow()->addParamCollection(mpeParams, mpeParamsSummary);
