@@ -110,7 +110,8 @@ any more:
   the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
   resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
-  is saved, a folder the sample browser doesn't open, so take it from there with a computer. (Tested
+  is saved, a folder the sample browser doesn't open, so take it from there with a computer. If the power goes just as
+  the save moves a recording out of there, the next start finishes the move. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back

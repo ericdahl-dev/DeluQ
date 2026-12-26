@@ -27,7 +27,9 @@
 //
 // FAT16 and FAT32 only, as FatFs is built here (no exFAT), on the firmware's thread.
 #pragma once
+#include <optional>
 #include <string>
+#include <vector>
 extern "C" {
 #if __has_include("fatfs/ff.h")
 #include "fatfs/ff.h"
@@ -107,6 +109,77 @@ inline FRESULT replaceFile(char const* from, char const* to) {
 		f_unlink(from); // left behind it does no harm
 	}
 	return result;
+}
+
+/// What a cut in the middle of a move left, put right: at the start, before anything else is written. How many files.
+///
+/// A recording is moved from `temporary` to the same place in `folder` with f_rename(), which writes the new entry, then takes
+/// the old one away. A file that has no other copy can't be moved as one is replaced above: with the old entry emptied first,
+/// a cut before the new one is written would lose it. So a cut can leave two names for the same clusters, and whoever deletes
+/// one of them frees the other's. The new entry is whole by then, so the old one is what is left over: it is emptied, which
+/// frees nothing, and deleted. Found by size first, since only an open file says where it starts; and by any name, since the
+/// old one's long name may be gone already.
+inline int finishMoves(std::string const& temporary, std::string const& folder) {
+	struct File {
+		std::string path;
+		FSIZE_t size;
+		std::optional<DWORD> start; // once asked for: takes of a bar are all of one size
+	};
+	using Files = std::vector<File>;
+	auto const list = [](std::string const& path, Files& files, std::vector<std::string>* folders) {
+		DIR dir;
+		if (f_opendir(&dir, path.c_str()) != FR_OK) {
+			return;
+		}
+		for (FILINFO info; f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0';) {
+			if ((info.fattrib & AM_DIR) == 0) {
+				files.push_back({path + "/" + info.fname, info.fsize, std::nullopt});
+			}
+			else if (folders != nullptr) {
+				folders->emplace_back(info.fname);
+			}
+		}
+		f_closedir(&dir);
+	};
+	static FIL file;
+	auto const startOf = [](File& of) {
+		if (!of.start) {
+			of.start = 0;
+			if (f_open(&file, of.path.c_str(), FA_READ) == FR_OK) {
+				of.start = file.obj.sclust;
+				f_close(&file);
+			}
+		}
+		return *of.start;
+	};
+
+	Files left, moved;
+	std::vector<std::string> folders;
+	list(temporary, left, &folders);
+	int finished = 0;
+	if (!left.empty()) {
+		list(folder, moved, nullptr);
+	}
+	for (File& old : left) {
+		for (File& now : moved) {
+			if (now.size != old.size || startOf(old) == 0 || startOf(now) != startOf(old)) {
+				continue;
+			}
+			if (f_open(&file, old.path.c_str(), FA_WRITE) == FR_OK) {
+				file.obj.sclust = 0;
+				file.obj.objsize = 0;
+				file.flag |= 0x40; // FA_MODIFIED, as in takePlace()
+				if (f_close(&file) == FR_OK && f_unlink(old.path.c_str()) == FR_OK) {
+					finished++;
+				}
+			}
+			break;
+		}
+	}
+	for (std::string const& name : folders) {
+		finished += finishMoves(temporary + "/" + name, folder + "/" + name);
+	}
+	return finished;
 }
 
 } // namespace hosted
