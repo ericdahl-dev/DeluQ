@@ -1,0 +1,27 @@
+Subject: A MIDI Start from outside isn't ignored 13.5 hours after the last one sent
+Purpose: Playing to its own clock, the firmware takes a MIDI Start or Continue that comes within 50 ms of its own for that
+  one's echo, and ignores MIDI clock until it stops. The time since is a difference of 32-bit sample counts read as
+  signed, so from 13.5 to 27 hours after its last Start, or after power-on if it sent none, it is negative, below 50 ms,
+  and somebody else's Start is ignored. Read as unsigned, it isn't.
+Why not host-side: the comparison is inside PlaybackHandler::startIgnoringMidiClockInputIfNecessary().
+Upstream: not proposed (for Eric to raise): the same code, so a real Deluge left on that long does it too, by reading
+Files: none
+Ticket: t2gmxboe
+Test: HeadlessTests, UsbMidiInInTheFirmware.AStartFromOutsideIsFollowedHoweverLongAgoItsOwnWas (deluge/tests/unit/headless/
+  usb_midi_in_engine_tests.cpp). Fails without the patch
+
+diff --git a/deluge/src/deluge/playback/playback_handler.cpp b/deluge/src/deluge/playback/playback_handler.cpp
+index c877a371d5b5e1038a5c35105659ab0f6fa30b13..3ab28d8913a67fc67b2b4b818dbf446fa293aba1 100644
+--- a/deluge/src/deluge/playback/playback_handler.cpp
++++ b/deluge/src/deluge/playback/playback_handler.cpp
+@@ -1722,8 +1722,9 @@ void PlaybackHandler::startMessageReceived() {
+ 
+ bool PlaybackHandler::startIgnoringMidiClockInputIfNecessary() {
+ 
++	// DeluQ patch 0071: unsigned, or a start sent (or the power switched on) 13.5 to 27 hours ago reads as just now
+ 	if (isInternalClockActive()
+-	    && (int32_t)(AudioEngine::audioSampleTimer - timeLastMIDIStartOrContinueMessageSent) < 50 * 44) {
++	    && (uint32_t)(AudioEngine::audioSampleTimer - timeLastMIDIStartOrContinueMessageSent) < 50 * 44) {
+ 		D_PRINTLN("ignoring midi clock input");
+ 		ignoringMidiClockInput = true;
+ 		return true;

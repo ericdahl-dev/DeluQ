@@ -355,6 +355,27 @@ TEST(UsbMidiInInTheFirmware, StartClocksAndStopFromAPortRunTheSongOnTheExternalC
 	CHECK_FALSE(playbackHandler.isEitherClockActive());
 }
 
+// Playing to its own clock, a Start from outside is taken for the echo of its own for 50 ms after it sent one; any later one
+// is somebody else's, and followed. However much later: the engine counts samples in 32 bits, and half of those, 13.5 hours
+// (counted from its start, if it never sent a Start), once read as "just now" (engine patch 0071).
+TEST(UsbMidiInInTheFirmware, AStartFromOutsideIsFollowedHoweverLongAgoItsOwnWas) {
+	KeyboardWorld w;
+	constexpr uint32_t kSecond = 44100;
+	playbackHandler.midiInClockEnabled = true;
+	for (uint32_t const ago : {kSecond, 13 * 3600 * kSecond, 14 * 3600 * kSecond, 27 * 3600 * kSecond}) {
+		playbackHandler.setupPlaybackUsingInternalClock(0, false);
+		playbackHandler.timeLastMIDIStartOrContinueMessageSent = AudioEngine::audioSampleTimer - ago;
+		playbackHandler.startMessageReceived();
+		CHECK_TEXT(playbackHandler.isExternalClockActive(), std::to_string(ago / kSecond).c_str());
+		playbackHandler.endPlayback();
+	}
+	playbackHandler.setupPlaybackUsingInternalClock(0, false);
+	playbackHandler.timeLastMIDIStartOrContinueMessageSent = AudioEngine::audioSampleTimer - kSecond / 50; // 20 ms: its own
+	playbackHandler.startMessageReceived();
+	CHECK(playbackHandler.isInternalClockActive());
+	playbackHandler.endPlayback();
+}
+
 // Unplugged with a key down: the engine gets the key's release before the port is detached, so nothing is left
 // held; plugged back, the port is attached again and plays.
 TEST(UsbMidiInInTheFirmware, UnpluggedWithAKeyDownLeavesNothingHeld) {
