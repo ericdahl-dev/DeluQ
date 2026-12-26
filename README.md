@@ -66,7 +66,7 @@ what the HDMI screen shows.
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
   `card-image.sh` (the board's card image, with its test), `card-settings.py` (the card's settings kept over a deploy,
   with its test), `card-swap.py` (the deploy's swap, which loses no file, and the way back, with its test),
-  `thread-tests.sh` (ThreadTests, below), `stress.sh` (the stress test, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
+  `thread-tests.sh` (ThreadTests, below), `stress.sh` (the stress test, below), `song-view-fuzz.sh` (the song view's, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
@@ -101,6 +101,11 @@ your board's address or hostname (the scripts have it set already).
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/stress.sh 1 2 3 4"
+
+- The song view's fuzz, after a change to clips, takes, solo, undo or the song view, and after an upstream sync: random
+  presses there and in the arranger, in simulated time, so a minute a seed is a hundred or more short songs. It needs a
+  build that `stress.sh` or `pc-suites.sh` has made; the same command as above with `scripts/song-view-fuzz.sh 1 2 3 4`.
+  Not part of CI.
 
 ### HDMI kiosk
 
