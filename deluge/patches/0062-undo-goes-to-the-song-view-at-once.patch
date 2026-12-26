@@ -4,15 +4,80 @@ Purpose: An undo of something done in the song view goes back there from a clip'
   pads, knobs, timers and recordings still went to that view, which found the other clip, of another kind perhaps, or none:
   six crashes so far, all found by the stress test (scripts/stress.sh). Four had a patch each (0038, 0046, 0053 and 0059,
   which this one replaces). Now the song view is up at once, as the arranger is in the same case.
-Why not host-side: the undo and the views are the firmware's.
-Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+  Push Delete and its redo let go of notes sent to the deleted clip by selected-clip MIDI Follow before forgetting
+  their routes.
+  Undo restores the clip's launch macros in slots that haven't been reassigned. Push Duplicate's undo and redo restore
+  the song view's scroll before and after the copy, respectively.
+Why not host-side: the views, MIDI Follow routes and clip existence consequences are the firmware's. The scroll before
+  a Push Duplicate is captured by the host command.
+Upstream: not proposed (for Eric to raise): the view transition also affects the Deluge; the Push commands are DeluQ's.
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
   ScalePressedAsAClipClosesDoesNothing, AGoldKnobTurnedAsAClipClosesDoesNothing, ARecordingThatEndsAsAnAudioClipCloses and
   AnAuditionPadPressedAsAClipClosesFindsAClip; AudioClipViewByHand (audio_clip_view_tests.cpp):
-  AnUndoThatLeavesItDrawsNoClipThatIsNotThere. All crash without the patch
+  AnUndoThatLeavesItDrawsNoClipThatIsNotThere. Those crash without the patch. ClipCommands (clip_command_tests.cpp):
+  DeleteAndRedoReleaseOnlyTheDeletedClipsMidiFollowNotes, UndoRestoresTheDeletedClipsLaunchMacros, and
+  DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway (including scroll on undo and redo).
 
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index a9e560674893bb8832e5929734456a7b7a8125ae..958a04e5c79ca439c405fd32395f41b71ab56078 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -1952,7 +1952,9 @@ void SessionView::removeClip(Clip* clip) {
+ 
+ 	clip->stopAllNotesPlaying(currentSong); // Stops any MIDI-controlled auditioning / stuck notes
+ 
+-	midiFollow.removeClip(clip);
++	// DeluQ patch 0062: release MIDI Follow notes before forgetting their routes or detaching the clip.
++	char modelStackMemory[MODEL_STACK_MAX_SIZE];
++	midiFollow.removeClip(clip, setupModelStackWithSong(modelStackMemory, currentSong));
+ 	currentSong->removeSessionClip(clip, clipIndex);
+ 
+ 	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
+diff --git a/deluge/src/deluge/io/midi/midi_follow.cpp b/deluge/src/deluge/io/midi/midi_follow.cpp
+index 9b7180d857743597e184764f31a1e5f4451c9785..348da719b504e7530494d6a530279560fd03aff0 100644
+--- a/deluge/src/deluge/io/midi/midi_follow.cpp
++++ b/deluge/src/deluge/io/midi/midi_follow.cpp
+@@ -26,6 +26,7 @@
+ #include "gui/views/view.h"
+ #include "hid/display/display.h"
+ #include "io/midi/midi_device.h"
++#include "io/midi/midi_device_manager.h" // DeluQ patch 0062: cable argument for internal note-offs
+ #include "io/midi/midi_engine.h"
+ #include "io/midi/midi_takeover.h"
+ #include "model/clip/clip_instance.h"
+@@ -725,9 +726,15 @@ void MidiFollow::clearStoredClips() {
+ /// removes a specific clip pointer from the clipForLastNoteReceived array
+ /// if a clip is deleted, it should be removed from this array to ensure note off's don't get sent
+ /// to delete clips
+-void MidiFollow::removeClip(Clip* clip) {
++void MidiFollow::removeClip(Clip* clip, ModelStack* modelStack) {
+ 	for (int32_t i = 0; i <= 127; i++) {
+ 		if (clipForLastNoteReceived[i] == clip) {
++			// DeluQ patch 0062: release only the notes routed here. In the destructor, just forget them.
++			if (modelStack != nullptr) {
++				// A non-MPE note-off without MIDI thru doesn't use the input cable or channel.
++				sendNoteToClip(dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
++				               modelStack, false);
++			}
+ 			clipForLastNoteReceived[i] = nullptr;
+ 		}
+ 	}
+diff --git a/deluge/src/deluge/io/midi/midi_follow.h b/deluge/src/deluge/io/midi/midi_follow.h
+index 7fb31257e602527a4de08d44d2ac319f9d35b9e9..6353d0ee741e27802b759e70ce1894491170442f 100644
+--- a/deluge/src/deluge/io/midi/midi_follow.h
++++ b/deluge/src/deluge/io/midi/midi_follow.h
+@@ -61,7 +61,8 @@ public:
+ 	                        ModelStack* modelStack);
+ 
+ 	void clearStoredClips();
+-	void removeClip(Clip* clip);
++	// DeluQ patch 0062: pass a model stack when the clip is still attached and its held notes can be released.
++	void removeClip(Clip* clip, ModelStack* modelStack = nullptr);
+ 
+ 	// midi CC mappings
+ 	int32_t getCCFromParam(deluge::modulation::params::Kind paramKind, int32_t paramID);
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
 index 1177a1c9af7878dcc34c67f387742f53be6a1cc1..09239a0e23f2d90fdfeb3388375528c507989842 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
@@ -28,3 +93,67 @@ index 1177a1c9af7878dcc34c67f387742f53be6a1cc1..09239a0e23f2d90fdfeb3388375528c5
  		}
  
  		else if (whichAnimation == Animation::SESSION_TO_CLIP_MINDER) {
+diff --git a/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp b/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
+index 21417e1c091411a4df709d70b486f5fec3c5dee3..c89e44fd5ea3d821e9a78b068aa14c55a1b3d619 100644
+--- a/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
++++ b/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
+@@ -19,6 +19,7 @@
+ #include "definitions_cxx.hpp"
+ #include "hid/display/display.h"
+ #include "io/debug/log.h"
++#include "io/midi/midi_follow.h" // DeluQ patch 0062: release held MIDI Follow notes on session clip removal
+ #include "memory/general_memory_allocator.h"
+ #include "model/clip/audio_clip.h"
+ #include "model/clip/clip_array.h"
+@@ -57,6 +58,11 @@ void ConsequenceClipExistence::prepareForDestruction(int32_t whichQueueActionIn,
+ }
+ 
+ Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
++	// DeluQ patch 0062: release held notes before the active clip can change. A note-off can reuse the timeline stack,
++	// so set up the stack for detachment afterwards.
++	if (time == util::to_underlying(type) && clipArray == &modelStack->song->sessionClips) {
++		midiFollow.removeClip(clip, modelStack);
++	}
+ 	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
+ 
+ 	if (time != util::to_underlying(type)) { // (Re-)create
+@@ -81,6 +87,14 @@ Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
+ 
+ 		clipArray->insertClipAtIndex(clip, clipIndex);
+ 
++		// DeluQ patch 0062: put back cleared assignments without replacing a macro assigned since removal.
++		auto& macros = modelStack->song->sessionMacros;
++		for (size_t i = 0; i < macros.size(); i++) {
++			if ((clipLaunchMacroSlots & (1u << i)) && macros[i].kind == NO_MACRO) {
++				macros[i] = {CLIP_LAUNCH, clip, clip->output, clip->section};
++			}
++		}
++
+ 		clip->activeIfNoSolo = false;   // So we can toggle it back on, below
+ 		clip->armState = ArmState::OFF; // In case was left on before
+ 
+@@ -128,6 +142,14 @@ Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
+ 				session.unsoloClip(clip);
+ 			}
+ 
++			// DeluQ patch 0062: remember exactly which clip-launch macros this removal is about to clear.
++			clipLaunchMacroSlots = 0;
++			auto const& macros = modelStack->song->sessionMacros;
++			for (size_t i = 0; i < macros.size(); i++) {
++				if (macros[i].kind == CLIP_LAUNCH && macros[i].clip == clip) {
++					clipLaunchMacroSlots |= 1u << i;
++				}
++			}
+ 			modelStackWithTimelineCounter->song->removeSessionClipLowLevel(clip, clipIndex);
+ 		}
+ 		else {
+diff --git a/deluge/src/deluge/model/consequence/consequence_clip_existence.h b/deluge/src/deluge/model/consequence/consequence_clip_existence.h
+index 30109b1dab527f5d79eba6111829af4d178672d9..94aa52c00b056e27ed69a2b677d69c415c5ddb1c 100644
+--- a/deluge/src/deluge/model/consequence/consequence_clip_existence.h
++++ b/deluge/src/deluge/model/consequence/consequence_clip_existence.h
+@@ -35,4 +35,5 @@ public:
+ 	int32_t clipIndex;
+ 	ExistenceChangeType type;
+ 	bool shouldBeActiveWhileExistent;
++	uint8_t clipLaunchMacroSlots = 0; // DeluQ patch 0062: the eight session macro slots cleared on removal
+ };

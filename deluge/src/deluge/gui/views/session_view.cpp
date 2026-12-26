@@ -1952,7 +1952,9 @@ void SessionView::removeClip(Clip* clip) {
 
 	clip->stopAllNotesPlaying(currentSong); // Stops any MIDI-controlled auditioning / stuck notes
 
-	midiFollow.removeClip(clip);
+	// DeluQ patch 0062: release MIDI Follow notes before forgetting their routes or detaching the clip.
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	midiFollow.removeClip(clip, setupModelStackWithSong(modelStackMemory, currentSong));
 	currentSong->removeSessionClip(clip, clipIndex);
 
 	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
