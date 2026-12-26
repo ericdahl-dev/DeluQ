@@ -718,7 +718,7 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 				bool const model = i == 0 && page.pageShown == 0 && input.map.places > 0;
 				drawControl(s, i, column, ink, page.touched == i && !dark, over, model);
 			}
-			if (!page.map.empty()) {
+			if (!page.map.empty() && !over.popup) {
 				drawMap(s, page, ink);
 			}
 		}

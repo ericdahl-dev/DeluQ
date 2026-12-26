@@ -126,6 +126,19 @@ TEST(DevicePageMap, TheStripSaysWhatUndoBringsBackOnceAnotherModelIsChosen) {
 	CHECK_EQUAL(size_t(hosted::m24::places()), c.page().map.size());
 }
 
+// A popup hides the values, whose rows would stick out around it, and the map for the same reason.
+TEST(DevicePageMap, APopupIsOverThePageWithoutTheMap) {
+	cases::Case c = mapCase("model-turned");
+	Page const with = [&] {
+		Page page = c.page();
+		page.popup = "UNDO";
+		return page;
+	}();
+	Page without = with;
+	without.map.clear();
+	CHECK(Picture(with).pixels == Picture(without).pixels);
+}
+
 // On SHAPE it isn't said: its settings have no automation.
 TEST(DevicePageMap, ThatAutomationStaysIsSaidOnMainAlone) {
 	cases::Case c = mapCase("auto-stays");

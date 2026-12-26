@@ -18,6 +18,7 @@ Column 1 is MODEL. It shows the model's name, 3x up to 6 characters, else (or in
 - A column for each group, in the map's order; at most 8 groups of 4. The model that plays is filled in the track's color; the one it was at the touch has a white outline. The model's line is beside `MODEL`.
 - **The strip says what undo brings back** once another model is chosen: `UNDO: FILTER`, or `UNDO: FILTER + KNOBS` if knobs set by hand were let go of. Until then it is the sound's.
 - **It goes** when the finger lifts, when another control is turned, on another page, track or sound, and 1.5 s after the last step if no touch was felt.
+- A popup of the Deluge hides it, as it hides the values.
 - It shows the models this build plays, 21; the FM column has room for the three sets that are planned.
 
 | | x, y | |
