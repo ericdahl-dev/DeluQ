@@ -8185,7 +8185,8 @@ void InstrumentClipView::noteRowChanged(InstrumentClip* clip, NoteRow* noteRow) 
 
 bool InstrumentClipView::isDrumAuditioned(Drum* drum) {
 
-	if (getCurrentOutputType() != OutputType::KIT) {
+	// DeluQ patch 0056: there may be no clip: a kit's choke asks from the arranger's automation view too
+	if (getCurrentInstrumentClip() == nullptr || getCurrentOutputType() != OutputType::KIT) {
 		return false;
 	}
 
