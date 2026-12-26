@@ -1917,19 +1917,6 @@ void Kit::stopAnyAuditioning(ModelStack* modelStack) {
 	}
 }
 
-// DeluQ patch 0064: as above, but for the drums sounded by MIDI notes, whose keys are still down
-void Kit::stopAuditioningByPads(ModelStack* modelStack) {
-	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(activeClip);
-	for (Drum* thisDrum = firstDrum; thisDrum != nullptr; thisDrum = thisDrum->next) {
-		if (thisDrum->auditioned && thisDrum->lastMIDIChannelAuditioned == MIDI_CHANNEL_NONE) {
-			endAuditioningForDrum(activeClip != nullptr ? static_cast<InstrumentClip*>(activeClip)
-			                                                  ->getNoteRowForDrum(modelStackWithTimelineCounter, thisDrum)
-			                                            : modelStackWithTimelineCounter->addNoteRow(0, nullptr),
-			                      thisDrum);
-		}
-	}
-}
-
 bool Kit::isAnyAuditioningHappening() {
 	for (Drum* thisDrum = firstDrum; thisDrum; thisDrum = thisDrum->next) {
 		if (thisDrum->auditioned) {
