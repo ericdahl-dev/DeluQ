@@ -70,7 +70,28 @@ changes songs that are saved: say so in the pull request, and raise `kSoundRevis
 
 ## What it costs
 
-COSTS
+Million instructions for a second of one voice, armhf (`-O3 -mtune=cortex-a53`), its key struck every half second, counted under
+qemu-user one instruction at a time (`-one-insn-per-tb -d exec,nochain`), `m24_count <preset> 1 1` less `m24_count <preset> 1
+0`, on 2026-12-26:
+
+| Model | | Model | | Model | |
+|---|---|---|---|---|---|
+| CHIP | 16.6 | FM | 24.5 | SWARM | 29.5 |
+| FOLD | 17.7 | PHASE | 24.9 | KICK | 30.2 |
+| FILTER | 19.7 | VOWELS | 26.8 | STRINGS | 31.1 |
+| DUO | 20.3 | CHORDS | 27.7 | PLUCK | 32.2 |
+| TERRAIN | 22.2 | PARTIALS | 27.9 | SNARE | 32.5 |
+| WAVES | 23.7 | NOISE | 28.0 | BELL | 35.2 |
+| HAT | 23.9 | FORMANT | 29.1 | DUST | 40.0 |
+
+Eight voices: FILTER 151, PARTIALS 216, DUST 313. DRUM is 3.6 to 10.4 a voice, RXL 4.6 to 8.4, MINI 11.5: **a voice of M24 costs
+two to ten times one of theirs.** These are counts, not time. The time of the bare models was measured on the board on
+2026-12-26, with the engine stopped: 0.64 to 2.44 % of one core a voice, so eight of the dearest about 20 % of a core. M24 itself
+has not been timed there.
+
+On a PC, eight keys struck and stolen four times a second with the model changing, all 32 presets, 44032 blocks of 128 frames:
+none late by processor time (the longest 0.9 of 2.9 ms). A chord of eight that steals eight voices fades the old ones in the same
+moment, so the block it falls in costs the most.
 
 **Memory:** 17 KB a voice, the most any model needs (DUST's diffuser, PLUCK's three strings), so 138 KB for a sound with its
 eight. It is part of the engine, which is made when a sound becomes an M24 and freed with it, never in the audio routine. A kit
