@@ -1,0 +1,50 @@
+Subject: Nothing starts recording behind another clip's solo
+Purpose: With Record on, solo a track and, before the bar ends, press an armed empty audio clip's pad: both wait for the bar.
+  Then the track is soloed and the clip launched behind it, where it isn't active, and it recorded all the same. What stops a
+  clip, its pad, its loop's end or the end of playback, only looks at clips that are active, so the recording went on. With
+  the solo over, the clip was launched for good and began another recording over the first. That one was no clip's any more:
+  nothing could end it, not even another song, and it wrote some 260 KB a second until the card was full or the power off. The
+  same for a take made below a clip, with Record and a pad, while a solo waits for the bar. The firmware makes no takes while
+  a clip is soloed, and ends a recording as another clip's solo starts; what starts together with the solo was forgotten. Now
+  such a clip is launched without recording, and records from when the solo ends and it is heard. And while a solo waits for
+  the bar no take is made, as while there is one.
+Why not host-side: which clips launch, and which of them record, is decided inside Session::doLaunch().
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex ms0y3qmi; found by scripts/stress.sh, seed 57, 2026-12-26)
+Test: HeadlessTests, AudioClipRecording.OneLaunchedAsATrackIsSoloedWaitsForTheSolosEnd and NoTakeIsMadeWhileASoloWaitsForTheBar
+  (deluge/tests/unit/headless/audio_clip_recording_tests.cpp). Each fails without its part of the patch
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 64e4bc90973594f5811215104f776011af6455a1..27c1fa5055492e89e392db1f89d099f8cc5416f2 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -6057,6 +6057,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+ 	if (anyClipsSoloing) {
+ 		return nullptr;
+ 	}
++	// DeluQ patch 0073: nor while a solo is armed, which would start together with the overdub
++	for (Clip* one : AllClips::inSession(this)) {
++		if (one->armState == ArmState::ON_TO_SOLO) {
++			return nullptr;
++		}
++	}
+ 	// Use the traditional cloning looper only for clips that don't support overdubbing in place.
+ 	if (clip->shouldCloneForOverdubs()) {
+ 		char modelStackMemory[MODEL_STACK_MAX_SIZE];
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index cc0383eb2aea4ce0460b609d67c0f69fcbb70edc..f46c36a021d10a14f28439516ef1573822bfb04d 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -626,7 +626,10 @@ doNormalLaunch:
+ 
+ 					clip->setPos(modelStackWithTimelineCounter, 0, false);
+ 
+-					giveClipOpportunityToBeginLinearRecording(clip, c, 0);
++					// DeluQ patch 0073: not behind another clip's solo, where it isn't active and nothing would end it
++					if (wasArmedToStartSoloing || !anySoloingAfter) {
++						giveClipOpportunityToBeginLinearRecording(clip, c, 0);
++					}
+ 					output = clip->output; // A new Output may have been created as recording began
+ 
+ 					// If that caused it to be armed *again*...

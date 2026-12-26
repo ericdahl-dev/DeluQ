@@ -308,3 +308,81 @@ TEST(AudioClipRecording, OneGivenUpAsItsSongIsSavedLeavesNothing) {
 	}
 	CHECK_EQUAL(before, roomOnTheCard());
 }
+
+namespace {
+/// A synth's clip that plays, and an empty audio clip, armed to record the mix, that is off. Both a bar of 2 s long.
+SongFile aClipToRecordInto() {
+	SongFile song(120);
+	song.synth("type=\"sine\"", "", SongFile::row(60, {{0, 384}}))
+	    .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"", false);
+	return song;
+}
+int recordings() {
+	int count = 0;
+	for (SampleRecorder* one = AudioEngine::firstRecorder; one != nullptr; one = one->next) {
+		count++;
+	}
+	return count;
+}
+} // namespace
+
+// Record is on, and at the next bar a track is to be soloed and an armed audio clip launched. The clip recorded, though the
+// solo kept it from playing, and as nothing ends a clip that isn't playing it went on. With the solo over it was launched
+// for good and recorded again, and the first recording, no clip's by now, went on until the card was full (engine patch 0073).
+TEST(AudioClipRecording, OneLaunchedAsATrackIsSoloedWaitsForTheSolosEnd) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadSong(aClipToRecordInto());
+	Clip* const synth = currentSong->sessionClips.getClipAtIndex(0);
+	Clip* const audio = currentSong->sessionClips.getClipAtIndex(1);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.5);
+	session.soloClipAction(synth, false, 0);
+	session.toggleClipStatus(audio, nullptr, false, 0);
+	loop.run(2); // over the bar's end
+	CHECK(synth->soloingInSessionMode);
+	CHECK_FALSE(currentSong->isClipActive(audio));
+	CHECK_FALSE(audio->getCurrentlyRecordingLinearly());
+	CHECK_EQUAL(0, recordings());
+
+	session.soloClipAction(synth, false, 0);
+	loop.run(2);
+	CHECK(currentSong->isClipActive(audio));
+	CHECK(audio->getCurrentlyRecordingLinearly());
+	CHECK_EQUAL(1, recordings());
+
+	session.toggleClipStatus(audio, nullptr, false, 0); // its pad: it ends with the bar
+	loop.run(2.5);
+	CHECK_FALSE(static_cast<AudioClip*>(audio)->isEmpty());
+	CHECK_EQUAL(0, recordings());
+	playbackHandler.endPlayback();
+	loop.run(0.1);
+}
+
+// The same with a take: none is made while a track is soloed, but one made while a solo waited for the bar began with it.
+TEST(AudioClipRecording, NoTakeIsMadeWhileASoloWaitsForTheBar) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadSong(aClipToRecordInto());
+	Clip* const synth = currentSong->sessionClips.getClipAtIndex(0);
+	Clip* const audio = currentSong->sessionClips.getClipAtIndex(1);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.5);
+	session.soloClipAction(synth, false, 0);
+	if (Clip* const take = currentSong->createPendingNextOverdubBelowClip(audio, 1, OverDubType::Normal)) {
+		session.scheduleOverdubToStartRecording(take, audio);
+	}
+	loop.run(2);
+	CHECK(synth->soloingInSessionMode);
+	CHECK_EQUAL(2, currentSong->sessionClips.getNumElements());
+	CHECK_EQUAL(0, recordings());
+	playbackHandler.endPlayback();
+	loop.run(0.1);
+}

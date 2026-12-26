@@ -626,7 +626,10 @@ doNormalLaunch:
 
 					clip->setPos(modelStackWithTimelineCounter, 0, false);
 
-					giveClipOpportunityToBeginLinearRecording(clip, c, 0);
+					// DeluQ patch 0073: not behind another clip's solo, where it isn't active and nothing would end it
+					if (wasArmedToStartSoloing || !anySoloingAfter) {
+						giveClipOpportunityToBeginLinearRecording(clip, c, 0);
+					}
 					output = clip->output; // A new Output may have been created as recording began
 
 					// If that caused it to be armed *again*...
