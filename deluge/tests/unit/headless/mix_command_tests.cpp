@@ -1433,10 +1433,15 @@ TEST(HostedCommand, AHeldStepsModelIsItsOwnAndLetsGoOfNothing) {
 		CHECK(step.controls[2].state == ControlState::set);
 	}
 	engine_status::Device const after = map.device();
-	CHECK_EQUAL(0, int(after.place));
 	CHECK(after.controls[0].state == ControlState::automated);
 	CHECK(after.controls[2].state == ControlState::set);
-	STRCMP_EQUAL("CUTOFF", after.controls[2].name);
+	{ // another step is the sound's own model still
+		StepHeldIn const held(map.world().synth_clip);
+		view.modPos = 0;
+		engine_status::Device const other = map.device();
+		CHECK_EQUAL(0, int(other.place));
+		STRCMP_EQUAL("CUTOFF", other.controls[2].name);
+	}
 }
 
 // Automation of a control stays at its knob through a change of model; Delete and a touch on the map is one too

@@ -11,6 +11,7 @@
 #include "processing/sound/sound_drum.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -75,17 +76,26 @@ TEST(M24Presets, TheMapsParamChoosesTheModelThatPlays) {
 	if (noCard()) {
 		return;
 	}
+	auto const at = [](char const* where) { // which step a freeze is in: the firmware's own message doesn't say
+		printf(" [%s]", where);
+		fflush(stdout);
+	};
 	mountTheCard();
+	at("mounted");
 	std::vector<double> bass;
 	{
 		PresetFromTheCard preset("M24A", textOf(pathOf(0)));
+		at("first loaded");
 		for (StereoSample const& frame : preset.playStereo({48}, 4096, 0)) {
 			bass.push_back(frame.l);
 		}
+		at("first played");
 	}
 	PresetFromTheCard preset("M24B", textOf(pathOf(0)));
+	at("second loaded");
 	preset.params().getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_HOSTED_1].setCurrentValueBasicForSetup(
 	    M24::positionOfNumber(21));
+	at("model set");
 	std::vector<double> bell;
 	for (StereoSample const& frame : preset.playStereo({48}, 4096, 0)) {
 		bell.push_back(frame.l);
