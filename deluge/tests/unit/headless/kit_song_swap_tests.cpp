@@ -304,7 +304,7 @@ TEST(KitSongSwap, ADeletedMidiDrumSendsNoteOff) {
 		auto const end = sent.begin() + midi.exchange({}, sent).drained;
 		return std::search(sent.begin(), end, message.begin(), message.end()) != end;
 	};
-	{ // What the tests before sent, with nothing plugged in to take it, fills the port: a note more is dropped
+	{ // What the tests before sent, with nothing plugged in to take it, is still in the port, and first
 		CriticalSectionGuard guard;
 		midiEngine.flushAllQueuedMIDI(guard);
 	}
