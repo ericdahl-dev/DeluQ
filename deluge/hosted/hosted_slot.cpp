@@ -3,6 +3,7 @@
 #include "bass303/open303_hosted.h"
 #include "fm18p_hosted.h"
 #include "drum/drum_hosted.h"
+#include "m24/m24_hosted.h"
 #include "mini/mini_hosted.h"
 #include "rxl/rxl_hosted.h"
 #include <cstdlib>
@@ -96,7 +97,12 @@ void Slot::applyControls(std::span<const int32_t, Engine::kControls> positions) 
 			continue;
 		}
 		applied_[control] = position;
-		engine_->setControl(control, position == kUnset ? engine_->patchPosition(control) : position);
+		if (position == kUnset) {
+			engine_->releaseControl(control);
+		}
+		else {
+			engine_->setControl(control, position);
+		}
 	}
 }
 
@@ -194,6 +200,9 @@ void Slot::set(Kind kind) {
 		break;
 	case Kind::RXL:
 		engine_ = new (std::nothrow) Rxl();
+		break;
+	case Kind::M24:
+		engine_ = new (std::nothrow) M24();
 		break;
 	}
 	if (engine_ == nullptr) {

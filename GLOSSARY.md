@@ -540,6 +540,21 @@ and a filter. In a file `hostedEngine="rxl"`. Its live controls' names go with t
 COLOR and TRIM. Its voices come from the LXR-02 firmware published by Erica Synths, modified.
 _Avoid_: LXR (a trademark, and not what this is), DRUM 2.
 
+**M24**
+DeluQ's synth of many sound models (`deluge/hosted/m24`), the sixth hosted engine: up to eight voices of one **model** at a time,
+21 of 24 planned. In a file `hostedEngine="m24"`. The models are open source by Emilie Gillet, changed for DeluQ.
+_Avoid_: the names of the module they come from and of its maker (trademarks, and not what this is), mode, patch.
+
+**Map (of a hosted engine's models)**
+A live control that chooses a model by name: its places stand in groups, and a knob walks through them
+(`hosted::Engine::places()`). A song keeps a model by its **number**, which never changes; its **place** is only where it stands.
+_Avoid_: menu, list.
+
+**Home (of a model)**
+The values a model's controls and settings have when nobody has set them and the sound's own model is another one: a good
+sound to start from. Choosing a model by hand lets go of the controls that were set by hand, so they stand at its home.
+_Avoid_: default, init, preset (a file).
+
 **Setting (of a hosted engine)**
 A value of a hosted engine's sound that is not one of its eight live controls: DRUM's wave, its filter's type, its
 level (`hosted::Engine::settingPages()` and on). It is the record's value and nothing else: no Deluge param, so no
