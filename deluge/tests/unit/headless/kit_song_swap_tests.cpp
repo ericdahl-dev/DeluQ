@@ -136,6 +136,7 @@ TEST_GROUP(KitSongSwap) {
 		if (playbackHandler.isEitherClockActive()) {
 			playbackHandler.endPlayback();
 		}
+		instrumentClipView.forgetAuditionPads(); // one left held keeps the next tests' views auditioning
 		host_audio::stop();
 	}
 };
@@ -290,6 +291,7 @@ TEST(KitSongSwap, ADeletedMidiDrumSendsNoteOff) {
 	auto* const drum = static_cast<MIDIDrum*>(assigned);
 	drum->channel = 4;
 	drum->note = 63;
+	drum->midiInput.cable = &MIDIDeviceManager::dinMIDIPorts; // as learning it does: with none, no note is the drum's
 	drum->midiInput.channelOrZone = 3;
 	drum->midiInput.noteOrCC = 60;
 	serial_ports::Plug midi(serial_ports::Item::midi);
@@ -302,6 +304,11 @@ TEST(KitSongSwap, ADeletedMidiDrumSendsNoteOff) {
 		auto const end = sent.begin() + midi.exchange({}, sent).drained;
 		return std::search(sent.begin(), end, message.begin(), message.end()) != end;
 	};
+	{ // What the tests before sent, with nothing plugged in to take it, fills the port: a note more is dropped
+		CriticalSectionGuard guard;
+		midiEngine.flushAllQueuedMIDI(guard);
+	}
+	for (std::array<uint8_t, 256> old{}; midi.exchange({}, old).drained != 0;) {}
 	std::array<uint8_t, 3> const noteOn{0x94, 63, 100};
 	std::array<uint8_t, 3> const noteOff{0x84, 63, kDefaultNoteOffVelocity};
 	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
