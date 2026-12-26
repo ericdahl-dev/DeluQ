@@ -1730,7 +1730,8 @@ synthesized.
 **Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
 synths (2026-12-25), with no dropouts. Its sounds have been heard in a listening clip made by the same
 voice on a PC (the eight drums of the first row of the table below, which the presets match), and the kit and the
-song below load and play in the tests on a PC. What works today, in those tests:
+song below load and play in the tests on a PC. The DRUM clip on the project's website was rendered on the board
+([bounced](#bounce-a-song-to-a-wav-file), 2026-12-26). What works today, in those tests:
 
 - **The sound:** a tone (sine, triangle, saw or square) that starts above its pitch and drops onto it, and white
   noise through a filter (low, band or high, or between), each with its own decay; the two are mixed and driven into
@@ -1841,7 +1842,8 @@ the two mix freely.
 **Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
 synths (2026-12-25), with no dropouts. Eric has heard ten of its sounds in a listening clip made on a PC, and
 the first ten presets match it. Eric has heard the last five too ("fine for now"): they may still change. The kits and the song below load and play in the
-tests on a PC. What works today, in those tests:
+tests on a PC. The RXL clip on the project's website was rendered on the board
+([bounced](#bounce-a-song-to-a-wav-file), 2026-12-26). What works today, in those tests:
 
 - **Four types of drum**, chosen with TYPE on the VOICE page:
   - **TONE:** an oscillator that sweeps down onto its pitch, bent by a second one (FM) or mixed with it. For kicks,
