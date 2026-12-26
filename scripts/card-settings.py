@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""Carries the card's SETTINGS folder from the board's old card image to a deploy's new one (Dex pbcoalp8), and names
-the files that the deploy takes off the card and that are nowhere else (zrpaae49).
+"""Carries the card's SETTINGS folder from the board's old card image to a deploy's new one (Dex pbcoalp8), and reads
+card images for card-swap.py.
 
-    python3 -I card-settings.py <old card.img> <new card.img> [--share <folder>] [--no-settings]
+    python3 -I card-settings.py <old card.img> <new card.img>
 
-A kiosk-only deploy replaces the whole card image. hdmi-kiosk.sh runs this on the board, on the new image, just before
-it takes the old one's place, so the Deluge's settings on the card (community features, MIDI devices, MIDI Follow, mic
+A kiosk-only deploy replaces the whole card image. card-swap.py uses this on the board, on the new image, just before
+it takes the old one's place, with the engine stopped, so the Deluge's settings on the card (community features, MIDI devices, MIDI Follow, mic
 velocity, the performance view's defaults, favorites) are still there afterwards.
 
 - The old card is only read. The engine may be playing from it: a file caught half-written is read again a moment later.
 - A file on both cards: the old card's wins, as that is what the board was set to. The new card's other files stay.
 - Left behind, and said so: a file that is empty or cut short (an XML file whose tags don't all close), or that the
   card's own tables no longer lead to. The engine starts with its defaults for it.
-- Named, never carried: a file on the old card that is neither on the new one nor in the share (--share), by its path,
-  case ignored, and its size. The engine's own temporary files and SETTINGS are left out of the list. --no-settings: the
-  list alone.
-- It never stops a deploy: whatever is wrong, it says so and exits 0. Nothing is written to the new card before all of
-  the old one's settings have been read, and the folder is linked in last, so a failure leaves the new card as built.
+- Whatever is wrong, it says so and exits 0, and the new card is as built: all that is to be written is worked out first,
+  then written in one go, and put back if that fails. Only if that fails too it exits 1: the new card must not be used.
 
 FAT16 and FAT32 images, either way round: scripts/card-image.sh makes FAT16 ones, and made FAT32 ones before. Python's standard library only, so nothing needs
 installing on the board. Tests: scripts/card-settings-test.sh.
@@ -36,12 +33,15 @@ TRIES = 3
 RETRY_SECONDS = 0.5
 FREE, END = 0, 0x0FFFFFFF
 ROOT = -1  # in place of a cluster: FAT16's root folder, which has a place of its own and a fixed size
-MOST_NAMED = 40  # files named as dropped; how many more is said
 DIRECTORY, VOLUME, LONG_NAME = 0x10, 0x08, 0x0F
 
 
 class Damaged(Exception):
     pass
+
+
+class HalfWritten(Exception):
+    """The new card couldn't be written, nor put back as it was: it must not be used."""
 
 
 class Entry:
@@ -73,6 +73,7 @@ class Card:
 
     def __init__(self, path, mode):
         self.file = open(path, mode, buffering=0)
+        self.pending = []  # what write() was given, (place, bytes), until commit()
         boot = self.read(0, 512)
         sector, per_cluster, reserved, fats, root_entries = struct.unpack_from("<HBHBH", boot, 11)
         sectors = struct.unpack_from("<H", boot, 19)[0] or struct.unpack_from("<I", boot, 32)[0]
@@ -99,9 +100,16 @@ class Card:
         else:
             self.fat = array.array("I", self.read(self.fat_at[0], count * 4))
         self.next_free = 2
-        self.taken = []  # the clusters store() has used
 
     def read(self, at, size):
+        data = bytearray(self.read_file(at, size))
+        for place, new in self.pending:  # the latest last
+            start, end = max(place, at), min(place + len(new), at + size)
+            if start < end:
+                data[start - at:end - at] = new[start - place:end - place]
+        return bytes(data)
+
+    def read_file(self, at, size):
         self.file.seek(at)
         data = b""
         while len(data) < size:
@@ -112,6 +120,30 @@ class Card:
         return data
 
     def write(self, at, data):
+        """Kept until commit(), so that whatever goes wrong before it leaves the image as it was."""
+        self.pending.append((at, bytes(data)))
+
+    def commit(self):
+        """All that was written, into the image and onto the disk; or if that fails, the image as it was."""
+        before = [(at, self.read_file(at, len(data))) for at, data in self.pending]
+        done = 0
+        try:
+            for at, data in self.pending:
+                done += 1
+                self.write_file(at, data)
+            os.fsync(self.file.fileno())
+        except OSError as why:
+            try:
+                for at, data in reversed(before[:done]):
+                    self.write_file(at, data)
+                os.fsync(self.file.fileno())
+            except OSError as again:
+                raise HalfWritten("the new card couldn't be written (%s), nor put back (%s)" % (why, again)) from why
+            raise
+        finally:
+            self.pending = []
+
+    def write_file(self, at, data):
         self.file.seek(at)
         view = memoryview(data)
         while view:
@@ -188,7 +220,6 @@ class Card:
             self.write(self.at(taken[-1]), data[i:i + self.cluster_bytes].ljust(self.cluster_bytes, b"\0"))
         for here, following in zip(taken, taken[1:] + [END]):
             self.link(here, following)
-        self.taken += taken
         return taken[0] if taken else 0
 
     def count_free(self):
@@ -364,7 +395,6 @@ def root_slot(card):
         raise Damaged("the new card's root folder is full (%d entries)" % (card.root_bytes // 32))
     last = card.chain(card.root)[-1]
     more = card.store(bytes(card.cluster_bytes))
-    card.taken.clear()  # the root folder's own now, whatever comes after
     card.link(last, more)
     return card.at(more)
 
@@ -386,50 +416,6 @@ def files_in(entries, path=""):
             yield path + entry.name
 
 
-def files_on(card):
-    """Every file on the card, path to size. The engine's temporary files are left out."""
-    found, seen, todo = {}, set(), [(card.root, "")]
-    while todo:
-        cluster, path = todo.pop()
-        if cluster in seen:
-            raise Damaged("its folders are damaged")
-        seen.add(cluster)
-        for entry in card.entries(cluster):
-            if entry.name.startswith("."):
-                continue
-            if not entry.folder:
-                found[path + entry.name] = entry.size
-            elif entry.name.upper() != "TEMP":  # recordings not yet saved with a song
-                todo.append((entry.cluster, path + entry.name + "/"))
-    return found
-
-
-def files_in_folder(top):
-    """The same of a folder on the disk."""
-    found = {}
-    for folder, _, names in os.walk(top):
-        for name in names:
-            path = os.path.join(folder, name)
-            found[os.path.relpath(path, top)] = os.lstat(path).st_size
-    return found
-
-
-def name_dropped(old_path, new_path, share):
-    """Says which files are only on the old card."""
-    kept = set()
-    for files in (files_on(Card(new_path, "rb")), files_in_folder(share) if share else {}):
-        kept.update((path.upper(), size) for path, size in files.items())
-    dropped = sorted(path for path, size in files_on(Card(old_path, "rb")).items()
-                     if (path.upper(), size) not in kept and not path.upper().startswith(FOLDER + "/"))
-    if not dropped:
-        return
-    print("card: only on the old card, so not on the new one (it is kept as card.img.prev until the next deploy):")
-    for path in dropped[:MOST_NAMED]:
-        print("card:   " + path)
-    if len(dropped) > MOST_NAMED:
-        print("card: and %d more" % (len(dropped) - MOST_NAMED))
-
-
 def carry(old_path, new_path):
     found, left = old_settings(old_path)
     for line in left:
@@ -442,16 +428,10 @@ def carry(old_path, new_path):
     there = folder_of(card, FOLDER)
     # Its place in the root folder first: with none, nothing is written.
     place = entry_place(card, there) if there else root_slot(card)
-    try:
-        if there:
-            replaced = clusters_of(card, there)
-            found = merged(tree(card, there, FOLDER, [MOST_BYTES], None), found)
-        first = store_folder(card, found, 0)
-    except Exception:
-        for cluster in card.taken:  # what was written is let go: no lost clusters
-            card.link(cluster, FREE)
-        card.count_free()
-        raise
+    if there:
+        replaced = clusters_of(card, there)
+        found = merged(tree(card, there, FOLDER, [MOST_BYTES], None), found)
+    first = store_folder(card, found, 0)
     if there:
         card.write(place, pointing_to(there.raw, first, 0))
         for cluster in replaced:
@@ -463,31 +443,37 @@ def carry(old_path, new_path):
         raw = FOLDER.encode().ljust(11) + bytes([DIRECTORY]) + bytes(10) + stamp + bytes(6)
         card.write(place, pointing_to(raw, first, 0))
     card.count_free()
+    card.commit()  # nothing was written until now
     print("card settings: kept " + ", ".join(names))
+
+
+def keep(old_path, new_path):
+    """carry(), and whether every setting there was is on the new card now, or there was none. HalfWritten comes through."""
+    try:
+        carry(old_path, new_path)
+        return True
+    except FileNotFoundError as missing:
+        print("card settings: none to keep: no %s" % missing.filename)
+        return True
+    except HalfWritten:
+        raise
+    except Exception as why:
+        print("card settings: NOT kept, the engine starts with its defaults for them: %s" % (why or type(why).__name__))
+        return False
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("old")
     parser.add_argument("new")
-    parser.add_argument("--share", help="the share folder, whose files the engine puts back on the card")
-    parser.add_argument("--no-settings", action="store_true", help="carry nothing over")
     args = parser.parse_args()
-    # Whatever goes wrong in either, the deploy goes on.
-    if not args.no_settings:
-        try:
-            carry(args.old, args.new)
-        except FileNotFoundError as missing:
-            print("card settings: none to keep: no %s" % missing.filename)
-        except Exception as why:
-            print("card settings: NOT kept, the engine starts with its defaults for them: %s" % (why or type(why).__name__))
     try:
-        name_dropped(args.old, args.new, args.share)
-    except FileNotFoundError:
-        pass  # no old card: nothing to drop
-    except Exception as why:
-        print("card: can't list what is only on the old card: %s" % (why or type(why).__name__))
+        keep(args.old, args.new)
+    except HalfWritten as why:
+        print("card settings: %s" % why)
+        return 1
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

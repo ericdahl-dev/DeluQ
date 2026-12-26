@@ -84,13 +84,13 @@ jobs:
 
       # The run scripts' and the kiosk's board side, checked without the board (stand-in ssh, systemctl, a scratch
       # root), in deluge-host as on the devvm: they need sh, awk, setsid and env --default-signal. The tests with
-      # card images too (the deploy's, the card image's, its settings'): they need mkfs.fat and mtools.
+      # card images too (the deploy's, the card image's, its settings', the swap's): they need mkfs.fat and mtools.
       - name: Board scripts' tests
         if: steps.scope.outputs.suites != 'skip'
         run: |
           rc=0
           for t in board-scripts-test.sh hdmi-kiosk-test.sh hdmi-kiosk-board-test.sh board-tuning-test.sh \
-            scripts/card-image-test.sh scripts/card-settings-test.sh; do
+            scripts/card-image-test.sh scripts/card-settings-test.sh scripts/card-swap-test.sh; do
             echo "== $t"
             docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src deluge-host sh "$t" || rc=1
           done

@@ -65,7 +65,7 @@ what the HDMI screen shows.
   `hdmi-kiosk-test.sh`, `board-setup-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
   `card-image.sh` (the board's card image, with its test), `card-settings.py` (the card's settings kept over a deploy,
-  with its test),
+  with its test), `card-swap.py` (the deploy's swap, which loses no file, and the way back, with its test),
   `thread-tests.sh` (ThreadTests, below), `stress.sh` (the stress test, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
@@ -142,11 +142,12 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   factory colors, learned once (`docs/manual.md`, "The Push's own colors"). Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
   starts with the defaults and keeps nothing.
   The settings the Deluge keeps on its card (the `SETTINGS` folder) go from the old card image into the new one on the
-  board, just before the swap, while the old engine plays: `scripts/card-settings.py` (python3's standard library, so
+  board, just before the swap, with the engine stopped, all of them or none: `scripts/card-settings.py` (python3's standard library, so
   nothing needs installing on the board; `scripts/card-settings-test.sh`). `DELUQ_KEEP_SETTINGS=0` leaves them behind.
   They aren't in the share sync: a file edited or restored there would change the engine's settings.
-  The same script names the files that are only on the old card (neither on the new one nor in `~/deluq-share`) before
-  the deploy replaces it: a list, nothing stops.
+  `scripts/card-swap.py` does the swap (its test: `scripts/card-swap-test.sh`): what is on the old card and, by content,
+  neither on the new one nor in `~/deluq-share` goes into the share, and the card before the old one is only deleted if
+  all of it is elsewhere. `./hdmi-kiosk.sh back` puts the card and engine before the last deploy back.
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
