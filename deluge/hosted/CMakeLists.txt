@@ -4,13 +4,16 @@
 # Fm18pEngine: fm1-8p (fm1-8p/PIN.md), plain C99 in fixed point, built as its own Makefile builds it but for the
 # optimization level, which is the hosted build's.
 file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine/*.c)
+# M24's sound models (m24/PIN.md), made from their source by m24/make-models.py
+file(GLOB_RECURSE m24_MODELS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/m24/models/*.cc)
 add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
   ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp ${CMAKE_CURRENT_SOURCE_DIR}/unplayable_samples.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/song_file_hooks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c
   ${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_voice.cpp ${m24_MODELS})
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -44,6 +47,9 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
 # GPL-3.0-only. Built as DRUM is, for the same reasons.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp
   PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS}")
+# M24 (m24/PIN.md): the same float rules; the models are another's code, whose warnings are not ours to fix.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_voice.cpp
+  ${m24_MODELS} PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS};-w")
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
 # {id, hex} for each, in the file's order.

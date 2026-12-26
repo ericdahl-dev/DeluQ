@@ -123,6 +123,15 @@ struct Device {
 	uint8_t clips;
 	/// Record is on, playing or not (the Deluge's RECORD lit): a control's turn would be recorded, a setting's never
 	bool recordOn;
+	/// The first control is a map of the synth's models (hosted::Engine::places()): how many places it has, 0 for a synth
+	/// without one, and the place that plays. What stands at a place, by name, group and line, the engine says
+	/// (hosted::Slot::placeInfo()). Such a control's value and position are its place, from the first to the last
+	uint8_t places;
+	uint8_t place;
+	/// Where it was when the encoder was touched, once this touch has chosen another; else the same as place
+	uint8_t placeBefore;
+	/// And that let go of controls that were set by hand, which undo brings back
+	bool letGo;
 	char pageNames[kSettingPages][7]; ///< "SHAPE", "TRIM": at most 5 characters
 	DeviceControl controls[kControls];
 	/// The settings, page by page, as the controls are but for this: never automated, and never a held step's.
@@ -132,7 +141,7 @@ struct Device {
 	GoldKnob gold[2]; ///< With no engine: the upper knob (the Deluge's mod encoder 1), then the lower
 };
 static_assert(sizeof(Device)
-                  == 60 + (1 + Device::kSettingPages) * Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob),
+                  == 64 + (1 + Device::kSettingPages) * Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob),
               "no padding");
 
 /// What the Push 2's Master knob does now (docs/ux/push-everyday.md section 2; master_command_engine.h), without Shift and

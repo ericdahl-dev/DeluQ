@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <new>
 #include <utility>
 
@@ -199,6 +200,23 @@ void keepForUndo(Action* action, Sound* sound, int32_t page, int32_t place) {
 	}
 }
 
+/// A map of models turned by hand (hosted::Engine::places()): another model is another sound, so the controls that were set
+/// by hand are let go of in the same undo step, and play that model's home. This is what they were when the encoder was
+/// touched, so that a turn back to where it was brings them back as well.
+struct Chosen {
+	Sound* sound = nullptr;
+	uint32_t serial = 0;
+	Clip const* clip = nullptr;
+	int32_t mapWas = 0;   ///< The map's param then, set or not
+	int32_t placeWas = 0;
+	int32_t were[kControls]{};
+	bool letGo[kControls]{};
+	[[nodiscard]] bool isFor(Target const& at) const {
+		return sound != nullptr && sound == at.sound && serial == at.sound->hosted_.serial() && clip == at.clip;
+	}
+	[[nodiscard]] bool any() const { return std::ranges::any_of(letGo, std::identity{}); }
+} chosen;
+
 /// A setting's value as a place on a bar, over the whole 32-bit range as a control's param value is: a stepped one in the
 /// middle of its cell, one with a center there exactly at its center value.
 int32_t placeOf(hosted::SettingInfo const& about, int32_t value) {
@@ -223,6 +241,16 @@ ModelStackWithThreeMainThings* stackOf(Target const& at, char* memory) {
 	ModelStackWithTimelineCounter* const withClip = setupModelStackWithTimelineCounter(memory, currentSong, at.clip);
 	return at.row != nullptr ? withClip->addNoteRow(at.rowIndex, at.row)->addOtherTwoThings(at.controllable, at.params)
 	                         : withClip->addOtherTwoThingsButNoNoteRow(at.controllable, at.params);
+}
+
+/// The engine has the controls as they stand now: a sound that is silent isn't rendered, and would answer for the ones it
+/// had last. As a setting's turn, from where nothing else calls the engine.
+void applyNow(Target const& at) {
+	int32_t values[kControls];
+	for (int i = 0; i < kControls; i++) {
+		values[i] = at.params->getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i].getCurrentValue();
+	}
+	at.sound->hosted_.applyControls(values);
 }
 
 /// The current clip is a kit's, with Affect Entire off: the gold knobs are for the selected drum.
@@ -328,6 +356,7 @@ void describeGoldKnobs(engine_status::Device::Whose& whose, engine_status::GoldK
 void forgetSong() {
 	forgetTurns();
 	carriedFor = nullptr;
+	chosen = {};
 	seen = {};
 }
 
@@ -367,7 +396,25 @@ void describe(engine_status::Device& device) {
 	int32_t positions[kControls];
 	State states[kControls];
 	bool overridden[kControls];
-	bool same = seen.device.heldStep == heldStep && seen.device.recordOn == device.recordOn;
+	// Of a synth with a map, all that is told is of the model shown: a held step's own, if it has one
+	int32_t mapValue = set->params[params::UNPATCHED_HOSTED_1].getCurrentValue();
+	if (heldStep && slot.places(0) > 0) {
+		char withParam[MODEL_STACK_MAX_SIZE];
+		copyModelStack(withParam, stack, sizeof(ModelStackWithThreeMainThings));
+		ModelStackWithAutoParam* const here = reinterpret_cast<ModelStackWithThreeMainThings*>(withParam)
+		                                          ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1);
+		if (here != nullptr && here->autoParam != nullptr) {
+			mapValue = here->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), here);
+		}
+	}
+	hosted::Slot::Look const look(slot, mapValue);
+	int32_t const places = slot.places(0);
+	int32_t const place = slot.placeOf(0, mapValue);
+	bool const turned = places > 0 && chosen.isFor(at);
+	int32_t const placeBefore = turned ? chosen.placeWas : place;
+	bool const letGo = turned && placeBefore != place && chosen.any();
+	bool same = seen.device.heldStep == heldStep && seen.device.recordOn == device.recordOn
+	            && seen.device.place == place && seen.device.placeBefore == placeBefore && seen.device.letGo == letGo;
 	for (int i = 0; i < kControls; i++) {
 		AutoParam& param = set->params[params::UNPATCHED_HOSTED_1 + i];
 		int32_t value = param.getCurrentValue();
@@ -436,6 +483,17 @@ void describe(engine_status::Device& device) {
 		control.state = states[i];
 		control.overridden = overridden[i];
 		snprintf(control.why, sizeof control.why, "%s", control.idle ? why[i] : "");
+	}
+	if (places > 0) { // On a bar the map is its places, not the numbers its param holds
+		engine_status::DeviceControl& map = device.controls[0];
+		map.value = hosted::curve::linearPosition(place, 0, places - 1);
+		map.presetValue = hosted::curve::linearPosition(slot.placeOf(0, hosted::Slot::kUnset), 0, places - 1);
+		map.position = static_cast<uint8_t>(knobOf(map.value) + 64);
+		map.preset = static_cast<uint8_t>(knobOf(map.presetValue) + 64);
+		device.places = static_cast<uint8_t>(places);
+		device.place = static_cast<uint8_t>(place);
+		device.placeBefore = static_cast<uint8_t>(placeBefore);
+		device.letGo = letGo;
 	}
 	device.clips = clips;
 	device.settingPages = static_cast<uint8_t>(slot.settingPages());
@@ -553,6 +611,58 @@ void unset(ModelStackWithAutoParam* param, Action* action) {
 	param->autoParam->setCurrentValueWithNoReversionOrRecording(param, hosted::Slot::kUnset);
 }
 
+/// Whether a turn of that param would be written as automation: Record on, or a step held.
+bool automates(ModelStackWithAutoParam const* param) {
+	TimelineCounter* const counter = param->getTimelineCounterAllowNull();
+	return (view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == counter)
+	       || ParamCollection::recordsAutomation(counter);
+}
+
+/// The controls but the map that are set and have no automation, unset into that undo step.
+bool letGoOfControls(Target const& at, Action* action) {
+	bool any = false;
+	for (int control = 1; control < kControls; control++) {
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithAutoParam* const param = setControl(at, control, memory);
+		if (param == nullptr || param->autoParam->isAutomated()) {
+			continue;
+		}
+		chosen.were[control] = param->autoParam->getCurrentValue();
+		chosen.letGo[control] = true;
+		unset(param, action);
+		any = true;
+	}
+	return any;
+}
+
+/// The map's param has just gone from one place to another by hand, no automation written.
+void choseAnother(Target const& at, ModelStackWithAutoParam* map, int32_t mapWas, int32_t placeWas, int32_t place) {
+	if (!chosen.isFor(at)) {
+		chosen = {.sound = at.sound,
+		          .serial = at.sound->hosted_.serial(),
+		          .clip = at.clip,
+		          .mapWas = mapWas,
+		          .placeWas = placeWas};
+	}
+	if (place == chosen.placeWas) { // Back where it was at the touch: so is everything
+		map->autoParam->setCurrentValueWithNoReversionOrRecording(map, chosen.mapWas);
+		for (int control = 1; control < kControls; control++) {
+			if (!std::exchange(chosen.letGo[control], false)) {
+				continue;
+			}
+			char memory[MODEL_STACK_MAX_SIZE];
+			ModelStackWithAutoParam* const param =
+			    stackOf(at, memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + control);
+			if (param != nullptr && param->autoParam != nullptr) {
+				param->autoParam->setCurrentValueWithNoReversionOrRecording(param, chosen.were[control]);
+			}
+		}
+	}
+	else {
+		letGoOfControls(at, actionLogger.getNewAction(ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE, ActionAddition::ALLOWED));
+	}
+}
+
 } // namespace
 } // namespace hosted_command
 
@@ -632,12 +742,18 @@ bool act(TurnHosted const& command) {
 		value = view.modLength != 0 ? turned->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), turned)
 		                            : turned->paramCollection->getValueForControl(turned);
 	}
+	int32_t const places = slot.places(command.control);
+	hosted::Slot::Look const look(slot, places > 0 ? value : at.params->getUnpatchedParamSet()
+	                                                             ->params[params::UNPATCHED_HOSTED_1]
+	                                                             .getCurrentValue());
 	int32_t const position = slot.controlPosition(command.control, value);
 	int32_t const start = knobOf(position);
 	hosted::ControlInfo const about = slot.controlInfo(command.control);
 	int32_t first = 0;
 	int32_t then = 0;
-	if (about.choices > 1) {
+	int32_t const placeWas = slot.placeOf(command.control, value);
+	int32_t place = placeWas;
+	if (about.choices > 1 || places > 0) {
 		int32_t& waiting = settingSteps[command.control];
 		if ((waiting > 0 && command.steps < 0) || (waiting < 0 && command.steps > 0)) {
 			waiting = 0; // Turned back
@@ -645,9 +761,13 @@ bool act(TurnHosted const& command) {
 		waiting += command.steps;
 		int32_t const settings = waiting / kStepsASetting;
 		waiting -= settings * kStepsASetting;
+		if (places > 0) {
+			place = std::clamp<int32_t>(placeWas + settings, 0, places - 1);
+			first = place == placeWas ? 0 : knobOf(slot.placePosition(command.control, place)) - start;
+		}
 		int32_t const now = hosted::curve::choice(position, about.choices);
 		int32_t const to = std::clamp<int32_t>(now + settings, 0, about.choices - 1);
-		first = to == now ? 0 : knobOf(hosted::curve::choicePosition(to, about.choices)) - start;
+		first = places > 0 ? first : to == now ? 0 : knobOf(hosted::curve::choicePosition(to, about.choices)) - start;
 	}
 	else if (about.bipolar) {
 		mix_command::CenterStop::Turn const turn = centers[command.control].turn(command.steps, start);
@@ -661,6 +781,14 @@ bool act(TurnHosted const& command) {
 	if (first == 0 && then == 0) {
 		return false;
 	}
+	bool const byHand = places > 0 && !automates(turned);
+	if (byHand && turned->autoParam->isAutomated()) {
+		// Its automation holds models by number: moved up or down with the turn, as another param's is, it would be other
+		// models at random. The hand's plays until the automation has the next one
+		turned->autoParam->setCurrentValueWithNoReversionOrRecording(turned, slot.placePosition(command.control, place));
+		applyNow(at);
+		return true;
+	}
 	{
 		mix_command::HeldStep const held(*turned);
 		view.modEncoderActionForParam(turned, start + first - knobOf(value));
@@ -668,6 +796,12 @@ bool act(TurnHosted const& command) {
 	if (then != 0 && (turned = param()) != nullptr) {
 		mix_command::HeldStep const held(*turned);
 		view.modEncoderActionForParam(turned, then);
+	}
+	if (byHand && (turned = param()) != nullptr) {
+		choseAnother(target(), turned, value, placeWas, place);
+	}
+	if (places > 0) {
+		applyNow(target());
 	}
 	slot.controlsEdited();
 	return true;
@@ -688,7 +822,13 @@ bool act(ResetHosted const& command) {
 	if (param == nullptr) {
 		return false; // Nothing set, nothing automated: nothing to put back
 	}
-	unset(param, actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED));
+	Action* const action = actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED);
+	unset(param, action);
+	if (at.sound->hosted_.places(command.control) > 0) { // Another model by hand, as a turn is
+		letGoOfControls(at, action);
+		chosen = {};
+		applyNow(at);
+	}
 	actionLogger.closeAction(ActionType::AUTOMATION_DELETE);
 	at.clip->instrumentBeenEdited();
 	forgetTurns();
@@ -738,6 +878,7 @@ bool act(ResetDrum const& command) {
 }
 
 bool act(NewEdit const& /*command*/) {
+	hosted_command::chosen = {};
 	actionLogger.closeAction(ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE);
 	return false;
 }
