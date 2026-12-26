@@ -84,6 +84,14 @@ put "$K/card.img" '<a x="2"/>' SETTINGS/MidiDevices.XML
 swap || bad "race: $(cat "$T/said")"
 is "$S/SONGS/LATE.XML" late && is "$S/SONGS/WORK.XML" v2v2 && ok "saves made after the look are in the share" || bad "race: $(cat "$T/said")"
 [ "$(on_card "$K/card.img" SETTINGS/MidiDevices.XML)" = '<a x="2"/>' ] && ok "and the last settings on the new card" || bad "late settings"
+# Saved again right after the look, as big, in the same place and in the same two seconds of FAT's clock: the same entry.
+board
+printf v1v1 > "$S/SONGS/WORK.XML"
+put "$K/card.img" v1v1 SONGS/WORK.XML
+look
+python3 -c 'import sys; f = open(sys.argv[1], "r+b"); d = f.read(); at = d.index(b"v1v1"); f.seek(at); f.write(b"v2v2")' "$K/card.img"
+swap
+is "$S/SONGS/WORK.XML" v2v2 && ok "even one that left the file's entry as it was" || bad "same entry: $(cat "$T/said")"
 # The share's copy went after the look: then it isn't there.
 board
 put "$K/card.img" gone SONGS/GONE.XML; printf gone > "$S/SONGS/GONE.XML"

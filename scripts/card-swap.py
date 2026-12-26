@@ -9,7 +9,7 @@
 
 look, while the old engine plays and saves: flushes what was brought to the disk, and compares every file of the old card,
 byte by byte, with the one of that path on the new card and in the share. What it finds it notes in .new/look.json, with
-each file's entry on the card, which a save changes. It writes nothing else. It reads a lot, so it is run paced
+each file's entry on the card, which a save changes; one saved just before is read again at the swap all the same. It writes nothing else. It reads a lot, so it is run paced
 (card-pace.py).
 
 swap, with the engine stopped, so its saves are all on the card: only what the look didn't find elsewhere, or has changed
@@ -50,6 +50,9 @@ MOST_NAMED = 40  # files named at once; how many more is said
 CARD, PREVIOUS, NOTE = "card.img", "card.img.prev", "card.img.prev.only"
 PROGRAMS = ("deluq", "HdmiKiosk")  # the ones whose old version is kept too
 TEMPORARY = ".deluq-carry.tmp"
+# Seconds before the look that a file must have been saved for what the look found to count: FAT's clock has steps of two, so one
+# saved again right after, as big and in the same place, has the same entry.
+SETTLED = 5
 UNREADABLE = "(the card can't be read)"
 
 
@@ -284,7 +287,7 @@ def elsewhere(file, cards, share):
 
 def look(folder, new_path, share):
     """Compares the old card, and the one before it, with all that stays."""
-    notes = {"old": identity(os.path.join(folder, CARD)), "new": identity(new_path), "found": {}, "only": {}}
+    notes = {"at": time.time(), "old": identity(os.path.join(folder, CARD)), "new": identity(new_path), "found": {}, "only": {}}
     try:
         new = files_of(new_path)
     except settings.Damaged as problem:
@@ -359,9 +362,10 @@ def secure(folder, new_path, share, notes):
     for key, file in sorted(old.items()):
         try:
             mark, there = known.get("found", {}).get(key, (None, None))
-            if mark == file.mark and (not there or unchanged(*there)):
+            settled = file.modified + SETTLED < known.get("at", 0)
+            if settled and mark == file.mark and (not there or unchanged(*there)):
                 continue
-            if known.get("only", {}).get(key) != file.mark and elsewhere(file, [new], share) is not None:
+            if not (settled and known.get("only", {}).get(key) == file.mark) and elsewhere(file, [new], share) is not None:
                 continue
             place = share.has(file) or share.put(file, key in new)
             carried.append("%s: %s" % (file.path, os.path.relpath(place, share.top)))
