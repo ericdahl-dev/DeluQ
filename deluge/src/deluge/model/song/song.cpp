@@ -6057,6 +6057,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
 	if (anyClipsSoloing) {
 		return nullptr;
 	}
+	// DeluQ patch 0073: nor while a solo is armed, which would start together with the overdub
+	for (Clip* one : AllClips::inSession(this)) {
+		if (one->armState == ArmState::ON_TO_SOLO) {
+			return nullptr;
+		}
+	}
 	// Use the traditional cloning looper only for clips that don't support overdubbing in place.
 	if (clip->shouldCloneForOverdubs()) {
 		char modelStackMemory[MODEL_STACK_MAX_SIZE];
