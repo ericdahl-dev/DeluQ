@@ -11,6 +11,7 @@
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "song_file_hooks.h"
+#include "storage/file_item.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
@@ -28,6 +29,7 @@ using deluge::gui::context_menu::clearSong;
 
 std::optional<song_changes::Song> asItsFile; ///< None before the first song is up: then nothing is asked
 State question;
+String chosenDir, chosenFile; ///< The directory and on-card filename the question was asked for
 bool savedNow = false; ///< hosted::song_file::saved() came, during the save an answer asked for
 bool browsing = false; ///< The song browser was the UI on top at the last look
 bool clearSeen = false; ///< The Deluge's Clear song? is up, and has been looked at
@@ -103,19 +105,28 @@ void ask(State asked) {
 	show(asked);
 }
 
+bool stillChosen() {
+	FileItem* const item = loadSongUI.getCurrentFileItem();
+	return item && !item->isFolder && chosenDir.equalsCaseIrrespective(&loadSongUI.currentDir)
+	       && chosenFile.equalsCaseIrrespective(&item->filename);
+}
+
 /// A song was chosen in the browser. True: the question is open, and nothing is loaded now.
 bool asks() {
-	settle();
-	if (currentSong == nullptr || !asItsFile) {
-		return false;
+	if (loadAsked || (question.open() && state().open())) {
+		return true; // another press of the firmware's own button isn't an answer or another load
 	}
-	if (question.open()) {
-		return true; // a second press of the firmware's own button is no answer
+	settle();
+	FileItem const* const item = loadSongUI.getCurrentFileItem();
+	if (currentSong == nullptr || !asItsFile || !item) {
+		return false;
 	}
 	if (song_changes::now().work == asItsFile->work) {
 		show(loadingNow()); // the load begins as this returns
 		return false;
 	}
+	chosenDir.set(&loadSongUI.currentDir);
+	chosenFile.set(&item->filename);
 	State asked = question; // with the browser's NOT SAVED line as it is
 	State::put(asked.toLoad, QwertyUI::enteredText.get());
 	ask(asked);
@@ -138,6 +149,10 @@ void loadNow() {
 	loadAsked = false;
 	if (getCurrentUI() != &loadSongUI || question.phase != Phase::loading) {
 		state(); // the browser was left meanwhile
+		return;
+	}
+	if (!stillChosen()) {
+		show(browserOnly(question)); // the browser moved before the deferred load began
 		return;
 	}
 	loadSongUI.performLoad();
@@ -234,6 +249,8 @@ void uninstall() {
 	hosted::song_file::asksBeforeLoad = nullptr;
 	hosted::song_file::saved = nullptr;
 	asItsFile.reset();
+	chosenDir.clear();
+	chosenFile.clear();
 	unsettled = false;
 	browsing = lineTold = loadAsked = clearSeen = false;
 	show({});
@@ -283,6 +300,9 @@ State state() {
 		return question;
 	}
 	browsing = true;
+	if (question.open() && !stillChosen()) {
+		show(browserOnly(question));
+	}
 	if (question.phase == Phase::loading || question.phase == Phase::armed) {
 		if (currentUIMode == UI_MODE_NONE && !loadAsked) {
 			// It failed, with a song playing on: the firmware has said why, and the display is the browser's again

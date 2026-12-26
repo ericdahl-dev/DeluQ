@@ -272,6 +272,40 @@ TEST(LoadQuestion, WorkChangedAsksAndCancelChangesNothing) {
 	CHECK_EQUAL(2, tracks());
 }
 
+// The firmware's Select encoder can move the browser before an answer or before its load task. Neither may use that file.
+TEST(LoadQuestion, MovingTheBrowserCancelsTheQuestion) {
+	if (!card) {
+		return;
+	}
+	editANote();
+	auto const files = songFiles();
+	struct How {
+		Choice choice;
+		bool beforeTurn;
+	};
+	for (How const how : {How{Choice::loadAnyway, false}, How{Choice::saveThenLoad, false}, How{Choice::loadAnyway, true}}) {
+		chooseTheOther();
+		CHECK(load_question::state().open());
+		command_path::AnswerLoad const answer{.choice = uint8_t(how.choice)};
+		if (how.beforeTurn) {
+			CHECK(command_path::act(answer));
+			CHECK(load_question::said().phase == load_question::Phase::loading);
+		}
+		loadSongUI.selectEncoderAction(1);
+		CHECK(std::string(QwertyUI::enteredText.get()) != "DELUQLQB");
+		if (!how.beforeTurn) {
+			CHECK_FALSE(command_path::act(answer));
+		}
+		host_main::run(0.2);
+		CHECK(load_question::said().phase == load_question::Phase::none);
+		POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+		CHECK_EQUAL(2, tracks());
+		CHECK(load_question::changed().work);
+		CHECK(files == songFiles());
+		loadSongUI.close();
+	}
+}
+
 // LOAD ANYWAY, as the command the Push sends: the other song, and no file written.
 TEST(LoadQuestion, LoadAnywayLoadsAndWritesNothing) {
 	if (!card) {

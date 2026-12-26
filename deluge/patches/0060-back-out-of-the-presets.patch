@@ -1,20 +1,51 @@
-Subject: Back out of the presets doesn't put a preset into the song a second time
+Subject: Back out of the presets restores the original preset without adding it twice
 Purpose: Back out of the browser of synths, kits and MIDI channels puts back the one it was opened on. With a clip that is
   off, and its own preset chosen again after another (one turn on and one back), that one is in the song already: it was
   put in once more, and the firmware froze (i009; found by the stress test, scripts/stress.sh). Now nothing is done if it
-  is the one there, and if another track has it the clip goes to that track, as when it is loaded (performLoad()).
+  is the one there. If the first preview moved one clip and a later one replaced its output, Back still restores it.
+  Use the clip's current output to decide whether to replace the whole instrument. If the original is still in the
+  song on another track, move just the clip back to it, as when it is loaded (performLoad()).
 Why not host-side: the browser and the song's list of tracks are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
-  BackOutOfThePresetsOnTheOneTheyWereOpenedOn. Freezes without the patch
+  BackOutOfThePresetsOnTheOneTheyWereOpenedOn (freezes without the patch) and
+  BackAfterTwoPreviewsRestoresTheSharedPreset (Back used to leave the copy on the second preview).
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
-index 1266b0bd2f0893c178626cd170240722ffbc9796..e1250d660c47186cdbeac4883b3bebccb7c182cd 100644
+index 1266b0bd2f0893c178626cd170240722ffbc9796..a7386a2bf85b7956a6c67146bdcc5944ed33f8c7 100644
 --- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
-@@ -562,6 +562,11 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+@@ -525,12 +525,8 @@ void LoadInstrumentPresetUI::changeOutputType(OutputType newOutputType) {
+ 
+ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 
+-	// Can only do this if we've changed Instrument in one of the two ways, but not both.
+-	// TODO: that's very limiting, and I can't remember why I mandated this, or what would be so hard about allowing
+-	// this. Very often, the user might enter this interface for a Clip sharing its Output/Instrument with other Clips,
+-	// so when user starts navigating through presets, it'll first do a "change just for Clip", but then on the new
+-	// preset, this will now be the only Clip, so next time it'll do a "replace whole Instrument".
+-	if (changedInstrumentForClip == replacedWholeInstrument) {
++	// DeluQ patch 0060: the first preview can move one clip, the next can replace its whole instrument
++	if (!changedInstrumentForClip && !replacedWholeInstrument) {
+ 		return;
+ 	}
+ 
+@@ -546,11 +542,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 		availabilityRequirement = Availability::INSTRUMENT_UNUSED;
+ 	}
+ 
+-	// If we're looking to replace the whole Instrument, but we're not allowed, that's obviously a no-go
+-	if (replacedWholeInstrument && !oldInstrumentShouldBeReplaced) {
+-		return;
+-	}
+-
++	// DeluQ patch 0060: also where the whole Instrument was replaced and can't be again: then the Clip alone goes back
+ 	bool needToAddInstrumentToSong = false;
+ 
+ 	Instrument* initialInstrument = nullptr;
+@@ -562,6 +554,11 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
  	// If we found it already as a non-hibernating one...
  	if (initialInstrument) {
  
@@ -26,14 +57,27 @@ index 1266b0bd2f0893c178626cd170240722ffbc9796..e1250d660c47186cdbeac4883b3bebcc
  		// ... check that our availabilityRequirement allows this
  		if (availabilityRequirement == Availability::INSTRUMENT_UNUSED) {
  			return;
-@@ -648,8 +653,8 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+@@ -648,8 +645,8 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
  
  gotAnInstrument:
  
 -	// If swapping whole Instrument...
 -	if (replacedWholeInstrument) {
-+	// If swapping whole Instrument... DeluQ patch 0060: which another track has not got, as in performLoad()
-+	if (replacedWholeInstrument && needToAddInstrumentToSong) {
++	// DeluQ patch 0060: use the current clip and output, and never replace an output with one already in the song
++	if (oldInstrumentShouldBeReplaced && needToAddInstrumentToSong) {
  
  		// We know the Instrument hasn't been added to the Song, and this call will do it
  		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
+@@ -660,8 +657,10 @@ gotAnInstrument:
+ 	// Otherwise, just changeInstrument() for this one Clip.
+ 	else {
+ 
+-		// If that Instrument wasn't already in use in the Song, copy default velocity over
+-		initialInstrument->defaultVelocity = instrumentToReplace->defaultVelocity;
++		// DeluQ patch 0060: leave the default velocity of an instrument still in use alone
++		if (needToAddInstrumentToSong) {
++			initialInstrument->defaultVelocity = instrumentToReplace->defaultVelocity;
++		}
+ 
+ 		// If we're here, we know the Clip is not playing in the arranger (and doesn't even have an instance in there)
+ 

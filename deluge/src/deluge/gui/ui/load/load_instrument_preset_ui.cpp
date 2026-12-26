@@ -525,12 +525,8 @@ void LoadInstrumentPresetUI::changeOutputType(OutputType newOutputType) {
 
 void LoadInstrumentPresetUI::revertToInitialPreset() {
 
-	// Can only do this if we've changed Instrument in one of the two ways, but not both.
-	// TODO: that's very limiting, and I can't remember why I mandated this, or what would be so hard about allowing
-	// this. Very often, the user might enter this interface for a Clip sharing its Output/Instrument with other Clips,
-	// so when user starts navigating through presets, it'll first do a "change just for Clip", but then on the new
-	// preset, this will now be the only Clip, so next time it'll do a "replace whole Instrument".
-	if (changedInstrumentForClip == replacedWholeInstrument) {
+	// DeluQ patch 0060: the first preview can move one clip, the next can replace its whole instrument
+	if (!changedInstrumentForClip && !replacedWholeInstrument) {
 		return;
 	}
 
@@ -546,11 +542,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 		availabilityRequirement = Availability::INSTRUMENT_UNUSED;
 	}
 
-	// If we're looking to replace the whole Instrument, but we're not allowed, that's obviously a no-go
-	if (replacedWholeInstrument && !oldInstrumentShouldBeReplaced) {
-		return;
-	}
-
+	// DeluQ patch 0060: also where the whole Instrument was replaced and can't be again: then the Clip alone goes back
 	bool needToAddInstrumentToSong = false;
 
 	Instrument* initialInstrument = nullptr;
@@ -653,8 +645,8 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 
 gotAnInstrument:
 
-	// If swapping whole Instrument... DeluQ patch 0060: which another track has not got, as in performLoad()
-	if (replacedWholeInstrument && needToAddInstrumentToSong) {
+	// DeluQ patch 0060: use the current clip and output, and never replace an output with one already in the song
+	if (oldInstrumentShouldBeReplaced && needToAddInstrumentToSong) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
 		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
@@ -665,8 +657,10 @@ gotAnInstrument:
 	// Otherwise, just changeInstrument() for this one Clip.
 	else {
 
-		// If that Instrument wasn't already in use in the Song, copy default velocity over
-		initialInstrument->defaultVelocity = instrumentToReplace->defaultVelocity;
+		// DeluQ patch 0060: leave the default velocity of an instrument still in use alone
+		if (needToAddInstrumentToSong) {
+			initialInstrument->defaultVelocity = instrumentToReplace->defaultVelocity;
+		}
 
 		// If we're here, we know the Clip is not playing in the arranger (and doesn't even have an instance in there)
 
