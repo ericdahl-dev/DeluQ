@@ -1722,8 +1722,9 @@ void PlaybackHandler::startMessageReceived() {
 
 bool PlaybackHandler::startIgnoringMidiClockInputIfNecessary() {
 
+	// DeluQ patch 0071: unsigned, or a start sent (or the power switched on) 13.5 to 27 hours ago reads as just now
 	if (isInternalClockActive()
-	    && (int32_t)(AudioEngine::audioSampleTimer - timeLastMIDIStartOrContinueMessageSent) < 50 * 44) {
+	    && (uint32_t)(AudioEngine::audioSampleTimer - timeLastMIDIStartOrContinueMessageSent) < 50 * 44) {
 		D_PRINTLN("ignoring midi clock input");
 		ignoringMidiClockInput = true;
 		return true;

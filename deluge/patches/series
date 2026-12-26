@@ -61,3 +61,5 @@
 0068-a-save-replaces-the-old-file-in-one-step.patch
 0069-a-sample-is-copied-whole.patch
 0070-a-recording-that-cannot-be-moved.patch
+0071-an-echo-guard-that-ends.patch
+0072-a-folder-that-grows-is-cleared-first.patch

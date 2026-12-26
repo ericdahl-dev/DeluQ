@@ -63,9 +63,25 @@
 /* a part of the Deluge that DeluQ doesn't play yet (index.html marks it data-coming) */
 .why__row li[data-coming] { color: var(--muted); }
 .why__row li[data-coming]::after { content: "coming"; margin-left: .45em; font-size: var(--t-label); }
+/* the moving row clips at its box, a line of 1: room for the tails of q and g */
+#why .why__row.is-live .mo-mq__rail { padding-block: 4px; margin-block: -4px; }
+/* The words at rest: the marquee stands still on every phone, under reduced motion and without its script, and would
+   only wrap there, with the moving row's wide gaps. Two even columns instead, five on a wider screen. (The second
+   selector is a reduced-motion preference that came on while the row was moving.) */
+#why .why__row:not(.is-live) .mo-mq__track { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-5); margin: 0; padding: 0; list-style: none; white-space: normal; }
+#why .why__row:not(.is-live) .mo-mq__track li { padding-block: var(--s-2); border-top: 1px solid var(--line); font: 500 var(--t-body)/1.4 var(--font-display); color: var(--muted); }
+@media (min-width: 820px) { #why .why__row:not(.is-live) .mo-mq__track { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) {
+  #why .why__row.is-live .mo-mq__track { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-5); white-space: normal; }
+  #why .why__row.is-live .mo-mq__track li { padding-block: var(--s-2); border-top: 1px solid var(--line); font: 500 var(--t-body)/1.4 var(--font-display); }
+  @media (min-width: 820px) { #why .why__row.is-live .mo-mq__track { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+}
 @media (max-width: 639px) {
   .grid-demo { padding: var(--s-3); }
   .grid-demo__in { gap: var(--s-3); }
+  /* the button's words on the pads' left line, the position close under them */
+  .grid-demo__control { row-gap: 0; }
+  #why .grid-demo__control .btn { padding-inline: 0; }
   .why__row { margin-top: var(--s-3); }
   /* the pad grid beside it shows what this paragraph says */
   .why__push { display: none; }

@@ -39,6 +39,7 @@
 #include "share_sync_engine.h"
 #include "share_sync_request.h"
 #include "storage/audio/audio_file_manager.h"
+#include "storage/storage_manager.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -383,6 +384,57 @@ TEST(PowerCut, ASongNeverSharesItsClustersWithItsTemporaryFile) {
 	recording.stop();
 	fillAPageOf("SONGS", false);
 	oldOrNewAtEachCut(recording, "SONGS/CUT.XML", "SONGS/TEMP0000.XML", old, Recording::finished("SONGS/CUT.XML"));
+}
+
+// The folder is full, so the temporary file makes it a cluster longer. FatFs put that cluster in the folder's chain before it
+// cleared it: a cut in between, and what a deleted file had left there was read as the folder's files.
+TEST(PowerCut, AFolderThatGrowsNeverHasOldDataInIt) {
+	if (!canTest()) {
+		return;
+	}
+	{ // Old data in all the free clusters, which reads as files with clusters
+		DWORD free = 0;
+		FATFS* fs = nullptr;
+		CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
+		FIL filler{};
+		CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
+		std::string entries;
+		while (entries.size() < Cluster::size) {
+			entries += "OLDDATA TXT" + std::string(1, ' ') + std::string(14, 'x') + std::string("\x05\x00\x00\x40\x00\x00", 6);
+		}
+		CHECK_EQUAL(0, entries.size() % Cluster::size);
+		for (DWORD i = 0; i < free; i++) {
+			UINT written = 0;
+			CHECK_EQUAL(FR_OK, f_write(&filler, entries.data(), entries.size(), &written));
+		}
+		CHECK_EQUAL(FR_OK, f_close(&filler));
+		f_unlink("FILLER.BIN");
+	}
+	f_mkdir("CUTFULL");
+	auto const save = [](char const* what) {
+		CHECK(StorageManager::createXMLFile("CUTFULL/CUT.XML", smSerializer, true, false) == Error::NONE);
+		smSerializer.write(what);
+		CHECK(smSerializer.closeFileAfterWriting("CUTFULL/CUT.XML") == Error::NONE);
+	};
+	save("<old/>");
+	int const others = Cluster::size / 32 - 3; // the entries it has room for, but for ., .. and CUT.XML
+	char name[32];
+	for (int i = 0; i < others; i++) {
+		snprintf(name, sizeof(name), "CUTFULL/F%07d.TXT", i);
+		writeCardFile(name, "", 0);
+	}
+	std::string const old = sampled_song::readCardFile("CUTFULL/CUT.XML");
+	Recording recording;
+	save("<new/>");
+	recording.stop();
+	std::string const now = Recording::finished("CUTFULL/CUT.XML");
+	for (int i = 0; i < others; i++) {
+		snprintf(name, sizeof(name), "CUTFULL/F%07d.TXT", i);
+		f_unlink(name);
+	}
+	f_unlink("CUTFULL/CUT.XML");
+	f_unlink("CUTFULL");
+	oldOrNewAtEachCut(recording, "CUTFULL/CUT.XML", std::string("CUTFULL/") + kSaving, old, now);
 }
 
 // A preset saved over an old one: the old file was emptied first, and a cut left neither.

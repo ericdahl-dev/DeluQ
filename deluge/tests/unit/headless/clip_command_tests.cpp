@@ -6,10 +6,14 @@
 #include "command_path_engine.h"
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "headless_song.h"
 #include "hid/led/pad_leds.h"
 #include "host_main.h"
 #include "hid/matrix/matrix_driver.h"
+#include "io/midi/midi_device_manager.h"
+#include "io/midi/midi_engine.h"
+#include "io/midi/midi_follow.h"
 #include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -17,6 +21,7 @@
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
 #include "model/instrument/kit.h"
+#include "model/instrument/melodic_instrument.h"
 #include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
@@ -42,8 +47,10 @@ extern volatile int voices_started_this_render; // audio_engine.cpp's own, which
 using namespace sampled_song;
 
 namespace {
+constexpr uint8_t kShift = 49;
 constexpr uint8_t kDelete = 118;
 constexpr uint8_t kDuplicate = 88;
+constexpr uint8_t kUndo = 119;
 
 /// A song of a kit with two drums, OWN and SHARED, and two clips: one with both in it, one with SHARED alone.
 std::string kitSong() {
@@ -78,6 +85,7 @@ std::string kitSong() {
 TEST_GROUP(ClipCommands) {
 	std::unique_ptr<PushOnLink> link;
 	std::optional<SimulatedTime> time;
+	std::optional<LearnedMIDI> followWas;
 	bool ready = false;
 
 	void setup() override {
@@ -104,6 +112,10 @@ TEST_GROUP(ClipCommands) {
 		}
 		if (playbackHandler.isEitherClockActive()) {
 			playbackHandler.endPlayback();
+		}
+		if (followWas) {
+			midiEngine.midiFollowChannelType[0] = *followWas;
+			midiFollow.clearStoredClips();
 		}
 		actionLogger.deleteAllLogs();
 		command_path::uninstall();
@@ -144,6 +156,15 @@ TEST_GROUP(ClipCommands) {
 		tapRow(row);
 		press(kDelete, false);
 	}
+	void undo() {
+		press(kUndo, true);
+		press(kUndo, false);
+	}
+	void redo() {
+		press(kShift, true);
+		undo();
+		press(kShift, false);
+	}
 };
 
 TEST(ClipCommands, DeleteHeldAndAClipsPadDeletesItAndUndoBringsItBack) {
@@ -166,6 +187,98 @@ TEST(ClipCommands, DeleteHeldAndAClipsPadDeletesItAndUndoBringsItBack) {
 	actionLogger.undo();
 	runFirmware();
 	CHECK((clips() == before));
+}
+
+// A MIDI Follow key held across Delete is let go at deletion, not at the physical key-up. Another clip keeps its note.
+TEST(ClipCommands, DeleteAndRedoReleaseOnlyTheDeletedClipsMidiFollowNotes) {
+	if (!ready) {
+		return;
+	}
+	loadSong(SongFile().synth("type=\"sine\"", "", "").synth("type=\"sine\"", "", ""));
+	PadLEDs::skipGreyoutFade();
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	currentSong->songViewYScroll = 0;
+	changeRootUI(&sessionView);
+	runFirmware();
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	auto const before = clips();
+	CHECK_EQUAL(2, before.size());
+	CHECK(before[0]->output->type == OutputType::SYNTH && before[1]->output->type == OutputType::SYNTH);
+	auto* const other = static_cast<MelodicInstrument*>(before[0]->output);
+	auto* const deleted = static_cast<MelodicInstrument*>(before[1]->output);
+	CHECK(other != deleted);
+
+	auto& followA = midiEngine.midiFollowChannelType[0];
+	followWas = followA;
+	followA.cable = &MIDIDeviceManager::dinMIDIPorts;
+	followA.channelOrZone = 0;
+	auto const key = [](bool on, int note) {
+		bool thru = false;
+		playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, on, 0, note, on ? 100 : kDefaultLiftValue, &thru);
+	};
+	currentSong->setCurrentClip(before[0]);
+	key(true, 64);
+	currentSong->setCurrentClip(before[1]);
+	key(true, 60);
+	CHECK(other->isNoteAuditioning(64));
+	CHECK(deleted->isNoteAuditioning(60));
+	deleteRow(1);
+	CHECK_EQUAL(1, clips().size());
+	CHECK_FALSE(deleted->isNoteAuditioning(60));
+	CHECK(other->isNoteAuditioning(64));
+	key(false, 60);
+
+	undo();
+	CHECK((clips() == before));
+	currentSong->setCurrentClip(before[1]);
+	key(true, 60);
+	CHECK(deleted->isNoteAuditioning(60));
+	redo();
+	CHECK_EQUAL(1, clips().size());
+	CHECK_FALSE(deleted->isNoteAuditioning(60));
+	CHECK(other->isNoteAuditioning(64));
+	key(false, 60);
+	key(false, 64);
+	CHECK_FALSE(other->isNoteAuditioning(64));
+}
+
+TEST(ClipCommands, UndoRestoresTheDeletedClipsLaunchMacros) {
+	if (!ready) {
+		return;
+	}
+	auto const before = clips();
+	Clip* const clip = before[1];
+	auto& macros = currentSong->sessionMacros;
+	macros[0] = macros[7] = {CLIP_LAUNCH, clip, clip->output, clip->section};
+	macros[3] = {CLIP_LAUNCH, before[0], before[0]->output, before[0]->section};
+	deleteRow(1);
+	CHECK_EQUAL(1, clips().size());
+	CHECK_EQUAL(NO_MACRO, macros[0].kind);
+	CHECK_EQUAL(NO_MACRO, macros[7].kind);
+	CHECK_EQUAL(CLIP_LAUNCH, macros[3].kind);
+	POINTERS_EQUAL(before[0], macros[3].clip);
+
+	undo();
+	CHECK((clips() == before));
+	for (int const slot : {0, 7}) {
+		CHECK_EQUAL(CLIP_LAUNCH, macros[slot].kind);
+		POINTERS_EQUAL(clip, macros[slot].clip);
+	}
+	bool const wasActive = clip->activeIfNoSolo;
+	view.activateMacro(0);
+	CHECK_EQUAL(!wasActive, clip->activeIfNoSolo);
+
+	redo();
+	CHECK_EQUAL(1, clips().size());
+	CHECK_EQUAL(NO_MACRO, macros[0].kind);
+	CHECK_EQUAL(NO_MACRO, macros[7].kind);
+	macros[7] = macros[3]; // That slot was assigned to another clip while the deleted clip was away.
+	undo();
+	CHECK((clips() == before));
+	CHECK_EQUAL(CLIP_LAUNCH, macros[0].kind);
+	POINTERS_EQUAL(clip, macros[0].clip);
+	CHECK_EQUAL(CLIP_LAUNCH, macros[7].kind);
+	POINTERS_EQUAL(before[0], macros[7].clip);
 }
 
 // While the song plays, the clip among those that sound: deleted, brought back sounding, and the song goes on.
@@ -242,10 +355,17 @@ TEST(ClipCommands, DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway) {
 			}
 		}
 		CHECK_EQUAL(1, copies);
-		actionLogger.undo();
-		runFirmware();
+		int const scrollAfter = to < from ? 1 : 0;
+		CHECK_EQUAL(scrollAfter, currentSong->songViewYScroll);
+		undo();
 		CHECK((clips() == before));
-		currentSong->songViewYScroll = 0;
+		CHECK_EQUAL(0, currentSong->songViewYScroll);
+		redo();
+		CHECK((clips() == after));
+		CHECK_EQUAL(scrollAfter, currentSong->songViewYScroll);
+		undo();
+		CHECK((clips() == before));
+		CHECK_EQUAL(0, currentSong->songViewYScroll);
 	}
 }
 

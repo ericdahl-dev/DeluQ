@@ -29,7 +29,8 @@ using ReadSectors = std::function<int(unsigned char* buff, unsigned long sector,
 
 class CardReader {
 public:
-	/// `onStart`, if given, runs first on the reader's thread, which starts at the first read.
+	/// `onStart`, if given, runs first on the reader's thread, which starts at init(), as the firmware starts:
+	/// not at the first read, which may come as a song plays.
 	explicit CardReader(ReadSectors read, std::function<void()> onStart = {});
 	/// Waits for a read in progress, then ends the thread; a read handed over but not started isn't read.
 	~CardReader();

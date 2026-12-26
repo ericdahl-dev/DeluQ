@@ -12,7 +12,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/repo/scripts" "$T/extra/SONGS"
 cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
-cp scripts/card-settings.py scripts/card-pace.py "$T/repo/scripts/"
+cp scripts/card-settings.py scripts/card-swap.py scripts/card-pace.py "$T/repo/scripts/"
 for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.
 head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
@@ -88,9 +88,8 @@ grep -q "sh scripts/card-image.sh deluge/build-cross-main/card.img ~/deluq-card-
 	"$T/ssh.log" && ok "the card image's command keeps the song's spaces" || bad "card command: $(cat "$T/ssh.log")"
 grep -q -- "cmake -C /src/cross/board-build.cmake " "$T/ssh.log" && ok "builds with the board's optimization" ||
 	bad "not the board's build: $(cat "$T/ssh.log")"
-grep -q 'deluq-kiosk/.new/card.img' "$T/ssh.log" && ok "copies to the board" || bad "board copy: $(cat "$T/ssh.log")"
-grep -q 'deluq-kiosk/.new/board-tuning.sh' "$T/ssh.log" && ok "copies board-tuning.sh beside the engine (1bh1qsw7)" ||
-	bad "board-tuning.sh not copied: $(cat "$T/ssh.log")"
+grep -q 'tar -xzmf - -C ~/deluq-kiosk/.new' "$T/ssh.log" && grep -q 'deluq-kiosk/.new/hdmi-kiosk-board.sh kiosk-only now' "$T/ssh.log" &&
+	ok "copies to the board, whose new script does the rest" || bad "board copy: $(cat "$T/ssh.log")"
 
 # No extra folder: no rsync, today's card command.
 if run; then ok "no extra folder succeeds"; else bad "plain: $(cat "$T/said")"; fi
@@ -99,8 +98,28 @@ grep -q "scripts/card-image.sh deluge/build-cross-main/card.img\$" "$T/ssh.log" 
 	bad "plain card command: $(cat "$T/ssh.log")"
 
 # The Deluge's saved settings (nsapv3zr) are beside the card image and the program, and outlive a deploy that replaces
-# both. The board's side of the copy runs here for real, in a scratch home, with a board script that does nothing.
-mkdir -p "$T/home/deluq-kiosk"
+# both. The board's side runs here for real from here on, hdmi-kiosk-board.sh too, in a scratch home, with a stand-in
+# systemctl: it logs, $T/restarted is there once the engine was started, and at its stop $T/at-stop runs, if there is one: what
+# the engine still saves then.
+mkdir -p "$T/home/deluq-kiosk" "$T/root/etc/lightdm"
+cat > "$T/bin/systemctl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/systemctl.log"
+case "\$*" in
+"stop deluq-engine.service") touch "$T/stopped"; sleep 0.3; [ ! -f "$T/at-stop" ] || sh "$T/at-stop" ;;
+"start deluq-engine.service") cp "$T/home/deluq-kiosk/deluq" "$T/restarted" ;;
+esac
+EOF
+chmod +x "$T/bin/systemctl"
+# small <image>: a card of 16 MiB with 8 MiB of noise and a song on it.
+small() {
+	rm -f "${1:?}"
+	mkfs.fat -C -F 16 -s 4 -n DELUGE "$1" 16384 > /dev/null
+	head -c 8388608 /dev/urandom > "$T/noise"
+	mmd -i "$1" ::SONGS ::SAMPLES && mcopy -i "$1" "$T/noise" ::SAMPLES/NOISE.WAV && mcopy -i "$1" "$T/extra/SONGS/MY SONG.XML" ::SONGS/HEADLESS.XML ||
+		bad "making a small card"
+}
+small "$T/repo/deluge/build-cross-main/card.img"
 echo "saved settings" > "$T/home/deluq-kiosk/settings.flash"
 echo "factory colors" > "$T/home/deluq-kiosk/push-palette.txt" # the Push 2's, learned once (1ju3sf73)
 echo "old card" > "$T/home/deluq-kiosk/card.img"
@@ -110,7 +129,7 @@ cat > "$T/bin/ssh" <<EOF
 echo "\$*" >> "$T/ssh.log"
 case "\$*" in
 *df\ *) cat "$T/free" ;;
-arduino@*) shift; cd "$T/home" && HOME="$T/home" sh -c "\$*" ;;
+arduino@*) shift; cd "$T/home" && HOME="$T/home" KIOSK_ROOT="$T/root" KIOSK_SUDO= KIOSK_USER=arduino sh -c "\$*" ;;
 "-l arduino "*) # rsync's own connection: the card's cut off after 75 reads (300 kB at most) with $T/cut there; no file over 1 MiB with $T/full there
 	shift 3; cd "$T/home" || exit 1
 	[ ! -f "$T/full" ] || ulimit -f 2048
@@ -118,9 +137,8 @@ arduino@*) shift; cd "$T/home" && HOME="$T/home" sh -c "\$*" ;;
 esac
 EOF
 chmod +x "$T/bin/ssh"
-echo ':' > "$T/repo/hdmi-kiosk-board.sh"
 if run; then ok "a deploy onto a scratch home succeeds"; else bad "scratch home: $(cat "$T/said")"; fi
-[ "$(wc -c < "$T/home/deluq-kiosk/card.img")" = 2097152 ] && ok "it replaces the card image" || bad "card image not replaced"
+cmp -s "$T/home/deluq-kiosk/card.img" "$T/repo/deluge/build-cross-main/card.img" && ok "it replaces the card image" || bad "card image not replaced"
 [ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] && ok "it keeps the saved settings" ||
 	bad "the saved settings changed or gone"
 [ "$(cat "$T/home/deluq-kiosk/push-palette.txt")" = "factory colors" ] && ok "it keeps the Push 2's factory colors" ||
@@ -141,40 +159,39 @@ untouched() {
 	[ ! -f "$T/restarted" ] && ok "$1: the engine isn't restarted" || bad "$1: restarted"
 }
 old_board() {
-	rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${T:?}/restarted"
+	rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${K:?}"/card.img.keep-* "${K:?}/card.img.prev.only" "${T:?}/restarted" "${T:?}/stopped"
 	cp "$T/old.img" "$K/card.img"
 	cp "$T/older.img" "$K/card.img.prev"
 	echo "old engine" > "$K/deluq"
 }
-echo "echo x > '$T/restarted'" > "$T/repo/hdmi-kiosk-board.sh"
-head -c 8388608 /dev/urandom > "$T/old.img"
+small "$T/old.img"
 head -c 100000 /dev/urandom > "$T/older.img"
 cp "$T/old.img" "$IMAGE"
-head -c 65536 /dev/urandom | dd of="$IMAGE" bs=65536 seek=50 conv=notrunc 2> /dev/null
+head -c 65536 /dev/urandom | dd of="$IMAGE" bs=65536 seek=50 conv=notrunc 2> /dev/null # in the noise
 chmod +x "$T/repo/deluge/build-cross-main/deluq.stripped"
 old_board
 if run; then ok "a quiet deploy succeeds"; else bad "quiet deploy: $(cat "$T/said")"; fi
 cmp -s "$K/card.img" "$IMAGE" && ok "the new card is as built" || bad "the new card differs: $(cat "$T/said")"
 cmp -s "$K/card.img.prev" "$T/old.img" && ok "the old card is whole as card.img.prev" || bad "card.img.prev differs"
 [ "$(cat "$K/deluq")" = bin ] && [ -x "$K/deluq" ] && ok "the new engine is in place, executable" || bad "deluq: $(ls -l "$K/deluq")"
-[ -f "$T/restarted" ] && ok "the board's script runs after it" || bad "the board's script didn't run"
-[ "$(sent)" -lt 200000 ] 2> /dev/null && ok "64 KiB changed of 8 MiB: $(sent) bytes sent" || bad "sent '$(sent)' bytes: $(cat "$T/said")"
-[ ! -e "$K/.new" ] && [ ! -e "$K/card-pace.py" ] && ok "it leaves nothing of its own" || bad "left: $(ls -A "$K")"
+cmp -s "$T/restarted" "$T/repo/deluge/build-cross-main/deluq.stripped" && ok "and that one was started" || bad "started: $(cat "$T/restarted")"
+[ "$(cat "$K/deluq.prev")" = "old engine" ] && ok "the old engine is kept too" || bad "deluq.prev"
+[ "$(sent)" -lt 200000 ] 2> /dev/null && ok "64 KiB changed of 16 MiB: $(sent) bytes sent" || bad "sent '$(sent)' bytes: $(cat "$T/said")"
+[ ! -e "$K/.new" ] && ok "it leaves nothing half-copied" || bad "left: $(ls -A "$K")"
 
 # The engine saves to its card all the while: what arrives is still the card as built, whole.
 old_board
 (
 	n=0
-	while [ ! -f "$T/restarted" ] && [ $n -lt 3000 ]; do
+	while [ ! -f "$T/stopped" ] && [ $n -lt 9000 ]; do
 		n=$((n + 1))
-		[ ! "$K/card.img" -ef "$K/card.img.prev" ] || break # the copy is over: this card is the old one now
-		head -c 4096 /dev/urandom | dd of="$K/card.img" bs=4096 seek=$((n * 37 % 2048)) conv=notrunc 2> /dev/null
+		head -c 4096 /dev/urandom | dd of="$K/card.img" bs=4096 seek=$((n * 37 % 4096)) conv=notrunc 2> /dev/null
 	done
 	echo $n > "$T/writes"
 ) &
 writer=$!
 run DELUQ_COPY_SPEED=1 || bad "with the card written to: $(cat "$T/said")"
-touch "$T/restarted"
+touch "$T/stopped"
 wait $writer
 [ "$(cat "$T/writes")" -gt 5 ] || bad "the card was hardly written to during the copy"
 cmp -s "$K/card.img" "$IMAGE" && ok "a card written to during the copy ($(cat "$T/writes") writes): the new one is as built" ||
@@ -186,7 +203,7 @@ run && cmp -s "$K/card.img" "$IMAGE" && grep -q -- --whole-file "$T/board-rsync.
 rm "${T:?}/moving"
 
 # Cut off, and a full disk: the deploy fails, and the board is as it was.
-head -c 8388608 /dev/urandom > "$IMAGE"
+small "$IMAGE"
 for why in cut full; do
 	old_board
 	touch "$T/$why"
@@ -232,8 +249,7 @@ ms=$((($(date +%s%N) - started) / 1000000))
 [ $code = 7 ] && ok "card-pace.py passes the exit code on" || bad "card-pace.py exits $code, not 7"
 [ $ms -ge 500 ] && ok "and holds the rate ($ms ms)" || bad "card-pace.py took $ms ms"
 cmp -s "$T/old.img" "$T/paced/out" && ok "and the file is whole" || bad "card-pace.py's file differs"
-rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${K:?}/deluq" "${T:?}/restarted"
-echo ':' > "$T/repo/hdmi-kiosk-board.sh"
+rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${K:?}"/card.img.keep-* "${K:?}/card.img.prev.only" "${K:?}/deluq" "${T:?}/restarted"
 
 # The settings on the card (its SETTINGS folder, pbcoalp8) outlive deploys too: real card images from here on.
 BUILT=$T/repo/deluge/build-cross-main/card.img
@@ -264,13 +280,63 @@ deploy
 kept "$T/on.xml" && ok "changed community features survive a deploy" || bad "first deploy: $(cat "$T/said")"
 mtype -i "$CARD" "::SONGS/MY SONG.XML" 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the deploy's songs are on it" || bad "the deploy's song"
 mtype -i "$CARD.prev" ::SONGS/MINE.XML 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the card before it is kept, songs and all" || bad "card.img.prev"
-grep -q "^card:   SONGS/MINE.XML" "$T/said" && ok "a song that is only on the old card is named" || bad "not named: $(cat "$T/said")"
-mkdir -p "$T/home/deluq-share/SONGS"
-mcopy -i "$CARD" "$T/extra/SONGS/MY SONG.XML" ::SONGS/MINE.XML
-cp "$T/extra/SONGS/MY SONG.XML" "$T/home/deluq-share/SONGS/MINE.XML"
+grep -q "^card:   SONGS/MINE.XML" "$T/said" && ok "with no share, a song that is only on the old card is named" || bad "not named: $(cat "$T/said")"
 deploy
 kept "$T/on.xml" && ok "and a second one" || bad "second deploy: $(cat "$T/said")"
-grep -q "MINE.XML" "$T/said" && bad "names a song that is in the share" || ok "one in the share isn't"
+keep=$(ls "$CARD".keep-* 2> /dev/null)
+mtype -i "$keep" ::SONGS/MINE.XML 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the card that alone has it is set aside" || bad "not set aside: $(ls "$K")"
+grep -q "kept as card.img.keep-" "$T/said" && ok "and that is said" || bad "not said: $(cat "$T/said")"
+
+# The race (xntj4eqj): while the deploy copies, and as the engine stops, it still saves. With a share, all of it is there.
+SHARED=$T/home/deluq-share
+mkdir -p "$SHARED/SONGS"
+echo '<song v="1"/>' > "$T/v1.xml"
+echo '<song v="2"/>' > "$T/v2.xml"
+cp "$T/v1.xml" "$SHARED/SONGS/WORK.XML"
+touch -d "2 hours ago" "$SHARED/SONGS/WORK.XML"
+mcopy -i "$CARD" "$T/v1.xml" ::SONGS/WORK.XML
+cat > "$T/at-stop" <<EOF
+mcopy -D o -i "$CARD" "$T/v2.xml" ::SONGS/WORK.XML # as big as the one in the share
+mcopy -i "$CARD" "$T/v1.xml" ::SONGS/LATE.XML
+mcopy -D o -i "$CARD" "$T/off.xml" ::SETTINGS/CommunityFeatures.XML
+EOF
+deploy
+rm "$T/at-stop"
+cmp -s "$SHARED/SONGS/LATE.XML" "$T/v1.xml" && ok "a song saved as the engine stops is in the share" || bad "late: $(cat "$T/said")"
+cmp -s "$SHARED/SONGS/WORK.XML" "$T/v2.xml" && ok "one saved over an old one of the same size too" || bad "same size: $(cat "$T/said")"
+cmp -s "$SHARED/SONGS/WORK.XML.bak" "$T/v1.xml" && ok "and the old one is beside it" || bad "no .bak: $(ls "$SHARED/SONGS")"
+kept "$T/off.xml" && ok "and a setting changed then is on the new card" || bad "late setting: $(cat "$T/said")"
+[ "$(ls "$CARD".keep-* | wc -l)" = 1 ] && ok "a card with nothing of its own isn't set aside" || bad "set aside: $(ls "$K")"
+rm "$keep"
+mcopy -D o -i "$CARD" "$T/on.xml" ::SETTINGS/CommunityFeatures.XML
+
+# The connection is lost once the engine is stopped: the board goes on by itself, and the engine starts.
+cat > "$T/at-stop" <<EOF
+kill \$(cat "$T/said.pid")
+EOF
+rm -f "$T/restarted"
+cp "$CARD" "$T/card.before"
+echo "newer engine" > "$T/repo/deluge/build-cross-main/deluq.stripped"
+rm -f "$T/ssh.log"
+sh -c 'echo $$ > "$1/said.pid"; exec env PATH="$1/bin:$PATH" DELUQ_COPY_SPEED=0 setsid sh "$1/repo/hdmi-kiosk.sh" kiosk-only' x "$T" > "$T/said" 2>&1 && bad "the killed deploy says it is done"
+n=0
+while [ ! -f "$T/restarted" ] && [ $n -lt 300 ]; do n=$((n + 1)); sleep 0.1; done
+[ "$(cat "$T/restarted" 2> /dev/null)" = "newer engine" ] && cmp -s "$CARD.prev" "$T/card.before" && ok "a deploy killed as the engine stops: the board swaps and starts the new engine" ||
+	bad "killed: $(cat "$K/deploy.log")"
+rm "$T/at-stop"
+flock -w 60 "$K/.changing.lock" true
+
+# back, on the board alone: the card and engine before, and again: today's.
+echo '<song v="3"/>' > "$T/v3.xml"
+mcopy -i "$CARD" "$T/v3.xml" ::SONGS/SINCE.XML
+cp "$CARD" "$T/today.img"
+run_back() { env PATH="$T/bin:$PATH" DELUQ_COPY_SPEED=0 sh "$T/repo/hdmi-kiosk.sh" back > "$T/said" 2>&1; }
+run_back && cmp -s "$CARD" "$T/card.before" && [ "$(cat "$K/deluq")" = bin ] && ok "back: the card and engine before" || bad "back: $(cat "$T/said")"
+cmp -s "$T/restarted" "$K/deluq" && ok "and it is started" || bad "back: not started"
+cmp -s "$SHARED/SONGS/SINCE.XML" "$T/v3.xml" && ok "what was saved since is in the share" || bad "back: $(cat "$T/said")"
+run_back && cmp -s "$CARD" "$T/today.img" && [ "$(cat "$K/deluq")" = "newer engine" ] && ok "back again: today's" || bad "back twice: $(cat "$T/said")"
+echo bin > "$T/repo/deluge/build-cross-main/deluq.stripped"
+rm -f "${K:?}"/card.img.keep-*
 
 # A deploy with SETTINGS of its own: the board's stay, unless the deploy is told not to keep them.
 mkdir "$T/extra/SETTINGS"
@@ -295,10 +361,12 @@ cmp -s "$BUILT" "$CARD" && ok "a cut-short file stays behind" || bad "cut short:
 head -c 100000 /dev/urandom > "$CARD"
 deploy
 cmp -s "$BUILT" "$CARD" && ok "a damaged old card is replaced all the same" || bad "damaged card: $(cat "$T/said")"
+# Nothing can be compared without python3, and nothing swapped then: it stops before it copies.
 printf '#!/bin/sh\nexit 127\n' > "$T/bin/python3"
 chmod +x "$T/bin/python3"
-deploy
-cmp -s "$BUILT" "$CARD" && grep -q "card settings: NOT kept" "$T/said" && ok "no python3: replaced, and it says so" || bad "no python3: $(cat "$T/said")"
+cp "$CARD" "$T/card.before"
+run && bad "no python3: exits 0" || ok "no python3 on the board: the deploy stops"
+cmp -s "$CARD" "$T/card.before" && grep -q "no python3" "$T/said" && ok "and says so, the card as it was" || bad "no python3: $(cat "$T/said")"
 rm "$T/bin/python3"
 mv "$T/ssh.plain" "$T/bin/ssh"
 
