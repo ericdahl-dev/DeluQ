@@ -2256,15 +2256,6 @@ What to look for:
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
 
-### DRUM
-
-- **Saving a drum or a kit from the Device page** (the third build).
-- **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
-
-### RXL
-
-- **Heard on the board:** the kits and the song played there, and its pages turned on the Push.
-
 ### MINI
 
 - **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
@@ -2286,6 +2277,7 @@ here works today. The features for later have no plan or date yet.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
+- **Saving a drum or a kit from the Device page** (the third build).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
@@ -2305,10 +2297,6 @@ here works today. The features for later have no plan or date yet.
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
-- **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
-  time-stretch are tested but not tried there yet (Dex 6es2yqh8).
-- **Wavetable and DX7 synths, the rest:** a try on the board, with real DX7 patches and wavetables, is to come
-  (Dex sqebbd6o).
 
 ### Features for later
 
