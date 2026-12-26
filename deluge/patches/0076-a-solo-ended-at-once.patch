@@ -1,0 +1,28 @@
+Subject: A solo ended at once doesn't stop or start its clip at the bar
+Purpose: In the song view a clip's solo is ended at the next bar, or at once with Shift, and the Push's Solo and Mute end it at once.
+  Asked for at the bar and then at once, the clip stayed armed after its solo was over. Armed, a playing clip stops: at the
+  bar it went silent, though only its solo was to end. And a clip that is off starts: with another track soloed too, a clip
+  that had been off before its solo was launched behind that one. Now ending the solo at once takes the arming back, as the
+  firmware does for a clip stopped at once.
+Why not host-side: inside Session::userWantsToUnsoloClip().
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex a3th20vy; found by reading, 2026-12-26)
+Test: HeadlessTests, Unsolo (deluge/tests/unit/headless/unsolo_tests.cpp). Both tests fail without the patch
+
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index 8644bac01aafc85356ad47868725d5b784feaf12..9adbeed70f93bb3920086914d09c951480610e7c 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -961,6 +961,11 @@ void Session::userWantsToUnsoloClip(Clip* clip, bool forceLateStart, int32_t but
+ 	// If Deluge not playing session, easy
+ 	if (!hasPlaybackActive()) {
+ doUnsolo:
++		// DeluQ patch 0076: if its solo was to end at the bar, that is done: left armed, it would stop there, or start
++		if (clip->armState != ArmState::OFF) {
++			clip->armState = ArmState::OFF;
++			launchSchedulingMightNeedCancelling();
++		}
+ 		unsoloClip(clip);
+ 	}
+ 

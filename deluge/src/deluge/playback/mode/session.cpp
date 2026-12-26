@@ -961,6 +961,11 @@ void Session::userWantsToUnsoloClip(Clip* clip, bool forceLateStart, int32_t but
 	// If Deluge not playing session, easy
 	if (!hasPlaybackActive()) {
 doUnsolo:
+		// DeluQ patch 0076: if its solo was to end at the bar, that is done: left armed, it would stop there, or start
+		if (clip->armState != ArmState::OFF) {
+			clip->armState = ArmState::OFF;
+			launchSchedulingMightNeedCancelling();
+		}
 		unsoloClip(clip);
 	}
 
