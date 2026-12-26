@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="fm"
+	hostedEngine="m24"
+	hostedRecord="4d32340109023a01c200fa01f4022600000000000032140700406000"
+	hostedSoundRevision="1"
+	hostedVoices="8"
+	lpfMode="24dB"
+	modFXType="none">
+	<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+	<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+	<unison num="1" detune="8" />
+	<defaultParams
+		portamento="0x80000000"
+		oscAVolume="0x7FFFFFFF"
+		oscBVolume="0x80000000"
+		noiseVolume="0x80000000"
+		modulator1Amount="0x80000000"
+		modulator2Amount="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
+		volume="0x4CCCCCA8"
+		pan="0x00000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		modFXDepth="0x80000000"
+		delayFeedback="0x80000000"
+		reverbAmount="0x80000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		waveFold="0x80000000">
+		<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+	</defaultParams>
+</sound>

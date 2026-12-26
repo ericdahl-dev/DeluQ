@@ -10,7 +10,7 @@ namespace hosted {
 
 /// The hosted engines. A new one is a value here, a row in kEngines and a case in Slot::set(): no engine patch
 /// line. The values are not saved; a file names its engine by savedName.
-enum class Kind : uint8_t { NONE, FM1_8P, BASS_303, MINI, DRUM, RXL };
+enum class Kind : uint8_t { NONE, FM1_8P, BASS_303, MINI, DRUM, RXL, M24 };
 
 struct EngineInfo {
 	Kind kind;
@@ -23,6 +23,7 @@ inline constexpr EngineInfo kEngines[] = {
     {Kind::MINI, "mini", "MINI"},   // DeluQ's own three-oscillator monosynth (mini/mini_hosted.h)
     {Kind::DRUM, "drum", "DRUM"},   // DeluQ's own drum synth voice (drum/drum_hosted.h)
     {Kind::RXL, "rxl", "RXL"},      // the second drum synth: metal, FM and clicks (rxl/rxl_hosted.h)
+    {Kind::M24, "m24", "M24"},      // many models in one synth (m24/m24_hosted.h)
 };
 inline constexpr int32_t kNumEngines = sizeof kEngines / sizeof kEngines[0];
 
@@ -175,7 +176,7 @@ public:
 	/// goes back to, and what a screen marks a change against. In memory only: a sound saved and loaded again is
 	/// then the loaded one.
 	[[nodiscard]] int32_t loadedSetting(int32_t page, int32_t slot) const {
-		return isSetting(page, slot) ? loaded_[page][slot] : 0;
+		return isSetting(page, slot) ? engine_->settingHome(page, slot, loaded_[page][slot]) : 0;
 	}
 	/// Sets it; false if there is no such setting or it has that value already. A player's edit, as
 	/// controlsEdited(). No allocation.
@@ -191,6 +192,39 @@ public:
 	[[nodiscard]] const char* settingIdle(int32_t page, int32_t slot) const {
 		return isSetting(page, slot) ? engine_->settingIdle(page, slot) : nullptr;
 	}
+	/// A control that is a map of models (Engine::places()): how many places, what each is, and which one a param value
+	/// plays, unset too.
+	[[nodiscard]] int32_t places(int32_t control) const { return engine_ != nullptr ? engine_->places(control) : 0; }
+	[[nodiscard]] PlaceInfo placeInfo(int32_t control, int32_t place) const {
+		return place >= 0 && place < places(control) ? engine_->placeInfo(control, place) : PlaceInfo{"", "", ""};
+	}
+	[[nodiscard]] int32_t placeOf(int32_t control, int32_t paramValue) const {
+		return places(control) > 0 ? engine_->placeOf(control, mapPosition(control, paramValue)) : 0;
+	}
+	[[nodiscard]] int32_t placePosition(int32_t control, int32_t place) const {
+		return places(control) > 0 ? engine_->placePosition(control, place) : 0;
+	}
+	/// While one of these lives, what the slot says of names, texts, places and settings is of the sound with its map at
+	/// that param value (a held step's, or one the audio hasn't had yet).
+	class Look {
+	public:
+		Look(const Slot& slot, int32_t mapValue) : engine_(slot.engine_) {
+			if (engine_ != nullptr) {
+				const int32_t position = slot.mapPosition(0, mapValue);
+				engine_->look(&position);
+			}
+		}
+		~Look() {
+			if (engine_ != nullptr) {
+				engine_->look(nullptr);
+			}
+		}
+		Look(const Look&) = delete;
+		Look& operator=(const Look&) = delete;
+
+	private:
+		Engine* engine_;
+	};
 	/// The loaded sound's name, as the engine has it; "" for an empty slot.
 	[[nodiscard]] const char* soundName() const { return engine_ != nullptr ? engine_->name() : ""; }
 	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
@@ -254,6 +288,10 @@ public:
 	bool loadRecordText(const char* text);
 
 private:
+	/// The map's own position is the record's, whatever is looked at.
+	[[nodiscard]] int32_t mapPosition(int32_t control, int32_t paramValue) const {
+		return paramValue == kUnset && engine_ != nullptr ? engine_->patchPosition(control) : paramValue;
+	}
 	void dropKept();
 	void forgetApplied();
 	/// The settings as they are now are the loaded sound's.

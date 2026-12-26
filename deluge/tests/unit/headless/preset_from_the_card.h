@@ -3,6 +3,8 @@
 #pragma once
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "gui/ui/ui.h"
+#include "gui/views/session_view.h"
 #include "instruments.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
@@ -81,7 +83,7 @@ public:
 	/// Writes the preset to the card and loads it, as the preset browser does, into a new track. Not to SYNTHS: a
 	/// later start-up on this card would load it from there into its first track.
 	explicit PresetFromTheCard(std::string const& name, std::string const& xml)
-	    : booted_((bootOnce(), currentSong)), world_(std::make_unique<Instruments>()) {
+	    : booted_((bootOnce(), closeAnyClipView(), currentSong)), world_(std::make_unique<Instruments>()) {
 		AudioEngine::audioRoutineLocked = false;
 		std::string const path = std::string(kFolder) + "/" + name + ".XML";
 		writeToCard(path, xml.data(), xml.size());
@@ -190,6 +192,13 @@ public:
 	SoundInstrument* synth = nullptr;
 
 private:
+	/// The test's own song has no current clip, and a clip view that an earlier test left open draws the current clip while
+	/// the card is read (InstrumentClipView::graphicsRoutine(), E369).
+	static void closeAnyClipView() {
+		if (rootUIIsClipMinderScreen()) {
+			changeRootUI(&sessionView);
+		}
+	}
 	void render() {
 		mix_.fill({});
 		reverb_.fill(0);

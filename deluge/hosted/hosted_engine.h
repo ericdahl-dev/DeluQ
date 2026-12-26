@@ -40,6 +40,13 @@ struct SettingInfo {
 	bool stepped;     ///< a few named positions (a wave), not a range: drawn as cells, and a knob goes one at a time
 };
 
+/// One of the named places of a control that is a map of a synth's models (Engine::places()).
+struct PlaceInfo {
+	const char* group; ///< the column it stands in, at most 8 characters; "" for a place there isn't
+	const char* name;  ///< at most 8 characters
+	const char* line;  ///< what it is, in at most 44 characters
+};
+
 class Engine {
 public:
 	virtual ~Engine() = default;
@@ -59,6 +66,24 @@ public:
 	[[nodiscard]] virtual bool controlIdle(int32_t /*control*/) const { return false; }
 	/// Plays the control at a position, from the next render on. No allocation: the audio routine calls it.
 	virtual void setControl(int32_t /*control*/, int32_t /*position*/) {}
+	/// Nobody has set the control, or no longer: it plays the sound's own value. An engine whose own value depends on
+	/// another control (a home for each model) keeps to it from here on.
+	virtual void releaseControl(int32_t control) { setControl(control, patchPosition(control)); }
+
+	/// A control that is a map: a few models by name, in groups, which a knob walks through in the map's order. How many
+	/// places it has; 0 for an ordinary control. A place is only where a model stands on the map. What a param holds is
+	/// the engine's own number for the model, so that songs and automation keep their models when the map changes: from
+	/// place to position and back is the engine's to say. Another place chosen by hand is another sound: the host lets go
+	/// of the other controls that were set by hand, in the same undo step.
+	[[nodiscard]] virtual int32_t places(int32_t /*control*/) const { return 0; }
+	[[nodiscard]] virtual PlaceInfo placeInfo(int32_t /*control*/, int32_t /*place*/) const { return {"", "", ""}; }
+	/// The place a position plays: for a model this engine doesn't have, the place of the one it plays instead.
+	[[nodiscard]] virtual int32_t placeOf(int32_t /*control*/, int32_t /*position*/) const { return 0; }
+	[[nodiscard]] virtual int32_t placePosition(int32_t /*control*/, int32_t /*place*/) const { return 0; }
+	/// What the questions a screen asks (names, texts, idle, patchPosition(), settings) are about until the next call:
+	/// the sound with its map at this position, which may be a held step's or one just written; nothing: as it plays. It
+	/// changes nothing that is heard. For an engine without a map nothing.
+	virtual void look(const int32_t* /*mapPosition*/) {}
 	/// The value at a position as a screen shows it, unit included ("1.20 kHz"), with a closing 0; "" for no room.
 	virtual void controlText(int32_t /*control*/, int32_t /*position*/, std::span<char> text) const {
 		if (!text.empty()) {
@@ -87,6 +112,9 @@ public:
 	/// Heard from the next note at the latest. A value out of range is clamped; an empty slot takes nothing. No
 	/// allocation.
 	virtual void setSetting(int32_t /*page*/, int32_t /*slot*/, int32_t /*value*/) {}
+	/// What a setting goes back to, whose value was `loaded` when the sound was: that, or for an engine whose settings
+	/// follow the model chosen, this model's own.
+	[[nodiscard]] virtual int32_t settingHome(int32_t /*page*/, int32_t /*slot*/, int32_t loaded) const { return loaded; }
 	/// A value as a screen shows it, unit included ("1.9 ms"), with a closing 0. Two parts that share a whole are
 	/// written "BAND:39 HIGH:61", as a control's are.
 	virtual void settingText(int32_t /*page*/, int32_t /*slot*/, int32_t /*value*/, std::span<char> text) const {
