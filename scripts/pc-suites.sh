@@ -11,7 +11,8 @@
 #                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
 #                  Its timing tests want real-time rights: run the container with --cap-add SYS_NICE --ulimit rtprio=95.
 #   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
-#                  as a real card has (the image above has 512-byte ones).
+#                  as a real card has (the image above has 512-byte ones), with the groups that record and play from it.
+#   Card32K        every other group with a test that needs such a card, and skips itself on the first (card32k_groups).
 #   ShareSyncTests the share sync (Dex xdxkitf0): its planner, and its executor end to end on temp FAT images made with
 #                  mkfs.fat and read back with mtools.
 #   BounceTests    the offline bounce (deluge/tests/unit/bounce): songs bounced from a read-only copy of the card image to
@@ -120,9 +121,9 @@ if [ -n "$launch" ]; then
 fi
 
 # exe <suite>: where its executable builds.
-# Streaming32K is HeadlessTests again; the rest are in suites.txt.
+# Streaming32K and Card32K are HeadlessTests again; the rest are in suites.txt.
 exe() {
-	[ "$1" != Streaming32K ] || set -- HeadlessTests
+	case $1 in Streaming32K|Card32K) set -- HeadlessTests ;; esac
 	awk -v b="$BUILD" -v n="$1" '$1 == n { print b "/" $3 }' suites.txt
 }
 
@@ -185,6 +186,17 @@ headless() {
 	cp "$BUILD/card.img" "$BUILD/card-$1.img"
 	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args
 }
+# The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
+# card of 512-byte clusters (noRealCard, sampled_song.h). Found in the sources, so a new one is not forgotten: 45 tests in
+# ten groups never ran in CI, until 2026-12-26. A process of their own: after them, PowerCut's recordings don't begin. Not
+# Stress, which is scripts/stress.sh's.
+STREAMING_32K="SampleStreaming SampledSynth AudioClip LinkClock AudioClipRecording ClipExport WavFiles PowerCut"
+card32k_groups() {
+	grep -l 'noRealCard()' deluge/tests/unit/headless/*_tests.cpp | xargs sed -nE 's/^TEST_GROUP\(([A-Za-z0-9_]+)\).*/\1/p' |
+		sort -u | grep -vxF "$(printf '%s\n' Stress $STREAMING_32K)"
+}
+# groups <group...>: as CppUTest's options; none would run every test.
+groups() { [ $# -gt 0 ] || set -- no-groups-found; printf ' -sg %s' "$@"; }
 # all_ran: whether the parts ran, between them, each of the program's tests. The program's own list
 # against the counts the parts printed.
 all_ran() {
@@ -237,7 +249,10 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 } &
 {
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg LinkClock -sg AudioClipRecording -sg ClipExport -sg WavFiles -sg PowerCut
+		-- HEADLESS_CARD="$BUILD/card32k.img" -- $(groups $STREAMING_32K)
+	[ $has_card32k = 0 ] || cp "$BUILD/card32k.img" "$BUILD/card32k-2.img"
+	[ $has_card32k = 0 ] || run Card32K Card32K "HeadlessTests' tests that skip themselves on a card of small clusters." \
+		-- HEADLESS_CARD="$BUILD/card32k-2.img" -- $(groups $(card32k_groups))
 	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
 	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
@@ -263,7 +278,7 @@ if [ $has_card = 1 ]; then
 	show HeadlessTests
 	for p in $HEADLESS_PARTS; do show HeadlessTests-$p; done
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
-if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
+if [ $has_card32k = 1 ]; then show Streaming32K; show Card32K; else say "- Streaming32K, Card32K: FAIL (couldn't make the card image)"; failed=1; fi
 if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests

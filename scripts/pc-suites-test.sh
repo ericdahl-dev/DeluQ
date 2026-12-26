@@ -152,16 +152,16 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-# (They run at once, so in any order; HeadlessTests is its three parts and Streaming32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
+# (They run at once, so in any order; HeadlessTests is its three parts, Streaming32K and Card32K.)
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K Card32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
 check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 4 ]'
+check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 5 ]'
 echo PopupDisplay > "$T/lose"
 check a-lost-test-fails '! BUILD="$T/lost" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-lost-test-in-summary 'grep -q "^- HeadlessTests: FAIL: its parts ran 7 tests, and it has 8 to run" "$T/lost/summary.md"'
@@ -178,6 +178,9 @@ check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(Scrol
 check no-list-fails '! BUILD="$T/no-list" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 mv "$T/tests.good" "$T/tests"
 check pc-streaming-again-on-32k-clusters 'grep -q "^HeadlessTests .*-sg SampleStreaming" "$T/runs"'
+# Every group with a test that skips itself on small clusters runs on the 32 KiB card, but Stress.
+check pc-no-group-only-skips 'cat "$T/runs" | grep "card32k" > "$T/on32k"; for g in $(grep -l "noRealCard()" ../deluge/tests/unit/headless/*_tests.cpp |
+	xargs sed -nE "s/^TEST_GROUP\(([A-Za-z0-9_]+)\).*/\1/p"); do [ $g = Stress ] || grep -q -- "-sg $g\( \|\$\)" "$T/on32k" || exit 1; done'
 
 # SectionReorder: built, run, its own line as its count line.
 check run32-built-on-a-pc 'grep -q " MemoryManagerTests SmallPointerTests" "$T/ninja.args"'
