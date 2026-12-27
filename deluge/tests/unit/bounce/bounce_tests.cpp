@@ -693,6 +693,20 @@ TEST(Bounce, AMissingSongIsAnErrorAndWritesNothing) {
 	CHECK(access(options.out.c_str(), F_OK) != 0);
 }
 
+// It was bounced as far as it went, and so would the blank song be that is there once it is refused.
+TEST(Bounce, ASongCutOffIsAnErrorAndWritesNothing) {
+	auto options = sawSong("cut.wav");
+	std::ifstream in(options.songFile, std::ios::binary);
+	std::string const whole((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	options.songFile = tempPath("cut.XML");
+	std::ofstream(options.songFile, std::ios::binary) << whole.substr(0, whole.size() / 2);
+	auto const result = bounce::run(options);
+	std::remove(options.songFile.c_str());
+	CHECK_FALSE(result.ok);
+	CHECK(result.error.find("cut off") != std::string::npos);
+	CHECK(access(options.out.c_str(), F_OK) != 0);
+}
+
 int main(int argc, char** argv) {
 	host_stop::install();
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
