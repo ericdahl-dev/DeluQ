@@ -46,12 +46,14 @@
 #include "processing/engines/audio_engine.h"
 #include "extern.h"
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <vector>
 #include <cmath>
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <thread>
 
 namespace AudioEngine {
 extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
@@ -547,6 +549,8 @@ TEST(MixCommand, ATurnsValueIsPublishedAtOnce) {
 	MixWorld mix;
 	Instruments& world = mix.world();
 	CHECK_TRUE(engine_status::install()); // publishes once, now; its task doesn't run here
+	// At once, but no sooner after the last time than this, and the first run above published if it found the master changed
+	std::this_thread::sleep_for(std::chrono::duration<double>(command_path::kPublishEvery));
 	askTurn(0, stripOf(engine_status::Kind::synth), -9);
 	runTheTask();
 	int32_t const volume = goldKnobVolume(world.synth_clip) + 64;
