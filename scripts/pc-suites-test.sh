@@ -228,4 +228,11 @@ check workflow-runs-engine-patch-check '[ -n "$(line "engine-patches.sh check")"
 	[ "$(line "engine-patches.sh check")" -lt "$(line "name: Build the deluge-host image")" ] &&
 	grep -q -- "--depth=1 --filter=blob:none" "$W" && grep -q "cat UPSTREAM" "$W"'
 
+# Checks that no workflow ran until 2026-12-26 (Dex fcf8cb8r): the hosted engines' own tests, the design rules' tests, and
+# the armhf scripts' exit codes.
+check workflow-runs-hosted-armhf-test 'sed -n "/name: Scripts. tests/,/^ *- /p" "$W" | grep -q "sh scripts/hosted-armhf-test.sh"'
+check workflow-runs-the-design-tests 'sed -n "/name: Scripts. tests/,/^ *- /p" "$W" | grep -q "docs/ux" &&
+	sed -n "/name: Scripts. tests/,/^ *- /p" "$W" | grep -q "scripts/hdmi_grab_test.py"'
+check workflow-runs-hosted-engines-tests 'grep -q "sh scripts/hosted-tests.sh" "$W"'
+
 exit $failed

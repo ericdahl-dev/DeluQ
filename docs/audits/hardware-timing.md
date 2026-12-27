@@ -2,6 +2,8 @@
 
 Checked at master 0819482 (upstream DelugeFirmware ea67ca5); line numbers in host files changed since by #73 and #74 updated to master 801ef27. Date: 2026-12-21. Dex ticket cnrywwp5.
 
+**Status, 2026-12-26 (not a new audit):** the text below is as of 2026-12-21. Summary items 1 (a song that uses a sample ends the engine) and 3 (sample streaming never runs) are long fixed: sampled synths, audio clips and streaming play, and PC suites' SampleStreaming, SampledSynth and AudioClip groups run them on a card of 32 KiB clusters in CI. The other rows were not checked again for this note.
+
 An upstream contributor warned that the Deluge firmware is full of hand-tuned "magic numbers" set on the Deluge's
 Renesas RZ/A1L (one Cortex-A9 core at 400 MHz), that 64-bit builds break its code, that NEON may be missing, and that
 without a Deluge you can't tell a hardware problem from a firmware one. He suggested a stress test: the Deluge plays

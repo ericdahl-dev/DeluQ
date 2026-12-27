@@ -265,7 +265,7 @@ made in a menu, and loading a preset, among others, empties the history. So it n
 | Mark | Set by | What it does |
 |---|---|---|
 | **Work** | Notes, automation (recorded song volume or tempo automation too), sounds and presets, the song's menus, a track's volume or pan, a clip or track made, deleted, moved or recorded, the arrangement, scale, swing | **Asks** |
-| **Performance** | Clips switched on or off (launches, mutes in Session), a track's mute in the Arranger, solo, the song's volume, tempo | **Never asks** |
+| **Performance** | Clips switched on or off (launches, mutes in Session), a track's mute in the Arranger, solo, a row muted inside a clip (a kit's drum, say: Eric's decision, 2026-12-26; pinned by `SongChanges.LaunchesMutesTheSongsVolumeAndTempoArePerformance`, "a row muted"), the song's volume, tempo | **Never asks** |
 
 Without the second, every evening would end in a question about nothing but the Master knob, and a question that always comes is one nobody reads.
 

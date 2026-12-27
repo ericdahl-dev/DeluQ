@@ -11,4 +11,4 @@ arm-linux-gnueabihf-g++ "${flags[@]}" -static $here/drum_tests.cpp $here/drum_ho
 arm-linux-gnueabihf-g++ "${flags[@]}" -static $here/drum_count.cpp $here/drum_hosted.cpp -o $out/drum_count
 arm-linux-gnueabihf-g++ -v 2>&1 | tail -1
 run() { if "$@" 2>/dev/null; then :; else qemu-arm -L /usr/arm-linux-gnueabihf "$@"; fi; }
-run $out/drum_tests || echo "TESTS FAILED under qemu"
+run $out/drum_tests

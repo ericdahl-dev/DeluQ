@@ -20,11 +20,16 @@ setup() {
 	S=$T/deluge-run/suites
 	mkdir -p "$S/recorded" "$T/bin"
 	cp "$MANIFEST" "$S/suites.txt"
+	# What suites-run.sh ships beside the card images: the groups to run again on the card of 32 KiB clusters.
+	printf 'SampleStreaming\nAudioClip\n' > "$S/groups-streaming32k.txt"
+	echo a card of 32 KiB clusters > "$S/card32k.img"
+	printf 'KitSongSwap\nTakes\n' > "$S/groups-card32k.txt"
 	for t in $BOARD_SUITES; do
 		cat > "$S/$t" <<EOF
 #!/bin/sh
 echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
-echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"
+if [ "\${ZERO:-}" = $t ]; then echo "OK (0 tests, 0 ran, 0 checks, 0 ignored, 0 filtered out, 0 ms)"
+else echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"; fi
 EOF
 		chmod +x "$S/$t"
 	done
@@ -50,7 +55,29 @@ done
 grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
 grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
 	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
+# The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K and
+# Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).
+for n in Streaming32K:SampleStreaming:AudioClip Card32K:KitSongSwap:Takes; do
+	name=${n%%:*}; g1=$(echo "$n" | cut -d: -f2); g2=$(echo "$n" | cut -d: -f3)
+	grep -q "^$name: PASS" "$T/out.txt" || fail "no '$name: PASS' line"
+	grep -q "^HeadlessTests args=-v -sg $g1 -sg $g2 HOME=/tmp .*HEADLESS_CARD=$S/card32k.*\.img " "$T/ran.log" 2>/dev/null ||
+		fail "$name: HeadlessTests didn't run '-sg $g1 -sg $g2' on a copy of $S/card32k.img"
+done
 [ $failed = 0 ] && echo "PASS $case"
+rm -rf "$T"
+
+# A suite that ran no test is no pass (pc-suites.sh refuses one too): "OK (0 tests" in any suite fails the run.
+case=zero-tests; failed_before=$failed; failed=0; setup; run 95 env ZERO=ParameterTests
+grep -q "^ParameterTests: FAIL" "$T/out.txt" || fail "a run of 0 tests is called: $(grep '^ParameterTests' "$T/out.txt")"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
+# Without the groups' lists the 32K runs can't happen: that is a failure, not a skip.
+case=no-groups; failed_before=$failed; failed=0; setup; rm -f "$S/groups-streaming32k.txt"; run 95 env
+grep -q "^Streaming32K: FAIL" "$T/out.txt" || fail "no Streaming32K failure without its group list: $(grep '^Streaming32K' "$T/out.txt")"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
 rm -rf "$T"
 
 # Natively without real-time rights (limits.d not applied): the suites would pass on SCHED_OTHER, so nothing runs.
@@ -73,7 +100,7 @@ rm -rf "$T"
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
 case=docker; failed_before=$failed; failed=0; setup; run 0 env DELUGE_DOCKER=1
 n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
-[ "${n:-0}" = "$N_SUITES" ] || fail "${n:-0} docker runs of deluge-armhf, not $N_SUITES"
+[ "${n:-0}" = "$((N_SUITES + 2))" ] || fail "${n:-0} docker runs of deluge-armhf, not $N_SUITES and the two on the 32 KiB card"
 [ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
 	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"

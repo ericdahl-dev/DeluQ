@@ -43,6 +43,14 @@
 #                                       it logs
 #   scripts/bounce.sh, deluge/tests/unit/bounce/, firmware/host_audio_offline*   the offline bounce: its command, the
 #                                       WAV it writes, how long it is, and what it leaves the live engine
+#   deluge/tests/unit/firmware/*_command_engine.*   what each kind of command does to the firmware (hosted controls, drum keys,
+#                                       browse, delete and duplicate, quantize, Master, HAZE, song and share controls)
+#   deluge/tests/unit/firmware/song_compressor_engine*, track_outputs*, freeze_wait*, song_loads*, load_question*   the
+#                                       song compressor, the tracks' outputs, a track frozen while a song waits, what is
+#                                       forgotten across a load, and the question a load asks
+#   deluge/tests/unit/firmware/host_audio_alsa*   which sound card the engine plays through and how
+#   deluge/hosted/*.cpp, *.h, *.c, *.cc  the hosted engines (FM1-8P, DRUM, RXL, MINI, 303, M24, HAZE): their sounds, knob
+#                                       names and presets (not their notes, scripts, tests and the vendored FM1-8P's docs)
 # Not user-facing: unit tests (*_tests.cpp, *-test.sh, *_test.py), build files (CMakeLists.txt), CI (.github/), ADRs
 # and research (docs/adr/, docs/research/), and the rest of the host layer and the scripts, which change how DeluQ is
 # built or run by a developer, not what a player sees.
@@ -51,6 +59,11 @@ user_facing() {
 	*_tests.cpp | *-test.sh | *_test.py | */CMakeLists.txt) return 1 ;;
 	deluge/tests/unit/surface/*) return 0 ;;
 	deluge/tests/unit/firmware/note_repeat* | deluge/tests/unit/firmware/front_panel*) return 0 ;;
+	deluge/hosted/fm1-8p/tests/* | deluge/hosted/fm1-8p/docs/* | deluge/hosted/fm1-8p/tools/* | deluge/hosted/fm1-8p/firmware/* | deluge/hosted/gate/*) return 1 ;;
+	deluge/hosted/*.cpp | deluge/hosted/*.h | deluge/hosted/*.c | deluge/hosted/*.cc) return 0 ;;
+	deluge/tests/unit/firmware/*_command_engine.* | deluge/tests/unit/firmware/song_compressor_engine*) return 0 ;;
+	deluge/tests/unit/firmware/track_outputs* | deluge/tests/unit/firmware/freeze_wait*) return 0 ;;
+	deluge/tests/unit/firmware/song_loads* | deluge/tests/unit/firmware/load_question* | deluge/tests/unit/firmware/host_audio_alsa*) return 0 ;;
 	deluge/tests/unit/firmware/scroll_command* | deluge/tests/unit/firmware/touch_strip*) return 0 ;;
 	deluge/tests/unit/firmware/command* | deluge/tests/unit/firmware/mix_command*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
