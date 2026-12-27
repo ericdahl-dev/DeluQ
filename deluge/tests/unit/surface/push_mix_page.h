@@ -1,5 +1,5 @@
 // The Push 2's Mix page (Dex hkilmnqg; the design: docs/ux/push-mix-page.md): the first page the host draws itself on
-// the Push's display, in place of the Deluge's OLED. Display only: a status line (the song, the engine's health, the
+// the Push's display, in place of the Deluge's OLED. Display only: a status line (what the encoders turn, the engine's health, the
 // transport, the bank), then a column under each encoder for the 8 tracks of the Push's window, in the Session grid's
 // order: the track's number and type, its color, its level and peak, MUTE and SOLO, and its name; a popup over them, or
 // the OLED's picture docked in the middle while the Deluge shows something the host can't draw.
@@ -9,6 +9,7 @@
 // into a 960x160 RGB565 picture. The surface runner (surface_runner.h) runs both on its own thread, never the
 // firmware's, and gives the picture to the Push screen and the HDMI mirror.
 #pragma once
+#include "command.h"
 #include "engine_status.h"
 #include "popup_text.h"
 #include "push2_frame.h"
@@ -62,16 +63,17 @@ struct Column : push_page::NameKey {
 	/// Its volume as its knob position, 0 to 128 (engine_status::Track::volume): a number under its encoder (design,
 	/// section 12) and a fader mark beside its meter (section 13). None for MIDI and CV
 	std::optional<int> volume;
-	/// Its pan, 0 (left) to 128 (right), 64 the center, when the encoders turn the pans (Page::pans): in the volume's
+	/// Its pan, 0 (left) to 128 (right), 64 the center, when the encoders turn the pans (Page::turns): in the volume's
 	/// place under its encoder, with a bar from the center. None with no volume
 	std::optional<int> pan;
+	/// What it sends to HAZE, 0 to 128 (engine_status::Haze::trackSends), when the encoders turn the sends: likewise
+	std::optional<int> send;
 	bool operator==(Column const&) const = default;
 };
 
 /// The page as shown: everything render() draws. The strip is the top's right.
 struct Page : push_page::Strip {
-	bool pans = false;  ///< The encoders turn the pans: the PAN key is the one filled, not VOLUME
-	std::string song;   ///< At most 28 characters; the page shows the first 8, right of its keys
+	command_path::Param turns = command_path::Param::volume; ///< What the encoders turn: its key is the one filled
 	std::string message;   ///< "NO SONG" or "STARTING" in the middle, or empty
 	std::array<Column, kColumns> columns{};
 	std::string popup;     ///< The popup banner's text, or empty
@@ -103,9 +105,12 @@ struct Input {
 	double audioSeconds = 0;   ///< Time spent in the audio routine since the last input
 	double seconds = 0;        ///< The time since the last input: the audio load is audioSeconds over it
 	popup_text::State popup{}; ///< The firmware's popup now
-	bool pans = false;         ///< The encoders turn the pans, not the volumes (Core::mixParam())
+	command_path::Param turns = command_path::Param::volume; ///< What the encoders turn (Core::mixParam())
 	int window = 0;            ///< The Push's window: grid columns between the Deluge's left edge and the Push's (0 or 8)
 };
+
+/// A send as it is written: "OFF", or numbered as a volume is, 1 to 50.
+std::string sendText(int send);
 
 /// Whether the engine wouldn't play the track: muted, off, or silenced by another's solo. Its color dims.
 bool silenced(engine_status::Track const& track, engine_status::Status const& status);

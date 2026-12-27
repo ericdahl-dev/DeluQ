@@ -303,6 +303,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	                              ? format("%d TRACK%s", v.places, v.places == 1 ? "" : "S")
 	                              : format("%d/%d TRACKS", v.places, (int)status.trackCount);
 	v.mode = std::string(status.arranger ? "ARRANGER - " : "SESSION - ") + count;
+	v.frozen = status.haze.frozen;
 	if (status.current.kind != engine_status::Kind::none) {
 		v.selected = readout::fitName(
 		    upper(std::string_view(status.current.name, strnlen(status.current.name, sizeof status.current.name))), 10);
@@ -470,6 +471,7 @@ struct Canvas {
 // --- The header ---
 constexpr Rect kSongRect{24, 16, 580, 42};
 constexpr Rect kWavRect{16, 62, 596, 97}; ///< The mode and SELECTED lines' place, which the WAV block takes
+constexpr Rect kFrozenRect{16, 110, 341, 45}; ///< In that place's second line, in SELECTED's or the file's name's
 constexpr Rect kBarBeatRect{628, 12, 476, 28};
 constexpr Rect kPlayRect{628, 58, 56, 56};
 constexpr int kBpmX = 1104;
@@ -519,19 +521,22 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 
 // The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
 // at scale 4 under it.
-void drawWav(Canvas const& s, WavBlock const& wav) {
+void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
+	int const filled = frozen ? kFrozenRect.y - 64 : 50; // A filled first line ends where HAZE's box begins
 	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
 	if (wav.state == 4) {
-		s.fill(16, 64, 588, 50, color::red);
+		s.fill(16, 64, 588, filled, color::red);
 		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
-		s.text(24, 122, wav.detail, 4, color::text);
+		if (!frozen) {
+			s.text(24, 122, wav.detail, 4, color::text);
+		}
 		return;
 	}
 	if (wav.state == 3) {
 		s.text(24, 67, "WAV SAVING", 6, color::dim);
 	}
 	else if (wav.gap) {
-		s.fill(16, 64, 588, 50, color::amber);
+		s.fill(16, 64, 588, filled, color::amber);
 		s.text(24, 67, "WAV", 6, color::black, color::amber);
 		s.text(162, 67, wav.time, 6, color::black, color::amber);
 		s.text(468, 67, "GAP", 6, color::black, color::amber);
@@ -541,7 +546,15 @@ void drawWav(Canvas const& s, WavBlock const& wav) {
 		s.text(24, 67, "WAV", 6, live ? color::red : color::dim);
 		s.text(162, 67, live ? wav.time : "0:00", 6, live ? color::white : color::dim);
 	}
-	s.text(24, 122, wav.name, 4, color::text);
+	if (!frozen) {
+		s.text(24, 122, wav.name, 4, color::text);
+	}
+}
+
+/// HAZE is frozen (docs/ux/push-haze.md section 6): across a room the one thing of it nobody must miss.
+void drawFrozen(Canvas const& s) {
+	s.fill(kFrozenRect, color::white);
+	s.text(24, 115, "HAZE FROZEN", 5, color::black, color::white);
 }
 
 void drawPlay(Canvas const& s, mix::Play play) {
@@ -771,16 +784,19 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
 	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
 	                                                  + wav.name + "/" + wav.detail;
-	header(kWavRect, leftKey, [&] {
+	header(kWavRect, leftKey + (view.frozen ? "/frozen" : ""), [&] {
+		if (view.frozen) {
+			drawFrozen(s);
+		}
 		if (wav.state == 0) {
 			s.text(24, 76, view.mode, 4, color::dim);
-			if (!view.selected.empty()) {
+			if (!view.selected.empty() && !view.frozen) {
 				s.text(24, 116, "SELECTED", 4, color::dim);
 				s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
 			}
 			return;
 		}
-		drawWav(s, wav);
+		drawWav(s, wav, view.frozen);
 	});
 	bool const transport = view.play != mix::Play::none;
 	header(kBarBeatRect, format("%d", int(view.play)), [&] {

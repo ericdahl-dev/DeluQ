@@ -117,7 +117,7 @@ def reduction(s, db, hold, off=None, glue=False, banner=False):
 
 
 # --- The top strip ---
-KEYS_END = 244  # the names begin after two page keys
+KEYS_END = 364  # the names begin after three page keys
 
 
 def said_of(p):
@@ -163,6 +163,7 @@ def page(p):
         mix.key(s, i, name, name == p["page"])
         if name == "COMP" and p["changed"]:
             s.fill(i * COLUMN + 104, 7, 6, 6, BLACK if name == p["page"] else TEXT)
+    mix.key(s, 2, "HAZE", False)
     two.transport(s, p)
     device.song_key(s, True)
     identity(s, p)

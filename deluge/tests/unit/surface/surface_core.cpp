@@ -21,6 +21,13 @@ constexpr uint8_t kPitchBend = 0xE0;
 constexpr int kDelugeRows = 8;
 constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
+constexpr size_t kReturn = 7; ///< hosted::haze::Control::level
+constexpr size_t kModes = engine_status::Haze::kModes;
+
+/// The return of the mode that plays is at OFF.
+bool hazeOff(engine_status::Haze const& haze) {
+	return haze.values[haze.mode % kModes][kReturn] == 0;
+}
 } // namespace
 
 Core::Core(note_repeat::Repeater* repeater, std::optional<PushPalette::Colors> factoryColors)
@@ -40,6 +47,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	mixKeysHeld_.clear();
 	muteHeld_ = soloHeld_ = false;
+	convert_ = Convert::up;
 	blank(out);
 	for (int y = 0; y < kDelugeRows; y++) {
 		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
@@ -106,6 +114,7 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	if (devicePage_ && cc == mapping::kDeleteCC) {
 		return !deviceShown_ ? mapping::kLedOff
 		       : deleteHeld_ ? mapping::litValue(cc)
+		       : hazeShown() ? (hazeResettable() ? mapping::kLedDim : mapping::kLedOff)
 		       : songShown() ? (songPage() == 0 && songSet_ ? mapping::kLedDim : mapping::kLedOff)
 		       : deviceEngine_ == 0 ? mapping::kLedOff
 		       // With the drums on the keys, for anything on any page: the drum's own key puts all of it back
@@ -115,6 +124,22 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	switch (cc) {
 	case mapping::kQuantizeCC:
 		return quantizeHeld_ ? mapping::litValue(cc) : clipView() ? mapping::kLedDim : mapping::kLedOff;
+	case mapping::kConvertCC:
+		// docs/ux/push-haze.md section 5: the first that holds
+		if (!songThere_) {
+			return mapping::kLedOff;
+		}
+		if (frozen_ && convert_ == Convert::froze) {
+			return mapping::kLedOn;
+		}
+		if (frozen_) {
+			bool const bright = !freezeStays_ || int((now_ - blinkSince_) / kBlinkSeconds) % 2 == 0;
+			return bright ? mapping::kLedOn : mapping::kLedDim;
+		}
+		if (shiftHeld()) {
+			return hazeShown() ? mapping::kLedOn : mapping::kLedDim;
+		}
+		return haze_.sends && !hazeOff(haze_) ? mapping::kLedDim : mapping::kLedOff;
 	case mapping::kMixCC:
 		return lit(mixShown_);
 	case mapping::kMuteCC:
@@ -163,7 +188,7 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : mapping::delugeButtonCCs()) {
 		showLed(cc, out);
 	}
-	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kDuplicateCC, mapping::kQuantizeCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kDuplicateCC, mapping::kQuantizeCC, mapping::kConvertCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
 	                                mapping::kPageLeftCC, mapping::kPageRightCC};
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
@@ -178,6 +203,17 @@ std::optional<command_path::SwitchTrack::What> Core::switching() const {
 	return muteHeld_ || muteLatched_ ? std::optional(What::mute) : std::nullopt;
 }
 
+namespace {
+/// What an upper key of the Mix page has the encoders turn, if anything.
+std::optional<command_path::Param> mixParamOf(uint8_t cc) {
+	using command_path::Param;
+	return cc == mapping::kMixVolumeCC ? std::optional(Param::volume)
+	       : cc == mapping::kMixPanCC  ? std::optional(Param::pan)
+	       : cc == mapping::kHazeCC    ? std::optional(Param::haze)
+	                                   : std::nullopt;
+}
+} // namespace
+
 uint8_t Core::mixKeyValue(uint8_t cc) const {
 	if (cc == mapping::kMuteCC) {
 		uint8_t const on = palette_.set() ? mapping::kMuteOn : mapping::kKeyOn;
@@ -189,14 +225,29 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 		return soloHeld_ || (selected_.there && selected_.soloed) ? mapping::kSoloOn : mapping::kKeyDim;
 	}
 	if (mapping::isUpperKey(cc)) {
-		bool const pan = cc == mapping::kMixPanCC;
+		if (hazeShown()) { // Its modes, but over the drums' shares; SONG or BACK; and a kit's drums
+			int const mode = cc - mapping::kFirstUpperRowCC;
+			return cc == mapping::kSongCC        ? mapping::kKeyDim
+			       : cc == mapping::kMoreDrumsCC ? (drumsListed_ == 0 ? mapping::kLedOff
+			                                        : hazeDrums_      ? mapping::kKeyOn
+			                                                          : mapping::kKeyDim)
+			       : hazeDrums_ || mode >= int(kModes) ? mapping::kLedOff
+			       : mode == haze_.mode                ? mapping::kKeyOn
+			                                           : mapping::kKeyDim;
+		}
+		if (cc == mapping::kSongCC && frozen_) { // FROZEN: to HAZE's page
+			return mapping::kKeyOn;
+		}
 		if (cc == mapping::kMoreDrumsCC && drumKeys() && drumCount_ > 8) {
 			return mapping::kKeyDim;
 		}
 		if (cc == mapping::kSongCC && deviceShown_) {
 			return !songThere_ ? mapping::kLedOff : songShown() ? mapping::kKeyOn : mapping::kKeyDim;
 		}
-		if (songShown()) { // COMP, and outside a clip's view KNOBS
+		if (songShown()) { // COMP, outside a clip's view KNOBS, and the way to HAZE's page
+			if (cc == mapping::kHazeCC) {
+				return mapping::kKeyDim;
+			}
 			int const page = cc - mapping::kFirstUpperRowCC;
 			return page > (songClipView_ ? 0 : 1) ? mapping::kLedOff
 			       : page == songPage()           ? mapping::kKeyOn
@@ -208,10 +259,8 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 			       : page == devicePage()                                        ? mapping::kKeyOn
 			                                                                     : mapping::kKeyDim;
 		}
-		if (!pan && cc != mapping::kMixVolumeCC) {
-			return mapping::kLedOff;
-		}
-		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
+		auto const turns = mixParamOf(cc);
+		return !turns ? mapping::kLedOff : *turns == mixParam_ ? mapping::kKeyOn : mapping::kKeyDim;
 	}
 	// A third of the color is dim, and never none: paletteIndex()'s lowest level is from 20 on
 	auto const colored = [](front_panel::Rgb const& color, bool bright) {
@@ -220,7 +269,7 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 	};
 	if (drumKeys()) {
 		int const drum = firstDrum_ + cc - mapping::kFirstLowerRowCC;
-		return drum >= drumCount_ || !selectable_ ? mapping::kLedOff : colored(selected_.color, drum == drumSelected_);
+		return drum >= drumsHere() || !selectable_ ? mapping::kLedOff : colored(selected_.color, drum == drumSelected_);
 	}
 	TrackKey const& track = tracks_[size_t(windowLeft_ + cc - mapping::kFirstLowerRowCC)];
 	auto const switches = switching();
@@ -243,6 +292,9 @@ std::array<uint8_t, 8> Core::upperKeyValues() const {
 
 void Core::drumKey(int key, front_panel::FrontPanel& panel) {
 	int const drum = firstDrum_ + key;
+	if (deleteHeld_ && hazeShown()) {
+		return; // Its share is put back by its encoder, and the rest of the drum isn't this page's
+	}
 	if (deleteHeld_) { // The drum's own key puts all of it back; the others do nothing
 		if (drum == drumSelected_ && deviceEngine_ != 0 && deviceResettable_ != 0) {
 			panel.command(command_path::ResetDrum{.track = deviceTrack_, .engine = deviceEngine_});
@@ -253,14 +305,17 @@ void Core::drumKey(int key, front_panel::FrontPanel& panel) {
 	panel.command(command_path::SelectDrum{.track = deviceTrack_, .drum = drum, .key = key});
 }
 
-Output Core::drums(int count, int selected) {
+Output Core::drums(int count, int selected, int listed) {
 	Output out;
-	if (count == drumCount_ && selected == drumSelected_ && drumTrack_ == deviceTrack_) {
+	listed = listed < 0 ? count : listed;
+	if (count == drumCount_ && listed == drumsListed_ && selected == drumSelected_ && drumTrack_ == deviceTrack_) {
 		return out;
 	}
 	auto const upper = upperKeyValues();
-	bool const follow = selected != drumSelected_ || drumTrack_ != deviceTrack_ || firstDrum_ >= count;
 	drumCount_ = count;
+	drumsListed_ = listed;
+	hazeDrums_ = hazeDrums_ && listed > 0; // Another track, and no kit
+	bool const follow = selected != drumSelected_ || drumTrack_ != deviceTrack_ || firstDrum_ >= drumsHere();
 	drumSelected_ = selected;
 	drumTrack_ = deviceTrack_;
 	if (follow) {
@@ -294,6 +349,117 @@ Output Core::song(bool there, bool clipView, bool set) {
 	showUpperKeysIfNew(upper, out);
 	showLeds(out);
 	return out;
+}
+
+Output Core::haze(engine_status::Haze const& said) {
+	Output out;
+	auto const upper = upperKeyValues();
+	bool const newSong = said.songNumber != haze_.songNumber;
+	haze_ = said;
+	if (newSong) { // It has none of the last one's freeze, and the way back was the last one's
+		before_.reset();
+		freezeAskedAt_ = -1;
+	}
+	if (frozen_ == said.frozen || freezeAskedAt_ < 0 || now_ - freezeAskedAt_ >= kFreezeSaid) {
+		frozen_ = said.frozen;
+		freezeAskedAt_ = -1;
+	}
+	showUpperKeysIfNew(upper, out);
+	showLeds(out);
+	return out;
+}
+
+bool Core::hazeResettable() const {
+	if (hazeDrums_) {
+		return !std::ranges::equal(haze_.shares, haze_.loadedShares);
+	}
+	size_t const mode = haze_.mode % kModes;
+	return !std::ranges::equal(haze_.values[mode], haze_.loaded[mode]);
+}
+
+int Core::shareAt(int encoder) const {
+	int const drum = firstDrum_ + encoder;
+	return drum < drumsListed_ && haze_.shares[drum] != engine_status::Haze::kNoShare ? drum : -1;
+}
+
+void Core::freeze(bool on, front_panel::FrontPanel& panel) {
+	panel.command(command_path::FreezeHaze{on});
+	// With nothing to hold the engine says why, and nothing is frozen
+	frozen_ = on && haze_.sends && !hazeOff(haze_);
+	freezeAskedAt_ = now_;
+}
+
+void Core::convert(bool on, front_panel::FrontPanel& panel) {
+	if (!on) {
+		if (std::exchange(convert_, Convert::up) == Convert::froze && !freezeTap()) {
+			freeze(false, panel); // Whatever has changed since: the page, the view or the song
+		}
+		return;
+	}
+	convert_ = Convert::other;
+	if (shiftHeld()) {
+		panel.command(command_path::ShiftUsed{});
+		if (deviceShown_ && hazePage_) {
+			goBack();
+		}
+		else {
+			openHaze(false);
+		}
+	}
+	else if (frozen_) {
+		freeze(false, panel);
+	}
+	else if (songThere_) {
+		convert_ = Convert::froze;
+		frozeAt_ = now_;
+		freezeTap_ = true;
+		freeze(true, panel);
+	}
+}
+
+void Core::openHaze(bool byKey) {
+	Before const before{.mix = mixShown_,
+	                    .device = deviceShown_,
+	                    .param = mixParam_,
+	                    .page = devicePageWanted_,
+	                    .songAsked = songAsked_,
+	                    .songPage = songPage_,
+	                    .track = deviceTrack_,
+	                    .firstDrum = firstDrum_};
+	deviceBack_ = Back::no;
+	showMix(false);
+	showDevice(true);
+	before_ = before;
+	hazePage_ = true;
+	hazeByKey_ = byKey;
+	mapOpen_ = false;
+	muteLatched_ = false; // As when any page changes
+	tap_.reset();
+	resetByTouch_ = touched_; // A resting finger is on something else now
+}
+
+void Core::leaveHaze() {
+	hazePage_ = hazeDrums_ = hazeByKey_ = false;
+	before_.reset();
+}
+
+void Core::goBack() {
+	Before const before = before_.value_or(Before{});
+	leaveHaze();
+	muteLatched_ = false;
+	tap_.reset();
+	if (!before.device) {
+		showDevice(false);
+		showMix(before.mix);
+		mixParam_ = before.param;
+		return;
+	}
+	devicePageWanted_ = before.page;
+	songAsked_ = before.songAsked;
+	songPage_ = before.songPage;
+	firstDrum_ = before.track == deviceTrack_ && before.firstDrum < drumCount_ ? before.firstDrum : eightOfSelected();
+	deviceSaysAtTurn_ = true;
+	resetByTouch_ = touched_;
 }
 
 void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
@@ -374,8 +540,36 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	if (switches) {
 		switchKey(cc, true, shift, panel);
 	}
-	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
-		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
+	else if (hazeShown() && mapping::isUpperKey(cc)) {
+		if (mixKeyValue(cc) == mapping::kLedOff) {
+			return true;
+		}
+		if (cc == mapping::kSongCC && hazeByKey_) {
+			goBack();
+		}
+		else if (cc == mapping::kSongCC) { // The song's other pages, the one last shown
+			leaveHaze();
+			songAsked_ = true;
+			songPage_ = songPageLast_;
+			resetByTouch_ = touched_;
+		}
+		else if (cc == mapping::kMoreDrumsCC) { // The drums' shares, eight at a time, then HAZE's own eight again
+			bool const more = hazeDrums_ && firstDrum_ + 8 < drumsListed_;
+			firstDrum_ = more ? firstDrum_ + 8 : 0;
+			hazeDrums_ = more || !hazeDrums_;
+		}
+		else {
+			panel.command(command_path::ChooseHaze{cc - mapping::kFirstUpperRowCC});
+		}
+	}
+	else if (cc == mapping::kSongCC && frozen_ && keysShown()) {
+		openHaze(true);
+	}
+	else if (cc == mapping::kHazeCC && songShown()) {
+		openHaze(false);
+	}
+	else if (mixShown_ && mixParamOf(cc)) {
+		mixParam_ = *mixParamOf(cc);
 	}
 	else if (cc == mapping::kSongCC && deviceShown_) {
 		// To the song, and back to the sound. Where the song shows by itself there is none to go to
@@ -387,7 +581,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	}
 	else if (songShown() && mapping::isUpperKey(cc)) {
 		if (mixKeyValue(cc) != mapping::kLedOff) {
-			songPage_ = cc - mapping::kFirstUpperRowCC;
+			songPage_ = songPageLast_ = cc - mapping::kFirstUpperRowCC;
 		}
 	}
 	else if (cc == mapping::kMoreDrumsCC && deviceShown_) {
@@ -415,8 +609,11 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		}
 		else {
 			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
-			if (std::exchange(songAsked_, false)) { // The song was asked for: that track's sound now, the selected one's too
+			// The song was asked for, or HAZE: that track's sound now, the selected one's too
+			if (std::exchange(songAsked_, false) || hazePage_) {
 				resetByTouch_ = touched_;
+				firstDrum_ = hazePage_ ? eightOfSelected() : firstDrum_;
+				leaveHaze();
 			}
 		}
 	}
@@ -542,6 +739,9 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldButtons_.clear();
 	deviceHeld_ = deleteHeld_ = duplicateHeld_ = false;
+	if (std::exchange(convert_, Convert::up) == Convert::froze) {
+		freeze(false, panel); // Its release won't come. One that a tap keeps stays
+	}
 	padEaten_ = {};
 	if (std::exchange(quantizeHeld_, false)) {
 		panel.command(command_path::Quantize{.what = command_path::Quantize::What::letGo});
@@ -614,6 +814,7 @@ void Core::showDevice(bool shown) {
 		devicePageWanted_ = 0; // Device opens the page on MAIN
 		songAsked_ = false;
 		songPage_ = 0;
+		leaveHaze();
 		firstDrum_ = eightOfSelected();
 		deviceSaysAtTurn_ = true;
 		mapOpen_ = false;
@@ -721,6 +922,17 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	}
 	// The turns that follow are an undo step of their own (command_path::NewEdit)
 	panel.command(command_path::NewEdit{});
+	if (hazeShown()) {
+		if (deleteHeld_ && !hazeDrums_) {
+			resetByTouch_ |= bit;
+			panel.command(command_path::ResetHaze{encoder});
+		}
+		else if (int const drum = shareAt(encoder); deleteHeld_ && drum >= 0) {
+			resetByTouch_ |= bit;
+			panel.command(command_path::ResetShare{.track = deviceTrack_, .drum = haze_.drums[drum]});
+		}
+		return;
+	}
 	if (songShown()) {
 		if (deleteHeld_ && songPage() == 0 && encoder < kSongControls) {
 			resetByTouch_ |= bit;
@@ -822,6 +1034,7 @@ Output Core::loadQuestion(bool asks, int first, bool failed) {
 	if (asks) {
 		// What was under way in the hands: a tap of Mute, Solo, Delete or Duplicate, and a held arrow
 		tap_.reset();
+		freezeTap_ = false; // A freeze that is held ends with the hold
 		clipButtonUsed_ = true;
 		heldArrow_ = 0;
 	}
@@ -929,6 +1142,10 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
+		return out;
+	}
+	if (type == kControlChange && message.data1 == mapping::kConvertCC) {
+		convert(message.data2 != 0, panel);
 		return out;
 	}
 	if (devicePage_ && type == kControlChange && message.data1 == mapping::kDeviceCC
@@ -1097,6 +1314,21 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			panel.press(pad);
 		}
 	}
+	else if (type == kControlChange && hazeShown() && message.data1 >= mapping::kFirstTrackEncoderCC
+	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
+		// HAZE's eight controls, or the shares of eight drums (docs/ux/push-haze.md)
+		int const encoder = message.data1 - mapping::kFirstTrackEncoderCC;
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		if (steps == 0 || deleteHeld_ || (resetByTouch_ & (1u << encoder)) != 0) {
+			return out;
+		}
+		if (!hazeDrums_) {
+			panel.command(command_path::TurnHaze{.control = encoder, .steps = steps});
+		}
+		else if (int const drum = shareAt(encoder); drum >= 0) {
+			panel.command(command_path::TurnShare{.track = deviceTrack_, .drum = haze_.drums[drum], .steps = steps});
+		}
+	}
 	else if (type == kControlChange && songShown() && songPage() == 0
 	         && message.data1 >= mapping::kFirstTrackEncoderCC
 	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
@@ -1128,7 +1360,7 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
 	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
-		// The Mix page's: the volume or pan of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
+		// The Mix page's: the volume, pan or send to HAZE of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
 		if (steps != 0) {
 			panel.command(command_path::TurnParam{.window = windowLeft_,
@@ -1235,6 +1467,11 @@ Output Core::tick(double now, front_panel::FrontPanel& panel) {
 		mapOpen_ = false;
 	}
 	followView(out, panel);
+	if (bool const stays = frozen_ && convert_ != Convert::froze; stays != freezeStays_) {
+		freezeStays_ = stays;
+		blinkSince_ = now; // It begins bright
+	}
+	showLed(mapping::kConvertCC, out);
 	if (tap_) {
 		if (tapSince_ < 0) {
 			tapSince_ = now;

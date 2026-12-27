@@ -134,6 +134,11 @@ inline Hand handOf(Core const& core) {
 	hand.song = core.songShown();
 	hand.songPage = core.songPage();
 	hand.map = core.mapShown();
+	hand.haze = core.hazeShown();
+	hand.hazeDrums = core.hazeDrums();
+	hand.back = core.hazeByKey();
+	hand.frozen = core.frozen();
+	hand.freezeEnds = core.freezeEnds();
 	return hand;
 }
 

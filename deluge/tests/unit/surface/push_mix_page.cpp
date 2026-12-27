@@ -13,8 +13,6 @@ using push_page::upper;
 constexpr int W = kDisplayWidth;
 constexpr int kMeterTop = 54;
 constexpr int kMeterBottom = kMeterTop + kMeterPixels; ///< One past the meter's lowest row
-constexpr size_t kSongCharacters = 28;
-constexpr size_t kSongShown = 8; ///< Between the keys and the audio load: x 244 to 337
 constexpr size_t kNameCharacters = 9;
 constexpr size_t kPopupCharacters = 52;
 
@@ -26,20 +24,14 @@ std::string format(char const* pattern, auto... values) {
 
 using push_page::drawKey;
 
-/// What there is room for of a song's name, cut after a whole word if one ends in it: half a word beside the filled key
-/// reads as a third key's label.
-std::string_view songShown(std::string_view song) {
-	if (song.size() <= kSongShown) {
-		return song;
-	}
-	size_t const wordEnds = song.rfind(' ', kSongShown);
-	return song.substr(0, wordEnds != std::string_view::npos && wordEnds > 0 ? wordEnds : kSongShown);
-}
-
 void drawStatusLine(Canvas const& s, Page const& p) {
-	drawKey(s, 0, "VOLUME", !p.pans);
-	drawKey(s, 1, "PAN", p.pans);
-	s.text(244, 3, songShown(p.song), 2, color::dim);
+	using command_path::Param;
+	drawKey(s, 0, "VOLUME", p.turns == Param::volume);
+	drawKey(s, 1, "PAN", p.turns == Param::pan);
+	// The sends to HAZE (docs/ux/push-haze.md section 4): 16 px narrower, clear of the audio load's box
+	bool const sends = p.turns == Param::haze;
+	sends ? s.fill(242, 0, 100, 20, color::white) : s.frame(242, 0, 100, 20, color::dim);
+	s.center(242, 3, 100, "HAZE", 2, sends ? color::black : color::white);
 	push_page::drawStrip(s, p);
 }
 
@@ -68,14 +60,18 @@ void drawPanBar(Canvas const& s, int x, int pan, uint16_t ink) {
 void drawColumn(Canvas const& s, int i, Column const& c) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
-	// The name key shows the selection. From track 100 on the number is small beside a pan, whose letter would touch it
-	bool const small = c.pan && c.heading.size() > 2;
+	// The name key shows the selection. From track 100 on the number is small beside a pan, whose letter would touch it, and
+	// beside a send's OFF
+	bool const small = (c.pan || c.send) && c.heading.size() > 2;
 	s.text(x + 10, small ? 32 : 25, c.heading, small ? 1 : 2, color::dim);
 	uint16_t const ink = c.dimmed ? color::dim : color::white;
 	if (c.pan) {
 		int const shownPan = engine_status::panForDisplay(*c.pan);
 		s.right(x + 75, 25, shownPan == 0 ? "C" : format("%c%d", shownPan < 0 ? 'L' : 'R', std::abs(shownPan)), 2, ink);
 		drawPanBar(s, x + 80, *c.pan, ink);
+	}
+	else if (c.send) {
+		s.right(x + 75, 25, sendText(*c.send), 2, *c.send == 0 ? color::dim : ink);
 	}
 	else if (c.volume) {
 		s.right(x + 75, 25, std::to_string(engine_status::volumeForDisplay(*c.volume)), 2, ink);
@@ -138,6 +134,10 @@ int firstColumn(Input const& input, engine_status::Status const& status) {
 }
 
 } // namespace
+
+std::string sendText(int send) {
+	return send == 0 ? "OFF" : std::to_string(std::max(1, int(engine_status::volumeForDisplay(send))));
+}
 
 bool silenced(engine_status::Track const& track, engine_status::Status const& status) {
 	return !track.soloed && (track.muted || track.off || status.anySolo);
@@ -256,8 +256,11 @@ Column Model::column(Input const& input, int i) const {
 	c.shown = true;
 	if (track.hasVolume) {
 		c.volume = track.volume;
-		if (input.pans) {
+		if (input.turns == command_path::Param::pan) {
 			c.pan = track.pan;
+		}
+		else if (input.turns == command_path::Param::haze) {
+			c.send = status.haze.trackSends[t];
 		}
 		c.heading = format("%d", g + 1);
 	}
@@ -294,7 +297,7 @@ Page const& Model::update(Input const& input, double now) {
 	bool const loading = input.engine && !input.status.song && !shown_.song && now - *songGone_ < kNoSongSeconds;
 	if (!input.engine || loading) {
 		Page starting;
-		starting.pans = input.pans;
+		starting.turns = input.turns;
 		starting.message = kStarting;
 		starting.load = starting.underruns = starting.output = {"--", Alert::quiet};
 		page_ = starting;
@@ -315,7 +318,7 @@ Page const& Model::update(Input const& input, double now) {
 			shown_ = input.status;
 		}
 	}
-	page_.pans = input.pans;
+	page_.turns = input.turns;
 	engine_status::Status const& status = shown_;
 	// What covers the columns: the dock (tracks 4 and 5), or a banner (every track's peak).
 	popup_text::State const& popup = input.popup;
@@ -338,7 +341,6 @@ Page const& Model::update(Input const& input, double now) {
 	readouts(input, now);
 
 	page_.message = noSong ? "NO SONG" : "";
-	page_.song.clear();
 	page_.play = Play::none;
 	page_.bank.clear();
 	for (int i = 0; i < kColumns; i++) {
@@ -347,7 +349,6 @@ Page const& Model::update(Input const& input, double now) {
 	if (noSong) {
 		return page_;
 	}
-	page_.song = status.songName[0] ? upper(status.songName).substr(0, kSongCharacters) : "UNSAVED SONG";
 	page_.play = !status.playing ? Play::stopped : status.recording ? Play::recording : Play::playing;
 	page_.position = status.countIn  ? std::string("COUNT")
 	                 : status.playing ? format("%d.%d", (int)status.bar, (int)status.beat)

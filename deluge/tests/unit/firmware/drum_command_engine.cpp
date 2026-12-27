@@ -24,14 +24,14 @@ namespace {
 /// The drum each key sounds, from its press to its release.
 std::array<Drum*, 8> sounding{};
 
-/// The current clip, if it is a kit's with Affect Entire off: else the keys aren't drums.
+/// The current clip, if it is a kit's: else there are no drums for the keys. With Affect Entire on they are HAZE's page's
+/// alone.
 InstrumentClip* kitClip() {
 	Clip* const clip = currentSong != nullptr ? currentSong->getCurrentClip() : nullptr;
 	if (clip == nullptr || clip->output == nullptr || clip->output->type != OutputType::KIT) {
 		return nullptr;
 	}
-	auto* const its = static_cast<InstrumentClip*>(clip);
-	return its->affectEntire ? nullptr : its;
+	return static_cast<InstrumentClip*>(clip);
 }
 
 /// Calls what(place, row) for each row with a drum, from the bottom up, until it returns false.
@@ -132,7 +132,43 @@ void describe(engine_status::KitDrums& drums) {
 		if (row.drum == selected) {
 			drums.selected = static_cast<int8_t>(place);
 		}
-		drums.count++;
+		drums.listed++;
+		return true;
+	});
+	drums.count = clip->affectEntire ? 0 : drums.listed;
+}
+
+void describeShares(engine_status::Haze& haze) {
+	InstrumentClip* const clip = kitClip();
+	if (clip == nullptr) {
+		return;
+	}
+	// The rows are mostly in the kit's own order, so the search for a row's drum goes on where the last one ended
+	Drum* const first = static_cast<Kit*>(clip->output)->firstDrum;
+	Drum const* drum = first;
+	int at = 0;
+	eachDrum(*clip, [&](int place, NoteRow const& row) {
+		if (place == engine_status::KitDrums::kMost) {
+			return false;
+		}
+		for (bool again = false; drum != row.drum;) {
+			if (drum != nullptr) {
+				drum = drum->next;
+				at++;
+			}
+			else if (!std::exchange(again, true)) {
+				drum = first;
+				at = 0;
+			}
+			else {
+				break;
+			}
+		}
+		bool const sends = drum != nullptr && drum->type == DrumType::SOUND && at < engine_status::Haze::kNoShare;
+		hosted::haze::Share const* const share = sends ? &static_cast<SoundDrum const*>(drum)->hazeShare : nullptr;
+		haze.shares[place] = share != nullptr ? share->percent : engine_status::Haze::kNoShare;
+		haze.loadedShares[place] = share != nullptr ? share->loaded : engine_status::Haze::kNoShare;
+		haze.drums[place] = share != nullptr ? uint8_t(at) : engine_status::Haze::kNoShare;
 		return true;
 	});
 }

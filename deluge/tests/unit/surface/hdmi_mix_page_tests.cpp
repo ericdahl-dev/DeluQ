@@ -636,6 +636,9 @@ Reference const kReferences[] = {
 Reference const kSongReferences[] = {
 #include "hdmi_song_compressor_reference.inc"
 };
+Reference const kHazeReferences[] = {
+#include "hdmi_haze_reference.inc"
+};
 
 /// zlib's CRC-32, as the reference's checksums are made.
 uint32_t crc32(uint32_t crc, uint8_t const* data, size_t size) {
@@ -781,6 +784,28 @@ TEST(HdmiMixPagePixels, TheCellSaysTheMostOfLately) {
 	STRCMP_EQUAL("0", at(1.8).c_str());
 	std::snprintf(status.songPage.off, sizeof status.songPage.off, "NO THRESH");
 	STRCMP_EQUAL("", at(1.9).c_str());
+}
+
+// HAZE frozen (docs/ux/push-haze.md section 6, hdmi_haze_reference.inc): its box in SELECTED's place, whole and over the
+// picture before it with nothing but that part of the header touched; and gone with the freeze.
+TEST(HdmiMixPagePixels, HazeFrozenTakesTheSelectedLinesPlace) {
+	cases::Case c = cases::straight("normal");
+	page::Painter painter;
+	Picture p;
+	painter.draw(c.view, c.push, p.px);
+	std::vector<uint32_t> const without = p.px;
+	c.view.frozen = true;
+	std::vector<hdmi::Rect> const changed = painter.draw(c.view, c.push, p.px);
+	CHECK_EQUAL(1u, changed.size());
+	CHECK((changed.at(0) == hdmi::Rect{16, 62, 596, 97}));
+	Picture const whole(c);
+	CHECK(whole.px == p.px);
+	for (int b = 0; b < 1080 / 8; b++) {
+		CHECK_EQUAL(kHazeReferences[0].bands[b], p.band(b));
+	}
+	c.view.frozen = false;
+	painter.draw(c.view, c.push, p.px);
+	CHECK(p.px == without);
 }
 
 TEST_GROUP(HdmiMixPageText){};
@@ -1224,4 +1249,22 @@ TEST(HdmiMixPageWav, IdleShowsTheModeLines) {
 	page::Model model;
 	auto const texts = drawnFor(model.update(song(8), true, 5, 0));
 	CHECK(hasText(texts, {24, 76, "SESSION - 8 TRACKS", 4, mix::color::dim, 0, false}));
+}
+
+// HAZE frozen while a WAV file records: the file's name gives way, the time stays, whatever that line's color; and under a
+// menu it stays, which is lower.
+TEST(HdmiMixPageWav, HazeFrozenTakesTheNamesLine) {
+	for (auto const& [state, gap, line] : {std::tuple{2, 0, "WAV"}, {2, 1, "WAV"}, {3, 0, "WAV SAVING"}, {4, 0, "WAV FAILED"}}) {
+		page::Model model;
+		hdmi::MirrorSnapshot s = song(8);
+		s.dashboard.wav = {.state = uint8_t(state), .gap = uint8_t(gap), .frames = 754ull * 44100};
+		std::strcpy(s.dashboard.wav.name, "DELUQ-20261221-213405");
+		std::strcpy(s.dashboard.wav.detail, "NO FILE");
+		s.dashboard.status.haze.frozen = true;
+		s.dashboard.status.menu = true;
+		auto const texts = drawnFor(model.update(s, true, 5, 0));
+		CHECK(hasText(texts, {24, 115, "HAZE FROZEN", 5, mix::color::black, 0, false}));
+		CHECK(std::ranges::any_of(texts, [&](page::Drawn const& d) { return d.y == 67 && d.text == line; }));
+		CHECK_FALSE(std::ranges::any_of(texts, [](page::Drawn const& d) { return d.y == 122; }));
+	}
 }

@@ -177,15 +177,17 @@ struct Master {
 static_assert(sizeof(Master) == 12, "no padding");
 
 /// The drums of the current clip's kit, for the Device page's keys: its rows from the bottom up that have a drum, as the
-/// pads have them. None for a track that is no kit, or with Affect Entire on, when the page is the kit's own.
+/// pads have them. None for a track that is no kit. With Affect Entire on the Device page is the kit's own, and has no keys
+/// for them (count), but HAZE's page has.
 struct KitDrums {
 	static constexpr int kMost = 64; ///< Listed; a row further up has no key
-	uint8_t count;
+	uint8_t count;  ///< On the Device page's keys: all listed, or none with Affect Entire on
+	uint8_t listed; ///< In names
 	int8_t selected; ///< Which of them the kit's selected drum is, or -1: none, or not listed
 	/// Cut to fit, a number at the end kept: the keys cut it to 9 characters
 	char names[kMost][15];
 };
-static_assert(sizeof(KitDrums) == 962, "no padding");
+static_assert(sizeof(KitDrums) == 963, "no padding");
 
 /// The song as the Device page shows it (docs/ux/push-song-compressor.md; song_compressor_engine.h): its compressor, and what
 /// the Deluge's two gold knobs turn in song view and the Arranger.
@@ -203,6 +205,40 @@ struct SongPage {
 	char off[10];         ///< Why it takes off nothing: "NO THRESH", "NO BLEND"; empty while it is on
 };
 static_assert(sizeof(SongPage) == 392, "no padding");
+
+/// HAZE, the song's texture effect, for its page, the Mix page's sends and the HDMI screen (docs/ux/push-haze.md;
+/// haze_command_engine.h): the settings as hosted/haze/haze_values.h numbers them, and what depends on the engine's own
+/// formulas as it sounds now.
+struct Haze {
+	static constexpr int kModes = 2;    ///< hosted::haze::kModes
+	static constexpr int kControls = 8; ///< hosted::haze::kControls
+	static constexpr uint8_t kNoShare = 255;
+	uint8_t mode;       ///< hosted::haze::Mode: the one that plays
+	bool sends;         ///< Any track does
+	bool frozen;
+	bool limited;       ///< Grains were held back in the last 1.5 s
+	bool stepHeld;      ///< A step is held in a clip: HAZE's knobs turn nothing
+	uint8_t songNumber; ///< Another for another song: the last bits of command_path::Queue::song()
+	uint8_t timesFit;   ///< How many of hosted::haze::kTimes fit at the present tempo
+	int8_t timePlays;   ///< DELAY: which of them TIME and LOOP sound as, or hosted::haze::kAll
+	int8_t loopPlays;
+	uint8_t stepsBack;  ///< A frozen DELAY's POSITION, in sixteenths, and the most there may be
+	uint8_t mostStepsBack;
+	uint8_t spare;
+	uint16_t positionMs; ///< GRANULAR's, as they sound
+	uint16_t sizeMs;
+	uint16_t toneHz;     ///< DELAY's: the lowpass's left of the middle, the highpass's right of it
+	int8_t values[kModes][kControls]; ///< Both modes', by hosted::haze::Control
+	int8_t loaded[kModes][kControls]; ///< As the song was loaded or made
+	uint8_t trackSends[kMaxTracks];   ///< Each of tracks' send, 0 to 128 (hosted::haze::kMostSend)
+	/// The drums of KitDrums: their shares in percent, now and as loaded, or kNoShare for one that has no sound to send; and the
+	/// place each has in its kit, which TurnShare names
+	uint8_t shares[KitDrums::kMost];
+	uint8_t loadedShares[KitDrums::kMost];
+	uint8_t drums[KitDrums::kMost];
+	uint8_t spare2[2];
+};
+static_assert(sizeof(Haze) == 12 + 6 + 32 + 256 + 2, "no padding");
 
 /// Plain bytes, all zero when there is no song.
 struct Status {
@@ -236,8 +272,9 @@ struct Status {
 	Device device;
 	Master master;
 	KitDrums drums;
-	uint8_t spare2[2];
+	uint8_t spare2;
 	SongPage songPage;
+	Haze haze;
 };
 constexpr uint8_t kNotListed = 0xFF;
 

@@ -183,10 +183,16 @@ def key(s, i, name, chosen):
     s.center(x, 3, COLUMN - 4, name, 2, BLACK if chosen else WHITE)
 
 
+def haze_key(s, chosen):
+    """The third, 16 px narrower than the others: AUDIO LOAD's box begins at x 346 (section "The sends to HAZE")."""
+    (s.fill if chosen else s.frame)(242, 0, 100, 20, WHITE if chosen else DIM)
+    s.center(242, 3, 100, "HAZE", 2, BLACK if chosen else WHITE)
+
+
 def status_line(s, p):
-    key(s, 0, "VOLUME", not p.get("pans"))
+    key(s, 0, "VOLUME", not p.get("pans") and not p.get("sends"))
     key(s, 1, "PAN", p.get("pans"))
-    s.text(244, 3, song_shown(p["song"]), 2, DIM)
+    haze_key(s, p.get("sends"))
     health_and_transport(s, p)
 
 
@@ -233,12 +239,10 @@ def pan_bar(s, x, position, ink):
     s.fill(x + 96, 26, 1, 11, ink)
 
 
-def song_shown(song, room=8):
-    """Cut after the last whole word there is room for, if there is one."""
-    if len(song) <= room:
-        return song
-    end = song.rfind(" ", 0, room + 1)
-    return song[:end] if end > 0 else song[:room]
+# --- The send to HAZE: in the volume's place while the encoders turn the sends ---
+def send_text(position):
+    """Numbered as the volume; one that isn't 0 never says so."""
+    return "OFF" if position == 0 else str(max(1, int(volume_text(position))))
 
 
 def is_quiet(t, any_solo):
@@ -246,20 +250,22 @@ def is_quiet(t, any_solo):
     return not t.get("solo") and bool(t.get("mute") or t.get("off") or any_solo)
 
 
-def column(s, i, t, any_solo, pans=False):
+def column(s, i, t, any_solo, pans=False, sends=False):
     x = i * COLUMN
     color = track_color(t["hue"])
     quiet = is_quiet(t, any_solo)
     shown = dimmed(color) if quiet else color
     volume = t.get("volume")
     heading = str(t["number"]) if volume is not None else f"{t['number']} {t['kind']}"
-    small = pans and volume is not None and len(heading) > 2  # the pan's letter would touch it
+    small = (pans or sends) and volume is not None and len(heading) > 2  # the pan's letter would touch it
     s.text(x + 10, 32 if small else 25, heading, 1 if small else 2, DIM)
     if volume is not None:
         ink = DIM if quiet else WHITE
         if pans:
             s.right(x + 75, 25, pan_text(t["pan"]), 2, ink)
             pan_bar(s, x, t["pan"], ink)
+        elif sends:
+            s.right(x + 75, 25, send_text(t["send"]), 2, ink if t["send"] else DIM)
         else:
             s.right(x + 75, 25, volume_text(volume), 2, ink)
     s.fill(x + 4, 44, 112, 4, shown)
@@ -339,7 +345,7 @@ def page(p):
         s.center(0, 81, W, p["message"], 3, TEXT)
     solo = any(t.get("solo") for t in p["tracks"])
     for i, t in enumerate(p["tracks"]):
-        column(s, i, t, solo, p.get("pans"))
+        column(s, i, t, solo, p.get("pans"), p.get("sends"))
     if p.get("popup"):
         popup(s, p["popup"])
     if p.get("dock"):
@@ -408,6 +414,10 @@ def cases():
         "pans-from-101": page({**BASE, "bank": "101/108", "pans": True, "tracks": [
             {**t, "number": 101 + i, "pan": pan, "selected": i == 1}
             for i, (t, pan) in enumerate(zip(tracks(), (0, 128, 65, 63, 64, 0, 32, 0)))]}),
+        "sends": case({i: dict(send=v) for i, v in enumerate((31, 0, 64, 0, 97, 0, 51, 0))}, sends=True),
+        "sends-from-101": page({**BASE, "bank": "101/108", "sends": True, "tracks": [
+            {**t, "number": 101 + i, "send": send, "selected": i == 1, "mute": i in (0, 1)}
+            for i, (t, send) in enumerate(zip(tracks(), (128, 0, 1, 2, 64, 0, 0, 0)))]}),
         "popup": case(popup="FILTER FREQ: 32"),
         "oled-dock": case(dock=True),
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],

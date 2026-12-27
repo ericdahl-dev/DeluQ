@@ -1,9 +1,10 @@
 // HAZE (deluge/hosted/haze) in the running firmware: what the Push's commands for it do (command.h: TurnHaze and on, and
-// TurnParam's haze, a track's send), and what a page or a screen for it shows. No screen shows it yet.
+// TurnParam's haze, a track's send), and what its page and the screens show of it.
 //
 // Step scaling: as the other pages, a control's whole range in 192 steps, 0.9 of a turn. TIME, LOOP and a frozen DELAY's
 // POSITION move one value every 12 steps; PITCH and TONE rest at 0 and OPEN for 12.
 #pragma once
+#include "engine_status.h"
 #include "haze/haze_values.h"
 #include <cstdint>
 
@@ -38,5 +39,8 @@ struct State {
 };
 /// On the firmware's thread, with a song there; allocates nothing.
 State state();
+/// The same, the tracks' sends and the current kit's shares, as the screens are told them (engine_status::collect()).
+/// All zeros must be there already.
+void describe(engine_status::Haze& haze);
 
 } // namespace haze_command
