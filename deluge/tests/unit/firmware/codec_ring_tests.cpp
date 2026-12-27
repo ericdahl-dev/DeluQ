@@ -157,10 +157,8 @@ TEST_GROUP(CodecRing) {
 		host_audio::silence(false);
 		host_audio::setSink(nullptr);
 		std::vector<Step> const rest((startedAt + kRingFrames - place()) % kRingFrames / kPeriodFrames);
-		if (!rest.empty()) {
-			ScriptedCard card(rest);
-			card.play();
-		}
+		ScriptedCard card(rest); // which begins its counts anew, of underruns too, for a later test's engine
+		card.play();
 		std::fill(getTxBufferStart(), getTxBufferEnd(), 0);
 		host_audio::setClock(nullptr);
 		CHECK_EQUAL(startedAt, place());
