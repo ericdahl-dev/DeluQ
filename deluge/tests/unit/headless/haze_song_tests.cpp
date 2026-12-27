@@ -8,6 +8,9 @@
 #include "engine_status.h"
 #include "haze/haze_song.h"
 #include "haze_command_engine.h"
+#include "hid/display/display.h"
+#include "model/clip/instrument_clip.h"
+#include "popup_text.h"
 #include "model/action/action_logger.h"
 #include "serial_ports.h"
 #include "song_changes.h"
@@ -475,6 +478,33 @@ TEST(Haze, AFreezeIsPerformanceAndOutlastsTheSong) {
 	load(songText());
 	Heard const plain = played(0.4);
 	CHECK(difference(next, plain).rms(0.06, 0.4) == 0); // gone within 50 ms
+}
+
+// With nothing to hold the display says why, in words the Push's pages and the HDMI screen can show (docs/ux/push-haze.md
+// section 5): nothing sent first, the return at OFF only where something is.
+TEST(Haze, AFreezeOfNothingSaysWhy) {
+	if (noCard()) {
+		return;
+	}
+	using command_path::act;
+	using command_path::FreezeHaze;
+	std::string const off = "<deluqHaze return0=\"0\" />\n";
+	struct Row {
+		std::string song;
+		char const* says;
+	};
+	for (Row const& row : {Row{"", "Nothing to freeze:\nNo track sends"}, Row{off, "Nothing to freeze:\nNo track sends"},
+	                       Row{off + send(1, 64), "HAZE's return is off"}}) {
+		load(songText(), row.song);
+		display->cancelPopup();
+		CHECK_FALSE(act(FreezeHaze{true}));
+		CHECK_FALSE(currentSong->haze.frozen());
+		popup_text::State const popup = popup_text::slot().read();
+		CHECK(popup.kind == popup_text::Kind::popup);
+		CHECK_FALSE(popup.persistent);
+		STRCMP_EQUAL(row.says, popup.text.data());
+	}
+	display->cancelPopup();
 }
 
 // Another sound in the same track: it goes on sending.

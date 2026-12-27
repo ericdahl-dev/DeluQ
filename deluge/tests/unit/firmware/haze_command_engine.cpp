@@ -258,9 +258,9 @@ void describe(engine_status::Haze& haze) {
 	haze.loopPlays = int8_t(now.loopPlays);
 	haze.stepsBack = uint8_t(std::min<int32_t>(now.stepsBack, 127));
 	haze.mostStepsBack = uint8_t(std::min<int32_t>(now.mostStepsBack, 127));
-	auto const milliseconds = [](float samples) { return uint16_t(samples * 1000 / float(kSampleRate) + 0.5f); };
-	haze.positionMs = milliseconds(grainPosition(settings));
-	haze.sizeMs = milliseconds(grainSize(settings));
+	auto const inMs = [](float samples) { return uint16_t(samples / 44.1f + 0.5f); };
+	haze.positionMs = inMs(grainPosition(settings));
+	haze.sizeMs = inMs(grainSize(settings));
 	int32_t const tone = settings.get(Mode::delay, Control::smooth);
 	haze.toneHz = uint16_t((tone > 50 ? toneHighpass(tone) : toneLowpass(tone)) + 0.5f);
 	static_assert(engine_status::Haze::kModes == kModes && engine_status::Haze::kControls == kControls);

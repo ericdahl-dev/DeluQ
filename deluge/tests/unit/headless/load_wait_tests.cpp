@@ -3,6 +3,8 @@
 // all the same (host_main::run()'s inAWait): the sound card is looked for, a clean stop is heard, the engine's status is
 // said; but no step of the share sync, which would read and write the card in the middle of a load.
 #include "CppUTest/TestHarness.h"
+#include "command_path.h"
+#include "command_path_engine.h"
 #include "deluq_instance.h"
 #include "engine_status.h"
 #include "extern.h"
@@ -20,6 +22,7 @@
 #include "processing/stem_export/stem_export.h"
 #include "sampled_song.h"
 #include "scheduler_api.h"
+#include "serial_ports.h"
 #include "share_sync_engine.h"
 #include <algorithm>
 #include <chrono>
@@ -154,6 +157,59 @@ TEST_GROUP(LoadWait) {
 		CHECK(watch.since != 0); // it did wait
 	}
 };
+
+// HAZE in the wait is the song's that plays on (docs/ux/push-haze.md section 7): a track turned up on the Mix page, a mode
+// chosen, and a freeze, told to the screens as ever. The new song starts unfrozen and with none of it, and a hold of Convert
+// that is let go only then changes nothing in it.
+TEST(LoadWait, HazeInTheWaitIsTheOldSongs) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	auto options = config();
+	options.push2Display = true; // which installs the status
+	deluq::Instance instance(options);
+	auto const ask = [](command_path::Command const& command) {
+		auto& commands = command_path::queue();
+		CHECK(commands.post(command, commands.song(), serial_ports::picBytesRead()));
+	};
+	static engine_status::Status status;
+	int asked = 0;
+	int number = -1;
+	bool frozen = false;
+	playIntoTheWait(instance, [&](double waited) {
+		if (asked == 0) {
+			asked = 1;
+			command_path::install(); // as an instance with a Push does; this one has none
+			ask(command_path::TurnParam{.window = 0, .strip = 0, .param = command_path::Param::haze, .steps = 500});
+			ask(command_path::ChooseHaze{1});
+		}
+		else if (asked == 1 && waited > 0.15) {
+			asked = 2;
+			ask(command_path::FreezeHaze{true});
+		}
+		else if (asked == 2 && waited > 0.3 && engine_status::read(status)) {
+			asked = 3;
+			CHECK_EQUAL(128, int(status.haze.trackSends[0]));
+			CHECK_EQUAL(1, int(status.haze.mode));
+			frozen = status.haze.frozen;
+			number = status.haze.songNumber;
+		}
+	});
+	CHECK_EQUAL(3, asked);
+	CHECK_TRUE(frozen);
+	STRCMP_EQUAL("WAITB", currentSong->name.get());
+	host_stop::reset();
+	ask(command_path::FreezeHaze{false}); // Convert let go
+	instance.run(0.2);
+	engine_status::collect(status);
+	CHECK_FALSE(status.haze.frozen);
+	CHECK_FALSE(status.haze.sends);
+	CHECK_EQUAL(0, int(status.haze.mode));
+	CHECK(number != int(status.haze.songNumber));
+	command_path::uninstall();
+	instance.stop();
+}
 
 // The sound card is unplugged while the next song waits, and the engine's time stands still with it: that song could never
 // start. The card is looked for all the same, and once it is back the song starts.

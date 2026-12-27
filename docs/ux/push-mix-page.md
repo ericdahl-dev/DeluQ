@@ -33,7 +33,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 
 | Element | x, y, w, h | Text |
 |---|---|---|
-| Song name | 244, 3, 94, 14 | 2x, DIM, left, at most 8 characters, cut after a whole word (section 14) |
+| HAZE key | 242, 0, 100, 20 | Section 14. It took the song's name's place, which the HDMI screen has whole |
 | Audio load | box 346, 0, 85, 20 | labels AUDIO / LOAD 1x at (349, 2) and (349, 11); value 2x at (382, 3): `5%`, a whole number, at most `999%` |
 | Underruns | box 434, 0, 75, 20 | UNDER / RUNS at (437, 2), (437, 11); value at (470, 3): `0`; 1000 and more: `1K+` |
 | Output | box 512, 0, 81, 20 | OUT / DBFS at (515, 2), (515, 11); value at (542, 3): `-12`, `-INF`, `CLIP` |
@@ -139,7 +139,6 @@ as the meters; under -60 it is `-INF`. The boxes have fixed places, so nothing m
 
 - **Track name**: 9 characters. Longer: cut, but a number at the end stays (`FIELD REC 128` is `FIELD 128`), the dashboard's
   `readout::fitName()`. Spaces at the cut go. Never made smaller, never scrolled. Two names cut alike still have their numbers.
-- **Song name**: the first 28 characters. Never saved: `UNSAVED SONG`.
 - **Popup**: the first 52 characters.
 
 ## 8. What redraws when
@@ -380,8 +379,10 @@ The whole map, as "from this position on, this height" (a 129-entry table in C++
 
 ![Pans of tracks 101 to 108](push-mix-page/pans-from-101.png)
 
-**The keys above the display** (CC 102 and 103) choose what the 8 encoders turn: VOLUME, on each time Mix is opened, or
-PAN. The spec's other keys (Reverb, Delay, Sidechain, Master) have nothing to turn yet, so their buttons are dark and do
+![Sends](push-mix-page/sends.png)
+
+**The keys above the display** (CC 102 to 104) choose what the 8 encoders turn: VOLUME, on each time Mix is opened, PAN, or
+HAZE, the tracks' sends to the song's texture effect ([push-haze.md](push-haze.md) section 4). The spec's other keys (Reverb, Delay, Sidechain, Master) have nothing to turn yet, so their buttons are dark and do
 nothing. **The keys below the display** (CC 20 to 27) select the track over them (spec 5.2). Off the page all 16 are the
 Deluge's, as before.
 
@@ -389,10 +390,11 @@ Deluge's, as before.
 |---|---|---|
 | VOLUME key | 2, 0, 116, 20; text centered, y 3 | 2x. Chosen: filled WHITE, black text. Not: a 1 px DIM frame, white text |
 | PAN key | 122, 0, 116, 20 | The same |
-| Song name | 244, 3 | DIM, at most 8 characters, cut after the last whole word that fits if there is one (`NIGHT` of `NIGHT BUS`): half a word beside the filled key reads as a third key. The spec lets the song go; there is room for this much, and the HDMI screen has it whole |
+| HAZE key | 242, 0, 100, 20 | As the others, 16 px narrower: AUDIO LOAD's box begins at x 346. It took the place of the song's name, which the HDMI screen has whole |
+| Send, as a number | right edge X+74, y 25 | In the volume's place while HAZE is chosen: `OFF`, then `1` to `50`, numbered as volumes; one that isn't 0 never says `OFF` or `0`. WHITE, `OFF` DIM, both DIM when the track is dimmed. None for MIDI and CV |
 | Pan, as a number | right edge X+74, y 25 | In the volume's place while PAN is chosen. The Deluge's own -25 to 25 (`View::calculateKnobPosForDisplay()`), with the side as a letter, as `L13`, `R25`, and `C` for the center. WHITE, DIM when the track is dimmed |
 | Pan, as a bar | line X+80 to X+112, y 31, DIM; bar from X+96, y 29-33; center X+96, y 26-36 | 16 px to either side of the center: `round((position - 64) / 4)`, and at least 2 px for any pan off the center. In the number's color |
-| Track number from 100 on | X+10, y 32 | 1x while PAN is chosen: `L25` starts at X+40, and three digits at 2x end at X+43. Under VOLUME it stays 2x |
+| Track number from 100 on | X+10, y 32 | 1x while PAN or HAZE is chosen: `L25` starts at X+40, and three digits at 2x end at X+43. Under VOLUME it stays 2x |
 
 - **The fader mark stays the volume's** while PAN is chosen: it is on the meter's scale, where a pan has no place.
 - **A short stop at the center** (Eric, 2026-12-24): a pan turned onto the center rests there for 12 of the encoder's
@@ -406,8 +408,8 @@ Deluge's, as before.
 
 | Button | Light |
 |---|---|
-| 102, 103 | The one chosen 122 (white), the other 123 (light gray) |
-| 104 to 109 | 0 |
+| 102 to 104 | The one chosen 122 (white), the others 123 (light gray) |
+| 105 to 109 | 0; 108 is 122 while HAZE is frozen: `FROZEN`, to its page |
 | 20 to 27 | The track's color (section 4) as a cube entry; a third of it for a track not selected |
 | 20 to 27 with Mute held | A third of the color for a track that is muted, or in Session has its clip off |
 | 20 to 27 with Solo held | A third of the color for a track that isn't soloed |

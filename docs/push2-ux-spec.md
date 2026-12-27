@@ -1028,7 +1028,8 @@ Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; h
 | Mute (60) | Held: lower row mutes tracks at once (Session, Mix); scene buttons become the mute column (Arranger, clip views) | Latch | | host, S | ue7ubxax, p2ds0jle |
 | Solo (61) | Held: lower row solos tracks (Session, Mix); scene buttons solo (Arranger: X push held + status pad, `View::clipStatusPadAction()`); off in clip views | | | host, S | ue7ubxax, p2ds0jle |
 | Stop Clip (29) | Held: lower row stops tracks' clips at the launch boundary | | Shift + Stop Clip: stop all clips | host, S | ue7ubxax, p2ds0jle |
-| Convert (35) | Nothing | | + clip pad, rows layout only: instrument clip to audio clip (select press with the pad held). In grid layout: shows "rows layout only" | host, S | p2ds0jle |
+| Convert (35) | FREEZE, the song's HAZE held: a tap until the next, a hold until it is let go ([push-haze.md](ux/push-haze.md) section 5) | HAZE's page, and back | | host | zh7q7n6i |
+| (no button) Instrument clip to audio clip, which was Convert's | | | In rows layout only: select press with the clip's pad held. Its place is to be found, a menu say | host, S | p2ds0jle |
 | Add Device (52) | Clip views: a new synth for this clip (Shift + SYNTH, `createNewInstrument()`) | New FM synth | | host, S | p2ds0jle |
 | Add Track (53) | Session: a new track of the selected track's type in the next empty column (stage 2 command); stage 1: shows "not yet" | | Held: the lower row shows [Synth] [Kit] [MIDI] [CV] [Audio]; a press makes a track of that type | host, M | p2ds0jle |
 | Octave Up / Down (55 / 54) | Up or down an octave (section 7.1) | | | host, S | ue7ubxax |
