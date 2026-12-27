@@ -52,6 +52,7 @@
 #include <string.h>
 #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+#include "cut_off.h" // DeluQ patch 0080: deluge/hosted
 
 namespace deluge::gui {
 
@@ -364,6 +365,13 @@ void LoadSongUI::performLoad() {
 	Error error = StorageManager::openDelugeFile(currentFileItem, "song");
 	if (error != Error::NONE) {
 		display->displayError(error);
+		performingLoad = false;
+		return;
+	}
+	// DeluQ patch 0080: nor does one that was cut off, which would load as far as it goes
+	if (hosted::cutOff(activeDeserializer->readFIL)) {
+		activeDeserializer->closeWriter();
+		display->displayPopup("SONG FILE CUT OFF");
 		performingLoad = false;
 		return;
 	}
