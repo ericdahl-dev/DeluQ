@@ -2,7 +2,7 @@
 // clock. Two ways it doesn't, and neither shows as an underrun or a late period:
 //
 //   at another of an interface's rates: a mixer that keeps a clock of its own, set to 48 kHz. Told in a second, since
-//   48 kHz is 88,000 ppm off and nothing else comes near;
+//   48 kHz is 88,000 ppm off and nothing else comes near; in two if the other rate is the slower, which a stall looks like;
 //   off its own rate: the card itself is right, but some of its USB packets go out empty (docs/benchmarks/card-buffer.md:
 //   39,757 frames a second with a buffer of 96). The song drags and the sound has holes in it.
 //
@@ -41,12 +41,19 @@ public:
 			return; // it hasn't begun: its first periods are taken at once
 		}
 		if (double const rate = over(quick_, kQuickNs, now, periods, underruns); rate > 0) {
-			otherRate_ = 0;
+			unsigned found = 0;
 			for (unsigned const known : {44100u, 48000u, 88200u, 96000u}) {
 				if (known != rate_ && rate > known * 0.98 && rate < known * 1.02) {
-					otherRate_ = known;
+					found = known;
 				}
 			}
+			// A faster one is told at once: nothing makes a card take more than it plays. A slower one only when the stretch
+			// before said the same: a card at 48 kHz that stands still for 80 ms has taken 44,160 frames in that second.
+			otherRate_ = found > rate_ || found == lastFound_ ? found : 0;
+			lastFound_ = found;
+		}
+		else if (rate < 0) {
+			lastFound_ = 0;
 		}
 		double const rate = over(slow_, kSlowNs, now, periods, underruns);
 		if (rate < 0) {
@@ -96,6 +103,7 @@ private:
 	Stretch quick_;
 	Stretch slow_;
 	unsigned otherRate_ = 0;
+	unsigned lastFound_ = 0; ///< What the last quick stretch looked like, or 0
 	int offInARow_ = 0;
 	double offPpm_ = 0;
 };

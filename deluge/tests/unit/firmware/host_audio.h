@@ -33,7 +33,7 @@ bool start(char const* device, std::string* whyNot = nullptr);
 /// rate than it was opened at (Linux goes on with a mixer that keeps a clock of its own, and the song is then too fast and too
 /// high). "XR18 is at 48 kHz: set it to 44.1": the same, of one that says it has 44.1 and nothing else. "EVO4 plays 9.8
 /// % slow: replug it": the card that plays is off its own rate by more than any clock is. Both are measured (card_pace.h),
-/// so ask often, on the thread that starts and stops the card; the first takes a second to tell, the second 20 to 30.
+/// so ask often, on the thread that starts and stops the card; the first takes a second or two to tell, the second 20 to 30.
 std::string const& wrongRate();
 /// Whether the card that plays has to be closed and opened again, by the caller, to play right, as wrongRate() last measured
 /// it; and why, in words for the log. Either it runs at 48 kHz though it took 44.1, or the other way round: it is opened at
