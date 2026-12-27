@@ -1,0 +1,30 @@
+Subject: The saved color of ONCE is read into ONCE, not into FILL
+Purpose: FlashStorage::readSettings() read the FILL color (byte 165) into FILL's setting and then read the ONCE color (byte 166)
+  into FILL's setting too, so FILL took ONCE's color and ONCE's own setting was never read. After a save and a restart, FILL
+  showed ONCE's color (magenta, unless it had been changed) though nobody had touched FILL, and a change to ONCE's color was
+  saved and then lost. writeSettings() was right. Now byte 166 goes into ONCE's setting, with MAGENTA for a value out of range,
+  as the code meant; byte 165 stays FILL's, with AMBER.
+Why not host-side: inside FlashStorage::readSettings()
+Upstream: not proposed (for Eric to raise): the same lines are in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: 17kktfkl
+Test: HeadlessTests, SettingsColors (deluge/tests/unit/headless/settings_colors_tests.cpp), which fails without the patch
+
+diff --git a/deluge/src/deluge/storage/flash_storage.cpp b/deluge/src/deluge/storage/flash_storage.cpp
+index 8fddb92d48510e5584daa21255c1e9b3ca26cd23..80de42ef07b2111c4a9389bddf1af82dd984b7a2 100644
+--- a/deluge/src/deluge/storage/flash_storage.cpp
++++ b/deluge/src/deluge/storage/flash_storage.cpp
+@@ -764,10 +764,11 @@ void readSettings() {
+ 		gui::menu_item::fillColourMenu.value = static_cast<gui::menu_item::Colour::Option>(buffer[165]);
+ 	}
+ 	if (buffer[166] >= gui::menu_item::kNumPadColours) {
+-		gui::menu_item::fillColourMenu.value = gui::menu_item::Colour::MAGENTA;
++		gui::menu_item::onceColourMenu.value = gui::menu_item::Colour::MAGENTA; // DeluQ patch 0090: ONCE's, not FILL's
+ 	}
+ 	else {
+-		gui::menu_item::fillColourMenu.value = static_cast<gui::menu_item::Colour::Option>(buffer[166]);
++		gui::menu_item::onceColourMenu.value =
++		    static_cast<gui::menu_item::Colour::Option>(buffer[166]); // DeluQ patch 0090
+ 	}
+ 	if (gui::menu_item::fillColourMenu.value == gui::menu_item::Colour::RED
+ 	    && gui::menu_item::onceColourMenu.value == gui::menu_item::Colour::RED) {
