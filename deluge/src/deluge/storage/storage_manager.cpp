@@ -48,6 +48,7 @@
 #include "version.h"
 #include <string.h>
 #include <utility> // DeluQ patch 0068
+#include "cut_off.h" // DeluQ patch 0085: deluge/hosted
 
 extern "C" {
 #include "RZA1/oled/oled_low_level.h"
@@ -326,7 +327,24 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
 	}
 
 	Error error = openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
+	// DeluQ patch 0085: a preset that was cut off would load as far as it goes
+	if (error == Error::NONE && hosted::cutOff(smDeserializer.readFIL)) {
+		smDeserializer.closeWriter();
+		return Error::PRESET_FILE_CUT_OFF;
+	}
 	return error;
+}
+
+// DeluQ patch 0085
+bool StorageManager::presetFileCutOff(FilePointer* filePointer) {
+	if (!filePointer->sclust) {
+		return false; // No file
+	}
+	smDeserializer.reset();
+	openFilePointer(filePointer, smDeserializer);
+	bool const cut = hosted::cutOff(smDeserializer.readFIL);
+	smDeserializer.closeWriter();
+	return cut;
 }
 
 // Returns error status

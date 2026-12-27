@@ -81,7 +81,7 @@ struct Result {
 	unsigned skippedBadName = 0;
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
-	unsigned skippedCutOff = 0;  ///< Songs, kits and synths in the share whose end is missing: a copy that broke off
+	unsigned skippedCutOff = 0;  ///< Files in the share whose end is missing: a copy that broke off (songs, kits, synths, samples)
 	unsigned skipped() const {
 		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff;
 	}

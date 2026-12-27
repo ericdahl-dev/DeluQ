@@ -1,6 +1,7 @@
 #include "share_sync.h"
 #include "cut_off.h"
 #include "replace_file.h"
+#include "sample_cut_off.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -114,17 +115,20 @@ bool beingWritten(int fd) {
 	return false;
 }
 
-/// Whether this is a song, kit or synth whose end is missing: a copy into the share that broke off, as its computer went
-/// away. By then nobody has it open, and its time doesn't tell.
+/// Whether this is a song, kit, synth or sample whose end is missing: a copy into the share that broke off, as its computer
+/// went away. By then nobody has it open, and its time doesn't tell.
 bool cutOff(int fd, std::string const& path) {
 	std::string const upper = key(path);
+	bool const text = upper.ends_with(".XML") || upper.ends_with(".JSON");
+	bool const sample = upper.ends_with(".WAV") || upper.ends_with(".AIF") || upper.ends_with(".AIFF"); // the engine's
 	struct stat st{};
-	if (!(upper.ends_with(".XML") || upper.ends_with(".JSON")) || fstat(fd, &st) != 0) {
+	if (!(text || sample) || fstat(fd, &st) != 0) {
 		return false;
 	}
-	return hosted::cutOff(uint64_t(st.st_size), [fd](uint64_t offset, char* to, size_t size) {
+	auto const read = [fd](uint64_t offset, char* to, size_t size) {
 		return pread(fd, to, size, off_t(offset)) == ssize_t(size);
-	});
+	};
+	return text ? hosted::cutOff(uint64_t(st.st_size), read) : hosted::sampleCutOff(uint64_t(st.st_size), read);
 }
 
 /// A stage of our own, even if a stopped sync left one or a client used the name.
