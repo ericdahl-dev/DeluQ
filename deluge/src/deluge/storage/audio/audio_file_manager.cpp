@@ -815,8 +815,9 @@ notFound:
 				}
 
 				// Ok, found file.
-				effectiveFilePointer.sclust = activeDeserializer->readFIL.obj.sclust;
-				effectiveFilePointer.objsize = activeDeserializer->readFIL.obj.objsize;
+				// DeluQ patch 0088: from the reader it was opened in; after a song in JSON the active one is another
+				effectiveFilePointer.sclust = smDeserializer.readFIL.obj.sclust;
+				effectiveFilePointer.objsize = smDeserializer.readFIL.obj.objsize;
 			}
 		}
 	}

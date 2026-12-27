@@ -28,7 +28,8 @@ Error WaveTableReader::readBytesPassedErrorChecking(char* outputBuffer, int32_t 
 			return error;
 		}
 
-		*outputBuffer = activeDeserializer->fileClusterBuffer[byteIndexWithinCluster];
+		// DeluQ patch 0088: the buffer readNewCluster() fills
+		*outputBuffer = smDeserializer.fileClusterBuffer[byteIndexWithinCluster];
 		outputBuffer++;
 		byteIndexWithinCluster++;
 	}
