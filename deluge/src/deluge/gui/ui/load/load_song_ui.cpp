@@ -220,7 +220,8 @@ ActionResult LoadSongUI::buttonAction(deluge::hid::Button b, bool on, bool inCar
 		}
 		else {
 			// If all essential samples are already loaded, we can arm right away
-			if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+			// DeluQ patch 0086: with another mode's bit beside it too
+			if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
 				bool result = session.armForSongSwap();
 
 				// If arming couldn't really be done, and song has already swapped...
@@ -345,6 +346,34 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
 
 	currentUIMode = UI_MODE_NONE;
 }
+
+// DeluQ patch 0086 begin
+/// The mode of the wait for the swap: armed, or not yet, with LOAD still held.
+static uint32_t modeWhileWaiting;
+
+/// Whether the wait is over: doSongSwap() has taken preLoadedSong for the current one. The UI mode doesn't tell. The view
+/// that was open still gets the presses, and some change the mode: the horizontal encoder's push adds its bit, Scale puts
+/// its own mode in place of this one. The old song was then deleted while it still played. Until the swap a mode that was
+/// put in place of the wait's is taken back, as other code goes by it.
+static bool songsAreSwapped() {
+	if (preLoadedSong == nullptr) {
+		return true;
+	}
+	if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+	    || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
+		modeWhileWaiting = currentUIMode & EXCLUSIVE_UI_MODES_MASK;
+		// LOAD let go: buttonAction() has armed the swap then, but for a song that MIDI chose, whose view got the release
+		if (modeWhileWaiting == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED
+		    && !Buttons::isButtonPressed(deluge::hid::button::LOAD)) {
+			loadSongUI.buttonAction(deluge::hid::button::LOAD, false, false);
+		}
+	}
+	else {
+		enterUIMode(modeWhileWaiting);
+	}
+	return false;
+}
+// DeluQ patch 0086 end
 
 // Before calling this, you must set loadButtonReleased.
 void LoadSongUI::performLoad() {
@@ -546,7 +575,8 @@ gotErrorAfterCreatingSong:
 				goto swapDone;
 			}
 
-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+			// DeluQ patch 0086: kept here too
+			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
 			if (display->haveOLED()) {
 				displayArmedPopup();
 			}
@@ -564,7 +594,8 @@ gotErrorAfterCreatingSong:
 			else {
 				display->setText("DONE", false, 255, true, NULL, false, true);
 			}
-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
+			// DeluQ patch 0086: kept here too
+			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
 		}
 
 		// We're now waiting, either for the user to arm, or for the arming to launch the song-swap. Get loading all the
@@ -575,10 +606,8 @@ gotErrorAfterCreatingSong:
 		AudioEngine::logAction("waiting for samples");
 #ifdef USE_TASK_MANAGER
 		// make sure we don't get stuck
-		yield([]() {
-			return currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED
-			       && currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
-		});
+		// DeluQ patch 0086: until the songs are swapped, whatever the UI mode is by then
+		yield(&songsAreSwapped);
 #else
 		// If any more waiting required before the song swap actually happens, do that
 		while (currentUIMode != UI_MODE_LOADING_SONG_NEW_SONG_PLAYING) {

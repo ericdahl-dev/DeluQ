@@ -2167,7 +2167,8 @@ bool Session::endPlayback() {
 
 	// If we were waiting for a launch event, we've now stopped so will never reach that point in time, so we'd better
 	// swap right now.
-	if (launchEventAtSwungTickCount || currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+	// DeluQ patch 0086: by the song that waits, not by the UI mode, which a press may have changed
+	if (launchEventAtSwungTickCount || (preLoadedSong && preLoadedSongIsComplete)) {
 		cancelAllLaunchScheduling();
 
 		if (preLoadedSong && preLoadedSongIsComplete) {

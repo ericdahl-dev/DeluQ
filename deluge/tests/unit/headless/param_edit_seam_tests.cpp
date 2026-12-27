@@ -71,12 +71,13 @@ public:
 		currentPlaybackMode = &session;
 		playbackHandler.playbackState = PLAYBACK_CLOCK_INTERNAL_ACTIVE;
 		playbackHandler.ticksLeftInCountIn = 0;
+		playbackHandler.nextTimerTickScheduled = 0; // the clock stands at the start, wherever the last playback left it
+		playbackHandler.lastSwungTickActioned = 0;
 		playbackHandler.recording = mode;
 	}
 	~Recording() {
 		playbackHandler.recording = RecordingMode::OFF;
 		playbackHandler.playbackState = 0;
-		currentPlaybackMode = nullptr;
 	}
 	Recording(Recording const&) = delete;
 	Recording& operator=(Recording const&) = delete;
