@@ -95,6 +95,8 @@ public:
 	/// firmware another way (note repeat's ring) doesn't overtake them. Never from the firmware's thread.
 	/// press: then() is a pad's press: forgotten with those a new song forgets.
 	virtual void inTurn(std::function<void()> then, bool press = false) = 0;
+	/// The song now playing, as a number that is another for another song (PicPort::song()).
+	virtual uint32_t song() const = 0;
 	virtual Mirror const& mirror() const = 0;
 };
 
@@ -139,6 +141,7 @@ public:
 	void command(command_path::Command const& command) override;
 	/// At pump(), once the bytes before it are queued for the firmware and a command before it that holds has been done.
 	void inTurn(std::function<void()> then, bool press = false) override;
+	uint32_t song() const override { return port_.song(); }
 	Mirror const& mirror() const override { return mirror_; }
 
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.

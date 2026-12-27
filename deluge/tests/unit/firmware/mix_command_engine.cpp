@@ -15,13 +15,17 @@
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/output.h"
+#include "model/song/clip_iterators.h"
 #include "model/song/song.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
 #include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
+#include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
 #include <algorithm>
+#include <utility>
 
 namespace params = deluge::modulation::params;
 
@@ -97,6 +101,94 @@ void switchInArranger(Output* output, bool solo) {
 	currentUIMode = mode;
 	arrangerView.outputsOnScreen[0] = shown;
 	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF); // Its own row, wherever that is
+}
+
+/// Whether a loaded song waits for the one that plays to end its loop (LoadSongUI::performLoad()), or is still being read
+/// while it plays: no view is up then, and the song that plays is still the old one. Not once they are swapped, when the
+/// new one is still being completed with no view up.
+bool loadedSongWaits() {
+	return getRootUI() == nullptr && preLoadedSong != nullptr && currentPlaybackMode == &session
+	       && playbackHandler.isEitherClockActive();
+}
+
+/// Where a clip that starts now would be in its loop, had it played on: at its end as the launch that is scheduled comes,
+/// the new song's start. With none scheduled yet (LOAD still held), as if it had played since the song started.
+int32_t placeInLoop(Clip const* clip) {
+	int64_t const length = std::max<int64_t>(clip->loopLength, 1);
+	int64_t const now = playbackHandler.getActualSwungTickCount();
+	if (session.launchEventAtSwungTickCount == 0) {
+		return int32_t(now % length);
+	}
+	int64_t const repeats = std::max<int64_t>(session.numRepeatsTilLaunch - 1, 0);
+	int64_t const left = std::max<int64_t>(session.launchEventAtSwungTickCount - now, 0)
+	                     + repeats * session.currentArmedLaunchLengthForOneRepeat;
+	return int32_t((length - left % length) % length);
+}
+
+/// Whether the strips are still those the player saw as he pressed. A load first deletes the tracks that don't sound of the
+/// song that plays, the others move up, and the engine's status isn't said again before the new song has been read.
+bool stripsAreAsTold() {
+	static engine_status::Status told; // Too big for the stack
+	if (!engine_status::read(told)) {
+		return true; // Nobody shows them
+	}
+	int32_t count = 0;
+	for (Output const* o = currentSong->firstOutput; o != nullptr; o = o->next) {
+		count += o->getActiveClip() != nullptr ? 1 : 0;
+	}
+	return count == told.gridCount;
+}
+
+/// A track muted or soloed, or no more, while a loaded song waits. What Session's own functions do outside the wait
+/// (toggleClipStatus() and soloClipAction(), at once), but for the launch: with nothing left to sync to those stop playing
+/// and start again, which swaps the songs in the middle of it, or arm the clip for the launch that is scheduled, which is
+/// the new song's. A take they end by moving that launch up. So the clips are switched here: what each is to be, then
+/// those stopped that no longer play, then those started that now do. The arrangement's own clips too, which can play on in
+/// a song that was playing its arrangement. Nothing is kept: it is all in the old song's clips, and goes with them.
+bool switchInTheWait(Clip* clip, bool solo) {
+	if (!solo && !clip->soloingInSessionMode && clip->getCurrentlyRecordingLinearly()) {
+		return false; // A take: a mute would end it, which only a launch can
+	}
+	// What follows may reach the audio routine, which plays the ticks and so swaps the songs
+	bool const locked = std::exchange(AudioEngine::audioRoutineLocked, true);
+	Song* const song = currentSong;
+	for (Clip* const c : AllClips::everywhere(song)) {
+		c->wasActiveBefore = song->isClipActive(c);
+	}
+	bool const on = solo ? !clip->soloingInSessionMode : !clip->activeIfNoSolo;
+	if (solo || clip->soloingInSessionMode) { // A mute ends a solo, and is no more than that
+		clip->soloingInSessionMode = solo && on;
+	}
+	else {
+		clip->activeIfNoSolo = on;
+	}
+	clip->armState = ArmState::OFF;
+	clip->fillEventAtTickCount = 0;
+	song->anyClipsSoloing = false;
+	for (Clip* const c : AllClips::everywhere(song)) {
+		if (c != clip && c->output == clip->output) { // One clip a track
+			c->soloingInSessionMode = c->soloingInSessionMode && !clip->soloingInSessionMode;
+			c->activeIfNoSolo = c->activeIfNoSolo && !clip->activeIfNoSolo;
+		}
+		song->anyClipsSoloing |= c->soloingInSessionMode;
+	}
+	for (Clip* const c : AllClips::everywhere(song)) {
+		if (c->wasActiveBefore && !song->isClipActive(c)) {
+			c->expectNoFurtherTicks(song);
+		}
+	}
+	for (Clip* const c : AllClips::everywhere(song)) {
+		if (!c->wasActiveBefore && song->isClipActive(c)) {
+			char memory[MODEL_STACK_MAX_SIZE];
+			ModelStackWithTimelineCounter* const stack = setupModelStackWithTimelineCounter(memory, song, c);
+			c->output->setActiveClip(stack); // First: what setPos() does with the params is the active clip's
+			// The ticks since the last one played are still to come
+			c->setPos(stack, placeInLoop(c) - playbackHandler.getNumSwungTicksInSinceLastActionedSwungTick());
+			c->resumePlayback(stack);
+		}
+	}
+	AudioEngine::audioRoutineLocked = locked;
+	return true;
 }
 
 /// The current clip's track, as engine_status::Status::currentTrack has it; null with none, or with no clip of its own
@@ -246,10 +338,19 @@ bool act(SwitchTrack const& command) {
 	                       : slot(command.window, command.strip) < 0
 	                           ? nullptr
 	                           : trackInStrip(command.window, command.strip);
-	if (output == nullptr || getRootUI() == nullptr) { // None is up while songs are swapped
+	if (output == nullptr) {
 		return false;
 	}
 	bool const solo = command.what == SwitchTrack::What::solo;
+	if (getRootUI() == nullptr) { // None is up while a song is loaded, until it is complete
+		if (!loadedSongWaits()) {
+			return false;
+		}
+		if (command.strip != SwitchTrack::kSelected && !stripsAreAsTold()) {
+			return true; // Forgotten, or it would be another track's: they are said now, for the next press
+		}
+		return switchInTheWait(output->getActiveClip(), solo);
+	}
 	if (currentPlaybackMode == &arrangement) {
 		switchInArranger(output, solo);
 	}

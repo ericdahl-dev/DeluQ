@@ -367,6 +367,7 @@ private:
 	bool soloHeld_ = false;
 	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
 	std::optional<command_path::SwitchTrack::What> tap_;
+	uint32_t tapSong_ = 0; ///< The song it was pressed on: on another's track it does nothing
 	double tapSince_ = -1; ///< When tick() first saw it held; -1: not yet
 	TrackKey selected_{};
 	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone

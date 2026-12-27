@@ -1640,6 +1640,32 @@ TEST(SurfaceMix, NoTapWithAKeyBetweenNorBothHeldNorWithNoTrackNorAcrossPages) {
 	CHECK(panel.verbs.empty());
 }
 
+// Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
+// for the song that has gone. The display says so once it is known.
+TEST(SurfaceMix, NoTapAcrossSongs) {
+	double now = 10;
+	Core core;
+	PanelPeer panel;
+	core.selected(kSelectedTrack);
+	for (uint8_t const cc : {60, 61}) {
+		core.fromPush({0xB0, cc, 127}, panel);
+		panel.playing++;
+		core.fromPush({0xB0, cc, 0}, panel); // before the next tick()
+		CHECK(panel.verbs.empty());
+		core.fromPush({0xB0, cc, 127}, panel);
+		core.tick(now, panel);
+		CHECK(core.switchHold().tap);
+		panel.playing++;
+		core.tick(now += 0.005, panel);
+		CHECK_FALSE(core.switchHold().tap);
+		core.fromPush({0xB0, cc, 0}, panel);
+		CHECK(panel.verbs.empty());
+		holdFor(core, panel, cc, 0.1, now); // and the next is one
+		LONGS_EQUAL(1, panel.verbs.size());
+		panel.verbs.clear();
+	}
+}
+
 // Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.
 TEST(SurfaceMix, ATapWhileMuteIsLatchedOnlyEndsTheLatch) {
 	Core core;

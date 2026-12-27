@@ -3,23 +3,29 @@
 // all the same (host_main::run()'s inAWait): the sound card is looked for, a clean stop is heard, the engine's status is
 // said; but no step of the share sync, which would read and write the card in the middle of a load.
 #include "CppUTest/TestHarness.h"
+#include "command_path.h"
+#include "command_path_engine.h"
 #include "deluq_instance.h"
 #include "engine_status.h"
 #include "extern.h"
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/sound_editor.h"
+#include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "host_audio.h"
 #include "host_main.h"
 #include "host_stop.h"
+#include "model/action/action_logger.h"
 #include "model/sample/sample_recorder.h"
+#include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "processing/sound/sound_instrument.h"
 #include "processing/stem_export/stem_export.h"
 #include "sampled_song.h"
 #include "scheduler_api.h"
+#include "serial_ports.h"
 #include "share_sync_engine.h"
 #include <algorithm>
 #include <chrono>
@@ -82,6 +88,26 @@ void look() {
 bool armed() {
 	return currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
 }
+
+using command_path::SwitchTrack;
+using What = SwitchTrack::What;
+
+/// Asks for a track of the song's to be muted or soloed, as the Push does. Tracks are counted from the song's last output:
+/// as the grid's columns are, and the strips.
+void ask(int track, What what) {
+	auto& commands = command_path::queue();
+	CHECK(commands.post(SwitchTrack{.window = 0, .strip = track, .what = what}, commands.song(),
+	                    serial_ports::picBytesRead()));
+}
+Clip* clipOf(int track) {
+	engine_status::Status status{};
+	engine_status::collect(status);
+	Output* output = currentSong->firstOutput;
+	for (int i = 0; i < status.grid[track]; i++) {
+		output = output->next;
+	}
+	return output->getActiveClip();
+}
 } // namespace
 
 TEST_GROUP(LoadWait) {
@@ -92,10 +118,12 @@ TEST_GROUP(LoadWait) {
 	bool open = false;
 	std::vector<std::string> said;
 	std::filesystem::path share;
+	int tracks = 1; ///< In each song
 
 	void setup() override { watch = {}; }
 	void teardown() override {
 		host_stop::reset();
+		command_path::uninstall();
 		if (card && playbackHandler.isEitherClockActive()) {
 			playbackHandler.endPlayback();
 		}
@@ -124,11 +152,14 @@ TEST_GROUP(LoadWait) {
 		made.log = [this](std::string const& line) { said.push_back(line); };
 		return made;
 	}
-	/// Two songs on the card, a loop of 2 s; the first loaded.
+	/// Two songs on the card, a loop of 2 s, with this many tracks; the first loaded.
 	void songs() {
 		mountTheCard();
-		std::string const text =
-		    SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}), 384).text();
+		SongFile file(120);
+		for (int i = 0; i < tracks; i++) {
+			file.synth("type=\"sine\"", "", SongFile::row(60 + i, {{0, 96}}), 384);
+		}
+		std::string const text = file.text();
 		writeCardFile(kPlays, text.data(), text.size());
 		writeCardFile(kNext, text.data(), text.size());
 		loadSong(kPlays);
@@ -137,6 +168,7 @@ TEST_GROUP(LoadWait) {
 	/// once the load has.
 	void playIntoTheWait(deluq::Instance& instance, std::function<void(double)> step) {
 		songs();
+		command_path::install(); // as an instance with a Push does; this one has none
 		instance.run(0.3); // the card found, and the song started
 		CHECK(playbackHandler.isEitherClockActive());
 		watch.waiting = &armed;
@@ -326,7 +358,19 @@ TEST(LoadWait, AStopInTheWaitLeavesATakesFileAsAnyStopDoes) {
 		CHECK(recording());
 		bool stillRecording = !inTheWait;
 		watch.waiting = &armed;
+		command_path::install();
+		int64_t startsAt = 0;
+		bool moved = false;
 		watch.step = [&](double waited) {
+			if (startsAt == 0) { // Mute leaves a take alone here: to end it takes a launch, and the next is the new song's
+				startsAt = session.launchEventAtSwungTickCount;
+				for (int i = 0; i < int(currentSong->sessionClips.getNumElements()); i++) {
+					if (clipOf(i)->getCurrentlyRecordingLinearly()) {
+						ask(i, What::mute);
+					}
+				}
+			}
+			moved = moved || session.launchEventAtSwungTickCount != startsAt;
 			if (waited > 0.3 && !host_stop::requested()) {
 				stillRecording = recording();
 				host_stop::request();
@@ -347,6 +391,7 @@ TEST(LoadWait, AStopInTheWaitLeavesATakesFileAsAnyStopDoes) {
 		CHECK_EQUAL(inTheWait, watch.over);
 		CHECK_FALSE(watch.tooLong);
 		CHECK(stillRecording);
+		CHECK_FALSE(moved);
 		instance.stop();
 		host_stop::reset();
 		playbackHandler.recording = RecordingMode::OFF;
@@ -417,4 +462,351 @@ TEST(LoadWait, AStopEndsASampleBeingRecorded) {
 		instance.stop();
 		host_stop::reset();
 	}
+}
+
+namespace {
+/// The tracks that play, one character each: "101" with the middle one silent.
+std::string playing() {
+	engine_status::Status status{};
+	engine_status::collect(status);
+	std::string all;
+	for (int i = 0; i < status.gridCount; i++) {
+		all += currentSong->isClipActive(clipOf(i)) ? '1' : '0';
+	}
+	return all;
+}
+/// What the Push's lights and the HDMI strips are drawn from, as last published: a letter a track, - on, m off, s soloed.
+std::string told() {
+	engine_status::Status status{};
+	std::string all;
+	if (engine_status::read(status)) {
+		for (int i = 0; i < status.gridCount; i++) {
+			auto const& track = status.tracks[status.grid[i]];
+			all += track.soloed ? 's' : track.off ? 'm' : '-';
+		}
+	}
+	return all;
+}
+/// How far two places in the loop are apart, in ticks.
+int apart(int a, int b) {
+	int const d = std::abs(a - b) % 384;
+	return std::min(d, 384 - d);
+}
+
+/// Does one thing after another in the wait, 60 ms apart: long enough for a command to be done, and published.
+struct Script {
+	std::vector<std::function<void()>> steps;
+	size_t next = 0;
+	void operator()(double waited) {
+		if (next < steps.size() && waited >= 0.06 * double(next + 1)) {
+			steps[next++]();
+		}
+	}
+	[[nodiscard]] bool finished() const { return next == steps.size(); }
+};
+
+/// The song that came after the wait, as its file has it.
+void checkTheNewSongIsUntouched(int tracks) {
+	STRCMP_EQUAL("WAITB", currentSong->name.get());
+	LONGS_EQUAL(tracks, currentSong->sessionClips.getNumElements());
+	CHECK_FALSE(currentSong->getAnyClipsSoloing());
+	for (int i = 0; i < tracks; i++) {
+		Clip const* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		CHECK_TRUE(clip->activeIfNoSolo);
+		CHECK_FALSE(clip->soloingInSessionMode);
+		CHECK(clip->armState == ArmState::OFF);
+	}
+	POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
+	POINTERS_EQUAL(nullptr, actionLogger.firstAction[AFTER]);
+}
+} // namespace
+
+// Mute and Solo in the wait are the old song's, which plays on: at once, told to the Push and the HDMI screen, and as they
+// are outside the wait. The new song starts when it was to, and has none of it: not at the loop's end, nor by a stop.
+TEST(LoadWait, MuteAndSoloInTheWaitAreTheOldSongs) {
+	if (!card) {
+		return;
+	}
+	for (bool const stopped : {false, true}) {
+		watch = {};
+		sound = true;
+		tracks = 3;
+		auto options = config();
+		options.push2Display = true; // which installs the status
+		deluq::Instance instance(options);
+		std::vector<std::string> seen;
+		int64_t startsAt = 0;
+		bool moved = false;
+		int off = 0;
+		auto const look = [&] {
+			seen.push_back(playing() + told());
+			moved = moved || session.launchEventAtSwungTickCount != startsAt;
+			off = std::max(off, playing()[0] == '1' && playing()[1] == '1'
+			                        ? apart(clipOf(0)->getLivePos(), clipOf(1)->getLivePos())
+			                        : 0);
+		};
+		uint32_t oldSong = 0;
+		Script script{{
+		    [&] {
+			    oldSong = command_path::queue().song();
+			    startsAt = session.launchEventAtSwungTickCount;
+			    ask(0, What::mute);
+		    },
+		    [&] { look(), ask(0, What::mute); },
+		    [&] { look(), ask(1, What::solo); },
+		    [&] { look(), ask(1, What::mute); }, // ends the solo
+		    [&] { look(), ask(2, What::mute); },
+		    [&] { look(), ask(0, What::solo); },
+		    [&] { look(), ask(1, What::solo); }, // both
+		    [&] { look(), ask(0, What::solo); },
+		    [&] { look(), ask(0, What::mute); }, // behind the other's solo: nothing to hear yet
+		    [&] {
+			    look();
+			    if (stopped) {
+				    host_stop::request();
+			    }
+		    },
+		}};
+		playIntoTheWait(instance, [&](double waited) { script(waited); });
+		CHECK(script.finished());
+		CHECK_FALSE(watch.tooLong);
+		std::vector<std::string> const expected{"011m--", "111---", "010-s-", "111---", "110--m",
+		                                        "100s-m", "110ssm", "010-sm", "010msm"};
+		LONGS_EQUAL(expected.size(), seen.size());
+		for (size_t i = 0; i < expected.size(); i++) {
+			STRCMP_EQUAL(expected[i].c_str(), seen[i].c_str());
+		}
+		CHECK_FALSE(moved);
+		CHECK_COMPARE(off, <=, 1); // in step
+		CHECK_EQUAL(!stopped, playbackHandler.isEitherClockActive());
+		checkTheNewSongIsUntouched(3);
+		// One asked for on the old song that comes only now is forgotten
+		host_stop::reset();
+		CHECK(command_path::queue().post(SwitchTrack{.window = 0, .strip = 0, .what = What::solo}, oldSong,
+		                                 serial_ports::picBytesRead()));
+		instance.run(0.1);
+		checkTheNewSongIsUntouched(3);
+		instance.stop();
+		host_stop::reset();
+	}
+}
+
+// Every track muted, the wait goes on in silence, and one switched on again, or soloed, plays at once, from where it would be:
+// its loop ends as the new song starts. The firmware's own code would swap the songs in the middle of it, or have the track
+// wait for the launch, which is the new song's.
+TEST(LoadWait, ATrackComesBackInTheWaitWhereNothingPlays) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	tracks = 2;
+	deluq::Instance instance(config());
+	std::vector<std::string> seen;
+	int64_t startsAt = 0;
+	bool moved = false;
+	int off = 0;
+	auto const look = [&](int track) {
+		seen.push_back(playing());
+		moved = moved || session.launchEventAtSwungTickCount != startsAt;
+		if (track >= 0) {
+			int const left = int(startsAt - playbackHandler.getActualSwungTickCount());
+			off = std::max(off, apart(clipOf(track)->getLivePos() + left, 384));
+		}
+	};
+	Script script{{
+	    [&] {
+		    startsAt = session.launchEventAtSwungTickCount;
+		    ask(0, What::mute);
+		    ask(1, What::mute);
+	    },
+	    [&] { look(-1), ask(0, What::mute); },
+	    [&] { look(0), ask(0, What::mute); },
+	    [&] { look(-1), ask(1, What::solo); },
+	    [&] { look(1), ask(1, What::solo); },
+	    [&] { look(-1); },
+	}};
+	playIntoTheWait(instance, [&](double waited) { script(waited); });
+	CHECK(script.finished());
+	CHECK_FALSE(watch.tooLong);
+	std::vector<std::string> const expected{"00", "10", "00", "01", "00"};
+	LONGS_EQUAL(expected.size(), seen.size());
+	for (size_t i = 0; i < expected.size(); i++) {
+		STRCMP_EQUAL(expected[i].c_str(), seen[i].c_str());
+	}
+	CHECK_FALSE(moved);
+	CHECK_COMPARE(off, <=, 1);
+	CHECK(playbackHandler.isEitherClockActive());
+	checkTheNewSongIsUntouched(2);
+	instance.stop();
+}
+
+// A song that played its arrangement goes on in the wait with the clips that are the arrangement's alone, which are in no
+// section and not among the session's: Solo silences them too, and brings them back.
+TEST(LoadWait, SoloInTheWaitSilencesTheArrangementsOwnClips) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	tracks = 2;
+	deluq::Instance instance(config());
+	std::vector<std::string> seen;
+	int off = 0;
+	auto const look = [&] {
+		seen.push_back(playing());
+		if (seen.back() == "11") {
+			off = std::max(off, apart(clipOf(0)->getLivePos(), clipOf(1)->getLivePos()));
+		}
+	};
+	Script script{{
+	    [&] {
+		    Clip* const clip = clipOf(0);
+		    currentSong->sessionClips.deleteAtIndex(currentSong->sessionClips.getIndexForClip(clip));
+		    CHECK(currentSong->arrangementOnlyClips.insertClipAtIndex(clip, 0) == Error::NONE);
+		    clip->section = 255;
+		    ask(1, What::solo);
+	    },
+	    [&] { look(), ask(0, What::solo); },
+	    [&] { look(), ask(1, What::solo); }, // the other's solo stays
+	    [&] { look(), ask(0, What::solo); },
+	    [&] { look(), ask(0, What::mute); },
+	    [&] { look(), ask(0, What::mute); },
+	    [&] { look(); },
+	}};
+	playIntoTheWait(instance, [&](double waited) { script(waited); });
+	CHECK(script.finished());
+	std::vector<std::string> const expected{"01", "11", "10", "11", "01", "11"};
+	LONGS_EQUAL(expected.size(), seen.size());
+	for (size_t i = 0; i < expected.size(); i++) {
+		STRCMP_EQUAL(expected[i].c_str(), seen[i].c_str());
+	}
+	CHECK_COMPARE(off, <=, 1);
+	checkTheNewSongIsUntouched(2);
+	instance.stop();
+}
+
+// The sound card unplugged in the wait and back: the old song's mute and solo are as they were.
+TEST(LoadWait, MuteAndSoloStayWhileTheCardIsAway) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	tracks = 3;
+	deluq::Instance instance(config());
+	bool closed = false;
+	std::string before, away, back;
+	playIntoTheWait(instance, [&, stage = 0](double waited) mutable {
+		if (stage == 0) {
+			ask(0, What::mute);
+			ask(1, What::solo);
+			stage = 1;
+		}
+		else if (stage == 1 && waited > 0.1) {
+			before = playing();
+			there = false;
+			stage = 2;
+		}
+		else if (stage == 2 && !open) {
+			closed = true;
+			away = playing();
+			ask(1, What::solo); // and they work without it
+			stage = 3;
+		}
+		else if (stage == 3 && waited > 0.8) {
+			there = true;
+			stage = 4;
+		}
+		else if (stage == 4 && open) {
+			back = playing();
+			stage = 5;
+		}
+	});
+	CHECK(closed);
+	STRCMP_EQUAL("010", before.c_str());
+	STRCMP_EQUAL("010", away.c_str());
+	STRCMP_EQUAL("011", back.c_str());
+	CHECK_FALSE(watch.tooLong);
+	checkTheNewSongIsUntouched(3);
+	instance.stop();
+}
+
+// Muted and soloed while the next song is read, which then can't be loaded: asked for on the song that plays on, so it is
+// that one's, as those from before are.
+TEST(LoadWait, ALoadThatFailsLeavesMuteAndSoloAsThePlayerDid) {
+	if (!card) {
+		return;
+	}
+	tracks = 2;
+	songs();
+	std::string astray = SongFile().audioClip("", 0, 0, 384).text(); // a clip on a track there isn't
+	std::string const track = "trackName=\"AUDIO1\"";
+	astray.replace(astray.find(track), track.size(), "trackName=\"NOBODY\"");
+	writeCardFile(kNext, astray.data(), astray.size());
+	command_path::install();
+	host_main::run(0.1);
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	ask(0, What::solo);
+	ask(1, What::solo);
+	host_main::run(0.1);
+	Clip* const first = clipOf(0);
+	Clip* const second = clipOf(1);
+	CHECK_TRUE(second->soloingInSessionMode);
+	Song const* const plays = currentSong;
+	addOnceTask(
+	    [] {
+		    ask(1, What::solo); // done once the load has given up: the card is busy till then
+		    loadSongUI.queueLoadNextSongIfAvailable(1);
+	    },
+	    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	host_main::run(0.5);
+	POINTERS_EQUAL(plays, currentSong);
+	CHECK(getRootUI() != nullptr);
+	CHECK_TRUE(first->soloingInSessionMode);
+	CHECK_FALSE(second->soloingInSessionMode);
+	CHECK_TRUE(currentSong->isClipActive(first));
+	CHECK_FALSE(currentSong->isClipActive(second));
+	CHECK(playbackHandler.isEitherClockActive());
+}
+
+// A load first deletes the tracks of the song that plays that don't sound, and the strips of the others move up. A key
+// pressed before the Push has been told is no other track's: it does nothing, and the next is the track's it stands for.
+TEST(LoadWait, AKeyPressedAsTheStripsMoveIsNoOtherTracks) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	tracks = 3;
+	auto options = config();
+	options.push2Display = true; // which installs the status
+	deluq::Instance instance(options);
+	songs();
+	command_path::install();
+	instance.run(0.3);
+	ask(0, What::mute);
+	instance.run(0.3); // it is silent
+	STRCMP_EQUAL("011", playing().c_str());
+	std::vector<std::string> seen;
+	Script script{{
+	    [&] { seen.push_back(playing() + told()), ask(1, What::mute); },
+	    [&] { seen.push_back(playing() + told()); },
+	}};
+	watch.waiting = &armed;
+	watch.step = [&](double waited) { script(waited); };
+	TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
+	addOnceTask(
+	    [] {
+		    ask(1, What::mute);
+		    loadSongUI.queueLoadNextSongIfAvailable(1);
+		    watch.over = true;
+		    host_stop::request();
+	    },
+	    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	instance.run(20);
+	removeTask(looker);
+	CHECK(script.finished());
+	LONGS_EQUAL(2, seen.size());
+	STRCMP_EQUAL("11--", seen[0].c_str());
+	STRCMP_EQUAL("10-m", seen[1].c_str());
+	checkTheNewSongIsUntouched(3);
+	instance.stop();
 }
