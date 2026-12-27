@@ -399,6 +399,7 @@ public:
 	                       bool clarifyPerColumn = false) const;
 	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
 	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);
+	void leaveCurrentClip(); // DeluQ patch 0087
 	bool deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
 	bool deletePendingOverdubs(Output* onlyWithOutput = nullptr, int32_t* originalClipIndex = nullptr,
 	                           bool createConsequencesForOtherLinearlyRecordingClips = false);

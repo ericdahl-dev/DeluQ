@@ -1,0 +1,43 @@
+Subject: A sample or wavetable opens after a song in JSON
+Purpose: Songs in JSON are read by a reader of their own, which stays the active one until the next XML file. A sample opened by
+  its path was opened in the XML reader, but its place on the card taken from the active one: that of the song, so the sample
+  was refused as unsupported. A wavetable's bytes were taken from the active reader's buffer too, not the one they were read
+  into. Both now use the reader that they were opened in. With XML files only, that is the same one.
+Why not host-side: inside AudioFileManager::getAudioFileFromFilename() and WaveTableReader.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: k9p2xq0r
+Test: HeadlessTests, SampleAfterJson (deluge/tests/unit/headless/sample_after_json_tests.cpp). Both fail without the patch, and
+  the wavetable's with only the first half of it
+
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index 7feb8e66036680518046f34c9f54c39cb4dc68b3..7bac800400561cf2796ab78c3239dc5fadd586ad 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -815,8 +815,9 @@ notFound:
+ 				}
+ 
+ 				// Ok, found file.
+-				effectiveFilePointer.sclust = activeDeserializer->readFIL.obj.sclust;
+-				effectiveFilePointer.objsize = activeDeserializer->readFIL.obj.objsize;
++				// DeluQ patch 0088: from the reader it was opened in; after a song in JSON the active one is another
++				effectiveFilePointer.sclust = smDeserializer.readFIL.obj.sclust;
++				effectiveFilePointer.objsize = smDeserializer.readFIL.obj.objsize;
+ 			}
+ 		}
+ 	}
+diff --git a/deluge/src/deluge/storage/wave_table/wave_table_reader.cpp b/deluge/src/deluge/storage/wave_table/wave_table_reader.cpp
+index 5df5ac57be9170c458a87cdc345585631866bed0..b97506d8ddba9132beb7524328263646852c887d 100644
+--- a/deluge/src/deluge/storage/wave_table/wave_table_reader.cpp
++++ b/deluge/src/deluge/storage/wave_table/wave_table_reader.cpp
+@@ -28,7 +28,8 @@ Error WaveTableReader::readBytesPassedErrorChecking(char* outputBuffer, int32_t
+ 			return error;
+ 		}
+ 
+-		*outputBuffer = activeDeserializer->fileClusterBuffer[byteIndexWithinCluster];
++		// DeluQ patch 0088: the buffer readNewCluster() fills
++		*outputBuffer = smDeserializer.fileClusterBuffer[byteIndexWithinCluster];
+ 		outputBuffer++;
+ 		byteIndexWithinCluster++;
+ 	}
