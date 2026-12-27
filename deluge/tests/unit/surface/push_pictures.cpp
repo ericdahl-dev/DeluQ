@@ -32,8 +32,8 @@ mix::Page tapped(mix::Page page, engine_status::Status const& status, SwitchHold
 }
 } // namespace
 
-void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, bool pans,
-                        double now) {
+void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window,
+                        command_path::Param turns, double now) {
 	mix::Input input;
 	input.engine = readings.hasDashboard && readings.dashboard.statusRead;
 	input.status = readings.dashboard.status;
@@ -44,7 +44,7 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 	input.seconds = readings.seconds;
 	input.popup = popup;
 	input.window = window;
-	input.pans = pans;
+	input.turns = turns;
 	model_.update(input, now);
 	if (input.engine) {
 		deviceInput_ = device::inputOf(readings.dashboard.status);
@@ -69,6 +69,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		view.master = in.master;
 		view.master.shown = seen_.master.shown;
 		view.unsaved = in.unsaved;
+		view.frozen = !in.hand.frozen ? "" : std::string("HAZE ") + (in.hand.freezeEnds ? haze_page::kEnds : "FROZEN");
 		if (in.hold.what) {
 			bool const solo = in.hold.what == command_path::SwitchTrack::What::solo;
 			view.held.emplace();
@@ -80,6 +81,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	}
 	bool const due = in.start != start_ || in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
+	                 || in.hand.frozen != hand_.frozen || in.hand.freezeEnds != hand_.freezeEnds
 	                 || box != box_;
 	read_ = false;
 	mix_ = in.mix;
@@ -102,6 +104,11 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		else if (in.mix) {
 			mix::render(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(), oled, pixels);
 		}
+		else if (in.device && in.hand.haze && model_.page().message.empty()) {
+			haze_page::render(haze_page::pageOf(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(),
+			                                    model_.status(), in.hand),
+			                  oled, pixels);
+		}
 		else if (in.device) {
 			device::render(device::pageOf(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(),
 			                              model_.status(), deviceInput_, in.hand),
@@ -118,6 +125,14 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 			drawOled(oled, pixels);
 		}
 		if (page) {
+			bool const plain = !in.start && !in.load && !in.hand.haze;
+			bool const ends = in.hand.frozen && in.hand.freezeEnds && box.text.empty();
+			if (plain && in.mix && !ends && box.text.empty() && model_.page().sends == mix::Page::Sends::notPerStep) {
+				mix::drawNotPerStep({pixels}); // Over FROZEN too, for as long as the step is held
+			}
+			else if (plain && in.hand.frozen) {
+				haze_page::drawFrozenKey({pixels}, ends);
+			}
 			drawMasterBox({pixels}, box);
 		}
 		if (!overlay_.empty()) {

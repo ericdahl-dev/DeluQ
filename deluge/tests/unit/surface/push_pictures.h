@@ -1,5 +1,5 @@
 // What the Push 2's display shows, as one picture: the OLED and what is round it (push_oled_view.h), the Mix page
-// (push_mix_page.h) or the Device page (push_device_page.h), and over any the WAV
+// (push_mix_page.h) the Device page (push_device_page.h) or HAZE's (push_haze_page.h), and over any the WAV
 // take's tag and banner (wav_take.h). The part of the Push session (push_session.h) that draws; the HDMI mirror shows the
 // same pictures. Drawn when something shown may have changed, and given out only when it has, or a display is new. Pure, no
 // I/O. Used from one thread: it draws into buffers of its own.
@@ -10,6 +10,7 @@
 #include "push2_frame.h"
 #include "push_device_input.h"
 #include "push_device_page.h"
+#include "push_haze_page.h"
 #include "push_load_question.h"
 #include "push_mix_page.h"
 #include "push_oled_view.h"
@@ -27,9 +28,9 @@ public:
 	PushPictures() : drawing_(kPicturePixels), shown_(kPicturePixels) {}
 
 	/// What came from the engine since the last time, for the Mix page: its model follows the engine all the time, so the
-	/// page is right the moment it is shown. window: the leftmost Deluge column on the pads. pans: the encoders turn the
-	/// pans.
-	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, bool pans, double now);
+	/// page is right the moment it is shown. window: the leftmost Deluge column on the pads. turns: what its encoders turn.
+	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, command_path::Param turns,
+	          double now);
 
 	/// Whether the engine is still starting, as the pages have it: it has said nothing yet, or no song has come up and it
 	/// hasn't been without one for mix::Model::kNoSongSeconds. As the HDMI screen's (hdmi_mix_page.h).
@@ -38,7 +39,7 @@ public:
 	struct In {
 		bool mix = false;        ///< The Mix page, not the OLED
 		bool device = false;     ///< The Device page; never with the Mix page
-		device::Hand hand;       ///< With it: what the player's hands are on
+		device::Hand hand;       ///< With it: what the player's hands are on. HAZE frozen: with all
 		bool newDisplay = false; ///< A display that shows nothing yet: it gets the picture as it is
 		bool newOled = false;    ///< The firmware has shown a new OLED image since the last step
 		take::Take const* take = nullptr;

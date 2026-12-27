@@ -65,24 +65,26 @@ class LoopingSamplePlayer {
   void Play(
       const AudioBuffer& buffer,
       const LoopingParameters& parameters,
-      bool freeze,
+      bool freeze, bool new_freeze,
       FloatFrame* out, size_t size) {
     if (!known_delay_) {
       current_delay_ = parameters.delay;
       known_delay_ = true;
     }
-    if (freeze != was_frozen_) {
-      was_frozen_ = freeze;
+    if (freeze != was_frozen_ || new_freeze) {
       tail_ = 0;
-      if (freeze) {
-        // The echo that was heard goes on under the first samples.
+      // Keep what was heard underneath, even if release and freeze came together.
+      if (was_frozen_) {
+        tail_start_ = Wrap(loop_start_ + loop_position_);
+      } else {
         tail_start_ = Wrap(buffer.head() + AudioBuffer::kSize - kReadDelay
             - static_cast<int32_t>(current_delay_));
+      }
+      was_frozen_ = freeze;
+      if (freeze) {
         loop_position_ = 0;
         loop_fraction_ = 0;
         StartRound(buffer, parameters);
-      } else {
-        tail_start_ = Wrap(loop_start_ + loop_position_);
       }
     }
     for (size_t i = 0; i < size; ++i) {

@@ -4,6 +4,7 @@
 // that moves messages to and from the Push 2 is not here.
 #pragma once
 
+#include "engine_status.h"
 #include "front_panel.h"
 #include "push_palette.h"
 #include "scroll_command.h"
@@ -136,19 +137,37 @@ public:
 	bool mapShown() const { return deviceShown_ && !songShown() && devicePage() == 0 && mapOpen_; }
 	static constexpr double kMapSeconds = 1.5;
 	/// The drums of the current track's kit (engine_status::KitDrums): how many have a key, 0 for a track whose keys are the
-	/// tracks (no kit, or Affect Entire on), and which is selected, -1 for none. The keys go to the selected one's eight
-	/// when it, or the track, changes. After device().
-	Output drums(int count, int selected);
+	/// tracks (no kit, or Affect Entire on), and which is selected, -1 for none. listed: how many there are, for HAZE's page,
+	/// where they have keys with Affect Entire on too; -1: count. The keys go to the selected one's eight when it, or the
+	/// track, changes. After device().
+	Output drums(int count, int selected, int listed = -1);
 	/// Whether the keys below the display are the kit's drums (docs/ux/push-device-page-2.md section 6): on the Device page,
 	/// but not while Shift, Mute or Solo is held, when they are the tracks. And the drum on the first of them.
-	bool drumKeys() const { return deviceShown_ && !songShown() && drumCount_ > 0 && !switching() && !shiftHeld(); }
+	/// On HAZE's page while it shows the drums' shares.
+	bool drumKeys() const {
+		return deviceShown_ && !songShown() && (!hazeShown() || hazeDrums_) && drumsHere() > 0 && !switching() && !shiftHeld();
+	}
 	int firstDrum() const { return firstDrum_; }
 	/// The song, for the Device page (engine_status::SongPage): whether there is one, whether a clip's view is up, and whether
 	/// any of its compressor's knobs is another than the song was loaded with, for Delete's light. After device().
 	Output song(bool there, bool clipView, bool set);
 	/// Whether the Device page shows the song, not a sound (docs/ux/push-song-compressor.md section 2): asked for with its key,
-	/// or by itself in song view and the Arranger, where the selected track has no hosted engine.
-	bool songShown() const { return deviceShown_ && songThere_ && (songAsked_ || songByItself()); }
+	/// or by itself in song view and the Arranger, where the selected track has no hosted engine. Not while HAZE's page is up.
+	bool songShown() const { return deviceShown_ && !hazePage_ && songThere_ && (songAsked_ || songByItself()); }
+	/// HAZE, as the engine last said (engine_status::Haze), as often as it says. After device(), drums() and song().
+	Output haze(engine_status::Haze const& said);
+	/// Whether the Device page shows HAZE's (docs/ux/push-haze.md section 3): opened by Shift and Convert, from the song's page,
+	/// or by the key that says FROZEN; and there, whether by that key, which then says BACK, and whether the encoders are the
+	/// shares of the current kit's drums.
+	bool hazeShown() const { return deviceShown_ && hazePage_ && songThere_; }
+	bool hazeByKey() const { return hazeByKey_; }
+	bool hazeDrums() const { return hazeShown() && hazeDrums_; }
+	/// Whether HAZE is frozen: as the player has just asked, until the engine has had the time to say so itself (kFreezeSaid).
+	bool frozen() const { return frozen_; }
+	/// Whether it is held by Convert, and letting go now ends it, no longer being a tap (kTapSeconds).
+	bool freezeEnds() const { return frozen_ && convert_ == Convert::froze && !freezeTap(); }
+	static constexpr double kFreezeSaid = 0.5;
+	static constexpr double kBlinkSeconds = 0.5; ///< Convert's light while a freeze stays: this long bright, then dim
 	/// Its page: 0 COMP, 1 KNOBS, the Deluge's gold knobs on the song, which a clip's view has not.
 	int songPage() const { return songClipView_ ? 0 : songPage_; }
 	static constexpr int kSongControls = 6; ///< COMP's, on the first encoders (command_path::SongControl)
@@ -290,7 +309,9 @@ private:
 	/// A key below the display pressed while it is a drum's.
 	void drumKey(int key, front_panel::FrontPanel& panel);
 	/// The first of the eight drums the selected one is among.
-	int eightOfSelected() const { return drumSelected_ >= 0 && drumSelected_ < drumCount_ ? drumSelected_ / 8 * 8 : 0; }
+	int eightOfSelected() const { return drumSelected_ >= 0 && drumSelected_ < drumsHere() ? drumSelected_ / 8 * 8 : 0; }
+	/// How many drums the page that is up has keys for.
+	int drumsHere() const { return hazeShown() ? drumsListed_ : drumCount_; }
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
 	void showUpperKeys(Output& out, front_panel::Mirror const& shown) const;
 	/// Whether a pad or a button pressed from the Push 2 is still held for the firmware, note repeat's pads and AFFECT
@@ -307,6 +328,21 @@ private:
 	bool keysShown() const { return mixShown_ || deviceShown_; }
 	/// Device, with the page enabled. True if the press or release was the host's.
 	bool deviceButton(bool on, front_panel::FrontPanel& panel);
+	/// Convert pressed or let go: a freeze begun or ended, or with Shift HAZE's page.
+	void convert(bool on, front_panel::FrontPanel& panel);
+	/// Whether letting go of Convert now would be a tap's end.
+	bool freezeTap() const { return freezeTap_ && now_ - frozeAt_ < kTapSeconds; }
+	/// Asks for a freeze, or for its end, and takes it as done where it can be.
+	void freeze(bool on, front_panel::FrontPanel& panel);
+	/// HAZE's page shown, what was there before noted; and left for what was noted, or the OLED.
+	void openHaze(bool byKey);
+	void goBack();
+	/// HAZE's page gone with nothing to go back to any more.
+	void leaveHaze();
+	/// Whether Delete has anything to put back on HAZE's page as it is now.
+	bool hazeResettable() const;
+	/// The drum's share encoder i turns (its place in engine_status::Haze::shares), or -1.
+	int shareAt(int encoder) const;
 	/// Delete or Duplicate pressed or let go.
 	void clipButton(uint8_t cc, bool on, front_panel::FrontPanel& panel);
 	/// A Push pad pressed or let go: true if Delete or Duplicate held took the press, for the clip in its row.
@@ -333,7 +369,32 @@ private:
 	bool songSet_ = false;
 	bool songAsked_ = false; ///< The song was asked for with its key: it stays until that, a track's key or Device
 	int songPage_ = 0;       ///< The page chosen; songPage() is the one shown
+	int songPageLast_ = 0;   ///< The one last chosen, which HAZE's page goes to
+	engine_status::Haze haze_{}; ///< As haze() has it
+	bool hazePage_ = false;  ///< With deviceShown_: hazeShown(), but for a song
+	bool hazeDrums_ = false;
+	bool hazeByKey_ = false;
+	/// What was up when HAZE's page opened, for going back.
+	struct Before {
+		bool mix = false, device = false; ///< Neither: the OLED's view
+		command_path::Param param = command_path::Param::volume; ///< The Mix page's
+		uint8_t page = 0; ///< The Device page's, and the rest its too
+		bool songAsked = false;
+		int songPage = 0;
+		int track = -1;
+		int firstDrum = 0;
+	};
+	std::optional<Before> before_;
+	/// What the hold of Convert is: its press froze HAZE, or did anything else.
+	enum class Convert : uint8_t { up, froze, other } convert_ = Convert::up;
+	double frozeAt_ = 0;     ///< That press
+	bool freezeTap_ = false; ///< Let go soon it is a tap
+	bool frozen_ = false;
+	double freezeAskedAt_ = -1; ///< When it was last asked for or ended here; -1: the engine has said so since
+	bool freezeStays_ = false;  ///< Frozen without the hand, at the last tick()
+	double blinkSince_ = 0;
 	int drumCount_ = 0;     ///< As drums() has it
+	int drumsListed_ = 0;
 	int drumSelected_ = -1;
 	int drumTrack_ = -1;    ///< The track those are of
 	int firstDrum_ = 0;     ///< The drum on the first lower key

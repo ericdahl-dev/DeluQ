@@ -45,8 +45,8 @@ something you did wrong.
 19. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
 20. [Known limits and quirks](#known-limits-and-quirks)
 21. [Troubleshooting](#troubleshooting)
-21. [Coming](#coming)
-22. [Keeping this manual current](#keeping-this-manual-current)
+22. [Coming](#coming)
+23. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -187,6 +187,8 @@ cull.
 
 Not yet tried on the board. When the Deluge's firmware finds something wrong inside itself, it freezes and shows an
 error code (such as E123). DeluQ does what a Deluge does, so you can save your song:
+
+(FROZEN or HAZE FROZEN in a white box is not this: that is [FREEZE](#freeze), and Convert ends it.)
 
 1. The sound fades out and stays silent. (A Deluge buzzes, repeating the last instant.) Nothing plays, and the pads and
    the other buttons do nothing.
@@ -497,19 +499,18 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 
 | Where | What it shows |
 |---|---|
-| VOLUME, PAN | What the encoders set (below): the one chosen is filled white. |
-| Beside them | The start of the song's name, dim: as many whole words as fit in 8 letters. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| VOLUME, PAN, HAZE | What the encoders set (below): the one chosen is filled white. The song's name was here before HAZE; the HDMI screen and the song's page have it. |
 | AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
 | OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |
 | Play icon, position | Play, record or stop, and bar.beat (STOP when stopped, COUNT during a count-in). |
-| BPM | The tempo; EXT when following an outside clock. |
+| BPM | The tempo; EXT when following an outside clock. While HAZE is frozen, FROZEN instead ([FREEZE](#freeze)). |
 | Right | Which tracks the 8 columns show, such as 9-16/24, when there are more than 8. |
 
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
-- **Top:** the track's grid number, then its volume, or its pan, as a number (below). MIDI and CV tracks have neither:
+- **Top:** the track's grid number, then its volume, its pan or its send to HAZE, as a number (below). MIDI and CV tracks have neither:
   their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
   at 40). Dimmed with the track.
@@ -530,6 +531,9 @@ from the song view's scroll and the Push's 8-column window, in the arranger too.
   clip is off is dimmed instead. When anything is soloed, the tracks that aren't are dimmed.
 - **Bottom:** the track's name, in its own color (9 characters at most, keeping a number at the end).
 
+In the middle of the page, NO SONG if none is loaded (after half a second, so loading a song doesn't flash it), and STARTING
+before the engine has said anything.
+
 **Popups:** a Deluge popup with text shows as a banner across the columns. A popup without text, or an open menu,
 shows the OLED screen itself in the middle of the page, over columns 4 and 5.
 
@@ -543,10 +547,10 @@ again, or a view button) and the encoders go back to their usual jobs ([Encoders
 swing encoders work the same on the page.
 Not yet tried on the Push.
 
-**The buttons above the display choose what the encoders set:** the first VOLUME, the second PAN. Mix always opens with
-VOLUME. The pan is the one the track's pan gold knob sets. Turned onto the center it rests there a moment, about 20
-degrees of the turn, so you find the center without looking; turned back it leaves at once. The other six buttons are
-dark and do nothing here. Not yet tried on the Push.
+**The buttons above the display choose what the encoders set:** the first VOLUME, the second PAN, the third HAZE, the
+tracks' sends to [HAZE](#haze-a-texture-effect). Mix always opens with VOLUME. The pan is the one the track's pan gold knob sets. Turned onto the center it rests there a moment, about 20
+degrees of the turn, so you find the center without looking; turned back it leaves at once. The other buttons are
+dark and do nothing here, but for the seventh while HAZE is frozen. Not yet tried on the Push.
 
 **The buttons below the display select the tracks:** press one and its track is the one you work on. In a clip's view, or
 Note view, you see and play that track's clip at once; in song view and the arranger only the selection moves. Each button
@@ -587,7 +591,8 @@ M24's first chooses the model from a map that takes the page while you turn it, 
 [The M24 synth](#the-m24-synth).
 
 **The page can show the song instead of a sound: SONG**, the seventh button above the display, goes to it and back
-([The song on the Device page](#the-song-on-the-device-page)). Its place on the display was the BPM's, which is on the Mix page and the HDMI screen.
+([The song on the Device page](#the-song-on-the-device-page)). While HAZE is frozen it says FROZEN and opens HAZE's page
+([FREEZE](#freeze)). Its place on the display was the BPM's, which is on the Mix page and the HDMI screen.
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -656,8 +661,9 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   page to the whole kit.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
-the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except SONG, a
-DRUM sound's three pages, an RXL sound's four and, in a kit, the last one.
+the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except SONG, which
+says FROZEN while [HAZE is frozen](#freeze), a DRUM sound's three pages, an RXL sound's four and, in a kit, the last one. On the song's
+page they are COMP, KNOBS and HAZE.
 
 **In a kit the buttons below the display are its drums**, of any kind (DRUM, RXL, another synth, samples), while Affect
 entire is off. Not tried on the Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
@@ -729,6 +735,8 @@ go back or close the page.
 **KNOBS**, the second button above the display, in song view and the arranger: what the Deluge's two gold knobs turn, on
 encoders 1 and 2, with their names, and X and Y on 7 and 8. With the song's Affect entire off they turn nothing, and the page
 says how to give them the song: Shift + Device.
+
+**HAZE**, the third button above the display, is the song's texture effect: [HAZE's page](#hazes-page).
 
 **The two compressors.** This one belongs to the song, has these six knobs and is saved with the song. **Master glue** is a second,
 gentle one after it, which belongs to the instrument: every song goes through it, and it is only on or off
@@ -828,6 +836,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
+| Convert | None: the Push's own | FREEZE: holds what was last sent to HAZE, for a tap until the next, or for as long as you hold it ([FREEZE](#freeze)). Not yet tried on the Push. |
+| Shift + Convert | None: the Push's own | Opens and closes [HAZE's page](#hazes-page). Shift doesn't stick on. |
 | Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
 | Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
@@ -883,8 +893,9 @@ the Deluge's Quantize setting (in COMMUNITY FEATURES, on unless you turn it off)
 tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no button for now, nor has the Fill it can be
 set to be.
 
-On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303, MINI, DRUM, RXL or M24 track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Mix page track encoders 1 to 8 set the volumes, pans or sends to HAZE of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
+On the Device page, on an FM1-8P, 303, MINI, DRUM, RXL or M24 track, they turn the synth's eight controls ([The Device page](#the-device-page)), and on HAZE's page its eight
+([HAZE's page](#hazes-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -1034,12 +1045,12 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI, DRUM, RXL or M24 track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes, pans and sends), the Device page (an FM1-8P, 303, MINI, DRUM, RXL or M24 track's controls) and HAZE's. |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
 | Stop Clip | Does nothing yet. |
-| Convert, Double Loop, Fixed Length | Do nothing yet. |
+| Double Loop, Fixed Length | Do nothing yet. |
 | Delete, Duplicate | Do nothing yet outside song view's rows layout, but for Delete on the Device page ([The Device page](#the-device-page)). |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
@@ -1064,7 +1075,7 @@ TRACK n headings and wide strips for 1 to 4 tracks, are **not yet tried on the b
 |---|---|
 | Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
 | Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
-| Under that | SELECTED and the name of the track you're on. |
+| Under that | SELECTED and the name of the track you're on. While HAZE is frozen, HAZE FROZEN on white instead, also in place of a recording's file name ([FREEZE](#freeze)). Not yet tried on the board. |
 | BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. From bar 1000 it is a step smaller (1070.1), and smaller again from bar 10000, so it always ends well before the BPM and the two never read as one number. |
 | BPM | The tempo, and INT CLOCK or EXT CLOCK. |
 | LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
@@ -1192,7 +1203,12 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **If the new song can't be loaded** while another plays, that one plays on. A file that isn't a song at all changes
   nothing, and the browser stays open. With a damaged song you are in song view after it, and clips that weren't playing,
   along with their launch macros, and unused drums may be gone from the song that plays: load it again to have them back.
-  A file cut off halfway may still load, as the part of the song that is there. Not tried on the Push yet.
+  Not tried on the Push yet.
+- **`SONG FILE CUT OFF`** means that the end of the song's file is missing: a copy that broke off, say. It isn't loaded, so
+  that you can't save a song with tracks or notes missing over the real one. The song you had is as it was, and the file is
+  left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, and for the start song, where
+  DeluQ then starts with an empty song. Presets and kits aren't checked: one cut off may still load in part. Not yet tried
+  on the board.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again. Its volumes, [Mute and Solo](#mute-and-solo) work until the new one starts (Mute and Solo
@@ -1448,6 +1464,9 @@ board.
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
     long it pauses), or changed while it syncs: the next sync takes it;
+  - a song, synth or kit whose end is missing, because a copy into the folder broke off (the computer went to sleep or lost
+    its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync takes it. Samples
+    aren't checked (tested on a PC, not yet tried on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
     under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
@@ -1468,6 +1487,7 @@ board.
 | Share: 12 copied | Copied 12 files onto the card or into the folder. |
 | Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
 | Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
+| Share: 9 copied, 3 skipped: cut off | 3 songs, synths or kits whose end is missing were left: copy them into the folder again. |
 | Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
 | Share: card full, 9 of 12 copied | The card filled up. |
 | Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |
@@ -2053,18 +2073,87 @@ Not there yet: the three FM sets, and spoken words.
 
 ## HAZE, a texture effect
 
-**The Push doesn't reach it yet, and it hasn't been tried on the board.** The engine has it and a song keeps it; its pages, the sends on
-the Mix page and FREEZE on Convert are [coming](#coming). Until a song has it, nothing sounds, loads or saves differently.
-
 HAZE is one effect for the whole song, which tracks send to as they do to the reverb. It keeps the last second of what is
-sent and plays it again, as a cloud of short grains (GRANULAR) or as echoes in time with the song (DELAY). FREEZE holds that second.
+sent and plays it again, as a cloud of short grains (GRANULAR) or as echoes in time with the song (DELAY). **FREEZE** holds
+that second for as long as you like, and the tracks play on over it. (It passes the engine's and the surface's tests, and its
+pictures are checked pixel for pixel against the design's on a PC. **Not yet tried on the Push or the board, and nobody has
+played it yet.**)
 
-- **A track's send** comes after its volume, so a track turned down or muted sends less or nothing. In a kit each drum has a
-  share of it, so the kick can stay out. Then the kit's own effects aren't in what is sent.
+**To hear it:** play the song, press **Mix**, then **HAZE**, the third button above the display, and turn up a track or two.
+Then press **Convert**.
+
+### Who sends
+
+- **On the Mix page, HAZE** makes the eight encoders the tracks' sends: OFF, then 1 to 50, numbered as volumes are. MIDI and
+  CV tracks have none. Every send is OFF until you turn it, so a song without HAZE sounds and saves as it always did.
+- **A send can't be automated:** with Record on the Mix page says NO AUTO. With a step held it says NOT PER STEP, and no send turns.
+- **The send comes after the track's volume:** a track turned down or muted sends less or nothing.
+- **In a kit each drum has a share.** With the kit selected, HAZE's page has **DRUMS** over the last button. It shows the
+  drums eight at a time, each with its SHARE of what the kit sends, OUT or 1 to 100 %: turn the kit up on the Mix page, and the
+  kick to OUT here. Press the button again for the next eight, and after the last for HAZE's own controls. The buttons below are
+  the drums, as on the Device page. With the kit's own send at OFF the shares say KIT OFF. A drum
+  with no sound of its own (MIDI, gate) says NO SEND. Once one share isn't 100 % the
+  kit's own effects aren't in what is sent.
+
+### HAZE's page
+
+**Shift + Convert** opens it from any page or view, and closes it again, back to where you were. It is also a page of the
+song: **Device**, **SONG**, then **HAZE**, the third button above the display. The first two buttons choose GRANULAR or DELAY. Each has
+its own eight values, so the two are two whole sounds, and the one you leave stays as it is.
+
+| Encoder | GRANULAR | DELAY |
+|---|---|---|
+| 1 | **POSITION:** how far back the grains are taken, in ms | **TIME:** the echo, 1/32 to 1/2 |
+| 2 | **SIZE:** how long a grain is, 32 to 338 ms | **LOOP:** how much of the second FREEZE repeats |
+| 3 | **PITCH:** two octaves down to two up, in semitones | **PITCH** of the echoes |
+| 4 | **DENSITY:** from a grain now and then to a solid sheet of them | **BLUR:** smears the echoes |
+| 5 | **SMOOTH:** hard edges to soft; from 75 % also a smear | **TONE:** left darker, right thinner, OPEN in the middle |
+| 6 | **FEEDBACK** | **FEEDBACK:** the repeats |
+| 7 | **REVERB,** HAZE's own | **REVERB** |
+| 8 | **RETURN:** how loud it all comes back | **RETURN** |
+
+- **Turning, undo and Delete** are as on the song's compressor page: a touch is an undo step; hold Delete and touch an encoder to
+  put it back as the song was loaded; a solid bar with a small mark is one you have changed. A turn is work that isn't saved.
+- **The numbers are what you hear.** A high PITCH makes grains shorter, and SIZE says so while its bar stays.
+- **TIME and LOOP are note values,** up to the longest that fits in the second: 1/2 from 119 BPM, 1/4 from 60. A point is a dotted
+  note (`1/8.`), a T a triplet (`1/8T`). If the tempo falls so that yours no longer fits, half of it plays, and FOR 1/2 under it says
+  what comes back with the tempo. At a very fast tempo a value too short to play gives way to the next longer in the same way. The
+  song keeps the value you chose. MAX, at a very slow tempo, is the whole second; MIN, at a very fast one, the shortest there can be.
+- **AT FREEZE** under LOOP: you can set it beforehand, and hear it once HAZE is frozen.
+- **With RETURN at OFF** HAZE isn't run at all, and the other seven say NO RETURN. Frozen, it stays frozen and silent: turn RETURN up and
+  the same second is back.
+- **NO TRACK SENDS:** no track is turned up yet, and the page says how. You can set everything all the same.
+- **LIMITED,** in amber under DENSITY: the engine is short of time, and plays fewer grains rather than drop a voice.
+- **None of it can be automated.** With Record on the page says NO AUTO; with a step held, NOT PER STEP, and nothing turns.
+- **Other ways out:** SONG, the seventh button, goes to the song's other pages; a button below the display to that track's sound; Device
+  closes the page. Session, Clip and Note leave it open.
+
+### FREEZE
+
+**Convert**, the button under Stop Clip at the far left, is FREEZE on every page and in every view, with a menu open or pads held too.
+
+- **Tap it** (let go within 0.4 s) and the last second stays until you press Convert again. It is held from the press on.
+- **Hold it** and it is held only until you let go. After 0.4 s the display says **LET GO: ENDS**.
+- **Ending a freeze loses that second.** Undo doesn't bring it back.
+- **What you hear:** the tracks play on; nothing new goes into HAZE. In GRANULAR, turn POSITION through the held second. In DELAY it repeats
+  the last LOOP of it, and encoder 1 becomes POSITION too: NEWEST, or so many sixteenths further back.
+  NO ROOM there means that LOOP is so long that nothing is further back: make LOOP shorter. FEEDBACK does nothing and says FROZEN.
+- **Stop the song and it plays on,** which can end a song or bridge two. Press Convert to end it.
+- **It isn't saved,** is no undo step and no unsaved work. A song you load starts unfrozen, and the old song's sound is gone in a moment.
+- **The light:** dark, there is nothing to freeze; dim, ready; bright, you hold it; blinking, it stays frozen by itself.
+- **Pressed with nothing to hold,** the display says why: NOTHING TO FREEZE: NO TRACK SENDS, or HAZE'S RETURN IS OFF.
+
+**While it is frozen every page says so** in a white box, FROZEN: on the Mix and Device pages over the seventh button above the display, which opens
+HAZE's page, where the same button, BACK, goes back; round the Deluge's screen at the lower left, HAZE FROZEN; and on the
+[HDMI screen](#the-hdmi-screen).
+
+**While songs change:** as a loaded song waits for its start, all of this works on the song that still plays, and goes with it. While the question
+[before a load](#loading-a-song-over-work-that-isnt-saved) is up, Convert does nothing, but a FREEZE you were holding ends when you let go.
+
+### What else to know
+
 - **What comes back** joins the tracks ahead of the song's volume, effects and compressor. A recording, a bounce and exported
   stems with the song's effects have it too.
-- **DELAY's times are note values,** up to the longest that fits in the second at the present tempo.
-- **When the engine is short of time** GRANULAR plays fewer grains before a voice is dropped.
 - **The song's file** has it only if a track sends or a setting was changed. A Deluge, or an older DeluQ, opens such a song and plays it without
   HAZE; saved there, the song has lost it.
 
@@ -2077,7 +2166,7 @@ DeluQ can record exactly what it sends to your audio interface, the master after
 (Built and tested in the engine's own tests on a PC; **not yet tried on the Push or the board.**)
 
 - **Start:** hold **Setup** and press **Record**. The Push display shows a red-outlined `WAV 0:00` tag at the top
-  left, counting up, and the banner `WAV STARTED: DELUQ-20261221-213405.WAV`. The Setup button pulses. On the HDMI
+  left, counting up, and the banner `WAV STARTED: NIGHT BUS-20261221-213405.WAV`. The Setup button pulses. On the HDMI
   screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
   under the header.
 - **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
@@ -2089,10 +2178,18 @@ DeluQ can record exactly what it sends to your audio interface, the master after
   Stopping the engine service saves a take that is running.
 - **Record alone** is still the Deluge's RECORD, and Shift + Record its resample. Pedals never start a take.
 
-**The file:** 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent), named from the board's clock,
-`DELUQ-YYYYMMDD-HHMMSS.WAV`, with `-2`, `-3` after it if two start in the same second. While it is written it is a
-hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Every 2 seconds its
-header is brought up to date and it is written through to the card, and a finished file is too before it's renamed.
+**The file** is a 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent). Its name starts with
+the song you were playing when you started the take, followed by the board's local date and time,
+`<SONG>-YYYYMMDD-HHMMSS.WAV`. Changing songs during a take leaves its name alone.
+
+DeluQ trims spaces and periods from both ends and keeps up to 12 characters in uppercase. It replaces characters
+outside printable ASCII and those forbidden in FAT or Windows file names with underscores. An unnamed song gets
+`DELUQ`. If the board's clock still says a year before 2026, recording starts right away with the seconds since
+boot instead, as in `NIGHT BUS-UNDATED-42.WAV`. If the name is taken, DeluQ adds `-2`, `-3` and so on before `.WAV`.
+
+While DeluQ writes the take, it hides it as `.<name>.WAV.part` and renames it when finished, so a shared folder
+never offers half a file. DeluQ updates the header and writes the file through to the card every 2 seconds
+and once more before renaming it.
 So a crash or power cut loses at most the last 2 seconds or so: the next time the engine starts, it turns a `.part`
 file it finds there into a WAV under its own name (`-RECOVERED` after it if that name is taken), and logs
 `master record: recovered <path>, <length> ...`.
@@ -2296,7 +2393,7 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
   renders.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to your audio interface (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
-  a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
+  a path goes where it says; left out, the name is `<song>-bounce-YYYYMMDD-HHMMSS.WAV`. The
   folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed over any WAV
   already at that path.
 - **How long:**
@@ -2440,9 +2537,8 @@ here works today. The features for later have no plan or date yet.
 
 ### HAZE
 
-- **On the Push and the HDMI screen:** its page of eight controls, a send for each track on the Mix page, the drums' shares, and
-  FREEZE on the Convert button (the engine's half is built: [HAZE, a texture effect](#haze-a-texture-effect)).
-- **Tried on the board,** and its cost there measured.
+- **Tried on the Push and heard on the board,** and its cost there measured
+  ([HAZE, a texture effect](#haze-a-texture-effect) is built).
 - **STRETCH,** a third mode that reads the held second slower.
 
 ### MINI

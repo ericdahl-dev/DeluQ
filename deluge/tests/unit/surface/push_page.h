@@ -87,6 +87,10 @@ void drawStrip(Canvas const& s, Strip const& strip);
 /// when it warns; and the play state, position, BPM and bank, from x 606 on.
 void drawReadout(Canvas const& s, int x, int w, std::string_view top, std::string_view bottom, Readout const& readout);
 void drawTransport(Canvas const& s, Strip const& strip);
+/// On a page whose strip has room for one readout, at x 512: the most serious that isn't quiet, an underrun, then the output,
+/// then the load; or none. False: none is drawn.
+bool drawWorstReadout(Canvas const& s, Strip const& strip);
+bool anyReadout(Strip const& strip);
 /// A key over column i, for what the button above it chooses (the Mix page's VOLUME and PAN, the Device page's
 /// pages): the one chosen filled.
 void drawKey(Canvas const& s, int i, std::string_view name, bool chosen);

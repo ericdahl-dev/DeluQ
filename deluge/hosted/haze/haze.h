@@ -38,7 +38,11 @@ struct Send {
 struct Share {
 	uint8_t percent = kFullShare;
 	uint8_t loaded = kFullShare; ///< As the song's file has it, for putting it back
+	/// The render its drum was last tapped in, by haze.cpp's count; 0: none. A turn glides only if that was the one just before:
+	/// a drum that was silent has nothing to glide from
+	uint32_t renderedIn = 0;
 	float now = 1;
+	[[nodiscard]] float gain() const { return static_cast<float>(percent) * (1.0f / kFullShare); }
 };
 
 /// What the render has to know of the song and the engine.
@@ -125,7 +129,7 @@ int32_t* drumsRendered();
 /// The audio routine, after the song's tracks: HAZE's sound of what was sent, added to their mix.
 void returns(Part& part, int32_t* mix, size_t frames, Moment const& moment);
 
-/// The gain the song has just put on its mix (songGain, 1 being none), for goesOn().
+/// After each returns(), with its mix still in place: add the previous song's fade and keep this song's gain for its own.
 void songGain(float gain);
 /// The audio routine, with no song there: the last of the HAZE of the song that has gone.
 void goesOn(int32_t* mix, size_t frames);

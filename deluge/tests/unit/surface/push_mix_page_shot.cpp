@@ -6,94 +6,13 @@
 // The pages are the ones docs/ux/push_mix_page.py draws, case for case. Its dock is a stand-in drawn on the page; here
 // it is an OLED image, the Deluge's picture, with the same words in it.
 #include "page_shot.h"
-#include "push_mix_page.h"
-#include <cmath>
+#include "push_mix_page_cases.h"
 #include <cstdio>
 #include <string>
 #include <vector>
 
 using namespace surface::mix;
-
-namespace {
-struct Row {
-	char const* name;
-	char const* kind;
-	int hue;
-	double db;   // NAN: silent
-	double hold; // NAN: silent
-	int volume;  // the volume knob's position, 0 to 128; kNoVolume: MIDI and CV
-};
-constexpr int kNoVolume = -1;
-
-int heightOf(double db) {
-	return std::isnan(db) ? 0 : meterHeight(db);
-}
-std::string peakOf(double db) {
-	if (std::isnan(db) || std::nearbyint(db) < kMeterBottomDb) {
-		return "";
-	}
-	int const n = int(std::nearbyint(db));
-	char text[16];
-	std::snprintf(text, sizeof text, db > 0 ? "+%d" : "%d", n);
-	return text;
-}
-
-Column columnOf(int number, Row const& r, bool selected) {
-	Column c;
-	c.shown = true;
-	c.heading = r.volume == kNoVolume ? std::to_string(number) + " " + r.kind : std::to_string(number);
-	if (r.volume != kNoVolume) {
-		c.volume = r.volume;
-	}
-	c.name = readout::fitName(r.name, 9);
-	c.color = trackColor(r.hue);
-	c.selected = selected;
-	c.metered = std::string(r.kind) != "MIDI" && std::string(r.kind) != "CV";
-	c.level = heightOf(r.db);
-	c.hold = heightOf(r.hold);
-	c.peak = peakOf(r.hold);
-	return c;
-}
-
-constexpr double kNone = NAN;
-std::vector<Row> const kTracks = {
-    {"TR-808", "KIT", 0, -4.2, -3, 102},   {"SUB BASS", "SYNTH", 14, -11, -9, 96},
-    {"SYNTH 12", "SYNTH", 32, -21, -18, 102}, {"RHODES", "SYNTH", 64, -15, -15, 87},
-    {"PAD", "SYNTH", 92, -24, -23, 72},    {"MIDI 3", "MIDI", 128, kNone, kNone, kNoVolume},
-    {"VOX", "AUDIO", 150, -14, -8, 92},    {"CV 1", "CV", 172, kNone, kNone, kNoVolume},
-};
-
-Page base() {
-	Page p;
-	p.song = "NIGHT BUS";
-	p.load = {"5%", Alert::quiet};
-	p.underruns = {"0", Alert::quiet};
-	p.output = {"-12", Alert::quiet};
-	p.play = Play::playing;
-	p.position = "12.3";
-	p.bpm = "100.0";
-	return p;
-}
-
-/// The design's case(): the 8 tracks (or the first few), one selected, with changes to some.
-template <class Change>
-Page withTracks(int only, int select, Change change) {
-	Page p = base();
-	std::vector<Row> rows = kTracks;
-	for (int i = 0; i < only; i++) {
-		p.columns[i] = columnOf(i + 1, rows[i], i == select);
-	}
-	change(p);
-	return p;
-}
-Page plain(int only = 8, int select = 2) {
-	return withTracks(only, select, [](Page&) {});
-}
-void silence(Column& c) {
-	c.level = c.hold = 0;
-	c.peak.clear();
-}
-} // namespace
+using namespace surface::mix::cases;
 
 int main(int argc, char** argv) {
 	if (argc != 2) {
@@ -152,8 +71,6 @@ int main(int argc, char** argv) {
 	shot("few-tracks", plain(3));
 	{
 		Page p = base();
-		p.song = "THE VERY LONG NAME OF A SONG 1";
-		p.song = p.song.substr(0, 28);
 		p.position = "128.4";
 		p.bpm = "174.5";
 		p.external = true;
@@ -192,7 +109,7 @@ int main(int argc, char** argv) {
 		     c[6].muted = true;
 	     }));
 	shot("pans", withTracks(8, 1, [](Page& p) {
-		     p.pans = true;
+		     p.turns = command_path::Param::pan;
 		     constexpr int kPans[] = {64, 64, 0, 30, 100, 0, 128, 0};
 		     for (int i = 0; i < 8; i++) {
 			     if (p.columns[i].volume) {
@@ -205,7 +122,7 @@ int main(int argc, char** argv) {
 	{
 		Page p = base();
 		p.bank = "101/108";
-		p.pans = true;
+		p.turns = command_path::Param::pan;
 		std::vector<Row> rows = kTracks;
 		constexpr int kPans[] = {0, 128, 65, 63, 64, 0, 32, 0};
 		for (int i = 0; i < 8; i++) {
@@ -216,11 +133,21 @@ int main(int argc, char** argv) {
 		}
 		shot("pans-from-101", p);
 	}
+	shot("sends", withTracks(8, 2, [](Page& p) { putSends(p, kSends); }));
+	{
+		Page p = base();
+		p.bank = "101/108";
+		for (int i = 0; i < 8; i++) {
+			p.columns[i] = columnOf(101 + i, kTracks[size_t(i)], i == 1);
+			p.columns[i].muted = p.columns[i].dimmed = i < 2;
+		}
+		putSends(p, {128, 0, 1, 2, 64, 0, 0, 0});
+		shot("sends-from-101", p);
+	}
 	shot("popup", withTracks(8, 2, [](Page& p) { p.popup = "FILTER FREQ: 32"; }));
 	shot("oled-dock", withTracks(8, 2, [](Page& p) { p.dock = true; }));
 	{
 		Page p = base();
-		p.song.clear();
 		p.play = Play::none;
 		p.output = {"-INF", Alert::quiet};
 		p.message = "NO SONG";

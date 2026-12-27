@@ -64,6 +64,9 @@ public:
 			if (waiting.afterPicBytes != afterPicBytes || waiting.song != song) {
 				break; // A press between, or a song
 			}
+			if (rule.merge == Rule::Merge::addWithinEdit && ruleOf(waiting.command).merge == Rule::Merge::never) {
+				break;
+			}
 			if (sameTarget(waiting.command, command)) {
 				if (merge(waiting, *amount, rule.merge)) {
 					return true;
