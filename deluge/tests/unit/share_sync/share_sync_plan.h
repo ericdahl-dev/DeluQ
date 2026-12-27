@@ -23,6 +23,7 @@
 //   the engine has loaded, which a copy onto the card would leave it reading stale clusters of (in use).
 #pragma once
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <set>
 #include <string>
@@ -65,7 +66,7 @@ struct Known {
 /// What the last sync left: the card's volume serial and every file it knew on both sides.
 struct Manifest {
 	std::optional<uint32_t> cardSerial{};
-	std::vector<Known> files;
+	std::deque<Known> files; ///< Never moved as it grows: with thousands of files that is a long piece of work
 	/// files' index by key(path), kept by put(): find() and put() take the same time however many files there are.
 	std::unordered_map<std::string, size_t> byKey{};
 
