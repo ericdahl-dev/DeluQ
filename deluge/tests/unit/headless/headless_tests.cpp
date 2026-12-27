@@ -2,6 +2,7 @@
 // its songs, through the firmware's own interfaces.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "CppUTest/TestRegistry.h"
 #include "boot_once.h"
 #include "engine_status.h"
 #include "headless_song.h"
@@ -12,6 +13,7 @@
 #include "leak_checks.h"
 #include "output_meters.h"
 #include "host_audio.h"
+#include "known_start.h"
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "host_encoder_pins.h"
@@ -577,6 +579,8 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 int main(int argc, char** argv) {
 	host_stop::install(); // first, before any thread starts: SIGTERM, SIGINT and SIGHUP ask for a clean stop
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
+	KnownStart knownStart;
+	TestRegistry::getCurrentRegistry()->installPlugin(&knownStart);
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
 }
 

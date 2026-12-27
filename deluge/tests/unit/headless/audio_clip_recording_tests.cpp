@@ -251,13 +251,14 @@ TEST(AudioClipRecording, ATempolessTakeCanBeTrimmedBackToOneCluster) {
 	LONGS_EQUAL(kept, sample.lengthInSamples);
 	loop.run(0.25);
 	LONGS_EQUAL(1, sample.clusters.getNumElements());
-	char const* const path =
+	std::string const path =
 	    sample.tempFilePathForRecording.isEmpty() ? sample.filePath.get() : sample.tempFilePathForRecording.get();
 	std::string const wav = readCardFile(path);
 	CHECK(wav.starts_with("RIFF"));
 	LONGS_EQUAL(sample.audioDataStartPosBytes + kept * frameBytes, wav.size());
 	playbackHandler.endPlayback();
 	loop.run(0.1);
+	f_unlink(path.c_str()); // a take as short as this is none that another test looks for in its song's folder
 }
 
 // The button that ends a recording is taken to have been pressed a little before it is heard of, and that much is taken

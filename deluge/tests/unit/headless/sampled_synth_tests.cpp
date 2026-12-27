@@ -218,7 +218,7 @@ TEST(SampledSynth, WithNoMemoryLeftTheEnginePlaysOnAndTheSampleComesBack) {
 	if (noRealCard()) {
 		return;
 	}
-	auto const path = putWav("PRESSED", 1, sine(441));
+	auto const path = putWav("NOMEMORY", 1, sine(441));
 	loadSong(synthSong((std::string(kCut) + kSpeedIndependent).c_str(), path, zone(0, 44100), note(64, 192)));
 	{
 		Blocks blocks;

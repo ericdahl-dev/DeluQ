@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <string>
@@ -21,6 +22,8 @@ namespace fs = std::filesystem;
 
 namespace {
 std::atomic<size_t> givenBack{0};
+/// The biggest block of memory this thread has asked for since the test cleared it.
+thread_local size_t biggestBlock = 0;
 }
 // This program's own, so the test can count.
 void operator delete(void* p) noexcept {
@@ -31,6 +34,7 @@ void operator delete(void* p, size_t /*size*/) noexcept {
 	operator delete(p);
 }
 void* operator new(size_t size) {
+	biggestBlock = std::max(biggestBlock, size);
 	if (void* const p = std::malloc(size != 0 ? size : 1)) {
 		return p;
 	}
@@ -54,6 +58,17 @@ extern "C" int __real_renameat(int fromFolder, char const* from, int toFolder, c
 extern "C" int __wrap_renameat(int fromFolder, char const* from, int toFolder, char const* to) {
 	placedHere.emplace_back(to);
 	return __real_renameat(fromFolder, from, toFolder, to);
+}
+
+namespace {
+/// What this thread has read of files, in bytes.
+thread_local size_t bytesRead = 0;
+}
+extern "C" ssize_t __real_read(int fd, void* buffer, size_t size);
+extern "C" ssize_t __wrap_read(int fd, void* buffer, size_t size) {
+	ssize_t const got = __real_read(fd, buffer, size);
+	bytesRead += got > 0 ? size_t(got) : 0;
+	return got;
 }
 
 TEST_GROUP(ShareSyncRelease) {
@@ -105,6 +120,34 @@ TEST(ShareSyncRelease, NoPieceNorTheSyncsEndGivesBackEverythingAtOnce) {
 	CHECK(most < 400);
 	CHECK(mostOfAny < 400);
 	CHECK(atEnd < 100); // 1200 files: thousands, if it held them until then
+}
+
+// The manifest is read some lines a piece, however many files it knows: read whole, it was one of the sync's longest pieces.
+// Nor is a list of all the files moved to a bigger block as it grows, all in the one piece.
+TEST(ShareSyncRelease, NoPieceReadsTheManifestWholeOrMovesAListOfAllFiles) {
+	share_sync::Manifest big{.cardSerial = share_sync::cardSerial()};
+	for (int i = 0; i < 3000; i++) {
+		big.put({.path = "SAMPLES/LIB/FILE" + std::to_string(i) + ".WAV", .hash = uint64_t(i), .shareSize = 1000,
+		         .shareMtimeNs = 1, .cardSize = 1000, .cardFatTime = 1});
+	}
+	std::string const text = big.text();
+	std::ofstream(dir / "share" / share_sync::kManifestName) << text;
+	share_sync::Sync sync(share_sync::Options{.shareRoot = (dir / "share").string(), .writeCard = false});
+	size_t most = 0;
+	size_t const atStart = bytesRead;
+	biggestBlock = 0;
+	for (bool done = false; !done;) {
+		size_t const before = bytesRead;
+		done = sync.step([] { return true; });
+		most = std::max(most, bytesRead - before);
+	}
+	CHECK(bytesRead - atStart >= text.size());
+	CHECK(most <= 4096);
+	CHECK_TEXT(biggestBlock <= 40000, ("biggest block " + std::to_string(biggestBlock)).c_str()); // an index of 3000 files
+	// All of it read: every file is still known.
+	std::ifstream in(dir / "share" / share_sync::kManifestName);
+	std::string const back{std::istreambuf_iterator<char>(in), {}};
+	CHECK_EQUAL(big.files.size(), share_sync::Manifest::parse(back).files.size());
 }
 
 // The manifest and the log replace their old files on a thread of their own: on the UNO Q that takes the engine's thread

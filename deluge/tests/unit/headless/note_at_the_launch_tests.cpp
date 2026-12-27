@@ -35,7 +35,7 @@ int32_t recordedBeforeTheOtherIsSoloed(bool reversed) {
 	playbackHandler.playButtonPressed(0);
 	loop.run(1);
 	session.soloClipAction(currentSong->sessionClips.getClipAtIndex(1), false, 0);
-	loop.run(0.97); // 6 ticks before the end of the bar, at 2 s
+	loop.run(0.98); // 4 ticks before the end of the bar, at 2 s: nearer to it than to the step of 12 ticks before
 	CHECK(currentSong->isClipActive(clip));
 
 	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};

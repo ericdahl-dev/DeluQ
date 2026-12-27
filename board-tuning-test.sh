@@ -56,7 +56,8 @@ grep -q 'policy0: schedutil' "$T/out.txt" || bad="$bad; no 'policy0: schedutil' 
 check status "$bad"
 
 # The Wi-Fi driver's receive thread (do48d05c). On core 3 with the engine free to go there it is far worse than left alone,
-# so it goes there only while every thread of the engine's service is off core 3. The stand-in taskset does it, and notes it.
+# so it goes there only while every thread of the engine's service is off core 3. The stand-in taskset does it, and notes it;
+# as the real one, it fails for a thread that is gone, which one can be by the time it was found and is to be moved.
 ENGINE=$T/sys/fs/cgroup/system.slice/deluq-engine.service
 thread() { # thread <pid> <name> <parent> <cores>
 	mkdir -p "$T/proc/$1"; echo "$2" > "$T/proc/$1/comm"
@@ -71,6 +72,7 @@ engine() { # engine <mask of its first thread> <mask of its second>; none: not r
 }
 cat > "$T/taskset" << EOF
 #!/bin/sh
+[ -f "$T/proc/\$3/status" ] || exit 1
 echo "\$*" >> "$T/taskset.log"
 sed -i "s/^Cpus_allowed_list:.*/Cpus_allowed_list:\t\$2/" "$T/proc/\$3/status"
 EOF

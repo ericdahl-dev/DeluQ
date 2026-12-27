@@ -114,7 +114,7 @@ private:
 	std::unique_ptr<State> state_;
 };
 
-/// The manifest's lines read, or written, a piece of work.
+/// The manifest's lines written a piece of work.
 constexpr size_t kManifestLinesAPiece = 16;
 
 /// FNV-1a, 64 bits: the content hash the manifest keeps.

@@ -14,6 +14,8 @@
 #include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
+#include "hid/button.h"
+#include "hid/buttons.h"
 #include "host_audio.h"
 #include "host_main.h"
 #include "host_stop.h"
@@ -86,7 +88,7 @@ void look() {
 }
 
 bool armed() {
-	return currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+	return isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED);
 }
 
 using command_path::SwitchTrack;
@@ -300,6 +302,32 @@ TEST(LoadWait, AStopInTheWaitIsHeardAndFinishesTheSaves) {
 	CHECK_FALSE(open);
 	CHECK_EQUAL(0, result.exitStatus());
 	CHECK(std::filesystem::exists(share / kNext));
+}
+
+// The horizontal encoder held adds its bit to the UI mode: the wait goes on, and a stop ends it all the same.
+TEST(LoadWait, AStopInTheWaitIsHeardWithTheEncoderHeld) {
+	if (!card) {
+		return;
+	}
+	deluq::Instance instance(config());
+	double askedAt = 0;
+	playIntoTheWait(instance, [&](double waited) {
+		if (askedAt == 0) {
+			askedAt = nowSeconds();
+			Buttons::buttonAction(deluge::hid::button::X_ENC, true, false);
+			CHECK(isUIModeActive(UI_MODE_HOLDING_HORIZONTAL_ENCODER_BUTTON));
+		}
+		else if (waited > 0.3 && !host_stop::requested()) {
+			askedAt = nowSeconds();
+			host_stop::request();
+		}
+	});
+	double const took = nowSeconds() - askedAt;
+	Buttons::buttonAction(deluge::hid::button::X_ENC, false, false);
+	CHECK_FALSE(watch.tooLong);
+	CHECK(took < 1);
+	STRCMP_EQUAL("WAITB", currentSong->name.get());
+	CHECK_EQUAL(0, instance.stop().exitStatus());
 }
 
 // The engine's status is said ten times a second in the wait too, as it is otherwise, for the Push's and the HDMI screen's

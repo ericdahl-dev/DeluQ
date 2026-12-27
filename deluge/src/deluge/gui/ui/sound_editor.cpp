@@ -1027,6 +1027,11 @@ void SoundEditor::goUpOneLevel() {
 }
 
 ActionResult SoundEditor::exitCompletely() {
+	// DeluQ patch 0086: Back held while a song that MIDI chose waits to start. There is no view to go back to, and the
+	// presses still come here
+	if (getRootUI() == nullptr) {
+		return ActionResult::DEALT_WITH;
+	}
 
 	if (inSettingsMenu()) {
 		// First, save settings

@@ -21,6 +21,7 @@
 #include "dsp/reverb/reverb.hpp"
 #include "gui/l10n/l10n.h"
 #include "gui/ui/browser/browser.h"
+#include "gui/ui/keyboard/keyboard_screen.h" // DeluQ patch 0087
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/views/arranger_view.h"
@@ -38,6 +39,7 @@
 #include "io/midi/device_specific/specific_midi_device.h"
 #include "io/midi/midi_engine.h"
 #include "memory/general_memory_allocator.h"
+#include "model/action/action.h" // DeluQ patch 0087
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip_instance.h"
@@ -5891,11 +5893,36 @@ gotAnInstrument:
 	return newInstrument;
 }
 
+// DeluQ patch 0087: for when the current clip is about to go. Its view, open or opening, would be left with no clip: to the
+// song view now, while the clip is still there for what lets go of it
+void Song::leaveCurrentClip() {
+	if (rootUIIsClipMinderScreen() || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
+	    || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING) || isUIModeActive(UI_MODE_EXPLODE_ANIMATION)) {
+		if (getRootUI() == &keyboardScreen) {
+			keyboardScreen.exitAuditionMode();
+		}
+		instrumentClipView.endAllEditPadPresses();
+		instrumentClipView.cancelAllAuditioning();
+		currentUIMode = UI_MODE_NONE;
+		changeRootUI(&sessionView);
+	}
+	currentClip = nullptr;
+}
+
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
-		currentClip = nullptr;
+		leaveCurrentClip(); // DeluQ patch 0087
+	}
+
+	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it
+	for (Action* action : actionLogger.firstAction) {
+		for (; action != nullptr; action = action->nextAction) {
+			if (action->currentClip == clip) {
+				actionLogger.invalidateLogs();
+			}
+		}
 	}
 
 	// Must unsolo the Clip before we delete it, in case its play-pos needs to be grabbed for another Clip
