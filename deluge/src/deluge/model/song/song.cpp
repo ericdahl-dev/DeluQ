@@ -5893,23 +5893,27 @@ gotAnInstrument:
 	return newInstrument;
 }
 
+// DeluQ patch 0087: for when the current clip is about to go. Its view, open or opening, would be left with no clip: to the
+// song view now, while the clip is still there for what lets go of it
+void Song::leaveCurrentClip() {
+	if (rootUIIsClipMinderScreen() || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
+	    || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING) || isUIModeActive(UI_MODE_EXPLODE_ANIMATION)) {
+		if (getRootUI() == &keyboardScreen) {
+			keyboardScreen.exitAuditionMode();
+		}
+		instrumentClipView.endAllEditPadPresses();
+		instrumentClipView.cancelAllAuditioning();
+		currentUIMode = UI_MODE_NONE;
+		changeRootUI(&sessionView);
+	}
+	currentClip = nullptr;
+}
+
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
-		// DeluQ patch 0087: its view, open or opening, would be left with no clip. To the song view now, while the clip is
-		// still there for what lets go of it
-		if (rootUIIsClipMinderScreen() || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
-		    || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING) || isUIModeActive(UI_MODE_EXPLODE_ANIMATION)) {
-			if (getRootUI() == &keyboardScreen) {
-				keyboardScreen.exitAuditionMode();
-			}
-			instrumentClipView.endAllEditPadPresses();
-			instrumentClipView.cancelAllAuditioning();
-			currentUIMode = UI_MODE_NONE;
-			changeRootUI(&sessionView);
-		}
-		currentClip = nullptr;
+		leaveCurrentClip(); // DeluQ patch 0087
 	}
 
 	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it

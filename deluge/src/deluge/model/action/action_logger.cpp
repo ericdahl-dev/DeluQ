@@ -484,6 +484,13 @@ void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavi
 			}
 		}
 
+		// DeluQ patch 0087: nor to the view of a clip that this is only about to bring back: there is nothing to draw yet
+		if (getCurrentUI() == &sessionView && action->currentClip != nullptr
+		    && currentSong->sessionClips.getIndexForClip(action->currentClip) == -1
+		    && currentSong->arrangementOnlyClips.getIndexForClip(action->currentClip) == -1) {
+			action->view = &sessionView;
+		}
+
 		// We only want to display one animation
 
 		// A browser can undo its preview while still open. Restore the data underneath it without navigating
@@ -709,7 +716,16 @@ currentClipSwitchedOver:
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
 
+	bool const hadClip = getCurrentClip() != nullptr; // DeluQ patch 0087
 	Error error = action->revert(time, modelStack);
+
+	// DeluQ patch 0087: with the current clip taken away, no clip's view is gone to, but the song view
+	if (hadClip && getCurrentClip() == nullptr
+	    && (whichAnimation == Animation::ENTER_KEYBOARD_VIEW || whichAnimation == Animation::EXIT_KEYBOARD_VIEW
+	        || whichAnimation == Animation::ENTER_AUTOMATION_VIEW || whichAnimation == Animation::EXIT_AUTOMATION_VIEW
+	        || whichAnimation == Animation::CHANGE_CLIP || whichAnimation == Animation::ARRANGEMENT_TO_CLIP_MINDER)) {
+		whichAnimation = Animation::ARRANGEMENT_TO_SESSION;
+	}
 
 	// Some "animations", we prefer to do after we've reverted the action
 	if (whichAnimation == Animation::ENTER_KEYBOARD_VIEW) {

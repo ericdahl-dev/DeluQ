@@ -4,6 +4,7 @@
 #include "sampled_song.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
 #include "gui/ui/sound_editor.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
@@ -273,5 +274,52 @@ TEST(OpenClipView, UndoOfSomethingDoneInItThereOrAfterStop) {
 		player.tap(BACK);
 		player.run(20);
 		theSongViewIsUp(player);
+	}
+}
+
+// An overdub that has begun to record in its view is undone, there or from another view: that takes the clip away. A redo
+// brings it back.
+TEST(OpenClipView, UndoOfTheOverdubItselfOnceItRecords) {
+	if (noRealCard()) {
+		return;
+	}
+	struct {
+		Track track;
+		UI* recordedIn;
+		UI* undoneFrom;
+	} const cases[] = {{Track::synth, &instrumentClipView, &instrumentClipView},
+	                   {Track::synth, &instrumentClipView, &automationView},
+	                   {Track::synth, &instrumentClipView, &keyboardScreen},
+	                   {Track::synth, &instrumentClipView, &arrangerView},
+	                   {Track::synth, &automationView, &automationView},
+	                   {Track::synth, &automationView, &instrumentClipView},
+	                   {Track::synth, &automationView, &arrangerView},
+	                   {Track::synth, &keyboardScreen, &keyboardScreen},
+	                   {Track::synth, &keyboardScreen, &instrumentClipView},
+	                   {Track::audio, &audioClipView, &audioClipView},
+	                   {Track::audio, &automationView, &audioClipView}};
+	for (auto const& c : cases) {
+		Player player;
+		Clip* const overdub = openAnOverdubThatWaits(player, c.track);
+		changeRootUI(c.recordedIn);
+		for (int i = 0; i < 1000 && overdub->isPendingOverdub; i++) {
+			player.run(1);
+		}
+		CHECK_FALSE(overdub->isPendingOverdub);
+		player.run(20);
+		POINTERS_EQUAL(overdub, getCurrentClip());
+		POINTERS_EQUAL(c.recordedIn, getRootUI());
+		changeRootUI(c.undoneFrom);
+		player.run(5);
+		actionLogger.undo();
+		player.runUntilStill();
+		POINTERS_EQUAL(nullptr, getCurrentClip());
+		theSongViewIsUp(player);
+		actionLogger.redo();
+		player.runUntilStill();
+		player.run(20);
+		LONGS_EQUAL(3, currentSong->sessionClips.getNumElements());
+		POINTERS_EQUAL(overdub, getCurrentClip());
+		POINTERS_EQUAL(&sessionView, getRootUI());
 	}
 }
