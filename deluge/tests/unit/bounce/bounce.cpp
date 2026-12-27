@@ -217,6 +217,11 @@ bool loadSong(std::string const& path, std::string& why) {
 		return false;
 	}
 	loadSongUI.performLoad();
+	if (getCurrentUI() == &loadSongUI) { // refused, and the blank song is still there (engine patches 0063 and 0080)
+		loadSongUI.close();
+		why = path + " can't be loaded: it isn't a song, or it was cut off";
+		return false;
+	}
 	return true;
 }
 

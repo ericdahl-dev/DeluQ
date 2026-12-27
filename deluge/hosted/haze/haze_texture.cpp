@@ -44,11 +44,10 @@ Sound soundOf(Settings const& settings, double sixteenth, int32_t stepsBack) {
 	}
 	else {
 		int32_t const time = timeThatPlays(settings.get(Control::position), sixteenth);
-		int32_t const loop = timeThatPlays(settings.get(Control::size), sixteenth);
+		int32_t const loop = timeThatPlays(settings.get(Control::size), sixteenth, Control::size);
 		// What is late by itself is taken off, so the echo is in time: the memory is written a step late, and the shifter
-		constexpr int32_t kLate = Texture::kStep + hazelib::PitchShifter::kDelay + hazelib::LoopingSamplePlayer::kReadDelay;
-		sound.loop.delay = std::max(std::floor(timeInSamples(time, sixteenth) + 0.5) - kLate, 0.0);
-		sound.loop.loop_duration = std::max(timeInSamples(loop, sixteenth), 200.0);
+		sound.loop.delay = std::floor(timeInSamples(time, sixteenth) + 0.5) - Texture::kLate;
+		sound.loop.loop_duration = timeInSamples(loop, sixteenth);
 		sound.loop.loop_point =
 		    std::clamp<int32_t>(stepsBack, 0, mostStepsBack(settings.get(Control::size), sixteenth)) * sixteenth;
 		sound.ratio = pitch == 0 ? 1.0f : ratioOf(static_cast<float>(pitch));
@@ -109,11 +108,11 @@ void Texture::step() {
 		glide(now_.diffusion, wanted_.diffusion);
 		now_.lowpass += 0.1f * (wanted_.lowpass - now_.lowpass);
 		now_.highpass += 0.1f * (wanted_.highpass - now_.highpass);
+		now_.frozenFeedbackIsReverb = wanted_.frozenFeedbackIsReverb;
+		glide(now_.feedback, wanted_.feedback);
+		glide(now_.reverb, wanted_.reverb);
+		glide(now_.level, wanted_.level);
 	}
-	now_.frozenFeedbackIsReverb = wanted_.frozenFeedbackIsReverb;
-	glide(now_.feedback, wanted_.feedback);
-	glide(now_.reverb, wanted_.reverb);
-	glide(now_.level, wanted_.level);
 
 	freezing_ += 0.0005f * ((frozen_ ? 1.0f : 0.0f) - freezing_); // About 2 s, as the source has it
 	glide(recording_, frozen_ ? 0.0f : 1.0f);
@@ -198,7 +197,9 @@ void Texture::run(FloatFrame const* in, FloatFrame* out, int32_t frames) {
 		diffuser_.Process(out, n);
 	}
 	else {
-		looper_.Play(memory_, now_.loop, frozen_, out, n);
+		// FREEZE takes effect between steps too. Its first round needs the new POSITION and LOOP now.
+		auto const& loop = newFreeze_ && wanted_.mode == Mode::delay ? wanted_.loop : now_.loop;
+		looper_.Play(memory_, loop, frozen_, newFreeze_, out, n);
 		diffuser_.Process(out, n);
 		shifter_.Process(out, n);
 		for (size_t i = 0; i < n; i++) {
@@ -207,6 +208,7 @@ void Texture::run(FloatFrame const* in, FloatFrame* out, int32_t frames) {
 		}
 	}
 
+	newFreeze_ = false;
 	// A change of mode goes through silence, before the reverb, whose tail goes on: 5 ms
 	// each way, and 32 in between where the shifter fills up
 	float const duckStep = (now_.mode == wanted_.mode ? 1.0f : -1.0f) / 220.0f;

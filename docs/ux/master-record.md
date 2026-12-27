@@ -121,10 +121,18 @@ is a follow-up), but the format allows 8 characters.
 
 ### 3.3 Text, exactly
 
-The file name is the engine's `recordingName()`: `DELUQ-YYYYMMDD-HHMMSS.WAV`, local time, then `-2`, `-3` and so
-on before `.WAV` while the name is taken. Below, `<NAME>` is that name without `.WAV`, `<T>` is the elapsed time,
-and every string is at most 52 characters (the Push banner's limit, push-mix-page.md section 7), in the host font.
-The start banner is at most 40. A colon never follows `<T>` directly, because `12:34:` reads as part of the time.
+At the start of a take the surface runner reads the song name from the last published engine status.
+Only the firmware's thread reads the song itself. On the runner's thread, `recordingName()` makes
+`<SONG>-YYYYMMDD-HHMMSS.WAV` in local time, for example `NIGHT BUS-20261221-213405.WAV`. It trims whitespace
+and periods at both ends, uppercases the name and keeps up to 12 characters. Each character outside printable
+ASCII or forbidden in a FAT or Windows file name becomes `_`. An empty or unavailable name gives `DELUQ`.
+
+For a local year before 2026 the take starts without waiting for the clock, as `<SONG>-UNDATED-<seconds since boot>.WAV`.
+For either form, a WAV or its hidden part file takes the name. Try `-2`, `-3` and so on before `.WAV` until one is free.
+
+Below, `<NAME>` is the name without `.WAV` and `<T>` is the elapsed time. A long name with a counter can take a
+banner past the Push's 52 characters (push-mix-page.md section 7). A colon never follows `<T>` directly because
+`12:34:` reads as part of the time.
 
 | Key | Banner on the Push | Shown for |
 |---|---|---|
@@ -214,7 +222,7 @@ just failed. The song name stays at (24, 16). The two scale-4 lines under it (`S
 | stopping | `WAV SAVING` DIM (ends at x 384) | `<NAME>` TEXT | LINE |
 | error (5 s) | RED box, as the gap's; the HDMI line 1 of section 3.3 (`WAV FAILED`, `WAV DISK FULL`, `WAV 4 GB LIMIT`), BLACK | `CAN'T MAKE THE FILE` or `WAV SAVED <T>`, TEXT | LINE |
 
-- `WAV 4 GB LIMIT`, the widest line 1, ends at x 522. `<NAME>` is cut to its first 23 characters. `DELUQ-YYYYMMDD-HHMMSS-N` is 23, so it is never cut in practice. The
+- `WAV 4 GB LIMIT`, the widest line 1, ends at x 522. `<NAME>` is cut to its first 23 characters. A long song name can push the time or counter out of view. The
   widest line-1 text, `10:00:00` at x 162, ends at x 444, and `GAP` ends at x 572, both short of the bar.beat label
   at x 628. The test checks that nothing in the block passes x 604.
 - Scale 6 (42 px) reads at about 2.3 m, as the song name does. The red rule under the whole header is the cue seen
@@ -267,8 +275,8 @@ The OLED in the Push pictures is a stand-in (`SYNTH 12` / `LEAD`), because the m
 What `master_record_test.py` checks, against literals from this doc:
 
 1. **Elapsed format** (3.2): `0:00` up to `10:00:00`, and one frame short of a second still `0:00`.
-2. **File names** (3.3): `DELUQ-20261221-213405`, then `-2` and `-3`, as the engine's `recordingName()`.
-3. **Every banner** is 52 characters or fewer at the longest name and time (the start banner 40), in glyphs the host
+2. **File names for an unnamed song** (3.3): `DELUQ-20261221-213405`, then `-2` and `-3`, as the engine's `recordingName()`.
+3. **Every banner** is 52 characters or fewer for the unnamed song and times tested (the start banner 40), in glyphs the host
    font has, word for word as section 3.3, and none has a colon right after the time. Every error tag starts with
    `WAV`, and the Push's are 11 characters or fewer.
 4. **State machine** (3.1): a whole take, the 1 s guard, ignored presses while starting and stopping, failures,
@@ -309,6 +317,3 @@ Still open for Eric:
 
 1. **HDMI:** while a take runs, the mode line and SELECTED give way to the WAV block. Fine, or would you rather lose
    something else?
-2. **File names:** the engine writes `DELUQ-20261221-213405.WAV`. Add the song's name
-   (`DELUQ-20261221-213405-NIGHT-BUS.WAV`)? It also needs the board's clock to be right (NTP on the LAN). Without
-   it, names would say 1970.

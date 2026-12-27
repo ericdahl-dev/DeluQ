@@ -164,6 +164,7 @@ share_sync::Result both(share_sync::Result first, share_sync::Result const& seco
 	first.skippedInUse += second.skippedInUse;
 	first.skippedBadName += second.skippedBadName;
 	first.skippedBusy += second.skippedBusy;
+	first.skippedCutOff += second.skippedCutOff;
 	first.log.insert(first.log.end(), second.log.begin(), second.log.end());
 	return first;
 }

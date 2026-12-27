@@ -1,0 +1,43 @@
+Subject: A song file that was cut off is refused, before anything of the song that is there is given up
+Purpose: A copy that breaks off leaves a file that starts as a song and has no end. The reader takes what is there and
+  reports nothing, so a song with tracks or notes missing took the place of the one that was there, and a save made the
+  loss final. (At most a popup said E044, a code, and only for some cuts.) After patch 0063's look at the file's start comes
+  one at its end: if the outermost element isn't closed, a popup says SONG FILE CUT OFF and nothing else happens, as with a
+  file that is no song. The look is deluge/hosted/cut_off.h's, which the share sync uses too: two or three reads of a
+  kilobyte, and in doubt the file is whole. A song's preview in the
+  browser, and presets and kits, are as they were.
+Why not host-side: the file is opened and the old song given up in one function of the firmware's, LoadSongUI::performLoad(),
+  and only that knows a load from the browser's preview, which opens the file the same way.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: jmmvc5se
+Test: HeadlessTests, CutSong (deluge/tests/unit/headless/cut_song_tests.cpp): a song cut in six places, from the browser, by
+  MIDI and as the start song, and whole ones of every kind. ShareSyncTests, CutOff (share_sync/cut_off_tests.cpp): the look
+  itself
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 1476ad511be4ca25745eb3124e7e4e04bb97f99e..9412e98a0d360127273625cc70476311da60b729 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -52,6 +52,7 @@
+ #include <string.h>
+ #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
++#include "cut_off.h" // DeluQ patch 0080: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -367,6 +368,13 @@ void LoadSongUI::performLoad() {
+ 		performingLoad = false;
+ 		return;
+ 	}
++	// DeluQ patch 0080: nor does one that was cut off, which would load as far as it goes
++	if (hosted::cutOff(activeDeserializer->readFIL)) {
++		activeDeserializer->closeWriter();
++		display->displayPopup("SONG FILE CUT OFF");
++		performingLoad = false;
++		return;
++	}
+ 
+ 	actionLogger.deleteAllLogs();
+ 

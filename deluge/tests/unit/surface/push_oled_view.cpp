@@ -178,6 +178,10 @@ void render(View const& view, OledImage oled, push_page::Pixels pixels) {
 	if (view.master.shown) {
 		drawMaster(s, view.master);
 	}
+	if (!view.frozen.empty() && (view.held || !whole)) { // Gone with the keys' names (docs/ux/push-haze.md section 5)
+		s.fill(kLeft - 4, 121, font::width(view.frozen.size(), 2) + 8, 18, color::white);
+		s.text(kLeft, 123, view.frozen, 2, color::black);
+	}
 	if (view.held) {
 		drawHeld(s, *view.held); // Over the last rows of a whole picture: the keys are what the hand is for
 	}

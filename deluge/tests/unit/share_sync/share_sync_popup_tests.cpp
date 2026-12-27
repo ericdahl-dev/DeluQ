@@ -32,6 +32,9 @@ TEST(SharePopup, SaysWhatTheSyncDidOneThingOnly) {
 	r.skippedInUse = 0;
 	r.skippedBadName = 10;
 	STRCMP_EQUAL("Share: 9 copied,\n10 skipped: see log", popupText(r).c_str());
+	r = done(9);
+	r.skippedCutOff = 10;
+	STRCMP_EQUAL("Share: 9 copied,\n10 skipped: cut off", popupText(r).c_str());
 	r = done(4);
 	r.baks = 2;
 	STRCMP_EQUAL("Share: 4 copied,\n2 old kept as .bak", popupText(r).c_str());
@@ -62,7 +65,7 @@ TEST(SharePopup, EveryPopupFitsTheOled) {
 		       && second.find('\n') == std::string::npos;
 	};
 	for (unsigned n : {0u, 1u, 9u, 10u, 99u, 100u, 999u, 1000u, 9999u, 10000u, 123456u}) {
-		for (int variant = 0; variant < 7; variant++) {
+		for (int variant = 0; variant < 8; variant++) {
 			Result r = done(n);
 			r.toCopy = n * 2 + 1;
 			switch (variant) {
@@ -72,6 +75,7 @@ TEST(SharePopup, EveryPopupFitsTheOled) {
 			case 4: r.baks = n + 1; break;
 			case 5: r.cardFull = n + 1; break;
 			case 6: r.failed = true; break;
+			case 7: r.skippedCutOff = n + 1; break;
 			default: break;
 			}
 			std::string const text = popupText(r);

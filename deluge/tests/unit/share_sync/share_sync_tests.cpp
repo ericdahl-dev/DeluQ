@@ -999,6 +999,45 @@ TEST(ShareSync, AFileStillOpenForWritingIsLeftHoweverLongTheWriterPauses) {
 	STRCMP_EQUAL("the whole new song", sides.card("SONGS/A.XML").c_str());
 }
 
+// A copy that broke off, as the computer went away in the middle of it: nobody has the file open any more, and its time is
+// long past. It went over the card's good one, and no copy of that was kept.
+TEST(ShareSync, ACopyThatBrokeOffNeverReplacesTheCardsGoodOne) {
+	Sides sides;
+	for (auto const& [path, element] : {std::pair<char const*, char const*>{"SONGS/A.XML", "song"},
+	                                    {"KITS/A.XML", "kit"}, {"SYNTHS/A.XML", "sound"}}) {
+		std::string const name = element;
+		std::string const good = "<?xml version=\"1.0\"?>\n<" + name + "\n\ta=\"1\">\n\t<b />\n</" + name + ">\n";
+		std::string const newer = "<?xml version=\"1.0\"?>\n<" + name + "\n\ta=\"2\">\n\t<b />\n\t<c />\n</" + name + ">\n";
+		fs::path const shared = sides.share / path;
+		writeFile(shared, good, 120);
+		sides.sync();
+		STRCMP_EQUAL(good.c_str(), sides.card(path).c_str());
+
+		std::string const half = newer.substr(0, newer.size() / 2);
+		writeFile(shared, half);
+		auto const r = sides.sync();
+		STRCMP_EQUAL(good.c_str(), sides.card(path).c_str());
+		STRCMP_EQUAL(half.c_str(), readFile(shared).c_str()); // left as it is
+		CHECK_EQUAL(0, r.copied);
+		CHECK_EQUAL(1, r.skippedCutOff);
+		CHECK_EQUAL(1, r.skipped());
+		CHECK(r.log.back().find(std::string("skipped ") + path + ": cut off") != std::string::npos);
+		CHECK_EQUAL(1, sides.sync().skippedCutOff); // and so at the next, until it is copied again
+
+		writeFile(shared, newer, 30);
+		CHECK_EQUAL(1, sides.sync().copied);
+		STRCMP_EQUAL(newer.c_str(), sides.card(path).c_str());
+	}
+}
+
+// One the card doesn't have isn't put there either: the start would load it, or the next song.
+TEST(ShareSync, ACopyThatBrokeOffDoesntComeOntoTheCard) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/NEW.XML", "<song\n\ta=\"1\">\n\t<b");
+	CHECK_EQUAL(1, sides.sync().skippedCutOff);
+	CHECK(sides.cardDir("SONGS").find("NEW.XML") == std::string::npos);
+}
+
 // Note patterns, MIDI track presets, MIDI device definitions and DX7 banks (zrpaae49) go both ways as songs do, whatever
 // is in them: a DX7 bank is a binary file, with zeros, line ends and bytes over 127 in it.
 TEST(ShareSync, PatternsMidiPresetsDeviceDefinitionsAndDx7BanksGoBothWays) {

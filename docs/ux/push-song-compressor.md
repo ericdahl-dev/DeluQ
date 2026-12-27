@@ -47,6 +47,7 @@ right. What isn't said here is as on the sister pages.
 |---|---|
 | Upper 7 (108) | The song shown: 122. A sound: 123. No song: 0 |
 | Upper 1, 2 (102, 103), the song shown | The page shown 122, the other 123. In a clip's view KNOBS isn't there: 0 |
+| Upper 3 (104), the song shown | 123: it opens HAZE's page ([push-haze.md](push-haze.md)) |
 
 ## 3. The page
 
@@ -54,8 +55,8 @@ right. What isn't said here is as on the sister pages.
 
 | Element | x, y, w, h | Rule |
 |---|---|---|
-| Page keys | X+2, 0, 116, 20 in columns 1 and 2 | `COMP`, `KNOBS`. The Mix page's keys; the 6 x 6 square at X+104, 7 for something changed. The page opens on COMP, and the one chosen stays until Device closes it |
-| Whose | 244, 3 | 2x, WHITE: `SONG`; 14 px on, TEXT, the song's name, to x 593. The settings' pages' rule: quiet health readouts aren't shown, one that isn't quiet is at x 512, and the name ends at x 503 for it |
+| Page keys | X+2, 0, 116, 20 in columns 1 to 3 | `COMP`, `KNOBS`, and `HAZE`, which is never filled here and stays in column 3 in a clip's view. The Mix page's keys; the 6 x 6 square at X+104, 7 for something changed. The page opens on COMP, and the one chosen stays until Device closes it |
+| Whose | 364, 3 | 2x, WHITE: `SONG`; 14 px on, TEXT, the song's name, to x 593. The settings' pages' rule: quiet health readouts aren't shown, one that isn't quiet is at x 512, and the name ends at x 503 for it |
 | Play state, position | from x 606 | As on every page |
 | SONG | 722, 0, 116, 20 | Filled: the song is shown |
 | Color bar | 4, 44, 952, 4 | TEXT, as for everything of the song |

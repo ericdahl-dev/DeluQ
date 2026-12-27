@@ -95,7 +95,7 @@ class Strip(unittest.TestCase):
             s = mix.Screen()
             song.identity(s, dict(page="COMP", song="THE VERY LONG NAME OF A SONG 12", columns=cells, **over))
             on = [n % mix.W for n, c in enumerate(s.px) if c != mix.BLACK]
-            self.assertTrue(240 <= min(on) and max(on) < end, over)
+            self.assertTrue(360 <= min(on) and max(on) < end, over)
 
 
 class Hdmi(unittest.TestCase):
