@@ -120,6 +120,7 @@ struct View {
 	bool songDim = false; ///< NO SONG
 	std::string mode;     ///< "SESSION - 8 TRACKS"; empty with no song
 	std::string selected; ///< The selected track's name, at most 10; empty for none
+	bool frozen = false;  ///< HAZE is: said in SELECTED's place, or in the second line of the WAV take's
 	WavBlock wav;         ///< The WAV take: shown in place of mode and selected when its state isn't idle
 	mix::Play play = mix::Play::none; ///< none: no transport (no engine, no song)
 	std::string position; ///< "12.3", "COUNT", "STOP"

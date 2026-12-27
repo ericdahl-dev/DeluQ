@@ -27,12 +27,16 @@ constexpr int32_t kLongestTail = 12 * 44100;
 
 /// Everything the audio routine keeps. The firmware's thread alone.
 struct {
+	uint32_t render = 1;  ///< Counts the renders, from starts() on, for Share::renderedIn
 	bool renders = false; ///< Between starts() and returns(), with a sound to send to
 	Texture* running = nullptr; ///< The last one rendered, its Part's still
 	float runningFade = 0;      ///< How much of it was heard, 0 to 1
 	Texture* gone = nullptr;    ///< Of a song that is no longer the one that plays, on its way out
 	bool goneIsOurs = false;    ///< Its Part is deleted: it is for us to free
 	float goneFade = 0;
+	float goneGain = 1;
+	int32_t* goneMix = nullptr; ///< From returns() until songGain(), in the same render
+	size_t goneFrames = 0;
 	Texture* toFree = nullptr;
 	float songGain = 1;
 	bool drums = false;      ///< The kit that is rendered sends by its drums
@@ -100,10 +104,10 @@ void goneIsDone() {
 	now.goneIsOurs = false;
 }
 
-void renderGone(int32_t* mix, size_t frames, float scale) {
+void renderGone(int32_t* mix, size_t frames) {
 	std::memset(now.heard, 0, sizeof(FloatFrame) * frames);
 	now.gone->render(now.heard, now.heard, frames); // Reads each frame before it writes it
-	add(mix, now.heard, frames, now.goneFade, -kGoneStep, scale);
+	add(mix, now.heard, frames, now.goneFade, -kGoneStep, kFullScale * now.goneGain);
 	now.goneFade -= kGoneStep * static_cast<float>(frames);
 	if (now.goneFade <= 0) {
 		goneIsDone();
@@ -117,6 +121,7 @@ void letGoOfRunning(bool ours) {
 		now.gone = now.running;
 		now.goneIsOurs = ours;
 		now.goneFade = now.runningFade;
+		now.goneGain = now.songGain;
 	}
 	else if (ours) {
 		leave(now.running);
@@ -183,6 +188,7 @@ bool Part::frozen() const {
 }
 
 bool starts(Part& part, size_t frames) {
+	now.render++;
 	Texture* const texture = part.texture_;
 	if (now.running != nullptr && now.running != texture) { // Another song's turn
 		letGoOfRunning(false);
@@ -240,8 +246,8 @@ DrumTap::~DrumTap() {
 	if (share_ == nullptr) {
 		return;
 	}
-	float const to = static_cast<float>(share_->percent) * (1.0f / kFullShare);
-	float gain = share_->now;
+	float const to = share_->gain();
+	float gain = share_->renderedIn != 0 && share_->renderedIn == now.render - 1 ? share_->now : to;
 	float const step = (to - gain) / static_cast<float>(frames_);
 	for (size_t i = 0; i < frames_; i++) {
 		gain += step;
@@ -252,6 +258,7 @@ DrumTap::~DrumTap() {
 		}
 	}
 	share_->now = to;
+	share_->renderedIn = now.render;
 }
 
 int32_t* drumsRendered() {
@@ -264,7 +271,9 @@ int32_t* drumsRendered() {
 
 void returns(Part& part, int32_t* mix, size_t frames, Moment const& moment) {
 	if (now.gone != nullptr) {
-		renderGone(mix, frames, kFullScale);
+		// The new song still has to put its effects and volume on this buffer.
+		now.goneMix = mix;
+		now.goneFrames = frames;
 	}
 	if (!std::exchange(now.renders, false)) {
 		return;
@@ -301,11 +310,14 @@ void returns(Part& part, int32_t* mix, size_t frames, Moment const& moment) {
 
 void songGain(float gain) {
 	now.songGain = gain;
+	if (now.goneMix != nullptr) {
+		renderGone(std::exchange(now.goneMix, nullptr), now.goneFrames);
+	}
 }
 
 void goesOn(int32_t* mix, size_t frames) {
 	if (now.gone != nullptr && frames <= kMostFrames) {
-		renderGone(mix, frames, kFullScale * now.songGain);
+		renderGone(mix, frames);
 	}
 }
 

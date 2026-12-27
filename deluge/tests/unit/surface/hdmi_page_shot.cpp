@@ -5,7 +5,7 @@
 // writes <folder>/<state>.png, 1920 x 1080, for each state named, or all of them: normal, few-tracks, one-track,
 // four-tracks, two-tracks, tracks-16, tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping,
 // overload, underrun-past, recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting,
-// engine-not-running. Each is the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
+// engine-not-running, and haze-frozen (docs/ux/push-haze.md). Each is the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
 // are uncompressed.
 #include "hdmi_mix_page.h"
 #include "hdmi_mix_page_cases.h"
@@ -107,13 +107,16 @@ int main(int argc, char** argv) {
 	if (states.empty()) {
 		states = page::cases::names();
 	}
-	std::vector<std::string> const known = page::cases::names();
+	std::vector<std::string> known = page::cases::names();
+	constexpr char const* kHaze = "haze-frozen"; // The normal state, with HAZE frozen
+	known.emplace_back(kHaze);
 	for (std::string const& state : states) {
 		if (std::find(known.begin(), known.end(), state) == known.end()) {
 			std::fprintf(stderr, "no state %s\n", state.c_str());
 			return 2;
 		}
-		page::cases::Case const c = page::cases::throughModel(state);
+		page::cases::Case c = page::cases::throughModel(state == kHaze ? "normal" : state);
+		c.view.frozen = state == kHaze;
 		std::vector<uint32_t> picture(size_t(page::kWidth) * page::kHeight);
 		page::Painter painter;
 		painter.draw(c.view, c.push, picture);

@@ -5,8 +5,12 @@
 #include "sampled_song.h"
 #include "command_path.h"
 #include "command_path_engine.h"
+#include "engine_status.h"
 #include "haze/haze_song.h"
 #include "haze_command_engine.h"
+#include "hid/display/display.h"
+#include "model/clip/instrument_clip.h"
+#include "popup_text.h"
 #include "model/action/action_logger.h"
 #include "serial_ports.h"
 #include "song_changes.h"
@@ -211,6 +215,7 @@ TEST(Haze, IsSavedWithTheSongAndLoaded) {
 	CHECK_TRUE(theKit()->hazeSend.byDrum);
 	CHECK_EQUAL(100, int(drum(0)->hazeShare.percent));
 	CHECK_EQUAL(25, int(drum(1)->hazeShare.percent));
+	DOUBLES_EQUAL(0.25, drum(1)->hazeShare.now, 1e-6);
 	CHECK_TRUE(currentSong->haze.made()); // before the first note
 	CHECK(saveAndLoadAgain() == saved);
 	// The kit's own element has none of it, so a preset hasn't
@@ -307,6 +312,40 @@ TEST(Haze, FollowsTheTracksVolumeAndTheSongs) {
 	DOUBLES_EQUAL(dry, haze(songDown) / full, 0.02);
 }
 
+// Only edited kits are kept in hibernation when another preset is previewed.
+TEST(Haze, AShareEditsTheKitButASendDoesnt) {
+	if (noCard()) {
+		return;
+	}
+	using namespace command_path;
+	load(songText(true));
+	Kit* const kit = theKit();
+	kit->editedByUser = false;
+	CHECK_TRUE(haze_command::turnSend(*kit, 30));
+	CHECK_FALSE(kit->editedByUser);
+	CHECK_TRUE(act(TurnShare{placeOf(kit), 0, -192}));
+	CHECK_TRUE(kit->editedByUser);
+	kit->editedByUser = false;
+	CHECK_TRUE(act(ResetShare{placeOf(kit), 0}));
+	CHECK_TRUE(kit->editedByUser);
+}
+
+TEST(Haze, RemovingTheLastReducedShareRestoresTheWholeKit) {
+	if (noCard()) {
+		return;
+	}
+	load(songText(true), send(0, 128)); // A send before the kit mustn't end the search
+	Kit* const kit = theKit();
+	CHECK_TRUE(haze_command::turnSend(*kit, 128));
+	CHECK_TRUE(command_path::act(command_path::TurnShare{placeOf(kit), 1, -192}));
+	CHECK_TRUE(kit->hazeSend.byDrum);
+	SoundDrum* const last = drum(1);
+	kit->removeDrum(last);
+	currentSong->haze.prepare(hosted::haze::anySends(*currentSong));
+	kit->addDrum(last); // Leave the song whole for teardown
+	CHECK_FALSE(kit->hazeSend.byDrum);
+}
+
 // A kit's drums: with every share whole, what is sent is the kit; a drum that is out isn't in it, and the dry kit is the same.
 TEST(Haze, ADrumThatIsOutIsntSent) {
 	if (noCard()) {
@@ -333,6 +372,66 @@ TEST(Haze, ADrumThatIsOutIsntSent) {
 	Heard const again = playedSong(songText(true), "", 1);
 	CHECK(again.left == playedSong(songText(true), none, 1).left);
 	CHECK_FALSE(hosted::haze::anySends(*currentSong));
+}
+
+// With no PIC bytes between them, a mode change still separates two turns of the same encoder.
+TEST(Haze, QueuedTurnsKeepTheirModeAndUndoStep) {
+	if (noCard()) {
+		return;
+	}
+	using namespace command_path;
+	load(songText());
+	install();
+	auto& commands = command_path::queue();
+	auto const turn = TurnHaze{0, 12};
+	for (Command const& command : {Command{turn}, Command{ChooseHaze{1}}, Command{turn}}) {
+		CHECK(commands.post(command, commands.song(), serial_ports::picBytesRead()));
+	}
+	for (int i = 0; i < 3; i++) {
+		command_path::poll();
+	}
+	uninstall();
+	Settings const& settings = currentSong->haze.settings;
+	CHECK_EQUAL(8, int(settings.get(Mode::delay, Control::position)));
+	actionLogger.undo();
+	CHECK(settings.mode == Mode::delay);
+	CHECK_EQUAL(7, int(settings.get(Control::position)));
+	actionLogger.undo();
+	CHECK(settings.mode == Mode::granular);
+	CHECK_EQUAL(21, int(settings.get(Control::position)));
+	actionLogger.undo();
+	CHECK(settings == Settings{});
+}
+
+TEST(Haze, QueuedTurnsMergeOnlyWithinAnEdit) {
+	using namespace command_path;
+	auto const separated = [](Command turn, Command between) {
+		Queue commands;
+		commands.open();
+		for (Command const& command : {turn, between, turn}) {
+			CHECK(commands.post(command, commands.song(), 0));
+		}
+		for (Command const& command : {turn, between, turn}) {
+			auto const taken = commands.take(0);
+			CHECK(taken && taken->command == command);
+		}
+	};
+	separated(TurnHaze{0, 12}, FreezeHaze{true});
+	separated(TurnHaze{2, 4}, ResetHaze{2});
+	separated(TurnHaze{2, 4}, NewEdit{});
+	separated(TurnShare{0, 1, -4}, ResetShare{0, 1});
+	separated(TurnShare{0, 1, -4}, NewEdit{});
+	separated(TurnParam{0, 1, Param::haze, 4}, NewEdit{});
+
+	Queue commands;
+	commands.open();
+	for (int i = 0; i < 100; i++) {
+		CHECK(commands.post(TurnHaze{i % 2, 1}, commands.song(), 0));
+	}
+	for (int i = 0; i < 2; i++) {
+		auto const taken = commands.take(0);
+		CHECK((taken && taken->command == Command{TurnHaze{i, 50}}));
+	}
 }
 
 // Its eight controls as the Push turns them: the design's speeds, each a step to undo, and the song's unsaved work.
@@ -421,6 +520,27 @@ TEST(Haze, ItsCommandsTurnUndoAndPutBack) {
 	actionLogger.deleteAllLogs();
 }
 
+TEST(Haze, FastTimesTurnFromWhatPlaysAndKeepTheChoice) {
+	if (noCard()) {
+		return;
+	}
+	using namespace command_path;
+	load(songText(), "<deluqHaze mode=\"1\" position1=\"0\" size1=\"0\" />\n");
+	haze_command::newSong();
+	currentSong->setBPM(600, false);
+	CHECK_EQUAL(2, haze_command::state().timePlays);
+	CHECK_EQUAL(0, haze_command::state().loopPlays);
+	CHECK_FALSE(act(TurnHaze{0, -12}));
+	CHECK_EQUAL(0, int(currentSong->haze.settings.get(Control::position)));
+	CHECK_TRUE(act(TurnHaze{0, 12}));
+	CHECK_EQUAL(3, int(currentSong->haze.settings.get(Control::position)));
+	currentSong->setBPM(2000, false);
+	CHECK_EQUAL(1, haze_command::state().loopPlays);
+	CHECK_FALSE(act(TurnHaze{1, -12}));
+	currentSong->setBPM(120, false);
+	CHECK_EQUAL(0, haze_command::state().loopPlays);
+}
+
 // FREEZE by its command, on the Command path: at once; the song stopped, it plays on; it is no work and no undo step; the frozen
 // delay's POSITION neither; and another song has none of it.
 TEST(Haze, AFreezeIsPerformanceAndOutlastsTheSong) {
@@ -476,6 +596,33 @@ TEST(Haze, AFreezeIsPerformanceAndOutlastsTheSong) {
 	CHECK(difference(next, plain).rms(0.06, 0.4) == 0); // gone within 50 ms
 }
 
+// With nothing to hold the display says why, in words the Push's pages and the HDMI screen can show (docs/ux/push-haze.md
+// section 5): nothing sent first, the return at OFF only where something is.
+TEST(Haze, AFreezeOfNothingSaysWhy) {
+	if (noCard()) {
+		return;
+	}
+	using command_path::act;
+	using command_path::FreezeHaze;
+	std::string const off = "<deluqHaze return0=\"0\" />\n";
+	struct Row {
+		std::string song;
+		char const* says;
+	};
+	for (Row const& row : {Row{"", "Nothing to freeze:\nNo track sends"}, Row{off, "Nothing to freeze:\nNo track sends"},
+	                       Row{off + send(1, 64), "HAZE's return is off"}}) {
+		load(songText(), row.song);
+		display->cancelPopup();
+		CHECK_FALSE(act(FreezeHaze{true}));
+		CHECK_FALSE(currentSong->haze.frozen());
+		popup_text::State const popup = popup_text::slot().read();
+		CHECK(popup.kind == popup_text::Kind::popup);
+		CHECK_FALSE(popup.persistent);
+		STRCMP_EQUAL(row.says, popup.text.data());
+	}
+	display->cancelPopup();
+}
+
 // Another sound in the same track: it goes on sending.
 TEST(Haze, ATrackKeepsItsSendWithAnotherSound) {
 	if (noCard()) {
@@ -506,4 +653,82 @@ TEST(Haze, GivesItsGrainsUpFirst) {
 	CHECK_TRUE(haze_command::state().limited);
 	playing.render(1.7);
 	CHECK_FALSE(haze_command::state().limited);
+}
+
+// What the screens are told: the settings with the loaded ones, what they sound as, each track's send, and the kit's shares
+// in the order of the keys under the page, with Affect Entire on too.
+TEST(Haze, TheScreensAreToldOfIt) {
+	if (noCard()) {
+		return;
+	}
+	auto const told = [] {
+		static engine_status::Status status;
+		engine_status::collect(status);
+		return status;
+	};
+	load(songText(true), send(1, 64));
+	haze_command::newSong();
+	int const kit = placeOf(theKit());
+	currentSong->setCurrentClip(theKit()->getActiveClip());
+	engine_status::Haze haze = told().haze;
+	CHECK_EQUAL(0, int(haze.mode));
+	CHECK_TRUE(haze.sends);
+	CHECK_FALSE(haze.frozen);
+	CHECK_FALSE(haze.limited);
+	CHECK_FALSE(haze.stepHeld);
+	// The design's: 102 ms back, grains of 171 ms
+	CHECK_EQUAL(102, int(haze.positionMs));
+	CHECK_EQUAL(171, int(haze.sizeMs));
+	CHECK_EQUAL(16000, int(haze.toneHz));
+	CHECK_EQUAL(0, int(haze.timeLeast));
+	CHECK_EQUAL(11, int(haze.timeMost)); // 1/2 is a second at 120 BPM
+	CHECK_EQUAL(0, int(haze.loopLeast));
+	CHECK_EQUAL(11, int(haze.loopMost));
+	CHECK_EQUAL(7, int(haze.timePlays)); // 1/8.
+	CHECK_EQUAL(8, int(haze.loopPlays)); // 1/4
+	CHECK_EQUAL(4, int(haze.mostStepsBack));
+	CHECK_EQUAL(0, int(haze.trackSends[0]));
+	CHECK_EQUAL(64, int(haze.trackSends[1]));
+	CHECK_EQUAL(0, int(haze.trackSends[kit]));
+	CHECK_EQUAL(100, int(haze.shares[0]));
+
+	using namespace command_path;
+	CHECK_TRUE(act(ChooseHaze{1}));
+	CHECK_TRUE(act(TurnHaze{.control = int(Control::smooth), .steps = -27})); // TONE: 36
+	CHECK_TRUE(act(TurnShare{.track = kit, .drum = 1, .steps = -96}));
+	haze = told().haze;
+	CHECK_EQUAL(1, int(haze.mode));
+	CHECK_EQUAL(2789, int(haze.toneHz));
+	CHECK_EQUAL(36, int(haze.values[1][4]));
+	CHECK_EQUAL(50, int(haze.loaded[1][4]));
+	for (bool const entire : {false, true}) {
+		static_cast<InstrumentClip*>(theKit()->getActiveClip())->affectEntire = entire;
+		engine_status::Status const status = told();
+		CHECK_EQUAL(2, int(status.drums.listed));
+		CHECK_EQUAL(entire ? 0 : 2, int(status.drums.count));
+		for (int row = 0; row < 2; row++) {
+			int const its = status.haze.drums[row];
+			STRCMP_EQUAL(("DRUM" + std::to_string(its)).c_str(), status.drums.names[row]);
+			CHECK_EQUAL(its == 1 ? 50 : 100, int(status.haze.shares[row]));
+			CHECK_EQUAL(100, int(status.haze.loadedShares[row]));
+		}
+	}
+	actionLogger.deleteAllLogs();
+	currentSong->setCurrentClip(track(0)->getActiveClip());
+	CHECK_EQUAL(0, int(told().drums.listed));
+
+	// At 600 BPM 1/32 is shorter than the echo path, and LOOP still plays it
+	currentSong->setBPM(600, false);
+	haze = told().haze;
+	CHECK_EQUAL(2, int(haze.timeLeast));
+	CHECK_EQUAL(0, int(haze.loopLeast));
+
+	// Another song has another number
+	install();
+	poll();
+	int const number = told().haze.songNumber;
+	load(songText());
+	poll();
+	CHECK(number != told().haze.songNumber);
+	uninstall();
 }

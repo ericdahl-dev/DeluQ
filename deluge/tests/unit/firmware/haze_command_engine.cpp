@@ -1,5 +1,6 @@
 #include "haze_command_engine.h"
 #include "command_path_engine.h"
+#include "drum_command_engine.h"
 #include "gui/views/view.h"
 #include "haze/haze_song.h"
 #include "hid/display/display.h"
@@ -110,6 +111,11 @@ Kit* kitOf(SoundDrum const* wanted) {
 	return nullptr;
 }
 
+void shareEdited(Kit& kit) {
+	kit.beenEdited(); // Keep the kit if another preset is previewed
+	refreshShares(kit);
+}
+
 /// What HAZE had before an edit, for undo: all its settings, or one track's send, or one drum's share. None of them is a param,
 /// so none of the firmware's own consequences keeps them. Reverting swaps it with what is there, so the same one undoes and
 /// redoes. The firmware wipes its log as a song goes; that, and that the track or drum is still there, is checked all the same.
@@ -129,7 +135,7 @@ public:
 		if (drum_ != nullptr) {
 			if (Kit* const kit = kitOf(drum_)) {
 				std::swap(value_, drum_->hazeShare.percent);
-				sharesChanged(*kit);
+				shareEdited(*kit);
 			}
 		}
 		else if (output_ == nullptr) {
@@ -238,10 +244,46 @@ State state() {
 	now.sixteenth = sixteenth();
 	now.timePlays = timeThatPlays(haze.settings.get(Mode::delay, Control::position), now.sixteenth);
 	int32_t const loop = haze.settings.get(Mode::delay, Control::size);
-	now.loopPlays = timeThatPlays(loop, now.sixteenth);
+	now.loopPlays = timeThatPlays(loop, now.sixteenth, Control::size);
 	now.mostStepsBack = mostStepsBack(loop, now.sixteenth);
 	now.stepsBack = std::min(haze.stepsBack, now.mostStepsBack);
 	return now;
+}
+
+void describe(engine_status::Haze& haze) {
+	State const now = state();
+	Settings const& settings = now.settings;
+	haze.mode = uint8_t(settings.mode);
+	haze.sends = now.sends;
+	haze.frozen = now.frozen;
+	haze.limited = now.limited;
+	haze.stepHeld = stepHeld();
+	Range const times = playableTimes(now.sixteenth, Control::position);
+	Range const loops = playableTimes(now.sixteenth, Control::size);
+	haze.timeLeast = times.least;
+	haze.timeMost = times.most;
+	haze.loopLeast = loops.least;
+	haze.loopMost = loops.most;
+	haze.timePlays = int8_t(now.timePlays);
+	haze.loopPlays = int8_t(now.loopPlays);
+	haze.stepsBack = uint8_t(std::min<int32_t>(now.stepsBack, 127));
+	haze.mostStepsBack = uint8_t(std::min<int32_t>(now.mostStepsBack, 127));
+	auto const inMs = [](float samples) { return uint16_t(samples / 44.1f + 0.5f); };
+	haze.positionMs = inMs(grainPosition(settings));
+	haze.sizeMs = inMs(grainSize(settings));
+	int32_t const tone = settings.get(Mode::delay, Control::smooth);
+	haze.toneHz = uint16_t((tone > 50 ? toneHighpass(tone) : toneLowpass(tone)) + 0.5f);
+	static_assert(engine_status::Haze::kModes == kModes && engine_status::Haze::kControls == kControls);
+	for (size_t mode = 0; mode < size_t(kModes); mode++) {
+		std::ranges::copy(settings.values[mode], haze.values[mode]);
+		std::ranges::copy(now.loaded.values[mode], haze.loaded[mode]);
+	}
+	int32_t track = 0;
+	for (Output const* output = currentSong->firstOutput; output != nullptr && track < engine_status::kMaxTracks;
+	     output = output->next) {
+		haze.trackSends[track++] = output->hazeSend.amount;
+	}
+	drum_command::describeShares(haze);
 }
 
 } // namespace haze_command
@@ -267,12 +309,12 @@ bool act(TurnHaze const& command) {
 	}
 	if (delay && (control == Control::position || control == Control::size)) {
 		// From what sounds to the next that fits, so a turn is always heard
-		int32_t const fit = timesThatFit(sixteenth());
-		if (fit == 0) {
+		double const length = sixteenth();
+		range = playableTimes(length, control);
+		if (range.least > range.most) {
 			return false;
 		}
-		range.most = int8_t(fit - 1);
-		int32_t const plays = timeThatPlays(haze.settings.get(control), sixteenth());
+		int32_t const plays = timeThatPlays(haze.settings.get(control), length, control);
 		int32_t const to = turning.to(plays, command.steps, 1, kStepsAValue, range, kNoRest);
 		return to != plays && set(control, to, turnsStep);
 	}
@@ -343,7 +385,7 @@ bool act(TurnShare const& command) {
 	}
 	keepForUndo(turnsStep(), drum, nullptr, drum);
 	drum->hazeShare.percent = uint8_t(to);
-	sharesChanged(*kitOf(drum));
+	shareEdited(*kitOf(drum));
 	prepare();
 	return true;
 }
@@ -356,7 +398,7 @@ bool act(ResetShare const& command) {
 	keepForUndo(ownStep(), drum, nullptr, drum);
 	actionLogger.closeAction(ActionType::MISC);
 	drum->hazeShare.percent = drum->hazeShare.loaded;
-	sharesChanged(*kitOf(drum));
+	shareEdited(*kitOf(drum));
 	prepare();
 	return true;
 }

@@ -275,14 +275,15 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			map_.automated = std::any_of(device.controls + 1, std::end(device.controls), [](engine_status::DeviceControl const& c) {
 				return c.state == engine_status::DeviceControl::State::automated; // Also one this model has no use for
 			});
-			emit(core_.drums(status.drums.count, status.drums.selected));
+			emit(core_.drums(status.drums.count, status.drums.selected, status.drums.listed));
 			emit(core_.song(status.song, status.songPage.clipView,
 			                std::ranges::any_of(status.songPage.controls, [](engine_status::DeviceControl const& control) {
 				                return control.state != engine_status::DeviceControl::State::unset;
 			                })));
+			emit(core_.haze(status.haze));
 		}
 		wantsScreen_ = in.popup.kind == popup_text::Kind::popup || in.popup.kind == popup_text::Kind::freeze;
-		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
+		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam(), now);
 	}
 	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
 	// Whose a turn is, this clip's or every clip's, stays up for a moment after the core says it is to be said

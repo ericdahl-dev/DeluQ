@@ -36,33 +36,34 @@ void forEachShare(Kit& kit, Each each) {
 	}
 }
 
-/// After a drum's share has changed.
-inline void sharesChanged(Kit& kit) {
+/// Refresh the kit's routing. A whole kit sends its mix, otherwise at least one drum must take a share.
+inline bool refreshShares(Kit& kit) {
 	bool byDrum = false;
-	forEachShare(kit, [&](int32_t, Share& share) { byDrum |= share.percent != kFullShare; });
+	bool any = false;
+	forEachShare(kit, [&](int32_t, Share& share) {
+		byDrum |= share.percent != kFullShare;
+		any |= share.percent != 0;
+	});
 	kit.hazeSend.byDrum = byDrum;
+	return !byDrum || any;
 }
 
 /// Whether a track sends: a kit whose drums are all out doesn't, a muted one does.
 inline bool doesSend(Output& output) {
-	if (output.hazeSend.amount == 0 || !canSend(output)) {
-		return false;
+	if (output.type == OutputType::KIT && (output.hazeSend.amount != 0 || output.hazeSend.byDrum)) {
+		bool const any = refreshShares(static_cast<Kit&>(output));
+		return output.hazeSend.amount != 0 && any;
 	}
-	if (output.type != OutputType::KIT || !output.hazeSend.byDrum) {
-		return true;
-	}
-	bool any = false;
-	forEachShare(static_cast<Kit&>(output), [&](int32_t, Share& share) { any |= share.percent != 0; });
-	return any;
+	return output.hazeSend.amount != 0 && canSend(output);
 }
 template <typename Song>
 bool anySends(Song& song) {
+	// A drum may have been removed since the last edit. Visit even kits after the first send.
+	bool any = false;
 	for (Output* output = song.firstOutput; output != nullptr; output = output->next) {
-		if (doesSend(*output)) {
-			return true;
-		}
+		any |= doesSend(*output);
 	}
-	return false;
+	return any;
 }
 
 namespace song_file {
@@ -216,9 +217,11 @@ bool readTag(Deserializer& reader, char const* tagName, Song& song) {
 			forEachShare(static_cast<Kit&>(*output), [&](int32_t place, Share& share) {
 				if (place == drum) {
 					share.percent = share.loaded = uint8_t(std::clamp<int32_t>(value, 0, kFullShare));
+					share.now = share.gain();
+					share.renderedIn = 0;
 				}
 			});
-			sharesChanged(static_cast<Kit&>(*output));
+			refreshShares(static_cast<Kit&>(*output));
 		}
 	}
 	reader.match(']');

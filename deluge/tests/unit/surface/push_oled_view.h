@@ -36,6 +36,7 @@ struct View {
 	MasterPanel master;
 	std::array<bool, push_page::kColumns> keys{}; ///< The keys below the display that are bright: filled
 	std::optional<Held> held;
+	std::string frozen; ///< HAZE is: "HAZE FROZEN", or what letting go of Convert does; empty while it isn't
 	bool operator==(View const&) const = default;
 };
 

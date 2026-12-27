@@ -34,6 +34,7 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/start_screen.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_load_question.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_device_page.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_haze_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/engine_feed.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel_plug.cpp
@@ -46,7 +47,7 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_mix_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_mix_page_cases.cpp)
 target_link_libraries(Surface PUBLIC Threads::Threads) # push_screen.cpp
-# The hosted engines' names of what is on their maps (hosted_maps.h): headers alone, no engine is linked.
+# The hosted engines' names of what is on their maps (hosted_maps.h), and HAZE's values (haze/haze_values.h): headers alone, no engine is linked.
 target_include_directories(Surface PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/../firmware
   ${CMAKE_CURRENT_LIST_DIR}/../../../hosted)
 

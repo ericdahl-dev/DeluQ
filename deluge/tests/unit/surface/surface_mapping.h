@@ -49,15 +49,22 @@ constexpr uint8_t kMasterTouchNote = 8;
 constexpr uint8_t kFirstTrackEncoderCC = 71;
 constexpr int kTrackEncoders = 8;
 /// The keys above and below the display on the Mix page (push2-ux-spec 4.4 and 5.2). Above, what the encoders turn: key 1
-/// (CC 102) the volumes, key 2 the pans, the rest nothing yet. Below (CC 20 to 27), key n selects the track over it. Off
+/// (CC 102) the volumes, key 2 the pans, key 3 the sends to HAZE, the rest nothing yet. Below (CC 20 to 27), key n selects the track over it. Off
 /// the page they are the Deluge's again (the mute column, and kButtons).
 constexpr uint8_t kMixVolumeCC = 102;
 constexpr uint8_t kMixPanCC = 103;
 constexpr uint8_t kFirstLowerRowCC = 20;
-/// Upper key 8 on the Device page, while the lower keys are a kit's drums: the next eight of them.
+/// Upper key 8 on the Device page, while the lower keys are a kit's drums: the next eight of them. On HAZE's page the kit's
+/// drums' shares, and the next eight.
 constexpr uint8_t kMoreDrumsCC = 109;
-/// Upper key 7 on the Device page: from the sound to the song and back (docs/ux/push-song-compressor.md section 2).
+/// Upper key 7 on the Device page: from the sound to the song and back (docs/ux/push-song-compressor.md section 2). While
+/// HAZE is frozen it says FROZEN, there and on the Mix page, and opens HAZE's page.
 constexpr uint8_t kSongCC = 108;
+/// Convert (docs/ux/push-haze.md section 5): FREEZE, the song's HAZE held: a tap until the next, a hold until it is let go.
+/// With Shift it opens HAZE's page. Not the Deluge's: it presses nothing there.
+constexpr uint8_t kConvertCC = 35;
+/// Upper key 3 on the Mix page, what the encoders turn: the tracks' sends to HAZE; and on the song's page, HAZE's page.
+constexpr uint8_t kHazeCC = 104;
 /// Held, the keys below the display mute or solo their tracks; tapped, the selected one (docs/ux/push-everyday.md section 3). RGB buttons, as Ableton's
 /// Push2-map.json has them.
 constexpr uint8_t kMuteCC = 60;

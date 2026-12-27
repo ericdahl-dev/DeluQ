@@ -663,43 +663,34 @@ TEST(KitSongSwap, TheGoldKnobsKeepTheirRowAsTheOthersGo) {
 }
 
 // A song that can't be loaded while another plays, as one with a clip on a track it hasn't got: no UI was open any more, and
-// the next Back crashed (engine patch 0063). Files cut off are tried too: they load, as far as they go.
+// the next Back crashed (engine patch 0063). Files cut off don't come this far (engine patch 0080; cut_song_tests.cpp).
 TEST(KitSongSwap, ASongThatCannotBeLoadedLeavesTheOtherItsView) {
 	if (noRealCard()) {
 		return;
 	}
 	KitUp up(false);
-	std::string const whole = SongFile(200).synth("type=\"sine\"", "", SongFile::row(62, {{0, 90}})).text();
 	std::string astray = SongFile().audioClip("", 0, 0, 384).text();
 	std::string const track = "trackName=\"AUDIO1\"";
 	astray.replace(astray.find(track), track.size(), "trackName=\"NOBODY\"");
-	int failed = 0;
-	for (std::string const& text : {astray, whole.substr(0, whole.size() / 2), whole.substr(0, 60)}) {
-		writeCardFile("SONGS/BROKEN.XML", text.data(), text.size());
-		Song const* const playing = currentSong;
-		loadSong("SONGS/BROKEN.XML");
+	writeCardFile("SONGS/BROKEN.XML", astray.data(), astray.size());
+	Song const* const playing = currentSong;
+	loadSong("SONGS/BROKEN.XML");
+	up.run(5);
+	POINTERS_EQUAL(playing, currentSong);
+	CHECK(getRootUI() != nullptr);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+	CHECK(playbackHandler.isEitherClockActive());
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	for (auto const button : {deluge::hid::button::BACK, deluge::hid::button::LOAD}) { // Load opens the songs again
+		getCurrentUI()->buttonAction(button, true, false);
+		up.run(1);
+		getCurrentUI()->buttonAction(button, false, false);
 		up.run(5);
-		CHECK(getCurrentUI() != nullptr && getRootUI() != nullptr);
-		if (currentSong != playing) {
-			continue; // as much of it as there is was a song
-		}
-		failed++;
-		POINTERS_EQUAL(&sessionView, getCurrentUI());
-		CHECK(playbackHandler.isEitherClockActive());
-		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
-		for (auto const button : {deluge::hid::button::BACK, deluge::hid::button::LOAD}) { // Load opens the songs again
-			getCurrentUI()->buttonAction(button, true, false);
-			up.run(1);
-			getCurrentUI()->buttonAction(button, false, false);
-			up.run(5);
-		}
-		POINTERS_EQUAL(&loadSongUI, getCurrentUI());
-		getCurrentUI()->close();
-		up.run(5);
-		POINTERS_EQUAL(&sessionView, getCurrentUI());
 	}
-	printf("%d of the 3 couldn't be loaded\n", failed);
-	CHECK(failed > 0);
+	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+	getCurrentUI()->close();
+	up.run(5);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
 }
 
 // A file that is no song, chosen while one plays: what wouldn't sound of that one was deleted, and its undo steps, before

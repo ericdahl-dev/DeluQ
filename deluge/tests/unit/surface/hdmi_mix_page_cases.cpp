@@ -295,7 +295,6 @@ bool metered(es::Kind kind) {
 // --- The Push's picture for the panel: its Mix page with the OLED docked, as the reference's push.case(dock=True) ---
 std::vector<uint16_t> pushPicture() {
 	mix::Page p;
-	p.song = "NIGHT BUS";
 	p.load = {"5%", Alert::quiet};
 	p.underruns = {"0", Alert::quiet};
 	p.output = {"-12", Alert::quiet};

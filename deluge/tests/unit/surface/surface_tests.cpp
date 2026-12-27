@@ -1417,7 +1417,8 @@ TEST(SurfaceMix, TheUpperKeysChooseWhatTheEncodersTurn) {
 	Shown const mix(core.fromPush({0xB0, 112, 127}, panel).toPush);
 	CHECK_EQUAL(122, mix.ccs[102]);
 	CHECK_EQUAL(123, mix.ccs[103]);
-	for (int cc = 104; cc < 110; cc++) {
+	CHECK_EQUAL(123, mix.ccs[104]); // HAZE
+	for (int cc = 105; cc < 110; cc++) {
 		CHECK_EQUAL(0, mix.ccs[cc]);
 	}
 	Shown const pans(core.fromPush({0xB0, 103, 127}, panel).toPush);
@@ -3087,7 +3088,8 @@ TEST(SurfaceSong, TheKeyGoesToTheSongAndBack) {
 		CHECK_EQUAL(122, song.ccs[kSongKey]);
 		CHECK_EQUAL(122, song.ccs[102]);
 		CHECK_EQUAL(clipView ? 0 : 123, song.ccs[103]); // KNOBS isn't there in a clip's view
-		CHECK_EQUAL(0, song.ccs[104]);
+		CHECK_EQUAL(123, song.ccs[104]);                // HAZE is
+		CHECK_EQUAL(0, song.ccs[105]);
 		Shown const sound = core.tap(kSongKey);
 		CHECK_FALSE(core.songShown());
 		CHECK_EQUAL(1, core.devicePage());

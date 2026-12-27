@@ -10,6 +10,10 @@
 # board (its armhf libraries, and real-time rights from /etc/security/limits.d); DELUGE_DOCKER=1 runs them in the
 # deluge-armhf container instead.
 # The devvm needs dosfstools and mtools (mkfs.fat, mcopy), as headless-run.sh does.
+# Two card images go: card.img, whose 512-byte clusters HeadlessTests runs on, and card32k.img (FAT16, 32 KiB clusters, as a
+# real card has), where HeadlessTests runs again the groups with a test that needs such a card (noRealCard(), sampled_song.h:
+# it returns early on the first and counts as passed), as pc-suites.sh's Streaming32K and Card32K do. The groups are in
+# scripts/card32k-groups.sh, shipped as groups-streaming32k.txt and groups-card32k.txt.
 # The suites are listed in suites.txt, which is copied to the board with suites-board.sh.
 # Usage: ./suites-run.sh   Env: HEADLESS_AUDIO (the sound card, default hw:EVO4), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (as headless-run.sh),
 #   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
@@ -26,7 +30,9 @@ BOARD=arduino@192.168.3.74
 RECORDED=/home/arduino/deluge-run/suites/recorded
 
 ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -C /src/cross/board-build.cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
-cd deluge && rm -f $B/card.img && mkfs.fat -C -F 32 -n DELUGE $B/card.img 65536 > /dev/null && mcopy -s -i $B/card.img tests/unit/headless/card/* ::"
+cd deluge && rm -f $B/card.img && mkfs.fat -C -F 32 -n DELUGE $B/card.img 65536 > /dev/null && mcopy -s -i $B/card.img tests/unit/headless/card/* :: && rm -f $B/card32k.img && mkfs.fat -C -F 16 -s 64 -n DELUGE $B/card32k.img 196608 > /dev/null && mcopy -s -i $B/card32k.img tests/unit/headless/card/* ::"
+mkdir -p deluge/$B && sh scripts/card32k-groups.sh streaming > deluge/$B/groups-streaming32k.txt
+sh scripts/card32k-groups.sh rest > deluge/$B/groups-card32k.txt
 
 # The free space where the suites go, in MB; anything but a number (no answer, a bad threshold) copies nothing.
 free=$(ssh $BOARD "mkdir -p ~/deluge-run/suites/recorded && df -Pm ~/deluge-run/suites | awk 'NR == 2 { print \$4 }'") ||
@@ -43,7 +49,7 @@ fi
 # ssh carries everything, as a tar, and runs suites-board.sh there. deluq-engine.service, if active, steps aside until
 # this ends (board-pause.sh).
 board_pause
-tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img -C "$PWD/deluge/tests/unit/instruments" \
+tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img card32k.img groups-streaming32k.txt groups-card32k.txt -C "$PWD/deluge/tests/unit/instruments" \
 	recorded -C "$PWD" suites-board.sh suites.txt |
 	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
 		HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \

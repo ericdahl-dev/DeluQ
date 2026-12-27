@@ -75,7 +75,10 @@ struct Result {
 	unsigned skippedBadName = 0;
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
-	unsigned skipped() const { return skippedInUse + skippedBadName + skippedBusy + skippedChanged; }
+	unsigned skippedCutOff = 0;  ///< Songs, kits and synths in the share whose end is missing: a copy that broke off
+	unsigned skipped() const {
+		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff;
+	}
 	std::vector<std::string> log; ///< One line a file copied, kept or skipped, and each failure
 };
 

@@ -1,4 +1,5 @@
 #include "share_sync.h"
+#include "cut_off.h"
 #include "replace_file.h"
 #include <algorithm>
 #include <atomic>
@@ -111,6 +112,19 @@ bool beingWritten(int fd) {
 	}
 	fcntl(fd, F_SETLEASE, F_UNLCK);
 	return false;
+}
+
+/// Whether this is a song, kit or synth whose end is missing: a copy into the share that broke off, as its computer went
+/// away. By then nobody has it open, and its time doesn't tell.
+bool cutOff(int fd, std::string const& path) {
+	std::string const upper = key(path);
+	struct stat st{};
+	if (!(upper.ends_with(".XML") || upper.ends_with(".JSON")) || fstat(fd, &st) != 0) {
+		return false;
+	}
+	return hosted::cutOff(uint64_t(st.st_size), [fd](uint64_t offset, char* to, size_t size) {
+		return pread(fd, to, size, off_t(offset)) == ssize_t(size);
+	});
 }
 
 /// A stage of our own, even if a stopped sync left one or a client used the name.
@@ -1122,12 +1136,18 @@ bool Sync::State::beginAction(Action const& action) {
 		}
 		int const source = openShareFile(shareRootFd, s->path);
 		bool const busy = source >= 0 && beingWritten(source);
+		bool const cut = source >= 0 && !busy && cutOff(source, s->path);
 		if (source >= 0) {
 			close(source);
 		}
 		if (busy) {
 			result.skippedBusy++;
 			log("skipped " + action.path + ": still being copied in");
+			return false;
+		}
+		if (cut) {
+			result.skippedCutOff++;
+			log("skipped " + action.path + ": cut off, its end is missing (copy it into the folder again)");
 			return false;
 		}
 		if (action.keepBak) { // the card's file, changed too, kept in the share first

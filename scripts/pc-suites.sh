@@ -187,14 +187,10 @@ headless() {
 	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args
 }
 # The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
-# card of 512-byte clusters (noRealCard, sampled_song.h). Found in the sources, so a new one is not forgotten: 45 tests in
-# ten groups never ran in CI, until 2026-12-26. A process of their own: after them, PowerCut's recordings don't begin. Not
-# Stress, which is scripts/stress.sh's.
-STREAMING_32K="SampleStreaming SampledSynth AudioClip LinkClock AudioClipRecording ClipExport WavFiles PowerCut"
-card32k_groups() {
-	grep -l 'noRealCard()' deluge/tests/unit/headless/*_tests.cpp | xargs sed -nE 's/^TEST_GROUP\(([A-Za-z0-9_]+)\).*/\1/p' |
-		sort -u | grep -vxF "$(printf '%s\n' Stress $STREAMING_32K)"
-}
+# card of 512-byte clusters (noRealCard, sampled_song.h). From scripts/card32k-groups.sh, which suites-run.sh reads too. A
+# process of their own: after them, PowerCut's recordings don't begin.
+STREAMING_32K=$(sh scripts/card32k-groups.sh streaming)
+card32k_groups() { sh scripts/card32k-groups.sh rest; }
 # groups <group...>: as CppUTest's options; none would run every test.
 groups() { [ $# -gt 0 ] || set -- no-groups-found; printf ' -sg %s' "$@"; }
 # all_ran: whether the parts ran, between them, each of the program's tests. The program's own list
