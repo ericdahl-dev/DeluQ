@@ -1452,6 +1452,9 @@ board.
   sync, and the other way round. To get rid of a file, delete it in both places.
 - **Changed on one side only:** that side's copy goes to the other. Before replacing a file, sync checks its contents,
   not just its size and time. If the file it would replace also changed, sync keeps that version as a `.bak`.
+  Whatever you save on the board counts as changed, also if the power went before it was copied into the folder, or the
+  board's clock is wrong. For that the first start after this update reads the whole card once, while the song plays
+  (tested on a PC, not yet tried on the board).
 - **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
   (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
   browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
