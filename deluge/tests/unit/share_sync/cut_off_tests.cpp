@@ -69,6 +69,21 @@ TEST(CutOff, OldFirmwaresFilesAreWhole) {
 	CHECK_FALSE(cut(windows));
 }
 
+// Nothing the firmware writes, but whole all the same: an element with nothing in it, closed where it begins; comments, with
+// anything in them, before it and, however long, after it.
+TEST(CutOff, WhatAPersonMayWriteIsWhole) {
+	CHECK_FALSE(cut(kHeader + "<kit />\n"));
+	CHECK_FALSE(cut(kHeader + "<kit/>\n"));
+	CHECK_FALSE(cut(kHeader + "<sound\n\tfirmwareVersion=\"c1.4.0\"\n\tname=\"a > b\" />\n"));
+	CHECK(cut(kHeader + "<sound name=\"a\">\n\t<osc1 type=\"sine\" />\n")); // the last thing in it closed, and not it
+	std::string const whole = file("sound");
+	std::string const inside = whole.substr(kHeader.size());
+	CHECK_FALSE(cut("<!-- was in a <kit > once, or a <song> -->\n" + inside));
+	CHECK(cut("<!-- was in a <kit > once -->\n" + inside.substr(0, inside.size() - 12)));
+	CHECK_FALSE(cut("<!-- " + std::string(2000, 'x') + " <kit> -->\n" + inside));
+	CHECK_FALSE(cut(whole + "<!-- " + std::string(3000, 'x') + " -->\n"));
+}
+
 TEST(CutOff, JsonEndsWithABrace) {
 	std::string const whole = "{\"song\": {\n\t\"rootNote\": 0,\n\t\"clips\": [\n\t{\"y\": 1}]}}";
 	CHECK_FALSE(cut(whole));

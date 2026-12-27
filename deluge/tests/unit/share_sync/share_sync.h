@@ -9,6 +9,12 @@
 // renamed), so a card that fills up, or a failure, leaves no partial file. The same in the share (rename(2)). A file
 // is opened again for each chunk on the card, never held open between steps: the firmware may mount the card again
 // meanwhile (StorageManager::initSD()), which leaves open files invalid.
+// What the engine has written on the card since the last sync is told by FAT's archive attribute, not by size and time:
+// FatFs sets it, in the same sector as the size and time, whenever a file is written or renamed, and nothing in the engine
+// clears it. A whole sync clears it on each file it has left the same on both sides, once the manifest that says so is on
+// the share's disk. So a save is still seen after a restart, a power cut, or with the board's clock wrong. An export writes
+// nothing to the card, so the next whole sync reads what it exported once more. Not told: a folder renamed (by a computer
+// over SysEx) in the place of another, whose files keep their attribute.
 // Synced: SONGS, SAMPLES, KITS, SYNTHS, PATTERNS (note patterns), MIDI (MIDI track presets), MIDI_DEVICES (device
 // definitions) and DX7 (banks, .syx), with their subfolders: every file in them, whatever its type. A whole sync makes
 // the ones the share lacks. Never: SETTINGS (a deploy carries it, scripts/card-settings.py), RECORDINGS (the share's own), the firmware's
@@ -55,7 +61,7 @@ struct Options {
 	/// The bytes read or written a piece of work.
 	size_t chunkBytes = 32 * 1024;
 	/// False: what the plan would copy onto the card waits for a sync that may (an export; the sync after the song
-	/// loads, which runs while it plays). Not counted.
+	/// loads, which runs while it plays). Not counted. Files' archive attributes are cleared all the same, but by an export.
 	bool writeCard = true;
 	/// False: what the plan would copy into the share waits (the start-up sync, before the song loads: the card's
 	/// files go into the share afterwards, in steps). Not counted. The start song (kStartSong) is copied all the same.
@@ -75,7 +81,7 @@ struct Result {
 	unsigned skippedBadName = 0;
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
-	unsigned skippedCutOff = 0;  ///< Songs, kits and synths in the share whose end is missing: a copy that broke off
+	unsigned skippedCutOff = 0;  ///< Files in the share whose end is missing: a copy that broke off (songs, kits, synths, samples)
 	unsigned skipped() const {
 		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff;
 	}

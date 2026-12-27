@@ -269,7 +269,10 @@ useDefaultFolder:
 		return error;
 	}
 
-	currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
+	// DeluQ patch 0085: one that was cut off is still refused when it is chosen
+	if (fileIndexSelected < 0 || currentInstrumentLoadError != Error::PRESET_FILE_CUT_OFF) {
+		currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
+	}
 
 	// The redrawing of the sidebar only actually has to happen if we just changed to a different type *or* if we came
 	// in from (musical) keyboard view, I think
@@ -306,6 +309,10 @@ void LoadInstrumentPresetUI::currentFileChanged(int32_t movementDirection) {
 		currentInstrumentLoadError = performLoad();
 	}
 	currentUIMode = UI_MODE_NONE;
+	// DeluQ patch 0085: said at once, as the track's sound is not the one the cursor is on
+	if (currentInstrumentLoadError == Error::PRESET_FILE_CUT_OFF) {
+		display->displayError(currentInstrumentLoadError);
+	}
 	//}
 }
 
@@ -635,6 +642,10 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 				                                               false, &initialInstrument, &tempFilePointer,
 				                                               &initialName, &initialDirPath);
 				if (error != Error::NONE) {
+					// DeluQ patch 0085
+					if (error == Error::PRESET_FILE_CUT_OFF) {
+						display->displayError(error);
+					}
 					return;
 				}
 			}
@@ -1306,7 +1317,9 @@ startDoingFolders:
 		// Look through our list of FileItems, for a preset.
 		for (int32_t i = 0; i < fileItems.getNumElements(); i++) {
 			auto* fileItem = (FileItem*)fileItems.getElementAddress(i);
-			if (!fileItem->isFolder) {
+			// DeluQ patch 0085: nobody chose it, so not one that was cut off
+			if (!fileItem->isFolder
+			    && (fileItem->instrument || !StorageManager::presetFileCutOff(&fileItem->filePointer))) {
 				return fileItem; // We found a preset / file.
 			}
 		}
@@ -1462,6 +1475,16 @@ needToGrabLeftmostButHaveToReadFirst:
 				}
 				// Otherwise, everything's fine and we can just take the first element.
 			}
+		}
+	}
+	// DeluQ patch 0085: nobody chose it, so the first that wasn't cut off
+	for (int32_t i = 0; i < fileItems.getNumElements(); i++) {
+		auto* fileItem = (FileItem*)fileItems.getElementAddress(i);
+		if (i > 0 && fileItem->isFolder) {
+			continue;
+		}
+		if (fileItem->instrument || !StorageManager::presetFileCutOff(&fileItem->filePointer)) {
+			return fileItem;
 		}
 	}
 	return (FileItem*)fileItems.getElementAddress(0);
@@ -1659,6 +1682,8 @@ doPendingPresetNavigation:
 		    currentSong, nullptr, outputType, false, &toReturn.fileItem->instrument, &toReturn.fileItem->filePointer,
 		    &newName, &Browser::currentDir);
 		if (toReturn.error != Error::NONE) {
+			// DeluQ patch 0085: the display has the name of the one that didn't load
+			view.displayOutputName(oldInstrument, doBlink, displayClip);
 			emptyFileItems();
 			return toReturn;
 		}

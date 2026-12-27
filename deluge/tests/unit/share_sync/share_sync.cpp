@@ -1,6 +1,7 @@
 #include "share_sync.h"
 #include "cut_off.h"
 #include "replace_file.h"
+#include "sample_cut_off.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -114,17 +115,20 @@ bool beingWritten(int fd) {
 	return false;
 }
 
-/// Whether this is a song, kit or synth whose end is missing: a copy into the share that broke off, as its computer went
-/// away. By then nobody has it open, and its time doesn't tell.
+/// Whether this is a song, kit, synth or sample whose end is missing: a copy into the share that broke off, as its computer
+/// went away. By then nobody has it open, and its time doesn't tell.
 bool cutOff(int fd, std::string const& path) {
 	std::string const upper = key(path);
+	bool const text = upper.ends_with(".XML") || upper.ends_with(".JSON");
+	bool const sample = upper.ends_with(".WAV") || upper.ends_with(".AIF") || upper.ends_with(".AIFF"); // the engine's
 	struct stat st{};
-	if (!(upper.ends_with(".XML") || upper.ends_with(".JSON")) || fstat(fd, &st) != 0) {
+	if (!(text || sample) || fstat(fd, &st) != 0) {
 		return false;
 	}
-	return hosted::cutOff(uint64_t(st.st_size), [fd](uint64_t offset, char* to, size_t size) {
+	auto const read = [fd](uint64_t offset, char* to, size_t size) {
 		return pread(fd, to, size, off_t(offset)) == ssize_t(size);
-	});
+	};
+	return text ? hosted::cutOff(uint64_t(st.st_size), read) : hosted::sampleCutOff(uint64_t(st.st_size), read);
 }
 
 /// A stage of our own, even if a stopped sync left one or a client used the name.
@@ -164,7 +168,8 @@ uint32_t fatTimeOf(FILINFO const& info) {
 
 CardFile cardFile(std::string const& path, FILINFO const& info) {
 	uint32_t const fatTime = uint32_t(info.fdate) << 16 | info.ftime;
-	return {.path = path, .size = info.fsize, .fatTime = fatTime, .mtimeNs = fatTimeNs(fatTime)};
+	return {.path = path, .size = info.fsize, .fatTime = fatTime, .mtimeNs = fatTimeNs(fatTime),
+	        .written = (info.fattrib & AM_ARC) != 0};
 }
 
 /// Creates the card's folders down to this one.
@@ -553,6 +558,7 @@ struct Sync::State {
 		planning, ///< Some paths a piece
 		acting,   ///< A chunk a piece
 		writing,  ///< The manifest written, some lines a piece, then put in place
+		clearing, ///< The card's files it left the same on both sides marked as not written since, one a piece
 		finishing,
 		releasing, ///< What it worked with given back, some files a piece: result is complete
 		done
@@ -610,6 +616,15 @@ struct Sync::State {
 	int hashFd = -1;
 	FIL hashFile{};
 	bool hashFileOpen = false;
+
+	/// A card file as the manifest has it now, whose archive attribute is still set (CardFile::written).
+	struct Settled {
+		std::string path;
+		uint64_t size;
+		uint32_t fatTime;
+		uint64_t writes; ///< Options::cardWrites when it was listed
+	};
+	std::vector<Settled> settled;
 
 	std::vector<Action> actions;
 	size_t acting = 0;
@@ -719,6 +734,7 @@ struct Sync::State {
 	void stillNew(Action const& action);
 	void endAction(Action const& action, Transfer const* done);
 	void writePiece();
+	void clearPiece();
 	void finish();
 	void releasePiece();
 };
@@ -793,6 +809,9 @@ bool Sync::step(std::function<bool()> const& timeUp) {
 			break;
 		case Phase::writing:
 			s.writePiece();
+			break;
+		case Phase::clearing:
+			s.clearPiece();
 			break;
 		case Phase::finishing:
 			s.finish();
@@ -1010,7 +1029,14 @@ void Sync::State::needPiece() {
 		toHash.emplace_back(false, p);
 	}
 	for (auto const& p : needed.card) {
-		toHash.emplace_back(true, p);
+		// The start-up's first half keeps the song waiting: a card file whose copy in the share is as the last sync left it
+		// can only go into the share, which is the second half's, so its content is left for that to read.
+		bool const later = !options.writeShare && !newCard && key(p) != kStartSong
+		                   && std::none_of(needed.share.begin(), needed.share.end(),
+		                                   [&](std::string const& inShare) { return key(inShare) == key(p); });
+		if (!later) {
+			toHash.emplace_back(true, p);
+		}
 	}
 	if (exportOnly) { // saved again in FAT's same two seconds, at the same size: only its content tells
 		for (size_t i = grouped; i < end; i++) {
@@ -1514,6 +1540,8 @@ void Sync::State::endAction(Action const& action, Transfer const* done) {
 		manifest.put({.path = done->toCard ? done->from : done->to, .hash = done->hash, .shareSize = done->shareSize,
 		              .shareMtimeNs = done->shareMtimeNs, .cardSize = done->cardSize,
 		              .cardFatTime = done->cardFatTime});
+		settled.push_back({.path = done->toCard ? done->to : done->from, .size = done->cardSize,
+		                   .fatTime = done->cardFatTime, .writes = done->writesAtListing});
 	}
 	(void)action;
 	transfers.clear();
@@ -1546,6 +1574,10 @@ void Sync::State::actPiece() {
 		uint64_t const hash = s->hash ? *s->hash : c->hash ? *c->hash : known != nullptr ? known->hash : 0;
 		manifest.put({.path = s->path, .hash = hash, .shareSize = s->size, .shareMtimeNs = s->mtimeNs,
 		              .cardSize = c->size, .cardFatTime = c->fatTime});
+		if (c->written) {
+			settled.push_back({.path = c->path, .size = c->size, .fatTime = c->fatTime,
+			                   .writes = cardWritesListed[*groups[groupAt.at(k)].card]});
+		}
 		acting++;
 		return;
 	}
@@ -1642,8 +1674,10 @@ void Sync::State::writePiece() {
 		}
 		if (!manifestPlaced.get()) {
 			fail(std::string("writing the manifest ") + kManifestName);
+			phase = Phase::finishing;
+			return;
 		}
-		phase = Phase::finishing;
+		phase = exportOnly ? Phase::finishing : Phase::clearing; // an export writes nothing to the card
 		return;
 	}
 	if (manifestFd < 0) {
@@ -1676,6 +1710,25 @@ void Sync::State::writePiece() {
 	}
 	manifestPlaced =
 	    placeManifestLater(std::exchange(manifestFd, -1), manifestTemp, shareRootFd, options.flushCardHere);
+}
+
+/// Only after the manifest is on the share's disk: cleared before, a power cut would leave the older manifest, whose size
+/// and time for the file may be the same, with nothing to say that it was written. Its own flush can wait: lost, the next
+/// sync reads the file once more.
+void Sync::State::clearPiece() {
+	if (settled.empty()) {
+		phase = Phase::finishing;
+		return;
+	}
+	Settled const file = std::move(settled.back());
+	settled.pop_back();
+	FILINFO info{};
+	if (writesTo(file.path) != file.writes || f_stat(file.path.c_str(), &info) != FR_OK
+	    || !sameCard(info, file.size, file.fatTime)) {
+		return; // written since: the next sync's
+	}
+	CardFlushesHeld const held(options);
+	f_chmod(file.path.c_str(), 0, AM_ARC);
 }
 
 void Sync::State::finish() {
@@ -1712,7 +1765,7 @@ void Sync::State::releasePiece() {
 	// All of them, each time: & and not &&.
 	if (some(groupAt) & some(groups) & some(share) & some(card) & some(manifest.byKey) & some(manifest.files)
 	    & some(toHash) & some(actions) & some(inUse) & some(shareListed) & some(shareNames) & some(exportFolders)
-	    & some(exportPaths) & some(toList)) {
+	    & some(exportPaths) & some(toList) & some(settled)) {
 		phase = Phase::done;
 	}
 }

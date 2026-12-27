@@ -3330,7 +3330,7 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
 					soundEditor.currentParamManager = &kept->paramManager;
 					view.setSoundEditorParamManager(&kept->paramManager);
 				}
-				DeferredNoteOns::rowsMoved(this);
+				// DeluQ patch 0081: noteRows has told the notes that wait
 
 				AudioEngine::routineWithClusterLoading();
 			}
