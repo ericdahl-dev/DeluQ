@@ -109,7 +109,7 @@ private:
 	int32_t at_ = 0;       ///< Samples since the last step
 	float freezing_ = 0;   ///< To 1 while it is frozen, slowly: frozenFeedbackIsReverb alone
 	float recording_ = 1;  ///< To 0 while it is frozen, and the feedback with it
-	float feedbackGain_ = 0, feedbackStep_ = 0;
+	float feedbackGain_ = 0, feedbackStep_ = 0, feedbackTarget_ = 0;
 	float level_ = 0, levelStep_ = 0;
 	float duck_ = 1;   ///< To 0 and back around a change of mode
 	int32_t wait_ = 0; ///< Samples still to stay at 0

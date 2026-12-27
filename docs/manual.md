@@ -38,12 +38,13 @@ something you did wrong.
 12. [The DRUM synth](#the-drum-synth)
 13. [The RXL synth](#the-rxl-synth)
 14. [The M24 synth](#the-m24-synth)
-15. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-16. [MIDI out](#midi-out)
-17. [MIDI in](#midi-in)
-18. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-19. [Known limits and quirks](#known-limits-and-quirks)
-20. [Troubleshooting](#troubleshooting)
+15. [HAZE, a texture effect](#haze-a-texture-effect)
+16. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+17. [MIDI out](#midi-out)
+18. [MIDI in](#midi-in)
+19. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+20. [Known limits and quirks](#known-limits-and-quirks)
+21. [Troubleshooting](#troubleshooting)
 21. [Coming](#coming)
 22. [Keeping this manual current](#keeping-this-manual-current)
 
@@ -2025,6 +2026,26 @@ December 2026. M24 isn't made or approved by Mutable Instruments.
 
 Not there yet: the three FM sets, and spoken words.
 
+## HAZE, a texture effect
+
+**The Push doesn't reach it yet, and it hasn't been tried on the board.** The engine has it and a song keeps it; its pages, the sends on
+the Mix page and FREEZE on Convert are [coming](#coming). Until a song has it, nothing sounds, loads or saves differently.
+
+HAZE is one effect for the whole song, which tracks send to as they do to the reverb. It keeps the last second of what is
+sent and plays it again, as a cloud of short grains (GRANULAR) or as echoes in time with the song (DELAY). FREEZE holds that second.
+
+- **A track's send** comes after its volume, so a track turned down or muted sends less or nothing. In a kit each drum has a
+  share of it, so the kick can stay out. Then the kit's own effects aren't in what is sent.
+- **What comes back** joins the tracks ahead of the song's volume, effects and compressor. A recording, a bounce and exported
+  stems with the song's effects have it too.
+- **DELAY's times are note values,** up to the longest that fits in the second at the present tempo.
+- **When the engine is short of time** GRANULAR plays fewer grains before a voice is dropped.
+- **The song's file** has it only if a track sends or a setting was changed. A Deluge, or an older DeluQ, opens such a song and plays it without
+  HAZE; saved there, the song has lost it.
+
+HAZE's grains, delay and reverb are open source by Emilie Gillet, from Mutable Instruments Clouds, under the MIT license, changed for
+DeluQ in December 2026. HAZE isn't made or approved by Mutable Instruments.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -2375,6 +2396,13 @@ here works today. The features for later have no plan or date yet.
 
 - **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
 - **Heard on the board:** the presets played there, and the controls and the map of models tried on the Push.
+
+### HAZE
+
+- **On the Push and the HDMI screen:** its page of eight controls, a send for each track on the Mix page, the drums' shares, and
+  FREEZE on the Convert button (the engine's half is built: [HAZE, a texture effect](#haze-a-texture-effect)).
+- **Tried on the board,** and its cost there measured.
+- **STRETCH,** a third mode that reads the held second slower.
 
 ### MINI
 

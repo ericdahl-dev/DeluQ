@@ -138,6 +138,8 @@ class Reverb {
 
   // Reached in so many samples, after which it is to be set again.
   inline void set_amount(float amount, int32_t samples) {
+    amount_ = amount_target_;  // What rounding leaves would never be nothing
+    amount_target_ = amount;
     amount_step_ = (amount - amount_) / static_cast<float>(samples);
   }
 
@@ -163,6 +165,7 @@ class Reverb {
 
   float amount_ = 0.0f;
   float amount_step_ = 0.0f;
+  float amount_target_ = 0.0f;
   float input_gain_ = 0.0f;
   float reverb_time_ = 0.0f;
   float diffusion_ = 0.625f;

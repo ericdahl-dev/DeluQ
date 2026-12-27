@@ -81,7 +81,7 @@ void Texture::set(Sound const& sound) {
 		any_ = true;
 		now_ = sound;
 		level_ = sound.level;
-		feedbackGain_ = sound.feedback;
+		feedbackTarget_ = sound.feedback;
 	}
 }
 
@@ -118,7 +118,10 @@ void Texture::step() {
 	freezing_ += 0.0005f * ((frozen_ ? 1.0f : 0.0f) - freezing_); // About 2 s, as the source has it
 	glide(recording_, frozen_ ? 0.0f : 1.0f);
 	float const feedback = now_.feedback;
-	feedbackStep_ = (feedback * recording_ - feedbackGain_) * (1.0f / kStep);
+	// From where the last step was to end: what rounding leaves would never be nothing, and slow
+	feedbackGain_ = feedbackTarget_;
+	feedbackTarget_ = feedback * recording_;
+	feedbackStep_ = (feedbackTarget_ - feedbackGain_) * (1.0f / kStep);
 	// Keeps the very low from building up
 	feedbackFilter_[0].set(20.0f + 100.0f * feedback * feedback, 1.0f);
 	feedbackFilter_[1].set(20.0f + 100.0f * feedback * feedback, 1.0f);

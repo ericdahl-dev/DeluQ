@@ -93,6 +93,8 @@ class Diffuser {
 
   // Reached in so many samples, after which it is to be set again.
   void set_amount(float amount, int32_t samples) {
+    amount_ = amount_target_;  // What rounding leaves would never be nothing
+    amount_target_ = amount;
     amount_step_ = (amount - amount_) / static_cast<float>(samples);
   }
 
@@ -102,6 +104,7 @@ class Diffuser {
 
   float amount_ = 0.0f;
   float amount_step_ = 0.0f;
+  float amount_target_ = 0.0f;
 };
 
 }  // namespace hazelib

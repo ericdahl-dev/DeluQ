@@ -488,3 +488,20 @@ TEST(Haze, ATrackKeepsItsSendWithAnotherSound) {
 	CHECK(track(0) == other);
 	CHECK_EQUAL(90, int(track(0)->hazeSend.amount));
 }
+
+// With the engine short of time, at the first sign of it, HAZE plays fewer grains.
+TEST(Haze, GivesItsGrainsUpFirst) {
+	if (noCard()) {
+		return;
+	}
+	load(songText(), "<deluqHaze mode=\"0\" density0=\"100\" />\n" + send(0, 128));
+	Playing playing;
+	playing.render(1.5);
+	CHECK_FALSE(haze_command::state().limited);
+	AudioEngine::cpuDireness = 1;
+	playing.render(0.2);
+	AudioEngine::cpuDireness = 0;
+	CHECK_TRUE(haze_command::state().limited);
+	playing.render(1.7);
+	CHECK_FALSE(haze_command::state().limited);
+}

@@ -818,7 +818,7 @@ static void pinned() {
 		}
 	}
 	std::printf("hash of the sound: 0x%016llxULL\n", static_cast<unsigned long long>(all));
-	CHECK(all == 0x530380b2daae9de1ULL);
+	CHECK(all == 0x2c2cb2de96a74321ULL);
 }
 
 /// How many checks failed. few: the sound's own, for a slow machine.

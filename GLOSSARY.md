@@ -545,6 +545,13 @@ DeluQ's synth of many sound models (`deluge/hosted/m24`), the sixth hosted engin
 21 of 24 planned. In a file `hostedEngine="m24"`. The models are open source by Emilie Gillet, changed for DeluQ.
 _Avoid_: the names of the module they come from and of its maker (trademarks, and not what this is), mode, patch.
 
+**HAZE**
+DeluQ's texture effect (`deluge/hosted/haze`): one for the song, which tracks send to beside the reverb. Its modes are GRANULAR and
+DELAY. It holds a second of what is sent, the **memory**; **freeze** keeps that second, and nothing goes in. Not a hosted engine: it
+makes no notes and belongs to no track. Its settings are the song's (`Song::haze`), a track has a **send** (`Output::hazeSend`) and a drum a
+**share** of its kit's (`SoundDrum::hazeShare`); none of them is a param, so none is automated.
+_Avoid_: grain (the Deluge's own mod effect, `ModFXType::GRAIN`), the names of the module it comes from and of its maker.
+
 **Map (of a hosted engine's models)**
 A live control that chooses a model by name: its places stand in groups, and a knob walks through them
 (`hosted::Engine::places()`). A song keeps a model by its **number**, which never changes; its **place** is only where it stands.
