@@ -1,0 +1,52 @@
+Subject: HAZE is saved with the song
+Purpose: Its settings, the tracks' sends and the drums' shares, each only if it isn't a new song's, so a song without HAZE is saved to
+  the byte as it was. The code is in deluge/hosted/haze/haze_song.h; here are its calls, and at the end of a load the one that makes the
+  effect's memory, since the audio routine may not.
+Why not host-side: inside Song::writeToFile() and Song::readFromFile().
+Upstream: not proposed (the effect is DeluQ's)
+Files: up to three song-level elements more, <deluqHaze>, <deluqHazeSends> and <deluqHazeShares>. A Deluge's song loader skips a song-level
+  element it doesn't know, whole, as it does patch 0003's: the song loads and plays without HAZE, and saved there it has lost it
+Ticket: zh7q7n6i
+Test: HeadlessTests, Haze.IsSavedWithTheSongAndLoaded, ASongWithoutItHasNoneOfIt, ALoaderThatDoesntKnowItPlaysTheSongWithoutIt and
+  AnOddFileIsReadAsWellAsItCanBe (deluge/tests/unit/headless/haze_song_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad..9373876ef8efbb9f145d29ed00b2878a489cbf31 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -30,6 +30,7 @@
+ #include "gui/views/performance_view.h"
+ #include "gui/views/session_view.h"
+ #include "gui/views/view.h"
++#include "haze/haze_song.h" // DeluQ patch 0083: deluge/hosted
+ #include "hid/display/oled.h"
+ #include "hid/led/indicator_leds.h"
+ #include "hid/led/pad_leds.h"
+@@ -1511,6 +1512,9 @@ weAreInArrangementEditorOrInClipInstance:
+ 	}
+ 	// DeluQ patch 0003 end
+ 
++	// DeluQ patch 0083: HAZE, unless it is a new song's. Song-level elements, which a Deluge's song loader skips
++	hosted::haze::writeToFile(writer, *this);
++
+ 	// Scale stuff
+ 	writer.writeOpeningTag("scales");
+ 	writer.writeTag("userScale", userScaleNotes.toBits());
+@@ -2070,6 +2074,8 @@ unknownTag:
+ 			}
+ 			// DeluQ patch 0003 end
+ 
++			else if (hosted::haze::readTag(reader, tagName, *this)) {} // DeluQ patch 0083: HAZE's three elements
++
+ 			else if (!strcmp(tagName, "scales")) {
+ 				reader.match('{');
+ 				while (*(tagName = reader.readNextTagOrAttributeName())) {
+@@ -2561,6 +2567,8 @@ skipInstance:
+ 	if (!globalEffectable.bindPresetValues(&paramManager)) {
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
++	// DeluQ patch 0083: its memory is there before the song plays, as the audio routine makes none
++	haze.prepare(hosted::haze::anySends(*this));
+ 	return Error::NONE;
+ }
+ 

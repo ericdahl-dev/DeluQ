@@ -11,7 +11,7 @@
 namespace command_path {
 
 /// What a knob turns.
-enum class Param : uint8_t { volume, pan };
+enum class Param : uint8_t { volume, pan, haze }; ///< haze: what the track sends to HAZE
 
 /// A knob turned on the Mix page (docs/ux/push-mix-page.md section 12): the track in its strip, found when the command
 /// runs from the song as it is then.
@@ -124,6 +124,45 @@ struct ResetSong {
 	bool operator==(ResetSong const&) const = default;
 };
 
+/// HAZE, the texture effect every track can send to (deluge/hosted/haze, Dex zh7q7n6i). Values of the song, not
+/// params: not recorded, and nothing with a step held. Each touch is an undo step, but for a freeze and a frozen delay's
+/// POSITION, which are performance.
+///
+/// One of the eight controls of the mode that is chosen turned (hosted::haze::Control's number). While a DELAY is frozen 0 is
+/// how far back its loop is.
+struct TurnHaze {
+	int control;
+	int steps; ///< Push 2 steps, + clockwise
+	bool operator==(TurnHaze const&) const = default;
+};
+/// One put back as the song was loaded or made; a frozen DELAY's POSITION to the newest.
+struct ResetHaze {
+	int control;
+	bool operator==(ResetHaze const&) const = default;
+};
+/// The mode chosen (hosted::haze::Mode's number). A freeze goes on.
+struct ChooseHaze {
+	int mode;
+	bool operator==(ChooseHaze const&) const = default;
+};
+/// What was sent in the last second held, or let go. With nothing to hold a popup says why.
+struct FreezeHaze {
+	bool on;
+	bool operator==(FreezeHaze const&) const = default;
+};
+/// How much of its kit's send a drum gets, turned or put back as loaded: the drum in that place of the kit that is that track.
+struct TurnShare {
+	int track; ///< As TurnHosted's
+	int drum;
+	int steps;
+	bool operator==(TurnShare const&) const = default;
+};
+struct ResetShare {
+	int track;
+	int drum;
+	bool operator==(ResetShare const&) const = default;
+};
+
 /// An encoder of the Mix or Device page touched: the turns that follow are an undo step of their own, not one with the
 /// turns of the encoder touched before (the firmware joins unrecorded turns of any params into one step).
 struct NewEdit {
@@ -193,7 +232,8 @@ struct TurnMaster {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum, TurnSong, ResetSong>;
+                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum, TurnSong, ResetSong,
+                 TurnHaze, ResetHaze, ChooseHaze, FreezeHaze, TurnShare, ResetShare>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -240,6 +280,25 @@ constexpr Rule ruleOf(TurnSong const& /*command*/) {
 	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(ResetSong const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(TurnHaze const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(ResetHaze const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(ChooseHaze const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+/// A new song has none of the last one's freeze, so it needn't be told.
+constexpr Rule ruleOf(FreezeHaze const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(TurnShare const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(ResetShare const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(NewEdit const& /*command*/) {
@@ -307,6 +366,24 @@ constexpr int* amountOf(TurnSong& command) {
 	return &command.steps;
 }
 constexpr int* amountOf(ResetSong& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(TurnHaze& command) {
+	return &command.steps;
+}
+constexpr int* amountOf(ResetHaze& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ChooseHaze& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(FreezeHaze& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(TurnShare& command) {
+	return &command.steps;
+}
+constexpr int* amountOf(ResetShare& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(NewEdit& /*command*/) {

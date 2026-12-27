@@ -7,6 +7,7 @@
 #include "engine_status.h"
 #include "extern.h"
 #include "hid/buttons.h"
+#include "haze_command_engine.h"
 #include "host_time.h"
 #include "hosted_command_engine.h"
 #include "master_command_engine.h"
@@ -39,7 +40,9 @@ double seconds() {
 }
 
 command_times::What whatIs(TurnParam const& command) {
-	return command.param == Param::pan ? command_times::What::pan : command_times::What::volume;
+	return command.param == Param::pan    ? command_times::What::pan
+	       : command.param == Param::haze ? command_times::What::haze
+	                                      : command_times::What::volume;
 }
 command_times::What whatIs(SelectTrack const& /*command*/) {
 	return command_times::What::select;
@@ -88,6 +91,24 @@ command_times::What whatIs(TurnSong const& /*command*/) {
 }
 command_times::What whatIs(ResetSong const& /*command*/) {
 	return command_times::What::song;
+}
+command_times::What whatIs(TurnHaze const& /*command*/) {
+	return command_times::What::haze;
+}
+command_times::What whatIs(ResetHaze const& /*command*/) {
+	return command_times::What::haze;
+}
+command_times::What whatIs(ChooseHaze const& /*command*/) {
+	return command_times::What::haze;
+}
+command_times::What whatIs(FreezeHaze const& /*command*/) {
+	return command_times::What::haze;
+}
+command_times::What whatIs(TurnShare const& /*command*/) {
+	return command_times::What::haze;
+}
+command_times::What whatIs(ResetShare const& /*command*/) {
+	return command_times::What::haze;
 }
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
@@ -141,6 +162,7 @@ void forgetSong() {
 	hosted_command::forgetSong();
 	drum_command::forgetSong();
 	song_compressor::newSong();
+	haze_command::newSong();
 	touch_strip_command::forgetSong();
 }
 
@@ -192,6 +214,7 @@ void poll() {
 	if (currentSong != nullptr) {
 		unpublished |= master_command::changed();
 		run();
+		haze_command::tend();
 		said.rows = touch_strip_command::rowPlace();
 		said.selects = selects();
 	}

@@ -22,9 +22,17 @@ add_executable(ParameterTests
   drum_hosted_tests.cpp
   rxl_hosted_tests.cpp
   m24_hosted_tests.cpp
+  haze_texture_tests.cpp
+  ../../../hosted/haze/haze_tests.cpp
   ../../32bit_unit_tests/container/lazy_param_node_vector.cpp)
 target_include_directories(ParameterTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(ParameterTests PRIVATE -ffunction-sections -fdata-sections)
+# HAZE's own tests: in single precision, as what they test is built (../../../hosted/CMakeLists.txt)
+set(HAZE_TEST_OPTIONS "-DHAZE_TESTS_IN_A_SUITE;-ffp-contract=off;-O2")
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i[3-6]86|AMD64|amd64")
+  list(APPEND HAZE_TEST_OPTIONS -msse2 -mfpmath=sse)
+endif ()
+set_source_files_properties(../../../hosted/haze/haze_tests.cpp PROPERTIES COMPILE_OPTIONS "${HAZE_TEST_OPTIONS}")
 target_link_libraries(ParameterTests PRIVATE HostInstrumentProfile Fm18pEngine)
 target_link_options(ParameterTests PRIVATE -Wl,--gc-sections)
 set_target_properties(ParameterTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

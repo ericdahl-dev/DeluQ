@@ -576,6 +576,34 @@ TEST(Bounce, TheTailComesAfterTheSongsEnd) {
 	std::remove(options.out.c_str());
 }
 
+// HAZE is part of what a song is, so of its bounce (deluge/hosted/haze): its echoes are in the tail, where the song itself is
+// silent.
+TEST(Bounce, HazeIsInTheBounce) {
+	std::ifstream in(sourceDir() + "/BOUNCESAW.XML", std::ios::binary);
+	std::string const plain((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	std::string const file = tempPath("haze.XML");
+	int32_t peaks[2] = {};
+	for (int with = 0; with < 2; with++) {
+		std::string text = plain;
+		if (with != 0) {
+			text.insert(text.rfind("</song>"), "<deluqHaze mode=\"1\" position1=\"8\" feedback1=\"90\" />\n<deluqHazeSends>\n"
+			                                   "<send track=\"0\" amount=\"128\" />\n<send track=\"1\" amount=\"128\" />\n"
+			                                   "</deluqHazeSends>\n");
+		}
+		std::ofstream(file, std::ios::binary) << text;
+		auto options = sawSong("haze.wav");
+		options.songFile = file;
+		options.tailSeconds = 4;
+		auto const result = bounce::run(options);
+		CHECK_TEXT(result.ok, result.error.c_str());
+		peaks[with] = readWav(options.out, kOneBarFrames + 3 * 44100).peak;
+		std::remove(options.out.c_str());
+	}
+	std::remove(file.c_str());
+	CHECK(peaks[0] < kSilent);
+	CHECK(peaks[1] > 4 * kSilent);
+}
+
 // The card's own song, from the card (no song file): ARM only (Supersaw::render, above).
 TEST(Bounce, TheCardsHeadlessSongIsOneBarAndNotSilent) {
 #if defined(__arm__)

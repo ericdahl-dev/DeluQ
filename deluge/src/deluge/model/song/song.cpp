@@ -30,6 +30,7 @@
 #include "gui/views/performance_view.h"
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
+#include "haze/haze_song.h" // DeluQ patch 0083: deluge/hosted
 #include "hid/display/oled.h"
 #include "hid/led/indicator_leds.h"
 #include "hid/led/pad_leds.h"
@@ -1511,6 +1512,9 @@ weAreInArrangementEditorOrInClipInstance:
 	}
 	// DeluQ patch 0003 end
 
+	// DeluQ patch 0083: HAZE, unless it is a new song's. Song-level elements, which a Deluge's song loader skips
+	hosted::haze::writeToFile(writer, *this);
+
 	// Scale stuff
 	writer.writeOpeningTag("scales");
 	writer.writeTag("userScale", userScaleNotes.toBits());
@@ -2070,6 +2074,8 @@ unknownTag:
 			}
 			// DeluQ patch 0003 end
 
+			else if (hosted::haze::readTag(reader, tagName, *this)) {} // DeluQ patch 0083: HAZE's three elements
+
 			else if (!strcmp(tagName, "scales")) {
 				reader.match('{');
 				while (*(tagName = reader.readNextTagOrAttributeName())) {
@@ -2561,6 +2567,8 @@ skipInstance:
 	if (!globalEffectable.bindPresetValues(&paramManager)) {
 		return Error::INSUFFICIENT_RAM;
 	}
+	// DeluQ patch 0083: its memory is there before the song plays, as the audio routine makes none
+	haze.prepare(hosted::haze::anySends(*this));
 	return Error::NONE;
 }
 
@@ -2741,6 +2749,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
 	int32_t outputIndex = -1;
 	// DeluQ patch 0007 end
+	// DeluQ patch 0082: HAZE, a send of each track. In exported stems only where the song's effects are, as the reverb
+	bool const hazeRuns = (!stemExport.processStarted || stemExport.includeSongFX)
+	                      && hosted::haze::starts(haze, outputBuffer.size());
 	for (Output *output = firstOutput, *next; output; output = next) {
 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
 		next = output->next;
@@ -2775,10 +2786,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
 			}
 			// DeluQ patch 0007 end
+			// DeluQ patch 0082: what the track adds to the mix, sent to HAZE
+			std::optional<hosted::haze::TrackTap> hazeTap;
+			if (hazeRuns && output->hazeSend.wants() && hosted::haze::listening()) {
+				hazeTap.emplace(output->hazeSend, &destination.data()->l, destination.size());
+			}
 			// Holds off every interrupt except USB audio's, which can't wait for a render
 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
 			                     !isClipActiveNow, isClipActiveNow);
+			hazeTap.reset(); // DeluQ patch 0082
 			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
 				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
 			}
@@ -2792,6 +2809,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 		snprintf(buf, sizeof(buf), "complete: %s", output->name.get());
 		AudioEngine::logAction(buf);
 #endif
+	}
+	// DeluQ patch 0082: and what comes back joins the tracks, ahead of all the song does to them
+	if (hazeRuns) {
+		hosted::haze::returns(haze, &outputBuffer.data()->l, outputBuffer.size(),
+		                      {.sixteenth = getSixteenthNoteLength() * (double)playbackHandler.getTimePerInternalTickFloat(),
+		                       .direness = AudioEngine::cpuDireness});
 	}
 	AudioEngine::logAction("done rendering outputs");
 	// If recording the "MIX", this is the place where we want to grab it - before any master FX or volume applied
@@ -2822,6 +2845,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 
 	globalEffectable.processReverbSendAndVolume(outputBuffer, reverbBuffer, volumePostFX, postReverbVolume,
 	                                            reverb_send_amount >> 1);
+	// DeluQ patch 0082: the song's volume, for the last of its HAZE should the song go. As the line above works it out
+	if (hazeRuns) {
+		hosted::haze::songGain((float)(multiply_32x32_rshift32(postReverbVolume, volumePostFX) << 5) / (1 << 27));
+	}
 	AudioEngine::logAction("done global effectables");
 
 	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
@@ -3865,6 +3892,9 @@ traverseClips:
 
 	newOutput->trackLink = oldOutput->trackLink;
 	oldOutput->trackLink = false;
+
+	// DeluQ patch 0082: the track goes on sending to HAZE
+	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
 
@@ -5785,6 +5815,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 
 	newOutput->trackLink = oldOutput->trackLink;
 	oldOutput->trackLink = false;
+
+	// DeluQ patch 0082: the track goes on sending to HAZE
+	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
 

@@ -10,6 +10,7 @@
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
+#include "haze_command_engine.h"
 #include "mix_command.h"
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
@@ -33,6 +34,7 @@ using command_path::Param;
 // Each knob between two turns: the steps are the surface's, the positions the firmware's.
 Carry volumes[kSlots]{};
 CenterStop pans[kSlots]{};
+Carry sends[kSlots]{};
 
 /// The track in a strip of the Mix page, as the page finds the one it shows there (push_mix_page.cpp,
 /// Model::column()) from what engine_status::collect() publishes: the Push's window from the Deluge's left edge
@@ -143,7 +145,7 @@ bool canSelect() {
 
 ModelStackWithAutoParam* parameterOf(Param param, char* memory, Output* output) {
 	Clip* const clip = output->getActiveClip();
-	if (clip == nullptr) {
+	if (clip == nullptr || param == Param::haze) { // HAZE's send is no parameter
 		return nullptr;
 	}
 	ModelStackWithThreeMainThings* const stack = setupModelStackWithThreeMainThingsButNoNoteRow(
@@ -179,6 +181,7 @@ std::optional<int32_t> knobPosition(Param param, Output const* output) {
 void forgetSong() {
 	std::ranges::fill(volumes, Carry{});
 	std::ranges::fill(pans, CenterStop{});
+	std::ranges::fill(sends, Carry{});
 }
 
 } // namespace mix_command
@@ -209,6 +212,8 @@ bool act(TurnParam const& command) {
 		turn(output, command.param, turned.then);
 		return turned != CenterStop::Turn{};
 	}
+	case Param::haze:
+		return haze_command::turnSend(*output, sends[at].positions(command.steps));
 	}
 	return false;
 }

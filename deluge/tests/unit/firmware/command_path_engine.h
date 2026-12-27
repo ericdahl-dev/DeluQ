@@ -53,6 +53,12 @@ bool act(TurnHosted const& command);             // hosted_command_engine.cpp
 bool act(ResetHosted const& command);            // hosted_command_engine.cpp
 bool act(TurnSong const& command);               // song_compressor_engine.cpp
 bool act(ResetSong const& command);              // song_compressor_engine.cpp
+bool act(TurnHaze const& command);               // haze_command_engine.cpp
+bool act(ResetHaze const& command);              // haze_command_engine.cpp
+bool act(ChooseHaze const& command);             // haze_command_engine.cpp
+bool act(FreezeHaze const& command);             // haze_command_engine.cpp
+bool act(TurnShare const& command);              // haze_command_engine.cpp
+bool act(ResetShare const& command);             // haze_command_engine.cpp
 bool act(NewEdit const& command);                // hosted_command_engine.cpp
 bool act(TurnMaster const& command, bool songIsGone); // master_command_engine.cpp
 /// None if it can't be done just now (an animation under way): it is asked again at the next run.
