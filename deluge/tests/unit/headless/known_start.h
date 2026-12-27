@@ -18,6 +18,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
+#include "storage/storage_manager.h"
 #include "util/misc.h"
 #include <array>
 #include <cstdint>
@@ -47,7 +48,9 @@ public:
 		playbackHandler.recording = RecordingMode::OFF;
 		currentPlaybackMode = &session;
 		session.cancelAllLaunchScheduling();
+		letGoOfRecordings();
 		actionLogger.deleteAllLogs(); // nothing to undo
+		activeDeserializer = &smDeserializer; // for XML, as at start-up: a JSON song loaded leaves its own
 		sendWaitingMidi();
 		openTheSongView();
 		ringOut();
@@ -63,6 +66,12 @@ private:
 		pic.exchange(letGo, {});
 		for (size_t i = 0; i < letGo.size(); i++) {
 			readButtonsAndPadsOnce();
+		}
+	}
+	/// A recording that has ended is written to the card, a cluster a call, and let go of.
+	static void letGoOfRecordings() {
+		for (int calls = 0; calls < 100000 && AudioEngine::firstRecorder != nullptr; calls++) {
+			AudioEngine::slowRoutine();
 		}
 	}
 	/// To nobody. With no port to send it to, MIDI waits in the engine's queue: the first port that a test plugs in would get
