@@ -2076,7 +2076,7 @@ DeluQ can record exactly what it sends to your audio interface, the master after
 (Built and tested in the engine's own tests on a PC; **not yet tried on the Push or the board.**)
 
 - **Start:** hold **Setup** and press **Record**. The Push display shows a red-outlined `WAV 0:00` tag at the top
-  left, counting up, and the banner `WAV STARTED: DELUQ-20261221-213405.WAV`. The Setup button pulses. On the HDMI
+  left, counting up, and the banner `WAV STARTED: NIGHT BUS-20261221-213405.WAV`. The Setup button pulses. On the HDMI
   screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
   under the header.
 - **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
@@ -2088,10 +2088,18 @@ DeluQ can record exactly what it sends to your audio interface, the master after
   Stopping the engine service saves a take that is running.
 - **Record alone** is still the Deluge's RECORD, and Shift + Record its resample. Pedals never start a take.
 
-**The file:** 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent), named from the board's clock,
-`DELUQ-YYYYMMDD-HHMMSS.WAV`, with `-2`, `-3` after it if two start in the same second. While it is written it is a
-hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Every 2 seconds its
-header is brought up to date and it is written through to the card, and a finished file is too before it's renamed.
+**The file** is a 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent). Its name starts with
+the song you were playing when you started the take, followed by the board's local date and time,
+`<SONG>-YYYYMMDD-HHMMSS.WAV`. Changing songs during a take leaves its name alone.
+
+DeluQ trims spaces and periods from both ends and keeps up to 12 characters in uppercase. It replaces characters
+outside printable ASCII and those forbidden in FAT or Windows file names with underscores. An unnamed song gets
+`DELUQ`. If the board's clock still says a year before 2026, recording starts right away with the seconds since
+boot instead, as in `NIGHT BUS-UNDATED-42.WAV`. If the name is taken, DeluQ adds `-2`, `-3` and so on before `.WAV`.
+
+While DeluQ writes the take, it hides it as `.<name>.WAV.part` and renames it when finished, so a shared folder
+never offers half a file. DeluQ updates the header and writes the file through to the card every 2 seconds
+and once more before renaming it.
 So a crash or power cut loses at most the last 2 seconds or so: the next time the engine starts, it turns a `.part`
 file it finds there into a WAV under its own name (`-RECOVERED` after it if that name is taken), and logs
 `master record: recovered <path>, <length> ...`.
@@ -2295,7 +2303,7 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
   renders.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to your audio interface (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
-  a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
+  a path goes where it says; left out, the name is `<song>-bounce-YYYYMMDD-HHMMSS.WAV`. The
   folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed over any WAV
   already at that path.
 - **How long:**
