@@ -123,7 +123,7 @@ struct Input {
 	Control settings[kSettingPages][8];
 	GoldKnob gold[2];    ///< With Shows::goldKnobs: the upper knob, encoder 1, and the lower, encoder 2
 	engine_status::KitDrums drums; ///< The kit's, for the keys below while they are the drums' (Hand::drums)
-	uint8_t spare2[6];
+	uint8_t spare2[5];
 	Song song;
 	Map map;
 };
@@ -131,7 +131,7 @@ static_assert(std::is_trivially_copyable_v<Input>);
 static_assert(sizeof(Control) == 8 + 8 + 12 + 16 + 4 + 16 && sizeof(GoldKnob) == 2 + 27 + 3);
 static_assert(sizeof(Song) == Song::kControls * sizeof(Control) + 2 * sizeof(GoldKnob) + 8 + 16, "no padding");
 static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob)
-                                    + sizeof(engine_status::KitDrums) + 6 + sizeof(Song) + sizeof(Map),
+                                    + sizeof(engine_status::KitDrums) + 5 + sizeof(Song) + sizeof(Map),
               "no padding");
 
 } // namespace surface::device

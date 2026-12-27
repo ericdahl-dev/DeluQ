@@ -1,5 +1,7 @@
 #include "engine_status.h"
+#include "command_path.h"
 #include "drum_command_engine.h"
+#include "haze_command_engine.h"
 #include "hosted_command_engine.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/ui/ui.h"
@@ -153,6 +155,8 @@ void collect(Status& status) {
 	drum_command::describe(status.drums);
 	song_compressor::describe(status.songPage, status.device);
 	master_command::collect(status.master);
+	haze_command::describe(status.haze);
+	status.haze.songNumber = static_cast<uint8_t>(command_path::queue().song());
 	// The grid's columns, as SessionView::gridTrackFromIndex() counts them: the song's last output with an active clip
 	// is column 0.
 	status.gridScroll = song->songGridScrollX;

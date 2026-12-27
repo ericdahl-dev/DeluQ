@@ -1,5 +1,6 @@
 #include "haze_command_engine.h"
 #include "command_path_engine.h"
+#include "drum_command_engine.h"
 #include "gui/views/view.h"
 #include "haze/haze_song.h"
 #include "hid/display/display.h"
@@ -247,6 +248,42 @@ State state() {
 	now.mostStepsBack = mostStepsBack(loop, now.sixteenth);
 	now.stepsBack = std::min(haze.stepsBack, now.mostStepsBack);
 	return now;
+}
+
+void describe(engine_status::Haze& haze) {
+	State const now = state();
+	Settings const& settings = now.settings;
+	haze.mode = uint8_t(settings.mode);
+	haze.sends = now.sends;
+	haze.frozen = now.frozen;
+	haze.limited = now.limited;
+	haze.stepHeld = stepHeld();
+	Range const times = playableTimes(now.sixteenth, Control::position);
+	Range const loops = playableTimes(now.sixteenth, Control::size);
+	haze.timeLeast = times.least;
+	haze.timeMost = times.most;
+	haze.loopLeast = loops.least;
+	haze.loopMost = loops.most;
+	haze.timePlays = int8_t(now.timePlays);
+	haze.loopPlays = int8_t(now.loopPlays);
+	haze.stepsBack = uint8_t(std::min<int32_t>(now.stepsBack, 127));
+	haze.mostStepsBack = uint8_t(std::min<int32_t>(now.mostStepsBack, 127));
+	auto const inMs = [](float samples) { return uint16_t(samples / 44.1f + 0.5f); };
+	haze.positionMs = inMs(grainPosition(settings));
+	haze.sizeMs = inMs(grainSize(settings));
+	int32_t const tone = settings.get(Mode::delay, Control::smooth);
+	haze.toneHz = uint16_t((tone > 50 ? toneHighpass(tone) : toneLowpass(tone)) + 0.5f);
+	static_assert(engine_status::Haze::kModes == kModes && engine_status::Haze::kControls == kControls);
+	for (size_t mode = 0; mode < size_t(kModes); mode++) {
+		std::ranges::copy(settings.values[mode], haze.values[mode]);
+		std::ranges::copy(now.loaded.values[mode], haze.loaded[mode]);
+	}
+	int32_t track = 0;
+	for (Output const* output = currentSong->firstOutput; output != nullptr && track < engine_status::kMaxTracks;
+	     output = output->next) {
+		haze.trackSends[track++] = output->hazeSend.amount;
+	}
+	drum_command::describeShares(haze);
 }
 
 } // namespace haze_command

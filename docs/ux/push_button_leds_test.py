@@ -36,6 +36,7 @@ class RestingButtonsAreDim(unittest.TestCase):
             self.assertEqual(leds.value(cc, S(held={cc})), held, cc)
 
     def test_unmapped_buttons_stay_off(self):
+        # 35, Convert, is FREEZE: off here, since nothing is sent to HAZE (push-haze.md section 5)
         for cc in (60, 61, 29, 35, 117, 88, 90, 118, 59, 52, 53, 46, 47, 57, 55, 54, 48):
             self.assertEqual(leds.value(cc, S()), 0, cc)
 

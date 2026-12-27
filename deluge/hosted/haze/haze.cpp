@@ -27,6 +27,7 @@ constexpr int32_t kLongestTail = 12 * 44100;
 
 /// Everything the audio routine keeps. The firmware's thread alone.
 struct {
+	uint32_t render = 1;  ///< Counts the renders, from starts() on, for Share::renderedIn
 	bool renders = false; ///< Between starts() and returns(), with a sound to send to
 	Texture* running = nullptr; ///< The last one rendered, its Part's still
 	float runningFade = 0;      ///< How much of it was heard, 0 to 1
@@ -187,6 +188,7 @@ bool Part::frozen() const {
 }
 
 bool starts(Part& part, size_t frames) {
+	now.render++;
 	Texture* const texture = part.texture_;
 	if (now.running != nullptr && now.running != texture) { // Another song's turn
 		letGoOfRunning(false);
@@ -245,7 +247,7 @@ DrumTap::~DrumTap() {
 		return;
 	}
 	float const to = share_->gain();
-	float gain = share_->rendered ? share_->now : to;
+	float gain = share_->renderedIn != 0 && share_->renderedIn == now.render - 1 ? share_->now : to;
 	float const step = (to - gain) / static_cast<float>(frames_);
 	for (size_t i = 0; i < frames_; i++) {
 		gain += step;
@@ -256,7 +258,7 @@ DrumTap::~DrumTap() {
 		}
 	}
 	share_->now = to;
-	share_->rendered = true;
+	share_->renderedIn = now.render;
 }
 
 int32_t* drumsRendered() {

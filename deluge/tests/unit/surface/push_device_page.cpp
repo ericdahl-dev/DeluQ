@@ -1,5 +1,6 @@
 #include "push_device_page.h"
 #include "font5x7.h"
+#include "push_device_column.h"
 #include "hosted_maps.h"
 #include "readout.h"
 #include "reduction_hold.h"
@@ -161,12 +162,6 @@ void drawValue(Canvas const& s, int x, std::string_view text, uint16_t ink) {
 	s.text(x + 10, kTop, first, 3, ink);
 	s.text(unit, kTop + 7, rest, 2, ink);
 }
-
-/// What lies over the page, as far as it changes what is drawn under it.
-struct Over {
-	bool popup; ///< The banner: no values, whose lower rows would stick out under it
-	bool dock;  ///< The dock hides some columns' values, which a touch then shows in the name's place
-};
 
 /// A model's name: 3x up to 6 characters, else, or in two words, 2x on the same baseline.
 void drawModel(Canvas const& s, int x, std::string_view name, uint16_t ink) {
@@ -417,21 +412,11 @@ void drawPagedStrip(Canvas const& s, Page const& p) {
 			s.fill(int(i) * kColumnWidth + 104, 7, 6, 6, chosen ? color::black : color::text);
 		}
 	}
+	if (p.song) {
+		push_page::drawKey(s, 2, "HAZE", false); // In its place in a clip's view too, where there is no KNOBS
+	}
 	push_page::drawTransport(s, p);
-	// The most serious readout that isn't quiet: an underrun, then the output, then the load
-	bool alarm = true;
-	if (p.underruns.alert != push_page::Alert::quiet) {
-		push_page::drawReadout(s, 512, 81, "UNDER", "RUNS", p.underruns);
-	}
-	else if (p.output.alert != push_page::Alert::quiet) {
-		push_page::drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
-	}
-	else if (p.load.alert != push_page::Alert::quiet) {
-		push_page::drawReadout(s, 512, 81, "AUDIO", "LOAD", p.load);
-	}
-	else {
-		alarm = false;
-	}
+	bool const alarm = push_page::drawWorstReadout(s, p);
 	int const left = p.namesLeft;
 	if (p.notice && !p.notice->lasting) { // In the synth's and the name's place
 		drawNotice(s, left + 2, *p.notice);
@@ -446,6 +431,10 @@ void drawPagedStrip(Canvas const& s, Page const& p) {
 	}
 }
 } // namespace
+
+void drawColumn(Canvas const& s, int i, Control const& control, uint16_t ink, bool touched, Over over) {
+	drawControl(s, i, control, ink, touched, over);
+}
 
 int barPlace(double position, bool bipolar) {
 	return int(alongBar(position, bipolar) * (kBarWidth - 1) + 0.5);
@@ -586,7 +575,7 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 		if (!input.song.clipView) {
 			page.pageKeys.push_back({.name = "KNOBS"});
 		}
-		page.namesLeft = 2 * kColumnWidth + 4;
+		page.namesLeft = 3 * kColumnWidth + 4;
 		for (push_page::NameKey& key : page.keys) {
 			key.outlined = !hand.mute && !hand.solo; // Beside the song are the tracks: none of them is what shows
 		}

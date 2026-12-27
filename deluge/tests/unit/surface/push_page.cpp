@@ -155,6 +155,23 @@ void drawStrip(Canvas const& s, Strip const& p) {
 	drawTransport(s, p);
 }
 
+bool anyReadout(Strip const& p) {
+	return p.underruns.alert != Alert::quiet || p.output.alert != Alert::quiet || p.load.alert != Alert::quiet;
+}
+
+bool drawWorstReadout(Canvas const& s, Strip const& p) {
+	if (p.underruns.alert != Alert::quiet) {
+		drawReadout(s, 512, 81, "UNDER", "RUNS", p.underruns);
+	}
+	else if (p.output.alert != Alert::quiet) {
+		drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
+	}
+	else if (p.load.alert != Alert::quiet) {
+		drawReadout(s, 512, 81, "AUDIO", "LOAD", p.load);
+	}
+	return anyReadout(p);
+}
+
 void drawKey(Canvas const& s, int i, std::string_view name, bool chosen) {
 	int const x = i * kColumnWidth + 2;
 	if (chosen) {

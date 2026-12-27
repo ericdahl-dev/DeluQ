@@ -102,7 +102,6 @@ TEST(MixPageLook, MetersAreEvenInDecibels) {
 // 140-159.
 TEST(MixPageLook, EachPartKeepsToItsBand) {
 	Page status;
-	status.song = "NIGHT BUS";
 	status.play = Play::playing;
 	status.position = "12.3";
 	status.bpm = "100.0";
@@ -442,7 +441,6 @@ TEST(MixPageModel, TheColumnsAreThePushsWindowOnTheGrid) {
 	STRCMP_EQUAL("T9", page.columns[0].name.c_str());
 	STRCMP_EQUAL("T16", page.columns[7].name.c_str());
 	STRCMP_EQUAL("9-16/24", page.bank.c_str());
-	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
 
 	Input few = song(3);
 	Page const& small = model.update(few, 0.1);
@@ -675,8 +673,7 @@ TEST(MixPageModel, APopupWithoutTextDocksTheOled) {
 	CHECK_FALSE(model.update(in, 0.4).dock);
 }
 
-// Design, section 9: a song gone for under 0.5 s still shows (loading doesn't flash); then NO SONG. A song never saved
-// is UNSAVED SONG.
+// Design, section 9: a song gone for under 0.5 s still shows (loading doesn't flash); then NO SONG.
 TEST(MixPageModel, NoSongOnlyAfterHalfASecond) {
 	Model model;
 	Input in = song(2);
@@ -684,19 +681,16 @@ TEST(MixPageModel, NoSongOnlyAfterHalfASecond) {
 	Input none;
 	none.engine = true;
 	Page page = model.update(none, 0.1);
-	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
 	CHECK_TRUE(page.columns[0].shown);
 	page = model.update(none, 0.4);
-	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
 	page = model.update(none, 0.65);
 	STRCMP_EQUAL("NO SONG", page.message.c_str());
-	STRCMP_EQUAL("", page.song.c_str());
 	CHECK_FALSE(page.columns[0].shown);
 	CHECK(Play::none == page.play);
 	in.status.songName[0] = '\0';
 	page = model.update(in, 0.7);
 	STRCMP_EQUAL("", page.message.c_str());
-	STRCMP_EQUAL("UNSAVED SONG", page.song.c_str());
+	CHECK_TRUE(page.columns[0].shown);
 }
 
 // The transport: playing, recording, counting in, stopped; BPM with a decimal under 999.95.
@@ -746,54 +740,70 @@ TEST(MixPagePans, TheKeySaysWhatTheEncodersTurn) {
 	CHECK_EQUAL(color::white, volumes.at(3, 1));
 	CHECK_EQUAL(color::dim, volumes.at(122, 0));
 	CHECK_EQUAL(color::black, volumes.at(123, 1));
-	page.pans = true;
+	page.turns = command_path::Param::pan;
 	Picture const pans(page);
 	CHECK_EQUAL(color::black, pans.at(3, 1));
 	CHECK_EQUAL(color::dim, pans.at(2, 0));
 	CHECK_EQUAL(color::white, pans.at(123, 1));
 }
 
-// The song's name has the room between the keys and the audio load, 8 characters from x 244; cut, it stays off the load's
-// box (x 346).
-TEST(MixPagePans, TheSongsNameIsCutBesideTheKeys) {
+// docs/ux/push-haze.md section 4: the third key, 100 wide, off the audio load's box (x 346).
+TEST(MixPagePans, TheThirdKeyIsTheSendsToHaze) {
 	Page page;
-	page.song = "WWWWWWWWWWWWWWWWWWWWWWWWWWWW";
-	Picture const p(page);
-	auto const lit = [&p](int from, int to) {
-		for (int y = 0; y < 20; y++) {
-			for (int x = from; x < to; x++) {
-				if (p.at(x, y) == color::dim) {
-					return true;
-				}
-			}
-		}
-		return false;
-	};
-	CHECK_TRUE(lit(244, 256));
-	CHECK_TRUE(lit(328, 338));
-	CHECK_FALSE(lit(338, 346));
+	Picture const volumes(page);
+	CHECK_EQUAL(color::dim, volumes.at(242, 0));
+	CHECK_EQUAL(color::black, volumes.at(243, 1));
+	CHECK_EQUAL(color::black, volumes.at(342, 0));
+	page.turns = command_path::Param::haze;
+	Picture const sends(page);
+	CHECK_EQUAL(color::white, sends.at(243, 1));
+	CHECK_EQUAL(color::black, sends.at(3, 1));
+	CHECK_EQUAL(color::black, sends.at(342, 1));
 }
 
-// Design, section 14: a name too long is cut after the last whole word there is room for, if there is one.
-TEST(MixPagePans, TheSongsNameIsCutAfterAWord) {
-	auto const same = [](char const* whole, char const* shown) {
-		Page page;
-		page.song = whole;
-		Page cut;
-		cut.song = shown;
-		return Picture(page).pixels == Picture(cut).pixels;
-	};
-	CHECK_TRUE(same("NIGHT BUS", "NIGHT"));
-	CHECK_TRUE(same("THE VERY LONG NAME", "THE VERY")); // 8 letters, the next a space
-	CHECK_TRUE(same("UNSAVED SONG", "UNSAVED"));
-	CHECK_TRUE(same("SOUNDTRACK", "SOUNDTRA"));
-	CHECK_FALSE(same("NIGHT CB", "NIGHT")); // it fits
+// A send is numbered as a volume is, and only 0 says OFF.
+TEST(MixPagePans, ASendThatIsntOffNeverSaysSo) {
+	STRCMP_EQUAL("OFF", sendText(0).c_str());
+	STRCMP_EQUAL("1", sendText(1).c_str());
+	STRCMP_EQUAL("1", sendText(3).c_str());
+	STRCMP_EQUAL("25", sendText(64).c_str());
+	STRCMP_EQUAL("50", sendText(128).c_str());
+}
+
+// docs/ux/push-haze.md section 4: with Record on the page says that the sends aren't recorded, in the bank's place; with a
+// step held that none of them turns. Under VOLUME and PAN, which are recorded and are a step's, neither.
+TEST(MixPagePans, WhatTheSendsDontDoIsSaid) {
+	for (auto const turns : {command_path::Param::volume, command_path::Param::pan, command_path::Param::haze}) {
+		bool const sends = turns == command_path::Param::haze;
+		Model model;
+		Input in = song(24);
+		in.turns = turns;
+		CHECK(model.update(in, 0).sends == Page::Sends::plain);
+		in.status.device.recordOn = true;
+		CHECK(model.update(in, 0.1).sends == (sends ? Page::Sends::notRecorded : Page::Sends::plain));
+		in.status.haze.stepHeld = true;
+		CHECK(model.update(in, 0.2).sends == (sends ? Page::Sends::notPerStep : Page::Sends::plain));
+	}
+}
+
+// They come from the engine, by the track; a MIDI track has none.
+TEST(MixPagePans, TheModelShowsTheSendsWhileTheEncodersTurnThem) {
+	Model model;
+	Input in = song(3);
+	in.status.tracks[in.status.grid[1]].hasVolume = true;
+	in.status.haze.trackSends[in.status.grid[1]] = 77;
+	CHECK_FALSE(model.update(in, 0).columns[1].send.has_value());
+	in.turns = command_path::Param::haze;
+	Page const& page = model.update(in, 0.1);
+	CHECK_EQUAL(77, page.columns[1].send.value_or(-1));
+	CHECK_FALSE(page.columns[1].pan.has_value());
+	CHECK_FALSE(page.columns[0].send.has_value());
 }
 
 // Tracks 100 and up: beside the widest pan the track's number is small, clear of the pan's letter.
 TEST(MixPagePans, AThreeDigitTrackNumberIsClearOfItsPan) {
 	Page page;
-	page.pans = true;
+	page.turns = command_path::Param::pan;
 	page.columns[1] = metered();
 	page.columns[1].heading = "108";
 	page.columns[1].volume = 102;
@@ -818,7 +828,7 @@ TEST(MixPagePans, AThreeDigitTrackNumberIsClearOfItsPan) {
 // px left at the far left, one at the center. The fader mark stays: it is the volume's.
 TEST(MixPagePans, APanIsABarFromTheCenter) {
 	Page page;
-	page.pans = true;
+	page.turns = command_path::Param::pan;
 	page.columns[1] = metered();
 	page.columns[1].volume = 102;
 	page.columns[1].pan = 64;
@@ -855,10 +865,10 @@ TEST(MixPagePans, TheModelShowsThePansWhileTheEncodersTurnThem) {
 	trackAt(in, 0).hasVolume = true;
 	trackAt(in, 0).volume = 102;
 	trackAt(in, 0).pan = 32;
-	CHECK_FALSE(model.update(in, 0).pans);
+	CHECK(model.update(in, 0).turns == command_path::Param::volume);
 	CHECK_FALSE(model.page().columns[0].pan.has_value());
-	in.pans = true;
-	CHECK_TRUE(model.update(in, 0.1).pans);
+	in.turns = command_path::Param::pan;
+	CHECK(model.update(in, 0.1).turns == command_path::Param::pan);
 	CHECK(model.page().columns[0].pan == 32);
 	CHECK(model.page().columns[0].volume == 102);
 	CHECK_FALSE(model.page().columns[1].pan.has_value());

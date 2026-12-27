@@ -5,8 +5,12 @@
 #include "sampled_song.h"
 #include "command_path.h"
 #include "command_path_engine.h"
+#include "engine_status.h"
 #include "haze/haze_song.h"
 #include "haze_command_engine.h"
+#include "hid/display/display.h"
+#include "model/clip/instrument_clip.h"
+#include "popup_text.h"
 #include "model/action/action_logger.h"
 #include "serial_ports.h"
 #include "song_changes.h"
@@ -592,6 +596,33 @@ TEST(Haze, AFreezeIsPerformanceAndOutlastsTheSong) {
 	CHECK(difference(next, plain).rms(0.06, 0.4) == 0); // gone within 50 ms
 }
 
+// With nothing to hold the display says why, in words the Push's pages and the HDMI screen can show (docs/ux/push-haze.md
+// section 5): nothing sent first, the return at OFF only where something is.
+TEST(Haze, AFreezeOfNothingSaysWhy) {
+	if (noCard()) {
+		return;
+	}
+	using command_path::act;
+	using command_path::FreezeHaze;
+	std::string const off = "<deluqHaze return0=\"0\" />\n";
+	struct Row {
+		std::string song;
+		char const* says;
+	};
+	for (Row const& row : {Row{"", "Nothing to freeze:\nNo track sends"}, Row{off, "Nothing to freeze:\nNo track sends"},
+	                       Row{off + send(1, 64), "HAZE's return is off"}}) {
+		load(songText(), row.song);
+		display->cancelPopup();
+		CHECK_FALSE(act(FreezeHaze{true}));
+		CHECK_FALSE(currentSong->haze.frozen());
+		popup_text::State const popup = popup_text::slot().read();
+		CHECK(popup.kind == popup_text::Kind::popup);
+		CHECK_FALSE(popup.persistent);
+		STRCMP_EQUAL(row.says, popup.text.data());
+	}
+	display->cancelPopup();
+}
+
 // Another sound in the same track: it goes on sending.
 TEST(Haze, ATrackKeepsItsSendWithAnotherSound) {
 	if (noCard()) {
@@ -622,4 +653,82 @@ TEST(Haze, GivesItsGrainsUpFirst) {
 	CHECK_TRUE(haze_command::state().limited);
 	playing.render(1.7);
 	CHECK_FALSE(haze_command::state().limited);
+}
+
+// What the screens are told: the settings with the loaded ones, what they sound as, each track's send, and the kit's shares
+// in the order of the keys under the page, with Affect Entire on too.
+TEST(Haze, TheScreensAreToldOfIt) {
+	if (noCard()) {
+		return;
+	}
+	auto const told = [] {
+		static engine_status::Status status;
+		engine_status::collect(status);
+		return status;
+	};
+	load(songText(true), send(1, 64));
+	haze_command::newSong();
+	int const kit = placeOf(theKit());
+	currentSong->setCurrentClip(theKit()->getActiveClip());
+	engine_status::Haze haze = told().haze;
+	CHECK_EQUAL(0, int(haze.mode));
+	CHECK_TRUE(haze.sends);
+	CHECK_FALSE(haze.frozen);
+	CHECK_FALSE(haze.limited);
+	CHECK_FALSE(haze.stepHeld);
+	// The design's: 102 ms back, grains of 171 ms
+	CHECK_EQUAL(102, int(haze.positionMs));
+	CHECK_EQUAL(171, int(haze.sizeMs));
+	CHECK_EQUAL(16000, int(haze.toneHz));
+	CHECK_EQUAL(0, int(haze.timeLeast));
+	CHECK_EQUAL(11, int(haze.timeMost)); // 1/2 is a second at 120 BPM
+	CHECK_EQUAL(0, int(haze.loopLeast));
+	CHECK_EQUAL(11, int(haze.loopMost));
+	CHECK_EQUAL(7, int(haze.timePlays)); // 1/8.
+	CHECK_EQUAL(8, int(haze.loopPlays)); // 1/4
+	CHECK_EQUAL(4, int(haze.mostStepsBack));
+	CHECK_EQUAL(0, int(haze.trackSends[0]));
+	CHECK_EQUAL(64, int(haze.trackSends[1]));
+	CHECK_EQUAL(0, int(haze.trackSends[kit]));
+	CHECK_EQUAL(100, int(haze.shares[0]));
+
+	using namespace command_path;
+	CHECK_TRUE(act(ChooseHaze{1}));
+	CHECK_TRUE(act(TurnHaze{.control = int(Control::smooth), .steps = -27})); // TONE: 36
+	CHECK_TRUE(act(TurnShare{.track = kit, .drum = 1, .steps = -96}));
+	haze = told().haze;
+	CHECK_EQUAL(1, int(haze.mode));
+	CHECK_EQUAL(2789, int(haze.toneHz));
+	CHECK_EQUAL(36, int(haze.values[1][4]));
+	CHECK_EQUAL(50, int(haze.loaded[1][4]));
+	for (bool const entire : {false, true}) {
+		static_cast<InstrumentClip*>(theKit()->getActiveClip())->affectEntire = entire;
+		engine_status::Status const status = told();
+		CHECK_EQUAL(2, int(status.drums.listed));
+		CHECK_EQUAL(entire ? 0 : 2, int(status.drums.count));
+		for (int row = 0; row < 2; row++) {
+			int const its = status.haze.drums[row];
+			STRCMP_EQUAL(("DRUM" + std::to_string(its)).c_str(), status.drums.names[row]);
+			CHECK_EQUAL(its == 1 ? 50 : 100, int(status.haze.shares[row]));
+			CHECK_EQUAL(100, int(status.haze.loadedShares[row]));
+		}
+	}
+	actionLogger.deleteAllLogs();
+	currentSong->setCurrentClip(track(0)->getActiveClip());
+	CHECK_EQUAL(0, int(told().drums.listed));
+
+	// At 600 BPM 1/32 is shorter than the echo path, and LOOP still plays it
+	currentSong->setBPM(600, false);
+	haze = told().haze;
+	CHECK_EQUAL(2, int(haze.timeLeast));
+	CHECK_EQUAL(0, int(haze.loopLeast));
+
+	// Another song has another number
+	install();
+	poll();
+	int const number = told().haze.songNumber;
+	load(songText());
+	poll();
+	CHECK(number != told().haze.songNumber);
+	uninstall();
 }

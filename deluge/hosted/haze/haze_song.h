@@ -218,7 +218,7 @@ bool readTag(Deserializer& reader, char const* tagName, Song& song) {
 				if (place == drum) {
 					share.percent = share.loaded = uint8_t(std::clamp<int32_t>(value, 0, kFullShare));
 					share.now = share.gain();
-					share.rendered = false;
+					share.renderedIn = 0;
 				}
 			});
 			refreshShares(static_cast<Kit&>(*output));
