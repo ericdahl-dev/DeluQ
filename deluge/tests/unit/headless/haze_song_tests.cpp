@@ -496,6 +496,8 @@ TEST(Haze, GivesItsGrainsUpFirst) {
 	}
 	load(songText(), "<deluqHaze mode=\"0\" density0=\"100\" />\n" + send(0, 128));
 	Playing playing;
+	// Nothing measures the time in an offline render, so this stays what a test before left it at
+	AudioEngine::cpuDireness = 0;
 	playing.render(1.5);
 	CHECK_FALSE(haze_command::state().limited);
 	AudioEngine::cpuDireness = 1;
