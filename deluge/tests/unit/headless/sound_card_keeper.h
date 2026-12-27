@@ -19,6 +19,8 @@ public:
 		std::function<bool()> lost;
 		/// Stops playing and closes the card.
 		std::function<void()> close;
+		/// Whether the open card is to be closed and opened again at once, and why, for the log. May be left out: never.
+		std::function<bool(std::string& why)> again{};
 	};
 	/// name: the card's, for the log ("hw:EVO4", or "(any USB interface)"). retrySeconds: how long after a try that failed the next one is.
 	SoundCardKeeper(std::string name, Card card, double retrySeconds, std::function<void(std::string const&)> log)
@@ -37,6 +39,14 @@ public:
 			saidWhy_.clear();
 			log_("sound card " + name_ + " gone: trying again every " + seconds(retrySeconds_)
 			     + " s; the engine runs on without sound");
+		}
+		if (std::string why; playing_ && card_.again && card_.again(why)) {
+			log_("sound card: " + why + "; opened again");
+			card_.close();
+			playing_ = false;
+			waitingSince_ = nextTryAt_ = now;
+			tries_ = 0;
+			saidWhy_.clear();
 		}
 		if (playing_ || (tried_ && now < nextTryAt_)) {
 			return playing_;

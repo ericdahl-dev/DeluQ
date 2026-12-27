@@ -2,6 +2,7 @@
 // in order, from start() to stop(), what it says when a card won't open, and which of several cards it plays to. Under ThreadSanitizer, like every test here.
 #include "CppUTest/TestHarness.h"
 #include "fake_alsa.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "host_audio.h"
 #include "master_record.h"
 #include "sound_card_keeper.h"
@@ -533,6 +534,76 @@ TEST(AlsaCard, AnInterfaceThatRunsFasterThanAskedIsTold) {
 	};
 	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", saidAt(48000).c_str());
 	STRCMP_EQUAL("", saidAt(44100).c_str());
+}
+
+namespace {
+/// While one lives, time is the stand-in card's own (fake_alsa::ticks()). No player runs as it comes or goes.
+struct CardsTime {
+	CardsTime() { host_audio::setClock(&fake_alsa::ticks); }
+	~CardsTime() { host_audio::setClock(nullptr); }
+	static double now() { return double(fake_alsa::ticks()) / DELUGE_CLOCKS_PER; }
+};
+fake_alsa::Script playingAt(fake_alsa::Card const& card, double rate) {
+	return {.cards = {card}, .writes = std::vector<long>(1 << 18, 32), .byItself = rate}; // three minutes
+}
+/// What is said of the card that plays, once anything is, or in this many seconds.
+std::string saidWithin(double seconds) {
+	std::string said;
+	for (double const until = CardsTime::now() + seconds; CardsTime::now() < until && !host_audio::lost() && said.empty();) {
+		usleep(100);
+		said = host_audio::wrongRate();
+	}
+	return said;
+}
+} // namespace
+
+// What the EVO 4 did for a day with nothing to show it: the card is at its rate, but a tenth of its time takes nothing.
+TEST(AlsaCard, ACardThatPlaysSlowIsTold) {
+	auto const saidAt = [](double rate) {
+		CardsTime cards;
+		fake_alsa::start(playingAt(kEvo4, rate));
+		CHECK(host_audio::start("auto"));
+		std::string const said = saidWithin(45);
+		CHECK_EQUAL(0u, host_audio::getStats().underruns);
+		std::string why;
+		CHECK_FALSE(host_audio::shorterBufferFailed(why)); // it has the default's
+		host_audio::stop();
+		return said;
+	};
+	STRCMP_EQUAL("EVO4 plays 9.8 % slow: replug it", saidAt(39780).c_str());
+	STRCMP_EQUAL("", saidAt(44100).c_str());
+}
+
+// With a shorter buffer than the default asked for, the default comes back by itself, and nobody is told to do anything.
+TEST(AlsaCard, ACardThatPlaysSlowWithAShorterBufferIsOpenedAgainWithTheDefault) {
+	CardsTime cards;
+	std::vector<std::string> log;
+	SoundCardKeeper keeper("(any USB interface)",
+	                       {.open = [](std::string& whyNot) { return host_audio::start("auto", &whyNot); },
+	                        .lost = [] { return host_audio::lost(); },
+	                        .close =
+	                            [] {
+		                            host_audio::stop();
+		                            STRCMP_CONTAINS("buffer 96; ", joined(fake_alsa::calls()).c_str());
+		                            fake_alsa::start(playingAt(kEvo4, 44100)); // the board's, with 128
+	                            },
+	                        .again = &host_audio::shorterBufferFailed},
+	                       5, [&log](std::string const& line) { log.push_back(line); });
+	fake_alsa::start(playingAt(kEvo4, 39780));
+	host_audio::setCardFrames(96);
+	CHECK(keeper.tick(0));
+	for (double const until = CardsTime::now() + 60; CardsTime::now() < until && keeper.opens() < 2;) {
+		usleep(100);
+		STRCMP_EQUAL("", host_audio::wrongRate().c_str());
+		CHECK(keeper.tick(CardsTime::now()));
+	}
+	CHECK_EQUAL(2u, keeper.opens());
+	CHECK_EQUAL(size_t(1), log.size());
+	STRCMP_EQUAL("sound card: EVO4 plays 9.8 % slow with a buffer of 96 frames: 128 from now on; opened again", log[0].c_str());
+	STRCMP_EQUAL("", saidWithin(30).c_str());
+	host_audio::stop();
+	STRCMP_CONTAINS("period 32; buffer 128; ", joined(fake_alsa::calls()).c_str());
+	host_audio::setCardFrames(host_audio::kCardFrames);
 }
 
 // Unplugged while it plays, another plugged in, then the first again: the keeper plays whichever is there.

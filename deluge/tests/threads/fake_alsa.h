@@ -7,6 +7,7 @@
 // of opening them is refused here, so a card whose mixer could be touched fails the tests.
 #pragma once
 #include <alsa/asoundlib.h>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -44,8 +45,12 @@ struct Script {
 	/// for it (as the kernel has it, for 10 s, then -EIO; here 2), or with snd_pcm_nonblock() is -EAGAIN at once.
 	bool fallsSilent = false;
 	double pace = 0;          ///< Frames a second the card really plays; 0: as fast as they are written
+	double byItself = 0;      ///< Frames a second it plays by ticks(), a clock of its own; 0: that clock stands still
 };
 void start(Script script);
+/// The host clock's ticks as a card with byItself tells them (host_audio::setClock()): on by a write's time with each one,
+/// however long that takes here, so that half a minute of a card is over in a moment and always the same. Never goes back.
+uint64_t ticks();
 /// The calls since start(), once the player has stopped.
 std::vector<std::string> const& calls();
 /// The bytes the card took, of every write, once the player has stopped.

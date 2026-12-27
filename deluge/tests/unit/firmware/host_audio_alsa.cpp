@@ -1,6 +1,7 @@
 // The sound card the Codec ring (codec_ring.h) plays to: an ALSA device of any shape, named or found among the USB
 // interfaces plugged in (host_audio::kAnyInterface), or "null", no card at a card's pace (null_card.h).
 #include "host_audio.h"
+#include "card_pace.h"
 #include "null_card.h"
 #include "track_ring.h"
 #include "definitions.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -414,44 +416,17 @@ bool openAnyInterface(std::string& whyNot) {
 	return opened;
 }
 
-/// How fast the card that plays takes its frames, by the periods played in each second or so. On the thread that starts
-/// the card, which reads the player's counts: the player does nothing for it.
-class Pace {
-public:
-	void start() { *this = {}; }
-	/// The rate the card is found to run at, if it is one an interface has and not the engine's; else 0.
-	unsigned otherRate() {
-		using Clock = std::chrono::steady_clock;
-		auto const now = Clock::now();
-		if (counting_ && now - since_ < std::chrono::seconds(1)) {
-			return otherRate_;
-		}
-		host_audio::Stats const stats = host_audio::getStats();
-		if (counting_ && stats.underruns == underruns_) {
-			double const seconds = std::chrono::duration<double>(now - since_).count();
-			double const rate = double(stats.periods - periods_) * double(kPeriod) / seconds;
-			otherRate_ = 0;
-			for (unsigned const known : {48000u, 88200u, 96000u}) {
-				if (rate > known * 0.98 && rate < known * 1.02) {
-					otherRate_ = known;
-				}
-			}
-		}
-		counting_ = stats.periods > 0; // from when the card's buffer is full: its first periods are taken at once
-		since_ = now;
-		periods_ = stats.periods;
-		underruns_ = stats.underruns;
-		return otherRate_;
-	}
+/// Whether the card that plays takes its frames as fast as it should. On the thread that starts the card, which reads the
+/// player's counts.
+host_audio::CardPace pace;
 
-private:
-	bool counting_ = false;
-	std::chrono::steady_clock::time_point since_{};
-	size_t periods_ = 0;
-	size_t underruns_ = 0;
-	unsigned otherRate_ = 0;
-};
-Pace pace;
+/// How far off its own rate the card is, in words that fit as well: "EVO4 plays 9.8 % slow".
+std::string offItsRate(std::string const& name, double ppm) {
+	double const percent = std::abs(ppm) * 1e-4;
+	char text[32];
+	std::snprintf(text, sizeof(text), percent < 9.95 ? "%.1f" : "%.0f", percent);
+	return shortName(name) + " plays " + text + " % " + (ppm < 0 ? "slow" : "fast");
+}
 } // namespace
 
 namespace host_audio {
@@ -492,7 +467,7 @@ bool start(char const* device, std::string* whyNot) {
 		}
 		playingName = name;
 	}
-	pace.start();
+	pace.start(kSampleRate, kPeriod);
 	host_audio::trackRing().start(alsaCard.trackPairs(), uint32_t((int32_t*)getTxBufferCurrentPlace() - getTxBufferStart()) / 2);
 	return startOn(alsaCard);
 }
@@ -502,9 +477,29 @@ std::string const& wrongRate() {
 	if (!playing()) {
 		return refusedForRate;
 	}
-	unsigned const rate = pace.otherRate();
-	words = rate == 0 ? "" : atAnotherRate(playingName, rate);
+	words.clear();
+	if (alsaCard.bufferFrames() == 0) {
+		return words; // no card, or a test's: their pace is nobody's fault
+	}
+	Stats const stats = getStats();
+	pace.read(clockNow(), stats.periods, stats.underruns);
+	if (unsigned const rate = pace.otherRate(); rate != 0) {
+		words = atAnotherRate(playingName, rate);
+	}
+	else if (double const ppm = pace.offPpm(); ppm != 0 && wantedCardFrames >= kCardFrames) { // else it is mended, not told
+		words = offItsRate(playingName, ppm) + ": replug it";
+	}
 	return words;
+}
+
+bool shorterBufferFailed(std::string& why) {
+	if (!playing() || wantedCardFrames >= kCardFrames || pace.offPpm() == 0) {
+		return false;
+	}
+	why = offItsRate(playingName, pace.offPpm()) + " with a buffer of " + std::to_string(cardFrames()) + " frames: "
+	      + std::to_string(kCardFrames) + " from now on";
+	wantedCardFrames = kCardFrames;
+	return true;
 }
 
 unsigned cardFramesFrom(std::string const& setting, std::string& refused) {

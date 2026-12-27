@@ -285,6 +285,11 @@ voice benchmark's, and deluq's with no sound card), or a test's, which follows a
 be meant.
 _Avoid_: output, sink (that's what is handed the periods played, `master_record::PeriodSink`), device, backend.
 
+**Card pace**
+Whether the sound card takes its frames as fast as it should (`host_audio::CardPace`, `unit/firmware/card_pace.h`): at another of an
+interface's rates, or off its own by more than any clock is. Measured from the periods played; neither shows as an underrun.
+_Avoid_: card clock (that's when a frame is heard, fitted closely, for Link), drift (tens of ppm, and normal).
+
 **Level meter**
 The sound card's underruns and recent peak as another thread reads them while the Codec ring's player plays
 (`host_audio::LevelMeter`, `unit/firmware/host_audio_levels.h`): the player adds to it once a period with relaxed

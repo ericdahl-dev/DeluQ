@@ -140,12 +140,13 @@ which you hear as a click or a gap all the same:
   last reset it; DeluQ's keeps counting from the engine's start.
 - **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
   most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
-  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on (thousands aren't, and the line then says so in words): it will be
   what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
   card; not yet tried on the board.)
 - **card buffer**: how near the sound card came to running dry in these 300 s: the longest it made the engine wait to hand over the next piece (0.73 ms
-  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling. For a trial of a
-  shorter buffer, which would make the pads 1.45 ms quicker ([the card's buffer](benchmarks/card-buffer.md)). Not yet tried on the board.
+  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling.
+- **SOUND CARD: EVO4 plays 9.8 % slow: replug it**, only if it is so: the interface takes the sound at the wrong speed. See
+  [The sound card plays slow or fast](#the-sound-card-plays-slow-or-fast).
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -249,8 +250,9 @@ On the board, with the start-up song for 25 minutes each way (2026-12-24): the a
 late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
 of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
 
-For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for the shorter sound card buffer ([the card's
-buffer](benchmarks/card-buffer.md)); not yet tried on the board. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for a shorter sound card buffer, for a test only: on the board
+the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmarks/card-buffer.md)). The engine notices within half a
+minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
@@ -2351,6 +2353,21 @@ What to look for:
 4. If BAR.BEAT says STOP, press Play.
 5. Still nothing: restart the service, `ssh arduino@<board> sudo systemctl restart deluq-engine`, or power-cycle
    the board.
+
+### The sound card plays slow or fast
+
+The HDMI screen says `EVO4 PLAYS 9.8 % SLOW: REPLUG IT` over the track strips (with your interface's name and figure), and so do the log and
+the status line. The interface takes the sound more than 0.3 % too slowly or too fast, though nothing else looks wrong: the song drags, with small
+holes in it. It takes the engine 20 to 30 s to be sure, and as long to take the message away once it is right.
+
+1. Unplug the interface and plug it back in. The song goes on by itself.
+2. If it comes back, try another socket of the USB hub, or another hub.
+3. Still there: that interface doesn't keep its rate on this board. Use another, and tell us its name.
+
+`XR18 IS AT 48 KHZ: SET IT TO 44.1` is another message: see [Another audio interface](#another-audio-interface).
+
+(Passes the tests with a pretend card; not yet seen on the board since. It did happen there, with a shorter buffer: 39,757 samples a second for a day,
+and only the clock's figure showed it.)
 
 ### A blank HDMI screen
 
