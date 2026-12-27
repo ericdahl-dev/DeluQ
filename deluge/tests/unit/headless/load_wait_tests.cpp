@@ -364,9 +364,10 @@ TEST(LoadWait, AStopInTheWaitLeavesATakesFileAsAnyStopDoes) {
 }
 
 // A sample being recorded into a synth (the sample browser's Record), which waits in the same way: a stop ends it as Record
-// does, and its file is whole. With no sound card too, where nothing more is recorded.
+// does, and its file is whole. With no sound card too, where nothing more is recorded. (Not on a card of small clusters: in
+// a wait the firmware writes a cluster every 50 ms, which of 512 bytes takes ten seconds for this one.)
 TEST(LoadWait, AStopEndsASampleBeingRecorded) {
-	if (!card) {
+	if (noRealCard()) {
 		return;
 	}
 	for (bool const withSound : {true, false}) {
