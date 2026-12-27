@@ -169,8 +169,9 @@ which you hear as a click or a gap all the same:
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
 - **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has
-  no control for: **volume** and **pan** (a Mix page encoder), **select** and **mute or solo** (a track, on the Mix page), **bend** (the
-  touch strip in Note view) and **scroll** (Page, or an arrow past the edge). Since the engine started: the longest, and
+  no control for. Each kind is named as it is: **volume** and **pan** (a Mix page encoder), **select** and **mute or solo** (a track, on the Mix page), **bend** (the
+  touch strip in Note view), **scroll** (Page, or an arrow past the edge), **Shift used**, **hosted control**, **hosted reset**, **touch**,
+  **quantize**, **browse**, **load answer**, **delete or duplicate**, **drum key**, **song control**, **HAZE** and **Master**. Since the engine started: the longest, and
   in brackets how many and their mean. The engine renders nothing meanwhile, so these are part of the longest gap. **a
   run** is all the commands done in one go. Not yet tried on the board.
 - **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence

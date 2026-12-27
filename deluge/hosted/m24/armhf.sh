@@ -16,4 +16,4 @@ arm-linux-gnueabihf-g++ -w $flags -static $here/m24_tests.cpp $out/*.o -o $out/m
 arm-linux-gnueabihf-g++ -w $flags -static $here/m24_count.cpp $out/*.o -o $out/m24_count
 arm-linux-gnueabihf-g++ -v 2>&1 | tail -1
 run() { if "$@" 2>/dev/null; then :; else qemu-arm -L /usr/arm-linux-gnueabihf "$@"; fi; }
-run $out/m24_tests || echo "TESTS FAILED under qemu"
+run $out/m24_tests

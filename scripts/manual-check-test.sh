@@ -49,7 +49,30 @@ for f in deluge/tests/unit/firmware/note_repeat.cpp deluge/tests/unit/firmware/n
 	scripts/bounce.sh deluge/tests/unit/bounce/bounce.cpp deluge/tests/unit/firmware/host_audio_offline.cpp; do
 	expect fail "$f without the manual" "" "$f"
 done
-expect pass "other host layer files" "" "deluge/tests/unit/firmware/host_time.cpp
+# The command engines (each has an act(): what a command does to the firmware), the hosted synths, and what a load, a take,
+# the outputs and the sound card decide, found 2026-12-26 to pass unasked (Dex fcf8cb8r). A file for each kind, each
+# engine that was then on the list of the archaeologist's, and HAZE's.
+for f in deluge/hosted/drum/drum_hosted.cpp deluge/hosted/m24/m24_labels.h deluge/hosted/rxl/rxl_hosted.cpp \
+	deluge/hosted/mini/mini_hosted.cpp deluge/hosted/bass303/bass303_hosted.cpp deluge/hosted/fm18p_hosted.cpp \
+	deluge/hosted/haze/haze.cpp deluge/hosted/haze/haze_values.cpp deluge/hosted/hosted_maps.h deluge/hosted/control_text.h \
+	deluge/tests/unit/firmware/hosted_command_engine.cpp deluge/tests/unit/firmware/drum_command_engine.cpp \
+	deluge/tests/unit/firmware/browse_command_engine.cpp deluge/tests/unit/firmware/clip_command_engine.cpp \
+	deluge/tests/unit/firmware/quantize_command_engine.cpp deluge/tests/unit/firmware/master_command_engine.cpp \
+	deluge/tests/unit/firmware/haze_command_engine.cpp deluge/tests/unit/firmware/haze_command_engine.h \
+	deluge/tests/unit/firmware/song_compressor_engine.cpp deluge/tests/unit/firmware/track_outputs.cpp \
+	deluge/tests/unit/firmware/freeze_wait.cpp deluge/tests/unit/firmware/song_loads.cpp \
+	deluge/tests/unit/firmware/load_question.cpp deluge/tests/unit/firmware/host_audio_alsa.cpp; do
+	expect fail "$f without the manual" "" "$f"
+done
+expect pass "the hosted engines' notes, scripts and own tests" "" "deluge/hosted/README.md
+deluge/hosted/haze/PIN.md
+deluge/hosted/haze/run.sh
+deluge/hosted/haze/armhf.sh
+deluge/hosted/drum/drum_tests.cpp
+deluge/hosted/m24/make-models.py
+deluge/hosted/fm1-8p/tests/vectors/records.txt
+deluge/hosted/fm1-8p/docs/engine.md"
+expect pass "other host layer files"  "" "deluge/tests/unit/firmware/host_time.cpp
 deluge/tests/unit/headless/note_repeat_tests.cpp
 deluge/tests/unit/headless/deluq_instance_tests.cpp
 docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch"

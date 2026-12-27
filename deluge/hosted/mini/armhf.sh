@@ -11,5 +11,5 @@ arm-linux-gnueabihf-g++ "${flags[@]}" $here/mini_tests.cpp $here/mini_hosted.cpp
 arm-linux-gnueabihf-g++ "${flags[@]}" $here/mini_render.cpp $here/mini_hosted.cpp -o $out/mini_render
 arm-linux-gnueabihf-g++ -v 2>&1 | tail -1
 run() { if "$@" 2>/dev/null; then :; else qemu-arm -L /usr/arm-linux-gnueabihf "$@"; fi; }
-run $out/mini_tests || echo "TESTS FAILED under qemu"
+run $out/mini_tests
 run $out/mini_render --hash

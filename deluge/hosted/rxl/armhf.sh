@@ -11,4 +11,4 @@ arm-linux-gnueabihf-g++ "${flags[@]}" -static $here/rxl_tests.cpp $here/rxl_host
 arm-linux-gnueabihf-g++ "${flags[@]}" -static $here/rxl_count.cpp $here/rxl_hosted.cpp -o $out/rxl_count
 arm-linux-gnueabihf-g++ -v 2>&1 | tail -1
 run() { if "$@" 2>/dev/null; then :; else qemu-arm -L /usr/arm-linux-gnueabihf "$@"; fi; }
-run $out/rxl_tests || echo "TESTS FAILED under qemu"
+run $out/rxl_tests

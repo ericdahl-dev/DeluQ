@@ -48,3 +48,7 @@ inside a driver's read; and the surface saying what state it wants instead of wh
 
 The Mix page's volumes went first, then the touch strip, then the scroll. The share sync and note repeat have their own
 channels still.
+
+**What is on it now** (amended 2026-12-26): most of what the Push asks of the engine, not only those three: hosted
+controls, drum keys, browse, delete and duplicate, quantize, the load answer, Master, HAZE, and the song and share controls.
+The variant `Command` in `unit/firmware/command.h` is the list. Note repeat's channel is still its own.

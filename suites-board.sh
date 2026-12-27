@@ -29,7 +29,9 @@ report() {
 	counts=$(grep -E '^(OK|Errors) \(' "$3" | tail -1)
 	extra=""
 	[ -n "$4" ] && extra=$(grep -E "$4" "$3" | tr '\n' ' ' | sed 's/ *$//')
-	if [ "$2" = 0 ] && [ -n "$counts" ]; then verdict=PASS; else verdict="FAIL (exit $2)"; failed=1; fi
+	# A run of no tests (all filtered out, say) is no pass: pc-suites.sh refuses one too.
+	if [ "$2" = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)'; then verdict=PASS
+	else verdict="FAIL (exit $2)"; failed=1; fi
 	echo "$1: $verdict ${counts:-no CppUTest summary}${extra:+ | $extra}"
 	[ "$verdict" = PASS ] || grep -vE '^$' "$3" | tail -15 | sed 's/^/    /'
 }
@@ -49,19 +51,37 @@ done
 # As spike-run.sh runs it: one voice, offline, into a WAV.
 pure RenderSpike RENDER_VOICES=1 RENDER_WAV="$S/render_spike_1v.wav" && rc=0 || rc=$?
 report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'
-# As headless-run.sh runs it: real-time, through the sound card, which may be busy for a while after another run.
-H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
-for try in 1 2 3 4; do
-	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
-		$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \
-			--cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -- $H) \
-			timeout -s KILL $HEADLESS_TIMEOUT /run/HeadlessTests -v > "$S/suite-HeadlessTests.txt" 2>&1 && rc=0 || rc=$?
-	else
-		env HOME=/tmp $H timeout -s KILL $HEADLESS_TIMEOUT "$S/HeadlessTests" -v > "$S/suite-HeadlessTests.txt" 2>&1 \
-			&& rc=0 || rc=$?
+# headless <name> <card image> [-sg <group>...]: HeadlessTests as headless-run.sh runs it: real-time, through the sound card,
+# which may be busy for a while after another run. With groups, those only.
+headless() {
+	name=$1; card=$2; shift 2
+	H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_CARD=$card HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
+	for try in 1 2 3 4; do
+		if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
+			$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \
+				--cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -- $H) \
+				timeout -s KILL $HEADLESS_TIMEOUT /run/HeadlessTests -v "$@" > "$S/suite-$name.txt" 2>&1 && rc=0 || rc=$?
+		else
+			env HOME=/tmp $H timeout -s KILL $HEADLESS_TIMEOUT "$S/HeadlessTests" -v "$@" > "$S/suite-$name.txt" 2>&1 \
+				&& rc=0 || rc=$?
+		fi
+		grep -qi busy "$S/suite-$name.txt" && [ $try -lt 4 ] || break
+		echo "$name: the sound card is busy, retrying in 20 s"; sleep 20
+	done
+	report $name $rc "$S/suite-$name.txt" 'underruns|audio routine|real-time'
+}
+headless HeadlessTests "$S/card.img"
+# The card above has 512-byte clusters; a real one's are 32 KiB, and the tests that need those (noRealCard(), sampled_song.h:
+# sampled synths, audio clips, takes, kit swaps, WAV files, about a hundred) return early on it and count as passed. So the
+# groups that have such tests run again on a card like a real one, as pc-suites.sh's Streaming32K and Card32K do. suites-run.sh
+# ships the card (card32k.img) and the lists of groups (scripts/card32k-groups.sh), each run on a copy of its own.
+for name in Streaming32K Card32K; do
+	list="$S/groups-$(echo $name | tr 'A-Z' 'a-z').txt"
+	if [ ! -s "$list" ] || [ ! -s "$S/card32k.img" ]; then
+		echo "$name: FAIL (no $list, or no $S/card32k.img, to run on)"; failed=1; continue
 	fi
-	grep -qi busy "$S/suite-HeadlessTests.txt" && [ $try -lt 4 ] || break
-	echo "HeadlessTests: the sound card is busy, retrying in 20 s"; sleep 20
+	cp "$S/card32k.img" "$S/card32k-$name.img"
+	headless $name "$S/card32k-$name.img" $(sed 's/^/-sg /' "$list")
+	rm -f "$S/card32k-$name.img"
 done
-report HeadlessTests $rc "$S/suite-HeadlessTests.txt" 'underruns|audio routine|real-time'
 exit $failed

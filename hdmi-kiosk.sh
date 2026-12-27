@@ -43,7 +43,7 @@
 #                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
 #                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
 #                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-6) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-16) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
@@ -220,7 +220,7 @@ remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
 	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
 	echo "and the Deluge's saved settings, settings.flash, and the Push 2's colors, push-palette.txt, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh board-tuning.sh share-board.sh board-setup.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'
@@ -252,7 +252,7 @@ share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null
 	;;
 *)
-	echo "usage: $0 install|kiosk-only|back|desktop|remove|status|share|share-remove" >&2
+	echo "usage: $0 install|kiosk-only|back|desktop|remove|status|share|share-remove|setup" >&2
 	exit 2
 	;;
 esac
