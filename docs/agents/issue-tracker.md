@@ -2,7 +2,7 @@
 
 Tasks for this repo live in Dex (`@zeeg/dex`), stored in `.dex/tasks.jsonl` on the `dex-trial`
 branch of `~/Projects/push2-seq` (GitHub `ericdahl-dev/push2-seq`, PR #6). This repo has no
-remote and no tracker of its own.
+tracker of its own.
 
 ## Conventions
 
