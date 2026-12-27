@@ -389,6 +389,15 @@ PLACE_SDRAM_TEXT bool ActionLogger::revert(TimeType time, bool updateVisually, b
 
 	deleteLastActionIfEmpty();
 
+	// DeluQ patch 0087: something done in the view of an overdub that waits to record: revertAction() deletes those first, so
+	// they are deleted now, and with them the history goes stale
+	if (firstAction[time] != nullptr) {
+		int32_t const c = currentSong->sessionClips.getIndexForClip(firstAction[time]->currentClip);
+		if (c != -1 && currentSong->sessionClips.getClipAtIndex(c)->isPendingOverdub) {
+			currentSong->deletePendingOverdubs();
+		}
+	}
+
 	if (deleteLogIfStale(time)) {
 		return false;
 	}

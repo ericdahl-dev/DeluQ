@@ -1,0 +1,86 @@
+Subject: A clip deleted under its own open view leaves the song view up, not a view of no clip
+Purpose: In the song view's grid an overdub that waits to record is on its source's pad, and a tap there opens it. Whatever then
+  deleted it (Stop, Record off, the loop command again, an undo, or the bar's end if Record had gone off by itself) left its
+  view open with no current clip: freeze E411 or E369 for a synth, E410 or a crash for an audio track. The same with its
+  keyboard or automation view, a menu over it, or the view still opening. Now Song::removeSessionClip(), which all of those
+  go through, goes to the song view first, and lets go of the pads held. An undo of something done in the overdub's view,
+  there or after Stop, went back to the deleted clip: crash. The undo history is given up when it would.
+Why not host-side: the clip is deleted, and its view left open, inside Song::removeSessionClip().
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: ufya7tdj
+Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp). All of them freeze or crash without the
+  patch
+
+
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 97e8e36494d321ac0abd669686d16fb84b5fda28..b279ebdfa2adccbd925bf1bf5b672c1aad515360 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -389,6 +389,15 @@ PLACE_SDRAM_TEXT bool ActionLogger::revert(TimeType time, bool updateVisually, b
+ 
+ 	deleteLastActionIfEmpty();
+ 
++	// DeluQ patch 0087: something done in the view of an overdub that waits to record: revertAction() deletes those first, so
++	// they are deleted now, and with them the history goes stale
++	if (firstAction[time] != nullptr) {
++		int32_t const c = currentSong->sessionClips.getIndexForClip(firstAction[time]->currentClip);
++		if (c != -1 && currentSong->sessionClips.getClipAtIndex(c)->isPendingOverdub) {
++			currentSong->deletePendingOverdubs();
++		}
++	}
++
+ 	if (deleteLogIfStale(time)) {
+ 		return false;
+ 	}
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 9373876ef8efbb9f145d29ed00b2878a489cbf31..ffb556bd74384016e2c64cac2d0221736b30bf40 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -21,6 +21,7 @@
+ #include "dsp/reverb/reverb.hpp"
+ #include "gui/l10n/l10n.h"
+ #include "gui/ui/browser/browser.h"
++#include "gui/ui/keyboard/keyboard_screen.h" // DeluQ patch 0087
+ #include "gui/ui/load/load_instrument_preset_ui.h"
+ #include "gui/ui/load/load_song_ui.h"
+ #include "gui/views/arranger_view.h"
+@@ -38,6 +39,7 @@
+ #include "io/midi/device_specific/specific_midi_device.h"
+ #include "io/midi/midi_engine.h"
+ #include "memory/general_memory_allocator.h"
++#include "model/action/action.h" // DeluQ patch 0087
+ #include "model/action/action_logger.h"
+ #include "model/clip/audio_clip.h"
+ #include "model/clip/clip_instance.h"
+@@ -5895,9 +5897,30 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
+ 
+ 	// If this is the current Clip for the ClipView...
+ 	if (currentClip == clip) {
++		// DeluQ patch 0087: its view, open or opening, would be left with no clip. To the song view now, while the clip is
++		// still there for what lets go of it
++		if (rootUIIsClipMinderScreen() || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
++		    || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING) || isUIModeActive(UI_MODE_EXPLODE_ANIMATION)) {
++			if (getRootUI() == &keyboardScreen) {
++				keyboardScreen.exitAuditionMode();
++			}
++			instrumentClipView.endAllEditPadPresses();
++			instrumentClipView.cancelAllAuditioning();
++			currentUIMode = UI_MODE_NONE;
++			changeRootUI(&sessionView);
++		}
+ 		currentClip = nullptr;
+ 	}
+ 
++	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it
++	for (Action* action : actionLogger.firstAction) {
++		for (; action != nullptr; action = action->nextAction) {
++			if (action->currentClip == clip) {
++				actionLogger.invalidateLogs();
++			}
++		}
++	}
++
+ 	// Must unsolo the Clip before we delete it, in case its play-pos needs to be grabbed for another Clip
+ 	if (clip->soloingInSessionMode) {
+ 		session.unsoloClip(clip);
