@@ -12,10 +12,10 @@ Test: HeadlessTests, HostedSidechain (deluge/tests/unit/headless/hosted_sidechai
   kick doesn't duck
 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index b4cf38b773c454ec241b2c324e0b9489f19ae4b7..f4c27106a9ddd2366ecbfccb98bb973334e6da2c 100644
+index 118cafe51be6d4102b7c809cdc7cf8f359cda747..a397ddcfb10c64b6e6d38a93aa38968725051399 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -1757,6 +1757,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -1758,6 +1758,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
  		// DeluQ patch 0020: with the controls as they stand now: a silent Sound isn't rendered, so render hasn't
  		applyHostedControls(hosted_, modelStack->paramManager);
  		hosted_->noteOn(noteCodePostArp, velocity);
