@@ -10,7 +10,7 @@ Upstream: not proposed (for Eric to raise): a real Deluge does the same, by read
 Files: none
 Ticket: lkmwiwgj
 Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): the ones named ItsPadHeld... fail
-  without the patch
+  without the patch, but for the synth's undo, which patch 0074 covers
 
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
