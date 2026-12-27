@@ -166,8 +166,9 @@ show() {
 # HeadlessTests' parts, each a process of its own at the same time as the others. Most of its time is spent waiting (for
 # the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these two, and a last
 # part with every group not named here, so a new group runs without being added. all_ran checks that no test was lost
-# between them. (Four parts, with the others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
-HEADLESS_1="ScrollCommand"
+# between them. SongWaitPresses waits for songs' loops to end, 80 s of it, so it is with the first. (Four parts, with the
+# others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
+HEADLESS_1="ScrollCommand SongWaitPresses"
 HEADLESS_2="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_PARTS="1 2 3"
 # headless_groups <part>: its groups, one a line.

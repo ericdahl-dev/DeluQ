@@ -1,0 +1,181 @@
+Subject: Presses while a loaded song waits to start don't delete the song that plays
+Purpose: A song loaded while another plays waits for that one's loop to end (LoadSongUI::performLoad()). The wait went by the
+  UI mode: it was over when that was neither of the wait's own two. But the view that was open still gets the presses, and
+  some change the mode: the horizontal encoder's push adds its bit, a note in the keyboard view adds another, Scale in a
+  clip view puts a mode of its own in place, and so does a favorite chosen in the song browser. The old song was then
+  deleted while it still played: a crash. Now the wait is over when the songs are swapped, and a mode put in place of the
+  wait's is taken back meanwhile, as other code goes by it. With it, in the same wait:
+  - Play swaps the songs at once by the song that waits, not by the mode.
+  - LOAD held as MIDI chooses the song, and let go in the wait: the view got the release, so the swap was never armed and
+    the new song never started. Now it is armed then.
+  - Back held in a menu closed it, with no view under it: a crash. Now nothing happens.
+  - Keyboard in the performance view opened the song view on the old song. Now nothing happens.
+  - The horizontal encoder pressed in a clip view with no current clip, as a song just loaded may have none: a crash.
+  The new song starts at the same tick as before.
+Why not host-side: the wait is inside LoadSongUI::performLoad(), and the presses arrive in the firmware's own loop meanwhile.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex gq7hh21k; found in the review of patch 0081, 2026-12-27)
+Test: HeadlessTests, SongWaitPresses (deluge/tests/unit/headless/song_wait_presses_tests.cpp). Without the patch 20 of its 25
+  tests crash and one waits without end; the other four pass with and without it
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 9412e98a0d360127273625cc70476311da60b729..7854b299d28c4e81b038bdf6a16417a348c6d687 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -220,7 +220,8 @@ ActionResult LoadSongUI::buttonAction(deluge::hid::Button b, bool on, bool inCar
+ 		}
+ 		else {
+ 			// If all essential samples are already loaded, we can arm right away
+-			if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
++			// DeluQ patch 0086: with another mode's bit beside it too
++			if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
+ 				bool result = session.armForSongSwap();
+ 
+ 				// If arming couldn't really be done, and song has already swapped...
+@@ -346,6 +347,34 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
+ 	currentUIMode = UI_MODE_NONE;
+ }
+ 
++// DeluQ patch 0086 begin
++/// The mode of the wait for the swap: armed, or not yet, with LOAD still held.
++static uint32_t modeWhileWaiting;
++
++/// Whether the wait is over: doSongSwap() has taken preLoadedSong for the current one. The UI mode doesn't tell. The view
++/// that was open still gets the presses, and some change the mode: the horizontal encoder's push adds its bit, Scale puts
++/// its own mode in place of this one. The old song was then deleted while it still played. Until the swap a mode that was
++/// put in place of the wait's is taken back, as other code goes by it.
++static bool songsAreSwapped() {
++	if (preLoadedSong == nullptr) {
++		return true;
++	}
++	if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
++	    || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
++		modeWhileWaiting = currentUIMode & EXCLUSIVE_UI_MODES_MASK;
++		// LOAD let go: buttonAction() has armed the swap then, but for a song that MIDI chose, whose view got the release
++		if (modeWhileWaiting == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED
++		    && !Buttons::isButtonPressed(deluge::hid::button::LOAD)) {
++			loadSongUI.buttonAction(deluge::hid::button::LOAD, false, false);
++		}
++	}
++	else {
++		enterUIMode(modeWhileWaiting);
++	}
++	return false;
++}
++// DeluQ patch 0086 end
++
+ // Before calling this, you must set loadButtonReleased.
+ void LoadSongUI::performLoad() {
+ 	hosted::unplayable::begin(); // DeluQ patch 0050
+@@ -546,7 +575,8 @@ gotErrorAfterCreatingSong:
+ 				goto swapDone;
+ 			}
+ 
+-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
++			// DeluQ patch 0086: kept here too
++			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+ 			if (display->haveOLED()) {
+ 				displayArmedPopup();
+ 			}
+@@ -564,7 +594,8 @@ gotErrorAfterCreatingSong:
+ 			else {
+ 				display->setText("DONE", false, 255, true, NULL, false, true);
+ 			}
+-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
++			// DeluQ patch 0086: kept here too
++			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
+ 		}
+ 
+ 		// We're now waiting, either for the user to arm, or for the arming to launch the song-swap. Get loading all the
+@@ -575,10 +606,8 @@ gotErrorAfterCreatingSong:
+ 		AudioEngine::logAction("waiting for samples");
+ #ifdef USE_TASK_MANAGER
+ 		// make sure we don't get stuck
+-		yield([]() {
+-			return currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED
+-			       && currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
+-		});
++		// DeluQ patch 0086: until the songs are swapped, whatever the UI mode is by then
++		yield(&songsAreSwapped);
+ #else
+ 		// If any more waiting required before the song swap actually happens, do that
+ 		while (currentUIMode != UI_MODE_LOADING_SONG_NEW_SONG_PLAYING) {
+diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
+index 8368292c8ab130bb9977cfae1de2c11060b09896..3c9d30c3eff7114711037e2ae13a594208aded06 100644
+--- a/deluge/src/deluge/gui/ui/sound_editor.cpp
++++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
+@@ -1027,6 +1027,11 @@ void SoundEditor::goUpOneLevel() {
+ }
+ 
+ ActionResult SoundEditor::exitCompletely() {
++	// DeluQ patch 0086: Back held while a song that MIDI chose waits to start. There is no view to go back to, and the
++	// presses still come here
++	if (getRootUI() == nullptr) {
++		return ActionResult::DEALT_WITH;
++	}
+ 
+ 	if (inSettingsMenu()) {
+ 		// First, save settings
+diff --git a/deluge/src/deluge/gui/ui/ui.cpp b/deluge/src/deluge/gui/ui/ui.cpp
+index 8e78bb0e7074aecfeaac4075adc8d92c0db2ad4c..2c3b458531e746cc6bebc64147fddc4554112ed7 100644
+--- a/deluge/src/deluge/gui/ui/ui.cpp
++++ b/deluge/src/deluge/gui/ui/ui.cpp
+@@ -21,6 +21,7 @@
+ #include "hid/display/display.h"
+ #include "hid/display/oled.h"
+ #include "hid/led/pad_leds.h"
++#include "model/song/song.h" // DeluQ patch 0086
+ #include "util/misc.h"
+ #include <utility>
+ 
+@@ -108,6 +109,10 @@ bool changeUIAtLevel(UI* newUI, int32_t level) {
+ // Called when we navigate between "root" UIs, like sessionView, instrumentClipView, automationView,
+ // performanceView, etc.
+ void changeRootUI(UI* newUI) {
++	// DeluQ patch 0086: nor is a view opened (patch 0023) on the old song: the performance view's Keyboard button did
++	if (numUIsOpen == 0 && preLoadedSong != nullptr && preLoadedSongIsComplete) {
++		return;
++	}
+ 	newUI = newUI->getUI();
+ 	uiNavigationHierarchy[0] = newUI;
+ 	numUIsOpen = 1;
+@@ -182,6 +187,10 @@ UI* getUIUpOneLevel(int32_t numLevelsUp) {
+ 
+ // If UI not found, chaos
+ void closeUI(UI* uiToClose) {
++	// DeluQ patch 0086: none is open while a loaded song waits to start (patch 0023), and there is none to go back to
++	if (numUIsOpen == 0) {
++		return;
++	}
+ 
+ 	bool redrawMainPads = false;
+ 	bool redrawSidebar = false;
+diff --git a/deluge/src/deluge/gui/views/clip_view.cpp b/deluge/src/deluge/gui/views/clip_view.cpp
+index e98f90b336499a2cb1651a89ecc1360c181cfd4f..a21cd8518190825e0ff796926e098e365b4e9ae3 100644
+--- a/deluge/src/deluge/gui/views/clip_view.cpp
++++ b/deluge/src/deluge/gui/views/clip_view.cpp
+@@ -69,7 +69,8 @@ ActionResult ClipView::buttonAction(deluge::hid::Button b, bool on, bool inCardR
+ 
+ 	// Horizontal encoder button press-down - don't let it do its zoom level thing if zooming etc not currently
+ 	// accessible
+-	if (b == X_ENC && on && !getCurrentClip()->currentlyScrollableAndZoomable()) {}
++	// DeluQ patch 0086: a song just loaded may have no current clip, and the old one's view still gets the presses
++	if (b == X_ENC && on && (!getCurrentClip() || !getCurrentClip()->currentlyScrollableAndZoomable())) {}
+ 
+ #ifdef BUTTON_SEQUENCE_DIRECTION_X
+ 	else if (x == BUTTON_SEQUENCE_DIRECTION_X && y == BUTTON_SEQUENCE_DIRECTION_Y) {
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index 412b3b2a1904ebd3e49cd99a7be443e8cc34354d..dde461a8bf07f3e1a5357bd1943cfd32ad628728 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -2157,7 +2157,8 @@ bool Session::endPlayback() {
+ 
+ 	// If we were waiting for a launch event, we've now stopped so will never reach that point in time, so we'd better
+ 	// swap right now.
+-	if (launchEventAtSwungTickCount || currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
++	// DeluQ patch 0086: by the song that waits, not by the UI mode, which a press may have changed
++	if (launchEventAtSwungTickCount || (preLoadedSong && preLoadedSongIsComplete)) {
+ 		cancelAllLaunchScheduling();
+ 
+ 		if (preLoadedSong && preLoadedSongIsComplete) {

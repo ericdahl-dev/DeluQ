@@ -196,8 +196,8 @@ void keepFilesOfAbortedRecordings() {
 /// A stop is asked for while one of the firmware's tasks waits: what it waits for is ended, the way the player would. The
 /// task then ends by itself, and with it the slice.
 void endTheWait() {
-	if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED
-	    || currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+	if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+	    || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
 		playbackHandler.endPlayback(); // As Play: the song loaded takes the other's place at once, stopped
 		keepFilesOfAbortedRecordings(); // The old song's takes, which a stop ends in the middle
 		return;
