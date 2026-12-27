@@ -45,16 +45,16 @@ changed, rather than converting there and back. Measured on 2026-12-26:
 
 | | The source at 32 kHz, converted | HAZE at 44.1 kHz |
 |---|---|---|
-| GRANULAR at its defaults, million instructions a second | 42.6, and 5.9 (32 taps, NEON) to 21 (plain) for the conversion | %GRAN50% |
-| GRANULAR, DENSITY 100 % | 74.0, and the conversion | %GRAN100% |
-| DELAY | 29.4, and the conversion | %DELAY% |
+| GRANULAR at its defaults, million instructions a second | 42.6, and 5.9 (32 taps, NEON) to 21 (plain) for the conversion | 42.2 |
+| GRANULAR, DENSITY 100 % | 74.0, and the conversion | 103.5 |
+| DELAY | 29.4, and the conversion | 44.2 |
 | Late by itself | the filters, about 1 ms, and up to a block | 0 |
 | A block's work | a block of 32 at 32 kHz is there or isn't in 32 at 44.1: twice the work in one than in another | the same for each sample |
 
 **How near it is**, the same song through both at the settings of three listening clips, the source between two near perfect converters,
 in third octaves from 50 Hz to 12.5 kHz, apart from the level, which is the same (the source gives half of what
 goes in, on both its dry and its wet side, and HAZE doesn't): the granular clips within 0.25 and 0.6 dB on average (at worst 0.5 and
-2.2); the delay within 0.7 dB up to 8 kHz, and brighter above, 2.5 dB at 10 kHz and 3.8 at 12.5, since its echo falls on
+2.2); the delay within 0.8 dB up to 6 kHz, and brighter above, 1.8 dB at 8 kHz, 2.7 at 10 and 4 at 12.5, since its echo falls on
 whole samples where the source interpolates. Above 15 kHz the source has nothing and HAZE has what was sent.
 
 ## What is DeluQ's
@@ -81,12 +81,19 @@ pull request.
 Instructions for each block of 32 frames, armhf (`-O3 -mtune=cortex-a53`), counted under qemu-user one at a time by `armhf.sh count`,
 60 blocks after a second of noise, 2026-12-26:
 
-%TABLE%
+| | Mean | Most | Most over mean | Million a second |
+|---|---|---|---|---|
+| GRANULAR, DENSITY 50 % (a new song) | 30,645 | 32,318 | 1.05 | 42.2 |
+| GRANULAR, 100 % | 75,071 | 83,501 | 1.11 | 103.5 |
+| GRANULAR, 100 %, frozen | 74,032 | 82,286 | 1.11 | 102.0 |
+| DELAY | 32,100 | 32,350 | 1.01 | 44.2 |
+| DELAY, frozen | 27,835 | 29,608 | 1.06 | 38.4 |
 
 An eight-voice chord of M24's dearest model is 256 million a second and took about 22 % of one core on the board, so the
 most HAZE takes, all its grains, should be near 9 % of a core, and at its defaults 4 %. **That is an estimate: HAZE hasn't been timed on the board.**
 
-On a PC, blocks of 32, the best of seven passes for each: %PC%
+On a PC, blocks of 32, the best of seven passes for each: GRANULAR at 50 % takes 5.0 µs (longest
+6.5), at 100 % 8.3 (9.5), DELAY 3.5 (3.6) and frozen 3.1 (3.3), of a period's 726; half a minute after the last sound it is the same.
 
 **Memory:** 0.28 MB, 180 KB of it the second. It is made when the first track sends with the return up, on the firmware's thread, and
 freed when nothing is heard any more. A song that sends nothing has none, and its cost is a function call a render and a
