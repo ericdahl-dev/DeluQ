@@ -34,11 +34,11 @@ struct Script {
 	std::vector<Card> cards;  ///< The cards plugged in. None: any device opens, with the EVO 4's shape
 	int openResult = 0;       ///< snd_pcm_open()'s
 	int paramsResult = 0;     ///< snd_pcm_hw_params()'s
-	unsigned rate = 44100;    ///< The rate the card settles on
-	unsigned long period = 32; ///< And the period
+	unsigned rate = 0;        ///< The rate the card settles on; 0: the one it is asked for
+	unsigned long period = 0; ///< And the period
 	int delayResult = 0;      ///< snd_pcm_delay()'s
 	long delay = 0;           ///< And the frames it says are queued
-	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order; `then` once they are used up
+	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order, or all it was given if that is less; `then` once they are used up
 	long then = -ENODEV;
 	int prepareResult = 0;    ///< snd_pcm_prepare()'s
 	/// Once the writes are used up the card says nothing more, and isn't gone: a wait runs out; a write or a drain waits

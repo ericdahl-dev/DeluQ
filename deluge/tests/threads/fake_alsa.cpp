@@ -150,7 +150,7 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const* data, snd_pcm_uframes_t
 	if (isSilent()) {
 		return waitInVain();
 	}
-	long const answer = written < script.writes.size() ? script.writes[written++] : script.then;
+	long const answer = std::min(written < script.writes.size() ? script.writes[written++] : script.then, long(frames));
 	if (answer > 0 && script.byItself > 0) {
 		itsTicksLeft += double(answer) / script.byItself * DELUGE_CLOCKS_PER;
 		auto const whole = uint64_t(itsTicksLeft);
@@ -196,12 +196,12 @@ int snd_pcm_hw_params_set_channels(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned ch
 }
 int snd_pcm_hw_params_set_rate_near(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned* rate, int*) {
 	note("rate " + std::to_string(*rate));
-	*rate = script.rate;
+	*rate = script.rate != 0 ? script.rate : *rate;
 	return 0;
 }
 int snd_pcm_hw_params_set_period_size_near(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_uframes_t* frames, int*) {
 	note("period " + std::to_string(*frames));
-	*frames = script.period;
+	*frames = script.period != 0 ? script.period : *frames;
 	return 0;
 }
 int snd_pcm_hw_params_set_buffer_size_near(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_uframes_t* frames) {
@@ -211,6 +211,24 @@ int snd_pcm_hw_params_set_buffer_size_near(snd_pcm_t*, snd_pcm_hw_params_t*, snd
 int snd_pcm_hw_params(snd_pcm_t*, snd_pcm_hw_params_t*) {
 	note("params");
 	return script.paramsResult < 0 ? script.paramsResult : theOpenCard.paramsResult;
+}
+size_t snd_pcm_sw_params_sizeof() {
+	return 16;
+}
+int snd_pcm_sw_params_current(snd_pcm_t*, snd_pcm_sw_params_t*) {
+	return 0;
+}
+int snd_pcm_sw_params_set_avail_min(snd_pcm_t*, snd_pcm_sw_params_t*, snd_pcm_uframes_t frames) {
+	note("woken for " + std::to_string(frames));
+	return 0;
+}
+int snd_pcm_sw_params_set_start_threshold(snd_pcm_t*, snd_pcm_sw_params_t*, snd_pcm_uframes_t frames) {
+	note("starts at " + std::to_string(frames));
+	return 0;
+}
+int snd_pcm_sw_params(snd_pcm_t*, snd_pcm_sw_params_t*) {
+	note("software params");
+	return 0;
 }
 // What asks, and changes nothing: the shape the card plays in. As ALSA has it, an answer goes by what was narrowed down
 // before it: here only the format, which the channels depend on.

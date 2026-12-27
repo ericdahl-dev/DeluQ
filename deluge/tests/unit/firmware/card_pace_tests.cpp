@@ -85,6 +85,22 @@ TEST(CardPace, AStallIsNotAPace) {
 	}
 }
 
+// At 48 kHz a stall of 80 ms makes a second's worth 44,160: that isn't an interface at 44.1, which is one every second.
+TEST(CardPace, AStallAt48IsNot44) {
+	PlayingCard card(48000);
+	card.fill();
+	for (int i = 0; i < 20; i++) {
+		card.play(48000, 21.3);
+		CHECK(card.well());
+		card.play(0, 0.08);
+		CHECK(card.well());
+	}
+	card.play(44100, 3.2);
+	CHECK_EQUAL(44100u, card.pace.otherRate());
+	card.play(48000, 2.2);
+	CHECK_EQUAL(0u, card.pace.otherRate());
+}
+
 // Underruns, each with the card filled again after: the count of those says it, not the pace.
 TEST(CardPace, AStretchWithAnUnderrunCountsForNothing) {
 	PlayingCard card;

@@ -28,7 +28,7 @@ DeluQ's programs are 32-bit (armhf) and use the board's own C++, ALSA and X11 li
 step 6. Only `libx11-6:armhf` is on record as installed by hand on the board in use; the other libraries are from what the
 programs are built with, so check after step 3 that `ldd ~/deluq-kiosk/deluq | grep 'not found'` finds nothing.
 
-Plug in the EVO 4, the Push 2 and the HDMI monitor. `arduino` must be allowed to use the sound card and the Push's USB
+Plug in the audio interface, the Push 2 and the HDMI monitor. `arduino` must be allowed to use the sound card and the Push's USB
 without sudo; if the engine's log says otherwise, look at the user's groups (`id`) and the device's (`ls -l /dev/snd
 /dev/bus/usb/*`). The stock image's own settings for this are not on record.
 

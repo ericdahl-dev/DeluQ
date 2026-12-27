@@ -79,6 +79,10 @@ expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
 	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \
 	'timeout -s KILL 150 \./HeadlessTests -v -sg HeadlessBoot' 'tar -xzmf - &&.*ulimit -c 0 && .*\} &&[[:space:]]+env HOME=/tmp' \
 	'\[ "\$r" = unlimited \] \|\| \[ "\$r" -ge 80 \] \|\| \{ echo "no rtprio: limits.d not applied"'
+export HEADLESS_AUDIO=auto # another sound card
+expect headless-any-card "headless-run.sh -sg HeadlessBoot" 0 'HEADLESS_AUDIO=auto '
+expect engine-any-card "engine-run.sh 5" 0 'RENDER_ENGINE=auto '
+unset HEADLESS_AUDIO
 expect headless-docker "headless-run.sh -sg HeadlessBoot" 1 '--ulimit rtprio=95 --ulimit memlock=-1' \
 	'deluge-armhf timeout -s KILL 150 /run/HeadlessTests -v -sg HeadlessBoot'
 expect engine-native "engine-run.sh 5" 0 \

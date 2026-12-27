@@ -7,12 +7,12 @@
 ![DeluQ's HDMI screen as its code draws it: the song, the transport and the engine's health along the top, and a strip for each of 8 tracks](site/assets/hdmi-mix-page.png)
 
 DeluQ runs the Deluge's own open-source firmware engine on a small Linux board, with no Deluge hardware. The Push 2 is
-its front panel, an Audient EVO 4 its audio, and an HDMI monitor shows a mirror of the Push's display and a dashboard.
+its front panel, a class-compliant USB interface its audio (an Audient EVO 4 so far), and an HDMI monitor shows a mirror of the Push's display and a dashboard.
 
 **Status: early.** The engine is running about 15 seconds after power-up and plays the card's song. The Push 2's display, its MIDI link and
 the pad colors have run with a real Push, and the HDMI dashboard runs on the board. Page Left and Right and note repeat
 pass the tests but are not yet tried on the Push. The engine now plays until it is stopped, and finds a Push 2 or an
-EVO 4 plugged in late; that too passes the tests and is not yet tried on the board.
+audio interface plugged in late; that too passes the tests and is not yet tried on the board.
 
 - **Site:** https://ericdahl-dev.github.io/DeluQ/
 - **User manual:** [docs/manual.md](docs/manual.md) (also [on the site](https://ericdahl-dev.github.io/DeluQ/manual/)):
@@ -23,7 +23,7 @@ DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthst
 ## Development
 
 The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
-surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main` (ADR 0004), plus a small,
+surface and audio through a class-compliant USB interface (an Audient EVO 4 so far). The firmware is upstream DelugeFirmware `main` (ADR 0004), plus a small,
 marked series of engine patches where the host layer can't do the job (ADR 0006, `deluge/patches/`). The port is the
 host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 

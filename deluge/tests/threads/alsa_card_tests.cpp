@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <unistd.h>
@@ -323,7 +324,7 @@ std::vector<unsigned char> periodOf(std::vector<unsigned char> const& leftAndRig
 }
 /// Plays two periods to whichever card is picked, and gives the calls. What the engine's log said goes to said.
 std::string playedOn(std::vector<fake_alsa::Card> cards, std::string* said = nullptr) {
-	fake_alsa::start({.cards = std::move(cards), .writes = {32, 32}});
+	fake_alsa::start({.cards = std::move(cards), .writes = {100, 100}});
 	fillRing();
 	bool started = false;
 	std::string const lines = printed(stdout, [&] { started = host_audio::start("auto"); });
@@ -496,26 +497,162 @@ TEST(AlsaCard, OnlyUsbSoundCardsAreEverOpened) {
 	STRCMP_EQUAL("no USB sound card is plugged in", refusedOn({}).c_str());
 }
 
-// At 48 kHz and nothing else: words the player can act on, found and named alike, gone once a card plays.
-TEST(AlsaCard, AnInterfaceAt48KiloHertzIsRefusedInWordsToActOn) {
-	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", refusedOn({kXr18At48}).c_str());
-	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", host_audio::wrongRate().c_str());
+// At a rate DeluQ has nothing for: words the player can act on, found and named alike, gone once a card plays.
+TEST(AlsaCard, AnInterfaceAt96KiloHertzIsRefusedInWordsToActOn) {
+	auto at96 = kXr18;
+	at96.lowestRate = at96.highestRate = 96000;
+	STRCMP_EQUAL("XR18 at 96 kHz: set 44.1 or 48", refusedOn({at96}).c_str());
+	STRCMP_EQUAL("XR18 at 96 kHz: set 44.1 or 48", host_audio::wrongRate().c_str());
 	std::string why;
 	CHECK_FALSE(host_audio::start("hw:XR18", &why));
-	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", why.c_str());
+	STRCMP_EQUAL("XR18 at 96 kHz: set 44.1 or 48", why.c_str());
 	std::string said;
-	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", playedOn({kXr18At48, kEvo4}, &said).c_str());
-	STRCMP_CONTAINS("passed over: XR18 is at 48 kHz: set it to 44.1\n", said.c_str());
+	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", playedOn({at96, kEvo4}, &said).c_str());
+	STRCMP_CONTAINS("passed over: XR18 at 96 kHz: set 44.1 or 48\n", said.c_str());
 	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
 	// Never cut on the HDMI screen (38 characters), however long the card's name.
-	refusedOn({{.id = "USB", .name = "Scarlett 18i20 USB", .lowestRate = 48000, .highestRate = 48000}});
-	STRCMP_EQUAL("Scarlett is at 48 kHz: set it to 44.1", host_audio::wrongRate().c_str());
+	refusedOn({{.id = "USB", .name = "Scarlett 18i20 USB", .lowestRate = 88200, .highestRate = 88200}});
+	STRCMP_EQUAL("Scarlett at 88.2 kHz: set 44.1 or 48", host_audio::wrongRate().c_str());
 }
 
-// No 32-frame periods: refused, never played in longer ones, and it isn't the rate.
-TEST(AlsaCard, AnInterfaceWithNo32FramePeriodsIsRefused) {
-	STRCMP_EQUAL("Slow: won't play in 32-frame periods (its shortest is 64)",
-	             refusedOn({{.id = "Slow", .name = "Slow", .shortestPeriod = 64}}).c_str());
+// At 48 kHz and nothing else, as an XR18 comes: played there, converted, and nobody has to do a thing.
+TEST(AlsaCard, AnInterfaceAt48KiloHertzPlaysConverted) {
+	std::string said;
+	std::string const calls = playedOn({kXr18At48}, &said);
+	STRCMP_CONTAINS("interleaved; S32_LE; channels 18; rate 48000; period 32; buffer 160; params; woken for 35; software params; "
+	                "wait 100; write 35; wait 100; write 35; ",
+	                calls.c_str());
+	STRCMP_CONTAINS("hw:XR18 at 48000 Hz, DMA period 32 frames, card buffer 160 frames, TX ring 128 frames, 18 channels of S32_LE, "
+	                "converted from 44100 Hz\n",
+	                said.c_str());
+	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
+	CHECK_EQUAL(size_t(35 * 18 * 4), fake_alsa::lastPeriod().size());
+}
+
+namespace {
+struct Records : master_record::PeriodSink {
+	void period(int32_t const* frames, size_t count) noexcept override {
+		if (got.size() < got.capacity()) {
+			got.insert(got.end(), frames, frames + count * master_record::kCardChannels);
+		}
+		inCard = host_audio::framesInCard();
+	}
+	std::vector<int32_t> got;
+	long inCard = 0;
+};
+/// The 32-bit samples of a channel, of all the card took.
+std::vector<int32_t> channelOf(unsigned channel, unsigned channels) {
+	std::vector<int32_t> samples;
+	auto const& bytes = fake_alsa::taken();
+	for (size_t at = channel * 4; at + 4 <= bytes.size(); at += channels * 4) {
+		int32_t sample;
+		std::memcpy(&sample, &bytes[at], 4);
+		samples.push_back(sample);
+	}
+	return samples;
+}
+} // namespace
+
+// 160 frames for 147 periods' worth, each sent whole though the card takes some in parts; at the level they went in, on the
+// mix's two and on nothing else. What is recorded is the ring's own.
+TEST(AlsaCard, TheConvertedMixIsWholeAndTheRecordingIsNotConverted) {
+	std::vector<long> writes{20, 100, 1, -EINTR, 100, -EPIPE};
+	writes.resize(150, 100);
+	fake_alsa::start({.cards = {kXr18At48}, .writes = writes});
+	fillRing();
+	Records recorder;
+	recorder.got.reserve(size_t(147) * 32 * 4);
+	host_audio::setSink(&recorder);
+	CHECK(host_audio::start("auto"));
+	CHECK_EQUAL(8u, host_audio::trackPairs());
+	untilLost();
+	host_audio::setSink(nullptr);
+	host_audio::stop();
+	CHECK_EQUAL(146u, host_audio::getStats().periods); // 150 answers, of which two errors and two parts
+	auto const left = channelOf(0, 18);
+	auto const right = channelOf(1, 18);
+	CHECK_EQUAL(size_t((146 * 32 * 160 + 146) / 147), left.size());
+	for (size_t i = 100; i < left.size(); i++) { // past the converter's first 64
+		DOUBLES_EQUAL(kLeft, left[i], 400); // of 2^31: -134 dB
+		DOUBLES_EQUAL(kRight, right[i], 400);
+	}
+	for (unsigned channel = 2; channel < 18; channel++) {
+		for (int32_t const sample : channelOf(channel, 18)) {
+			CHECK_EQUAL(0, sample);
+		}
+	}
+	CHECK_EQUAL(size_t(146 * 32 * 4), recorder.got.size());
+	for (size_t i = 0; i < recorder.got.size(); i += 4) {
+		CHECK_EQUAL(kLeft, recorder.got[i]);
+		CHECK_EQUAL(kRight, recorder.got[i + 1]);
+	}
+}
+
+// The tracks are converted beside the mix, each on its own pair.
+TEST(AlsaCard, TheTracksAreConvertedToo) {
+	fake_alsa::start({.cards = {kXr18At48}, .writes = std::vector<long>(1 << 16, 35), .pace = 48000});
+	fillRing();
+	CHECK(host_audio::start("auto"));
+	std::vector<int32_t> first;
+	std::vector<int32_t> second;
+	for (int i = 0; i < 128; i++) {
+		first.insert(first.end(), {0x11020304, 0x15060708});
+		second.insert(second.end(), {-0x11111111, 0x7FFFFFFF});
+	}
+	while (host_audio::getStats().periods < 40) {
+		host_audio::trackRing().write(0, 128, {first.data(), second.data()});
+		usleep(200);
+	}
+	host_audio::stop();
+	int32_t frame[18];
+	std::memcpy(frame, fake_alsa::lastPeriod().data(), sizeof(frame));
+	int32_t const expected[18] = {kLeft, kRight, 0x11020304, 0x15060708, -0x11111111, 0x7FFFFFFF};
+	for (int i = 0; i < 18; i++) {
+		DOUBLES_EQUAL(expected[i], frame[i], 400);
+	}
+}
+
+// What the card has is counted in the ring's frames, as the clock Link will use counts them: 160 of its own are 147, and the
+// converter holds 32 more (less the part of one that the first period runs ahead).
+TEST(AlsaCard, WhatAConvertedCardHoldsIsCountedInTheRingsFrames) {
+	fake_alsa::start({.cards = {kXr18At48}, .delay = 160, .writes = {35}});
+	Records recorder;
+	host_audio::setSink(&recorder);
+	CHECK(host_audio::start("auto"));
+	untilLost();
+	host_audio::setSink(nullptr);
+	host_audio::stop();
+	CHECK_EQUAL(147 + 32, recorder.inCard);
+}
+
+// No 32-frame periods: played in the shortest it has, with three of them for a buffer, the ring's periods one by one.
+TEST(AlsaCard, AnInterfaceWithNo32FramePeriodsPlaysInLongerOnes) {
+	fake_alsa::Card const dongle{.id = "Dongle", .name = "Dongle", .shapes = {{SND_PCM_FORMAT_S16_LE, 2}}, .shortestPeriod = 45};
+	std::string said;
+	std::string const calls = playedOn({dongle}, &said);
+	STRCMP_CONTAINS("S16_LE; channels 2; rate 44100; period 64; buffer 192; params; woken for 32; starts at 160; software params; "
+	                "wait 100; write 32; wait 100; write 32; ",
+	                calls.c_str());
+	STRCMP_CONTAINS("DMA period 64 frames, card buffer 192 frames, TX ring 128 frames, 2 channels of S16_LE, the shortest period it "
+	                "has: heard later than with 32\n",
+	                said.c_str());
+	check(periodOf({0x34, 0x12, 0xCB, 0xED}, 4));
+	// Room for all at once, and still a period at a time: 15/16 of its time apart, but for the quarter one may catch up.
+	fake_alsa::start({.cards = {dongle}, .writes = std::vector<long>(100, 32)});
+	CHECK(host_audio::start("auto"));
+	double const took = secondsOf(&untilLost);
+	host_audio::stop();
+	CHECK(took > 98 * 0.00068);
+}
+
+// The two together, as a full-speed interface at 48 kHz has them. And one with nothing up to 1024 frames is refused.
+TEST(AlsaCard, LongPeriodsAndConversionGoTogetherAndTheLongestIs1024) {
+	auto both = kXr18At48;
+	both.shortestPeriod = 48;
+	STRCMP_CONTAINS("rate 48000; period 64; buffer 192; params; woken for 35; starts at 157; ", playedOn({both}).c_str());
+	auto slow = kEvo4;
+	slow.shortestPeriod = 1025;
+	STRCMP_EQUAL("EVO4: won't play in periods of 32 to 1024 frames (its shortest is 1025)", refusedOn({slow}).c_str());
 	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
 }
 
@@ -566,7 +703,7 @@ TEST(AlsaCard, ACardThatPlaysSlowIsTold) {
 		std::string const said = saidWithin(45);
 		CHECK_EQUAL(0u, host_audio::getStats().underruns);
 		std::string why;
-		CHECK_FALSE(host_audio::shorterBufferFailed(why)); // it has the default's
+		CHECK_FALSE(host_audio::openAgain(why)); // it has the default's
 		host_audio::stop();
 		return said;
 	};
@@ -587,7 +724,7 @@ TEST(AlsaCard, ACardThatPlaysSlowWithAShorterBufferIsOpenedAgainWithTheDefault) 
 		                            STRCMP_CONTAINS("buffer 96; ", joined(fake_alsa::calls()).c_str());
 		                            fake_alsa::start(playingAt(kEvo4, 44100)); // the board's, with 128
 	                            },
-	                        .again = &host_audio::shorterBufferFailed},
+	                        .again = &host_audio::openAgain},
 	                       5, [&log](std::string const& line) { log.push_back(line); });
 	fake_alsa::start(playingAt(kEvo4, 39780));
 	host_audio::setCardFrames(96);
@@ -604,6 +741,47 @@ TEST(AlsaCard, ACardThatPlaysSlowWithAShorterBufferIsOpenedAgainWithTheDefault) 
 	host_audio::stop();
 	STRCMP_CONTAINS("period 32; buffer 128; ", joined(fake_alsa::calls()).c_str());
 	host_audio::setCardFrames(host_audio::kCardFrames);
+}
+
+// An interface that takes 44.1 kHz and 48, and runs at its own whatever it is told: opened at that, and back once it is changed
+// on the interface. Nobody is told to do anything.
+TEST(AlsaCard, AnInterfaceIsOpenedAgainAtTheRateItRunsAt) {
+	auto both = kXr18;
+	both.highestRate = 48000;
+	CardsTime cards;
+	std::vector<std::string> log;
+	double runsAt = 48000;
+	SoundCardKeeper keeper("(any USB interface)",
+	                       {.open = [](std::string& whyNot) { return host_audio::start("auto", &whyNot); },
+	                        .lost = [] { return host_audio::lost(); },
+	                        .close =
+	                            [&] {
+		                            host_audio::stop();
+		                            fake_alsa::start(playingAt(both, runsAt));
+	                            },
+	                        .again = &host_audio::openAgain},
+	                       5, [&log](std::string const& line) { log.push_back(line); });
+	auto const playFor = [&](double seconds) {
+		for (double const until = CardsTime::now() + seconds; CardsTime::now() < until && !host_audio::lost();) {
+			usleep(100);
+			STRCMP_EQUAL("", host_audio::wrongRate().c_str());
+			CHECK(keeper.tick(CardsTime::now()));
+		}
+	};
+	fake_alsa::start(playingAt(both, runsAt));
+	CHECK(keeper.tick(0));
+	playFor(12);
+	CHECK_EQUAL(2u, keeper.opens());
+	STRCMP_EQUAL("sound card: XR18 is at 48 kHz, not the 44.1 it was opened at: DeluQ converts to that; opened again", log[0].c_str());
+	runsAt = 44100;
+	keeper.stop(); // plugged in again, with its rate changed meanwhile
+	CHECK(keeper.tick(CardsTime::now() + 10));
+	playFor(12);
+	CHECK_EQUAL(4u, keeper.opens());
+	CHECK_EQUAL(size_t(2), log.size());
+	STRCMP_EQUAL("sound card: XR18 is at 44.1 kHz, not the 48 it was opened at; opened again", log[1].c_str());
+	host_audio::stop();
+	STRCMP_CONTAINS("rate 44100; period 32; buffer 128; params; wait 100; ", joined(fake_alsa::calls()).c_str());
 }
 
 // Unplugged while it plays, another plugged in, then the first again: the keeper plays whichever is there.

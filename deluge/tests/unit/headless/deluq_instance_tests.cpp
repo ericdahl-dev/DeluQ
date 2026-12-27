@@ -169,11 +169,11 @@ TEST(SoundCardKeeper, AnotherReasonIsSaidAtOnce) {
 	keeper.tick(0);
 	keeper.tick(5);
 	CHECK_EQUAL(1, (int)said.lines.size());
-	reason = "XR18 is at 48 kHz: set it to 44.1";
+	reason = "XR18 at 96 kHz: set 44.1 or 48";
 	keeper.tick(10);
 	keeper.tick(15);
 	CHECK_EQUAL(2, (int)said.lines.size());
-	STRCMP_EQUAL("sound card (any USB interface) still not there after 10 s (XR18 is at 48 kHz: set it to 44.1)",
+	STRCMP_EQUAL("sound card (any USB interface) still not there after 10 s (XR18 at 96 kHz: set 44.1 or 48)",
 	             said.lines[1].c_str());
 }
 

@@ -5,7 +5,7 @@ manual and the engine's code; the evening as a whole has not been played on the 
 above the display, "lower 3" the third below it (the display names them), "scene" the column right of the pads. The MINI needs
 a board deployed with 4e4a1ed2 or later; Quantize, Browse, Delete and Duplicate as here need today's last ones. The rest is in [the manual](manual.md).
 
-1. **Switch on:** EVO 4, Push and monitor plugged in, then power. After about 15 s the start song plays by itself.
+1. **Switch on:** audio interface, Push and monitor plugged in, then power. After about 15 s the start song plays by itself.
 2. **Load:** press Session, tap Browse, turn Master to FOUR ENGINES, press Master. It starts when the playing loop ends, or at once if stopped.
 3. **See the clips:** it opens inside a clip. Press Session, then swipe the touch strip up once: one row a clip.
 4. **Careful there:** a clip's pad opens it, it doesn't launch. An empty pad makes a new track, and Undo won't undo that.

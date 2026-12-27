@@ -70,7 +70,7 @@ Until now it was the Deluge's select knob everywhere, so in song view a turn to 
 - **"Held" excludes Shift and the Push's own buttons** (Mute, Solo, Delete, Setup, Mix, Device): with one of those Master stays the volume.
 - **Pressing Master is unchanged** everywhere: it opens and confirms menus.
 - **The volume** is the song's own volume parameter (`params::UNPATCHED_VOLUME` of `Song::paramManager`), through the parameter-edit seam. So it is saved with the
-  song and undo takes a turn back. It isn't the EVO 4's level, and a loaded song brings its own.
+  song and undo takes a turn back. It isn't the audio interface's level, and a loaded song brings its own.
 - **Speed**: the Mix page's, two knob positions for three steps, 0.9 of a turn from end to end. Shift + Master keeps the Deluge's 8 steps a detent.
 - No Deluge popup is raised: the value is in the panel or the box below.
 
