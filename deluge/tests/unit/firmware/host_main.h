@@ -13,7 +13,13 @@ void boot();
 // betweenSlices, if given, is called on this thread after each tenth of a second of the loop, with no task running:
 // the place for the host's own housekeeping beside the firmware (the sound card looked for again, a line in the log).
 // It must be short: the audio routine waits for it. It runs just before, so the ring is full, and first thing after.
-double run(double seconds, std::function<void()> const& betweenSlices = nullptr);
+// inAWait, if given, is called in its place, as often, while a slice doesn't end because one of the firmware's tasks waits
+// inside it: a loaded song for the playing one's loop to end, a stem export for each stem. That task is then halfway through
+// what it does, a song's load say, so not all that is right between slices is right here: nothing that uses the card. It
+// isn't called while the card is used. A stop asked for in such a wait ends it: the song loaded comes up stopped, the
+// export is canceled.
+double run(double seconds, std::function<void()> const& betweenSlices = nullptr,
+           std::function<void()> const& inAWait = nullptr);
 // The firmware's thread, while no task runs: the audio routine now, not when the scheduler gets to it. run() calls it
 // before and after betweenSlices.
 void audioRoutineNow();

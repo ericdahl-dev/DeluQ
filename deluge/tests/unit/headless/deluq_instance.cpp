@@ -420,8 +420,13 @@ void Instance::showWrongRate(bool cardPlaying) {
 }
 
 // Between two slices of the main loop, on the firmware's thread: the sound card looked for, the song started once it
-// is there, and the status line when its period is over.
-void Instance::housekeeping() {
+// is there, and the status line when its period is over. Or in a wait of one of the firmware's tasks.
+void Instance::housekeeping(When when) {
+	if (when == When::inAWait) {
+		// The scheduler is past the slice's end, and runs the status's own task only once that is past its longest
+		// interval, a second
+		engine_status::publishNow();
+	}
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
 	showWrongRate(cardPlaying);
@@ -449,6 +454,9 @@ void Instance::housekeeping() {
 		// The card's song plays by itself, from the firmware's own play button's code, as at every boot; unless Play was
 		// pressed while the card was looked for: the song then plays on as it was started, not again from the top.
 		if (!playbackHandler.isEitherClockActive()) {
+			if (when == When::inAWait) {
+				return; // not in the middle of a stem export
+			}
 			playbackHandler.setupPlaybackUsingInternalClock();
 		}
 		lastSample_ = AudioEngine::audioSampleTimer;
@@ -474,8 +482,10 @@ void Instance::housekeeping() {
 		latency_.count++;
 	}
 	count();
-	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
-	host_main::hurry(share_sync_engine::busy());
+	if (when == When::betweenSlices) {
+		share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
+		host_main::hurry(share_sync_engine::busy());
+	}
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
 		engine_late::Counts late = lateAtPeriodStart_;
@@ -525,7 +535,8 @@ double Instance::run(double seconds) {
 		return 0;
 	}
 	// A stop asked for (host_stop.h) ends the loop; stop() then ends the instance as it does at the end of its time.
-	double const ran = host_main::run(seconds, [this] { housekeeping(); });
+	double const ran = host_main::run(
+	    seconds, [this] { housekeeping(When::betweenSlices); }, [this] { housekeeping(When::inAWait); });
 	report_.ran += ran;
 	return ran;
 }

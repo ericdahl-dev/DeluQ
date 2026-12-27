@@ -15,7 +15,8 @@
 //   load, which HeadlessPlayback printed once at the end of its run, then the engine-late counters (engine_late.h).
 // - The song stopped (the Push 2's Play button) is nothing wrong: the instance runs on.
 // One at a time, on one thread, the firmware's: the sound card is looked for and the status line logged between two
-// slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
+// slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread. Also while a loaded song waits
+// to start, or a stem export for its stem (inAWait), but for the share sync, whose work on the card has no place there.
 #pragma once
 #include "command_times.h"
 #include "engine_late.h"
@@ -174,7 +175,8 @@ public:
 	Report const& stop();
 
 private:
-	void housekeeping();
+	enum class When : uint8_t { betweenSlices, inAWait }; ///< host_main::run()'s two calls
+	void housekeeping(When when);
 	void showWrongRate(bool cardPlaying);
 	void count();
 	host_main::AudioRoutineTiming addTiming();
