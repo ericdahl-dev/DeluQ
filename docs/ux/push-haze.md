@@ -204,7 +204,7 @@ It works in every view, with a menu or the browser open, with pads held and whil
 - **That POSITION is performance**, like the freeze itself: no undo step, no unsaved work, not in the song's file, gone when the freeze ends. Its bar is always an outline without a mark, it doesn't light Delete or put a square in the mode's key, and Delete with a touch puts it to `NEWEST`. **Turns of the ordinary eight, GRANULAR's POSITION too, are as when it isn't frozen**: undo, unsaved work and the song's file.
 - **A longer LOOP** that leaves no room for the chosen step takes POSITION to the furthest that has room. It stays there when LOOP gets shorter again.
 - **A tempo change** makes the loop and its sixteenths the new length from the loop's end on; the held sound isn't stretched. If LOOP no longer fits, half of it plays, as above, and POSITION goes by what plays.
-- **FEEDBACK is dim and says `FROZEN`**: nothing goes in, so nothing can go round. (The source turns it into more reverb while frozen. Here REVERB alone is the reverb. That makes a freeze a little drier than in the clips: section 9.)
+- **FEEDBACK is dim and says `FROZEN`**: nothing goes in, so nothing can go round. (The source turns it into more reverb while frozen. Here REVERB alone is the reverb. That makes a freeze a little drier than in the clips; Eric heard it and it stays.)
 - **The other mode's key keeps the second held** and plays it that mode's way. No mode key ever ends a freeze.
 - **RETURN at OFF while it is frozen**, by hand or by the other mode's key: it stays frozen and is silent. `FROZEN` and the blinking stay on every page, and HAZE's page says under the bars `HAZE'S RETURN IS OFF: TURN RETURN UP` ([38](push-haze/38-frozen-return-off.png)). All seven others say `NO RETURN`, FEEDBACK too, since that is what brings them back. RETURN turned up, the same second is heard again. A press of Convert ends the freeze here too.
 - **The song stopped: it plays on**, and the page says both, `FROZEN` and `STOP` ([07](push-haze/07-frozen-stopped.png)). That is a way to end a song or bridge two. A tap ends it.
@@ -265,8 +265,8 @@ SPREAD; free milliseconds (Eric's decision); DENSITY's steady half; automation; 
 ## 9. Still open
 
 Where the sends are kept, where they are tapped, where the return joins and what an older DeluQ does with a song's file are
-the engine half's (`deluge/hosted/haze/haze_song.h`, `haze.h`). By ear, on the board: more reverb while frozen, as the
-source has it; the lows below 180 Hz taken out ahead of GRANULAR; and the cost of both modes, which sets when `LIMITED`
+the engine half's (`deluge/hosted/haze/haze_song.h`, `haze.h`). The freeze stays as dry as
+it is: Eric heard it (2026-12-26). By ear, on the board: the lows below 180 Hz taken out ahead of GRANULAR; and the cost of both modes, which sets when `LIMITED`
 begins.
 
 ## 10. The numbers, for tests

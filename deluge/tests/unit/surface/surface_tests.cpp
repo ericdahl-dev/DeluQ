@@ -1641,6 +1641,46 @@ TEST(SurfaceMix, NoTapWithAKeyBetweenNorBothHeldNorWithNoTrackNorAcrossPages) {
 	CHECK(panel.verbs.empty());
 }
 
+// A key's strip is a track of the grid as the player saw it: with it goes how many columns that had, so that the engine
+// switches no other track once some have gone.
+TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
+	Core core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.columns(2);
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(SwitchTrack{
+	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .columns = 2})}));
+}
+
+// Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
+// for the song that has gone. The display says so once it is known.
+TEST(SurfaceMix, NoTapAcrossSongs) {
+	double now = 10;
+	Core core;
+	PanelPeer panel;
+	core.selected(kSelectedTrack);
+	for (uint8_t const cc : {60, 61}) {
+		core.fromPush({0xB0, cc, 127}, panel);
+		panel.playing++;
+		core.fromPush({0xB0, cc, 0}, panel); // before the next tick()
+		CHECK(panel.verbs.empty());
+		core.fromPush({0xB0, cc, 127}, panel);
+		core.tick(now, panel);
+		CHECK(core.switchHold().tap);
+		panel.playing++;
+		core.tick(now += 0.005, panel);
+		CHECK_FALSE(core.switchHold().tap);
+		core.fromPush({0xB0, cc, 0}, panel);
+		CHECK(panel.verbs.empty());
+		holdFor(core, panel, cc, 0.1, now); // and the next is one
+		LONGS_EQUAL(1, panel.verbs.size());
+		panel.verbs.clear();
+	}
+}
+
 // Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.
 TEST(SurfaceMix, ATapWhileMuteIsLatchedOnlyEndsTheLatch) {
 	Core core;

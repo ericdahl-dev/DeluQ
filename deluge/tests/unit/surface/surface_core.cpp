@@ -478,7 +478,7 @@ void Core::switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& p
 	if (!on) {
 		if (std::exchange(held, false) && tap_ == what) {
 			tap_.reset();
-			if (selected_.there) {
+			if (selected_.there && panel.song() == tapSong_) {
 				panel.command(SwitchTrack{.window = 0, .strip = SwitchTrack::kSelected, .what = what});
 			}
 		}
@@ -494,6 +494,7 @@ void Core::switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& p
 	held = true;
 	if (alone) {
 		tap_ = what;
+		tapSong_ = panel.song();
 		tapSince_ = -1; // The next tick() starts the clock
 	}
 }
@@ -605,7 +606,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 			drumKey(strip, panel);
 		}
 		else if (auto const what = switching()) {
-			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what});
+			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what, .columns = columns_});
 		}
 		else {
 			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
@@ -1478,6 +1479,9 @@ Output Core::tick(double now, front_panel::FrontPanel& panel) {
 		}
 		else if (now - tapSince_ >= kTapSeconds) {
 			tap_.reset();
+		}
+		if (panel.song() != tapSong_) {
+			tap_.reset(); // It was for the track of a song that has gone
 		}
 	}
 	if (heldSinceTold_ && !anythingHeld()) {

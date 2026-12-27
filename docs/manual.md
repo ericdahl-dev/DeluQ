@@ -476,6 +476,12 @@ A switch takes effect at once, not at the end of the loop:
   display says CLIP OFF, not MUTED, and the song saves it that way. On again, it plays from where the song is.
 - With the arrangement on, the track itself is muted, and the display says MUTED (MUTE on the Mix page).
 - Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
+- **While a song you loaded waits for its start** they work on the song that still plays, and the lights and the HDMI
+  screen show it. The new song starts when it was to, with none of it: no mute, no solo, and nothing to undo. A Mute or
+  Solo pressed before it starts and let go after does nothing. Two limits: tracks that weren't sounding when you loaded
+  are gone from the song that plays, so they can't be switched back on, also after a solo; and Mute leaves a track alone
+  that is being recorded. (Before, both keys did nothing in that wait. Passes the engine's and the surface's tests; not
+  yet tried on the Push.)
 
 ### The Mix page
 
@@ -1198,7 +1204,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   A file cut off halfway may still load, as the part of the song that is there. Not tried on the Push yet.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
-  it isn't asked about again.
+  it isn't asked about again. Its volumes, [Mute and Solo](#mute-and-solo) work until the new one starts (Mute and Solo
+  not yet tried on the Push).
   The position on the Push and the HDMI screen goes on meanwhile as ever, not in jumps of a second (not yet tried on
   the board).
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine

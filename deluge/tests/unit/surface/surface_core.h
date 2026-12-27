@@ -104,6 +104,8 @@ public:
 
 	/// The tracks under the Mix page's keys, as the engine last said, as often as it likes: their colors on the keys.
 	Output tracks(TrackKeys const& tracks);
+	/// How many columns the grid those are of has, likewise: what Mute and Solo say with a key's strip.
+	void columns(int count) { columns_ = count; }
 	/// The selected track, as the engine last said, wherever it is in the grid: what a tap of Mute or Solo is for, and what
 	/// their lights show. Not there: none.
 	Output selected(TrackKey const& track);
@@ -422,12 +424,14 @@ private:
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};
+	int columns_ = command_path::SwitchTrack::kNotSaid;
 	bool selectable_ = false;
 	bool muteHeld_ = false;
 	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes
 	bool soloHeld_ = false;
 	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
 	std::optional<command_path::SwitchTrack::What> tap_;
+	uint32_t tapSong_ = 0; ///< The song it was pressed on: on another's track it does nothing
 	double tapSince_ = -1; ///< When tick() first saw it held; -1: not yet
 	TrackKey selected_{};
 	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone
