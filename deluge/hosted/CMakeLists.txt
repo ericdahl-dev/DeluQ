@@ -13,7 +13,9 @@ add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-
   ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c
   ${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_voice.cpp ${m24_MODELS})
+  ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_voice.cpp ${m24_MODELS}
+  ${CMAKE_CURRENT_SOURCE_DIR}/haze/haze.cpp ${CMAKE_CURRENT_SOURCE_DIR}/haze/haze_texture.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/haze/haze_values.cpp)
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -50,6 +52,9 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp
 # M24 (m24/PIN.md): the same float rules; the models are another's code, whose warnings are not ours to fix.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/m24/m24_voice.cpp
   ${m24_MODELS} PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS};-w")
+# HAZE (haze/PIN.md), the texture effect the tracks send to: no synth, but built as those are, for the same reasons.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/haze/haze.cpp ${CMAKE_CURRENT_SOURCE_DIR}/haze/haze_texture.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/haze/haze_values.cpp PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS}")
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
 # {id, hex} for each, in the file's order.

@@ -38,3 +38,9 @@ It is the first engine whose first control is a **map** (`Engine::places()` and 
 models in groups. A model comes with a home sound, so an unset control's position depends on the model chosen
 (`releaseControl()`, `patchPosition()`, `settingHome()`), and a screen says which model it asks about (`look()`,
 `Slot::Look`).
+
+## HAZE
+
+`haze/` is no engine but an effect: one texture effect for the song, which every track can send to (engine patches 0082 and 0083). Its
+grains, delay and reverb are open source by Emilie Gillet (MIT), changed; `haze/PIN.md` says from what commits, what was changed and
+what was left out, how it is wired and what it costs, and `haze/run.sh` builds and runs its tests with plain g++.

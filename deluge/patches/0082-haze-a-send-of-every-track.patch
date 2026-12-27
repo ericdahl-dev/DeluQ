@@ -1,0 +1,215 @@
+Subject: HAZE, a texture effect that every track can send to
+Purpose: One effect for the song, played by DeluQ's own code (deluge/hosted/haze), which tracks send to as they send to the
+  reverb. A track's send and a drum's share of its kit's are plain values beside the track's color and the drum's choke group: a
+  new param would renumber the others, and so change every saved song. What a track adds to the mix is what it sends, so after its volume,
+  pan and sidechain; a kit whose drums don't all send the whole sends each drum's part at the kit's volume and pan, ahead of
+  the kit's effects, as a drum's reverb send is. What comes back is added to the tracks' mix, ahead of the song's volume and
+  effects, so those have it too, and a recording of the mix. Another sound in a track, and a copy of an audio track, go on sending. With
+  nothing sent it is one call for a render and one test for a track, and not a sample changes.
+Why not host-side: the outputs and drums are rendered inside Song::renderAudio() and Kit::renderGlobalEffectableForClip(). Patch 0007's
+  tap says what an output added, but it is the meters', has no drums, and nothing can be added to the mix through it.
+Upstream: not proposed (the effect is DeluQ's)
+Files: none
+Ticket: zh7q7n6i
+Test: HeadlessTests, Haze (deluge/tests/unit/headless/haze_song_tests.cpp); BounceTests, Bounce.HazeIsInTheBounce; the effect
+  itself, deluge/hosted/haze/haze_tests.cpp (run by ParameterTests, HazeTexture)
+
+diff --git a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+index c0e7f79f8fe4d0771d3abf39bc4f417a0260dccd..49f7195acaaf702078aa2b844021d31175129f59 100644
+--- a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
++++ b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+@@ -179,6 +179,14 @@ GlobalEffectableForClip::GlobalEffectableForClip() {
+ 	// Width goes ahead of the pan, which places the widened or narrowed image
+ 	deluge::dsp::renderStereoWidth(global_effectable_audio, stereoWidth);
+ 
++	// DeluQ patch 0082: a kit that sends to HAZE by its drums: their shares with the kit's volume and pan, no effects
++	if (int32_t* const drums = hosted::haze::drumsRendered(); drums != nullptr) {
++		int32_t const lastTime = postReverbVolumeLastTime;
++		processReverbSendAndVolume({reinterpret_cast<StereoSample*>(drums), output.size()}, reverbBuffer, volumePostFX,
++		                           postReverbVolume, 0, pan, true);
++		postReverbVolumeLastTime = lastTime;
++	}
++
+ 	processReverbSendAndVolume(global_effectable_audio, reverbBuffer, volumePostFX, postReverbVolume, reverbSendAmount,
+ 	                           pan, true);
+ 
+diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
+index e4e1942493f7ebbfe07f87cd6db194ac8cd4fd55..96416ea9f02a7ddcb967e66a69b018fb382df7b9 100644
+--- a/deluge/src/deluge/model/instrument/kit.cpp
++++ b/deluge/src/deluge/model/instrument/kit.cpp
+@@ -591,6 +591,9 @@ bool Kit::renderGlobalEffectableForClip(ModelStackWithTimelineCounter* modelStac
+ 		ModelStackWithThreeMainThings* modelStackWithThreeMainThings =
+ 		    modelStack->addNoteRow(noteRowIndex, thisNoteRow)->addOtherTwoThings(soundDrum, drumParamManager);
+ 
++		// DeluQ patch 0082: the drum's share of the kit's HAZE send, if the kit sends by its drums
++		hosted::haze::DrumTap const hazeTap(soundDrum->hazeShare, &globalEffectableBuffer.data()->l,
++		                                    globalEffectableBuffer.size());
+ 		soundDrum->render(modelStackWithThreeMainThings, globalEffectableBuffer, reverbBuffer, sideChainHitPending,
+ 		                  adjustments.reverbAmount(), shouldLimitDelayFeedback, adjustments.pitch(),
+ 		                  nullptr); // According to our volume, we tell Drums to send less reverb
+diff --git a/deluge/src/deluge/model/output.h b/deluge/src/deluge/model/output.h
+index a853e0413287721bfc8d1f2e6c68b486b0ddf46c..1e0b7ac2e95499a8a5be329b6031d7925546d2da 100644
+--- a/deluge/src/deluge/model/output.h
++++ b/deluge/src/deluge/model/output.h
+@@ -20,6 +20,7 @@
+ #include "definitions_cxx.hpp"
+ #include "hid/button.h"
+ #include "model/clip/clip_instance_vector.h"
++#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
+ #include "model/sample/sample_recorder.h"
+ #include "modulation/params/param.h"
+ #include "util/d_string.h"
+@@ -142,6 +143,8 @@ public:
+ 	// Output settings are public throughout the existing firmware model.
+ 	// NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes)
+ 	bool trackLink{false};
++	/// DeluQ patch 0082: what the track sends to HAZE. A track's own: a preset neither has nor changes it
++	hosted::haze::Send hazeSend;
+ 	// offset_shift also moves every value bound to the baseline, for an undo record whose baseline
+ 	// could not hold the whole of a rebase's difference.
+ 	Error setPresetParameter(Song* song, ModControllable* owner, deluge::modulation::params::Kind kind, int32_t id,
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2741,6 +2741,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
+ 	int32_t outputIndex = -1;
+ 	// DeluQ patch 0007 end
++	// DeluQ patch 0082: HAZE, a send of each track. In exported stems only where the song's effects are, as the reverb
++	bool const hazeRuns = (!stemExport.processStarted || stemExport.includeSongFX)
++	                      && hosted::haze::starts(haze, outputBuffer.size());
+ 	for (Output *output = firstOutput, *next; output; output = next) {
+ 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
+ 		next = output->next;
+@@ -2775,10 +2778,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
+ 			}
+ 			// DeluQ patch 0007 end
++			// DeluQ patch 0082: what the track adds to the mix, sent to HAZE
++			std::optional<hosted::haze::TrackTap> hazeTap;
++			if (hazeRuns && output->hazeSend.wants() && hosted::haze::listening()) {
++				hazeTap.emplace(output->hazeSend, &destination.data()->l, destination.size());
++			}
+ 			// Holds off every interrupt except USB audio's, which can't wait for a render
+ 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
+ 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
+ 			                     !isClipActiveNow, isClipActiveNow);
++			hazeTap.reset(); // DeluQ patch 0082
+ 			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
+ 				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
+ 			}
+@@ -2793,6 +2802,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 		AudioEngine::logAction(buf);
+ #endif
+ 	}
++	// DeluQ patch 0082: and what comes back joins the tracks, ahead of all the song does to them
++	if (hazeRuns) {
++		hosted::haze::returns(haze, &outputBuffer.data()->l, outputBuffer.size(),
++		                      {.sixteenth = getSixteenthNoteLength() * (double)playbackHandler.getTimePerInternalTickFloat(),
++		                       .direness = AudioEngine::cpuDireness});
++	}
+ 	AudioEngine::logAction("done rendering outputs");
+ 	// If recording the "MIX", this is the place where we want to grab it - before any master FX or volume applied
+ 	// Go through each SampleRecorder, feeding them audio
+@@ -2822,6 +2837,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 
+ 	globalEffectable.processReverbSendAndVolume(outputBuffer, reverbBuffer, volumePostFX, postReverbVolume,
+ 	                                            reverb_send_amount >> 1);
++	// DeluQ patch 0082: the song's volume, for the last of its HAZE should the song go. As the line above works it out
++	if (hazeRuns) {
++		hosted::haze::songGain((float)(multiply_32x32_rshift32(postReverbVolume, volumePostFX) << 5) / (1 << 27));
++	}
+ 	AudioEngine::logAction("done global effectables");
+ 
+ 	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
+@@ -3866,6 +3885,9 @@ traverseClips:
+ 	newOutput->trackLink = oldOutput->trackLink;
+ 	oldOutput->trackLink = false;
+ 
++	// DeluQ patch 0082: the track goes on sending to HAZE
++	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
++
+ 	retargetRecordingFromReferences(oldOutput, newOutput);
+ 
+ 	// DeluQ patch 0051: no row of the arranger keeps it
+@@ -5786,6 +5808,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+ 	newOutput->trackLink = oldOutput->trackLink;
+ 	oldOutput->trackLink = false;
+ 
++	// DeluQ patch 0082: the track goes on sending to HAZE
++	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
++
+ 	retargetRecordingFromReferences(oldOutput, newOutput);
+ 
+ 	// Properly do away with the oldInstrument
+diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
+index f6300da2c44a96a9ed3399d2fb89326aec2ee876..2dc91466f3338f546011c821fcfb9fb6adebe794 100644
+--- a/deluge/src/deluge/model/song/song.h
++++ b/deluge/src/deluge/model/song/song.h
+@@ -32,6 +32,7 @@
+ #include "model/scale/preset_scales.h"
+ #include "model/scale/scale_change.h"
+ #include "model/scale/scale_mapper.h"
++#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
+ #include "model/sync.h"
+ #include "model/time_signature.h"
+ #include "model/timeline_counter.h"
+@@ -456,6 +457,8 @@ public:
+ 	// Where the reverb send bus goes: the Deluge's own reverb, or out to a multitrack USB bus or channel, numbered as a
+ 	// track's USB routing. Kept whether or not this USB session is multitrack
+ 	uint8_t reverbSendUSBRouting = 0;
++	/// DeluQ patch 0082: the song's HAZE, the texture effect its tracks send to
++	hosted::haze::Part haze;
+ 
+ 	// START ~ new Automation Arranger View Variables
+ 	int32_t lastSelectedParamID; // last selected Parameter to be edited in Automation Arranger View
+diff --git a/deluge/src/deluge/processing/audio_output.cpp b/deluge/src/deluge/processing/audio_output.cpp
+index 54c54cb28432744d1ad98948e998133bc773775a..489399cf5a59cd87462828e04f0da2bd2d4f2b59 100644
+--- a/deluge/src/deluge/processing/audio_output.cpp
++++ b/deluge/src/deluge/processing/audio_output.cpp
+@@ -72,6 +72,7 @@ void AudioOutput::cloneFrom(ModControllableAudio* other) {
+ 
+ 	mode = static_cast<AudioOutputMode>(std::clamp<int>(modeInt, 0, kNumAudioOutputModes - 1));
+ 	outputRecordingFrom = nullptr;
++	hazeSend.amount = ao->hazeSend.amount; // DeluQ patch 0082: the copy sends to HAZE as the track does
+ 	// old style cloning overdubs
+ 	if (mode == AudioOutputMode::looper || mode == AudioOutputMode::sampler) {
+ 		// if the original track hasn't been recorded into then we'll just be a player. Avoids doubling monitoring
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
+index 6fc703cf1fcf5bddc413b29ece9770070b050a4b..f4cda98b96d92ca958e28de9322edb8f2b48603b 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.cpp
++++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
+@@ -1220,6 +1220,10 @@ void renderAudio(size_t numSamples) {
+ 	if (currentSong != nullptr) {
+ 		currentSong->renderAudio(renderingBuffer, reverbBuffer.data(), sideChainHitPending);
+ 	}
++	// DeluQ patch 0082: the song has gone, and the last of its HAZE goes out softly
++	else {
++		hosted::haze::goesOn(&renderingBuffer.data()->l, numSamples);
++	}
+ 
+ 	renderReverb(numSamples);
+ 
+diff --git a/deluge/src/deluge/processing/sound/sound_drum.h b/deluge/src/deluge/processing/sound/sound_drum.h
+index c4780219309e5c1e9840cc11feea36470a800cd7..a07b37adad23a833a897deb93d25e9e99c4d6ac1 100644
+--- a/deluge/src/deluge/processing/sound/sound_drum.h
++++ b/deluge/src/deluge/processing/sound/sound_drum.h
+@@ -18,6 +18,7 @@
+ #pragma once
+ 
+ #include "definitions_cxx.hpp"
++#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
+ #include "model/drum/drum.h"
+ #include "modulation/arpeggiator.h"
+ #include "processing/sound/sound.h"
+@@ -36,6 +37,9 @@ public:
+ 	// behaviour where there was only ever one implicit, kit-wide choke group.
+ 	uint8_t chokeGroup = 1;
+ 
++	/// DeluQ patch 0082: how much of its kit's HAZE send the drum gets
++	hosted::haze::Share hazeShare;
++
+ 	SoundDrum() : Drum(DrumType::SOUND) {}
+ 
+ 	using Sound::allowNoteTails;

@@ -32,6 +32,7 @@
 #include "model/scale/preset_scales.h"
 #include "model/scale/scale_change.h"
 #include "model/scale/scale_mapper.h"
+#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
 #include "model/sync.h"
 #include "model/time_signature.h"
 #include "model/timeline_counter.h"
@@ -456,6 +457,8 @@ public:
 	// Where the reverb send bus goes: the Deluge's own reverb, or out to a multitrack USB bus or channel, numbered as a
 	// track's USB routing. Kept whether or not this USB session is multitrack
 	uint8_t reverbSendUSBRouting = 0;
+	/// DeluQ patch 0082: the song's HAZE, the texture effect its tracks send to
+	hosted::haze::Part haze;
 
 	// START ~ new Automation Arranger View Variables
 	int32_t lastSelectedParamID; // last selected Parameter to be edited in Automation Arranger View
