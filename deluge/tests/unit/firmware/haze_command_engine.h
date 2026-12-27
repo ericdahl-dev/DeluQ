@@ -30,7 +30,7 @@ struct State {
 	bool frozen = false;
 	bool limited = false; ///< Grains were held back in the last 1.5 s
 	double sixteenth = 0; ///< Samples, at the present tempo
-	/// DELAY: which of hosted::haze::kTimes play, or kAll
+	/// DELAY: which of hosted::haze::kTimes play, or kAll, kMinTime or kMinLoop if none fit
 	int32_t timePlays = 0;
 	int32_t loopPlays = 0;
 	int32_t stepsBack = 0; ///< A frozen DELAY's POSITION, in sixteenths, and the most there may be
