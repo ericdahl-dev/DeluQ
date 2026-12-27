@@ -125,8 +125,13 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 			drawOled(oled, pixels);
 		}
 		if (page) {
-			if (in.hand.frozen && !in.hand.haze && !in.start && !in.load) {
-				haze_page::drawFrozenKey({pixels}, in.hand.freezeEnds && box.text.empty());
+			bool const plain = !in.start && !in.load && !in.hand.haze;
+			bool const ends = in.hand.frozen && in.hand.freezeEnds && box.text.empty();
+			if (plain && in.mix && !ends && box.text.empty() && model_.page().sends == mix::Page::Sends::notPerStep) {
+				mix::drawNotPerStep({pixels}); // Over FROZEN too, for as long as the step is held
+			}
+			else if (plain && in.hand.frozen) {
+				haze_page::drawFrozenKey({pixels}, ends);
 			}
 			drawMasterBox({pixels}, box);
 		}

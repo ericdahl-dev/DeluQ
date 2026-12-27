@@ -38,7 +38,9 @@ struct Send {
 struct Share {
 	uint8_t percent = kFullShare;
 	uint8_t loaded = kFullShare; ///< As the song's file has it, for putting it back
-	bool rendered = false; ///< Until the first tap there is no previous gain to glide from
+	/// The render its drum was last tapped in, by haze.cpp's count; 0: none. A turn glides only if that was the one just before:
+	/// a drum that was silent has nothing to glide from
+	uint32_t renderedIn = 0;
 	float now = 1;
 	[[nodiscard]] float gain() const { return static_cast<float>(percent) * (1.0f / kFullShare); }
 };

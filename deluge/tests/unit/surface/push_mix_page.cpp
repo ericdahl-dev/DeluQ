@@ -32,7 +32,14 @@ void drawStatusLine(Canvas const& s, Page const& p) {
 	bool const sends = p.turns == Param::haze;
 	sends ? s.fill(242, 0, 100, 20, color::white) : s.frame(242, 0, 100, 20, color::dim);
 	s.center(242, 3, 100, "HAZE", 2, sends ? color::black : color::white);
-	push_page::drawStrip(s, p);
+	if (p.sends != Page::Sends::notRecorded) {
+		push_page::drawStrip(s, p);
+		return;
+	}
+	push_page::Strip strip = p;
+	strip.bank.clear();
+	push_page::drawStrip(s, strip);
+	s.right(956, 3, "NO AUTO", 2, color::amber);
 }
 
 /// The fader mark (design, section 13): a left-pointing triangle, 9 rows by 5 px, its tip at X+109 on the row of the
@@ -57,7 +64,8 @@ void drawPanBar(Canvas const& s, int x, int pan, uint16_t ink) {
 	s.fill(x + kHalf, 26, 1, 11, ink);
 }
 
-void drawColumn(Canvas const& s, int i, Column const& c) {
+/// dimSend: no send turns now.
+void drawColumn(Canvas const& s, int i, Column const& c, bool dimSend) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
 	// The name key shows the selection. From track 100 on the number is small beside a pan, whose letter would touch it, and
@@ -71,7 +79,7 @@ void drawColumn(Canvas const& s, int i, Column const& c) {
 		drawPanBar(s, x + 80, *c.pan, ink);
 	}
 	else if (c.send) {
-		s.right(x + 75, 25, sendText(*c.send), 2, *c.send == 0 ? color::dim : ink);
+		s.right(x + 75, 25, sendText(*c.send), 2, *c.send == 0 || dimSend ? color::dim : ink);
 	}
 	else if (c.volume) {
 		s.right(x + 75, 25, std::to_string(engine_status::volumeForDisplay(*c.volume)), 2, ink);
@@ -134,6 +142,12 @@ int firstColumn(Input const& input, engine_status::Status const& status) {
 }
 
 } // namespace
+
+void drawNotPerStep(Canvas const& s) {
+	s.fill(6 * kColumnWidth, 0, 2 * kColumnWidth, 20, color::black);
+	s.fill(722, 0, 236, 20, color::white);
+	s.center(722, 3, 236, "NOT PER STEP", 2, color::black);
+}
 
 std::string sendText(int send) {
 	return send == 0 ? "OFF" : std::to_string(std::max(1, int(engine_status::volumeForDisplay(send))));
@@ -210,7 +224,7 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 	}
 	for (int i = 0; i < kColumns; i++) {
 		if (page.columns[i].shown) {
-			drawColumn(s, i, page.columns[i]);
+			drawColumn(s, i, page.columns[i], page.sends == Page::Sends::notPerStep);
 		}
 	}
 	push_page::drawOver(s, page.dock, page.popup, oled);
@@ -341,6 +355,10 @@ Page const& Model::update(Input const& input, double now) {
 	readouts(input, now);
 
 	page_.message = noSong ? "NO SONG" : "";
+	bool const sends = !noSong && input.turns == command_path::Param::haze;
+	page_.sends = sends && status.haze.stepHeld     ? Page::Sends::notPerStep
+	              : sends && status.device.recordOn ? Page::Sends::notRecorded
+	                                                : Page::Sends::plain;
 	page_.play = Play::none;
 	page_.bank.clear();
 	for (int i = 0; i < kColumns; i++) {

@@ -54,12 +54,16 @@ TEST_GROUP(HazePagePixels){};
 
 // The design's renderer (docs/ux/push_haze.py) and the page's own code, each from its own numbers: the same pictures.
 TEST(HazePagePixels, EachCaseIsTheDesignsPicture) {
-	CHECK_EQUAL(38u, haze_page::cases::references().size());
+	CHECK_EQUAL(45u, haze_page::cases::references().size());
 	for (haze_page::cases::Reference const& reference : haze_page::cases::references()) {
 		Drawn drawn;
 		CHECK_TEXT(haze_page::cases::draw(reference.name, drawn.all())
 		               || haze_page::cases::drawOled(reference.name, std::array<uint8_t, 768>{}, drawn.all()),
 		           std::string(reference.name).c_str());
+		if (reference.name.ends_with("-menu")) {
+			// The stand-in OLED's SWING is at an odd x, where the design's dock has none
+			push_page::Canvas{drawn.all()}.fill(352, 56, 256, 14, color::black);
+		}
 		STRCMP_EQUAL(std::string(reference.name).c_str(), (std::string(reference.name) + drawn.differing(reference)).c_str());
 	}
 }
@@ -93,12 +97,37 @@ TEST(HazePageWords, TheValuesAreWrittenAsTheDesignHasThem) {
 	// Under 8 BPM not even 1/32 fits: the whole memory
 	Case slow;
 	slow.delay();
-	slow.told().timesFit = 0;
+	slow.told().timeLeast = slow.told().loopLeast = 0;
+	slow.told().timeMost = slow.told().loopMost = -1;
 	slow.told().timePlays = slow.told().loopPlays = -1;
 	Page const page = slow.page();
 	STRCMP_EQUAL("MAX", page.columns[0].text);
 	STRCMP_EQUAL("FOR 1/8.", page.under[0].text.c_str());
 	CHECK_EQUAL(1, page.columns[0].position);
+	// So fast that not even 1/2 is long enough: the shortest there can be, at the left end
+	Case fast;
+	fast.delay();
+	fast.told().timeLeast = fast.told().loopLeast = 12;
+	fast.told().timeMost = fast.told().loopMost = 11;
+	fast.told().timePlays = -2;
+	fast.told().loopPlays = -3;
+	Page const shortest = fast.page();
+	for (int i = 0; i < 2; i++) {
+		STRCMP_EQUAL("MIN", shortest.columns[size_t(i)].text);
+		CHECK_EQUAL(0, shortest.columns[size_t(i)].position);
+	}
+	// 1/32 at 600 BPM: TIME plays 1/16, the first there is, and LOOP 1/32 itself, each at the left end of its own list
+	Case between;
+	between.delay().set({{Its::position, 0}, {Its::size, 0}});
+	between.told().timeLeast = between.told().timePlays = 2;
+	between.told().loopPlays = 0;
+	Page const lists = between.page();
+	STRCMP_EQUAL("1/16", lists.columns[0].text);
+	STRCMP_EQUAL("FOR 1/32", lists.under[0].text.c_str());
+	CHECK_EQUAL(0, lists.columns[0].position);
+	DOUBLES_EQUAL(5 / 9.0, lists.columns[0].preset, 1e-9);
+	STRCMP_EQUAL("1/32", lists.columns[1].text);
+	DOUBLES_EQUAL(8 / 11.0, lists.columns[1].preset, 1e-9);
 }
 
 // Every value there can be is inside its column: nothing in the gap before the next, nor in the rows under it.
@@ -188,13 +217,13 @@ TEST(HazePageStrip, TheWordsAfterTheNameAreOneThingAndWhole) {
 // On the drums the strip says the kit and what it sends; a long name is cut, its number and the send are not.
 TEST(HazePageStrip, OverTheDrumsItSaysTheKitAndItsSend) {
 	Case c = *caseOf("17");
-	STRCMP_EQUAL("TR-808 12", c.page().said.text.c_str());
+	STRCMP_EQUAL("TR-808: 12", c.page().said.text.c_str());
 	device::cases::put(c.engine.status.tracks[0].name, "THE LONGEST KIT NAME 24");
-	STRCMP_EQUAL("THE LONGE24 12", c.page().said.text.c_str());
+	STRCMP_EQUAL("THE LONG24: 12", c.page().said.text.c_str());
 	c.alarm = true;
-	STRCMP_EQUAL("TH24 12", c.page().said.text.c_str());
+	STRCMP_EQUAL("T24: 12", c.page().said.text.c_str());
 	c.told().trackSends[0] = 0;
-	STRCMP_EQUAL("T24 OFF", c.page().said.text.c_str());
+	STRCMP_EQUAL("TH: OFF", c.page().said.text.c_str());
 	c.frozen();
 	STRCMP_EQUAL("", c.page().said.text.c_str());
 }
@@ -229,6 +258,9 @@ TEST(HazePageStrip, TheDrumsKey) {
 	STRCMP_EQUAL("DRUMS 2/2", second.drumsKey.c_str());
 	STRCMP_EQUAL("SHARE", second.columns[0].name);
 	STRCMP_EQUAL("", second.columns[1].name);
+	Drawn const noSend(second); // NO SEND in the bar's place, and nothing else of a column
+	CHECK_TRUE(noSend.lit(130, 93, 100, 14));
+	CHECK_FALSE(noSend.lit(122, 49, 116, 44));
 	STRCMP_EQUAL("HARD KICK", second.keys[1].name.c_str());
 	c.hand.firstDrum = 0;
 	c.engine.status.drums.count = c.engine.status.drums.listed = 8;
@@ -258,6 +290,14 @@ TEST(HazePageStrip, ADockAndAPopupLieOverIt) {
 	Page const docked = c.page();
 	CHECK_TRUE(docked.dock);
 	CHECK_EQUAL(color::white, Drawn(docked).pixels[size_t(44) * 960 + 351]);
+	// What stands in the row under the bars would be cut by it, and isn't drawn
+	for (std::string_view const name : {"03", "08", "10", "11", "31", "32", "38"}) {
+		Case under = *caseOf(name);
+		under.engine.status.menu = true;
+		Drawn const drawn(under.page());
+		CHECK_FALSE(drawn.lit(0, 118, 351, 18));
+		CHECK_FALSE(drawn.lit(609, 118, 351, 18));
+	}
 	c.engine.status.menu = false;
 	c.engine.popup.kind = popup_text::Kind::popup;
 	std::strcpy(c.engine.popup.text.data(), "Song saved");
@@ -316,6 +356,34 @@ TEST(HazePictures, FrozenIsSaidOnEveryPage) {
 		in.hand.frozen = in.hand.freezeEnds = false;
 		CHECK_TRUE(shown().has_value());
 	}
+}
+
+// Section 4: a step held while the sends are turned is said over FROZEN, what letting go of Convert does over that, and
+// Master's box alone. Under VOLUME nothing of it.
+TEST(HazePictures, AStepHeldOverTheSendsIsSaid) {
+	readings->dashboard.status.haze.stepHeld = true;
+	auto const read = [&](command_path::Param turns) { pictures.read(*readings, {}, 0, turns, now); };
+	in.mix = true;
+	in.hand.frozen = true;
+	auto const volume = shown();
+	CHECK_TRUE(volume && !white(*volume, 842, 0, 116, 20));
+	read(command_path::Param::haze);
+	auto const step = shown();
+	CHECK_TRUE(step && white(*step, 722, 0, 236, 20));
+	in.hand.freezeEnds = true;
+	auto const ends = shown();
+	CHECK_TRUE(ends && white(*ends, 722, 0, 236, 20));
+	in.hand.freezeEnds = false;
+	in.master = {.touched = true, .volume = 64};
+	auto const master = shown();
+	CHECK_TRUE(master && (*master)[840] == color::black);
+	in.master = {};
+	readings->dashboard.status.haze.stepHeld = false;
+	readings->dashboard.status.device.recordOn = true;
+	read(command_path::Param::haze);
+	auto const record = shown();
+	CHECK_TRUE(record && white(*record, 722, 0, 116, 20) && !white(*record, 842, 0, 116, 20));
+	CHECK_EQUAL(color::amber, (*record)[size_t(3) * 960 + 956 - 82]); // the N of NO AUTO
 }
 
 TEST(HazePictures, FrozenIsSaidRoundTheOled) {

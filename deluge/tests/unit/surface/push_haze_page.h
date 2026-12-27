@@ -37,6 +37,7 @@ struct Page : push_page::Strip {
 	uint16_t color = 0;              ///< The color bar's and the bars': the song's, or the kit's
 	std::array<device::Control, push_page::kColumns> columns{};
 	std::array<Words, push_page::kColumns> under{}; ///< Under a column's bar
+	std::array<bool, push_page::kColumns> noSend{}; ///< On the drums: one with no sound of its own, so no share
 	std::optional<int> touched;
 	std::array<push_page::NameKey, push_page::kColumns> keys{};
 	std::string popup;

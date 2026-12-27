@@ -392,6 +392,7 @@ Deluge's, as before.
 | PAN key | 122, 0, 116, 20 | The same |
 | HAZE key | 242, 0, 100, 20 | As the others, 16 px narrower: AUDIO LOAD's box begins at x 346. It took the place of the song's name, which the HDMI screen has whole |
 | Send, as a number | right edge X+74, y 25 | In the volume's place while HAZE is chosen: `OFF`, then `1` to `50`, numbered as volumes; one that isn't 0 never says `OFF` or `0`. WHITE, `OFF` DIM, both DIM when the track is dimmed. None for MIDI and CV |
+| `NO AUTO`, `NOT PER STEP` | bank's place; 722, 0, 236, 20 | With HAZE chosen alone, while Record is on and while a step is held: [push-haze.md](push-haze.md) section 4 |
 | Pan, as a number | right edge X+74, y 25 | In the volume's place while PAN is chosen. The Deluge's own -25 to 25 (`View::calculateKnobPosForDisplay()`), with the side as a letter, as `L13`, `R25`, and `C` for the center. WHITE, DIM when the track is dimmed |
 | Pan, as a bar | line X+80 to X+112, y 31, DIM; bar from X+96, y 29-33; center X+96, y 26-36 | 16 px to either side of the center: `round((position - 64) / 4)`, and at least 2 px for any pan off the center. In the number's color |
 | Track number from 100 on | X+10, y 32 | 1x while PAN or HAZE is chosen: `L25` starts at X+40, and three digits at 2x end at X+43. Under VOLUME it stays 2x |

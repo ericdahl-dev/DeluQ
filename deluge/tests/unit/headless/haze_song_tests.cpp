@@ -680,7 +680,10 @@ TEST(Haze, TheScreensAreToldOfIt) {
 	CHECK_EQUAL(102, int(haze.positionMs));
 	CHECK_EQUAL(171, int(haze.sizeMs));
 	CHECK_EQUAL(16000, int(haze.toneHz));
-	CHECK_EQUAL(12, int(haze.timesFit)); // 1/2 is a second at 120 BPM
+	CHECK_EQUAL(0, int(haze.timeLeast));
+	CHECK_EQUAL(11, int(haze.timeMost)); // 1/2 is a second at 120 BPM
+	CHECK_EQUAL(0, int(haze.loopLeast));
+	CHECK_EQUAL(11, int(haze.loopMost));
 	CHECK_EQUAL(7, int(haze.timePlays)); // 1/8.
 	CHECK_EQUAL(8, int(haze.loopPlays)); // 1/4
 	CHECK_EQUAL(4, int(haze.mostStepsBack));
@@ -713,6 +716,12 @@ TEST(Haze, TheScreensAreToldOfIt) {
 	actionLogger.deleteAllLogs();
 	currentSong->setCurrentClip(track(0)->getActiveClip());
 	CHECK_EQUAL(0, int(told().drums.listed));
+
+	// At 600 BPM 1/32 is shorter than the echo path, and LOOP still plays it
+	currentSong->setBPM(600, false);
+	haze = told().haze;
+	CHECK_EQUAL(2, int(haze.timeLeast));
+	CHECK_EQUAL(0, int(haze.loopLeast));
 
 	// Another song has another number
 	install();

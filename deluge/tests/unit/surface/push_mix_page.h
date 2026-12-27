@@ -74,6 +74,12 @@ struct Column : push_page::NameKey {
 /// The page as shown: everything render() draws. The strip is the top's right.
 struct Page : push_page::Strip {
 	command_path::Param turns = command_path::Param::volume; ///< What the encoders turn: its key is the one filled
+	/// While they turn the sends to HAZE, what is to be said of that (docs/ux/push-haze.md section 4)
+	enum class Sends : uint8_t {
+		plain,
+		notRecorded, ///< Record is on: NO AUTO, in the bank's place
+		notPerStep,  ///< A step is held, and no send turns: all dim, and drawNotPerStep()
+	} sends = Sends::plain;
 	std::string message;   ///< "NO SONG" or "STARTING" in the middle, or empty
 	std::array<Column, kColumns> columns{};
 	std::string popup;     ///< The popup banner's text, or empty
@@ -83,6 +89,10 @@ struct Page : push_page::Strip {
 
 /// Draws the page on black into pixels: the status line, the columns, then the popup or the dock, which shows oled.
 void render(Page const& page, OledImage oled, Pixels pixels);
+
+/// NOT PER STEP over the last two columns of the strip, as wide as Master's box with Shift: for Sends::notPerStep, where no box
+/// of Master's is.
+void drawNotPerStep(push_page::Canvas const& s);
 
 /// The selected track, wherever it is in the grid, for Mute's and Solo's lights and taps (Core::selected()). Not there:
 /// none.

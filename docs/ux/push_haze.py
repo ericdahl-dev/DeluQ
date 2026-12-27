@@ -174,7 +174,7 @@ def identity(s, p):
             x = frozen_box(s, x - 4) + 14
         if p.get("state") == "recording":
             words, color = "NO AUTO", AMBER
-        elif p.get("kit") and not p.get("frozen"):
+        elif p.get("kit") and not p.get("frozen"):  # "TR-808: 12"
             words, color = p["kit"], TEXT
         elif p.get("unsent"):
             words, color = "NO TRACK SENDS", DIM
@@ -190,7 +190,8 @@ def identity(s, p):
 
 
 def column(s, i, c, touched=False, banner=False, color=TEXT):
-    if c is None:
+    if c is None:  # a drum with no sound of its own
+        s.text(i * COLUMN + 10, 93, "NO SEND", 2, DIM)
         return
     x, ink = i * COLUMN, DIM if c["idle"] else WHITE
     assert width(c["name"], 2) <= 106 and all(width(w, 2) <= 106 for w in (c["why"] or "", (c["under"] or ("",))[0])), c
@@ -232,21 +233,28 @@ def page(p):
     line = "HAZE'S RETURN IS OFF: TURN RETURN UP" if silent else "TO HEAR IT: PRESS MIX, THEN HAZE, AND TURN A TRACK UP" if p.get("unsent") else None
     s.fill(4, 44, 952, 4, color)
     for i, c in enumerate(p["cells"]):
-        if p.get("held") == "step":
+        if p.get("held") == "step" and c:
             c = {**c, "idle": True, "why": "", "under": None}
-        if line:  # it has the row under the bars alone
+        if (line or p.get("dock")) and c:  # the line has the row under the bars alone; under a dock it would be cut
             c = {**c, "under": None}
         column(s, i, c, i == p.get("touched"), bool(p.get("popup")), color)
-    if line:
+    if line and not p.get("dock"):
         s.center(0, 119, W, line, 2, WHITE)
     if p.get("drums"):
         two.drum_keys(s, 0, 0, 0)
+        if p.get("midi_drum") is not None:
+            x = p["midi_drum"] * COLUMN + 2
+            s.fill(x, 140, 116, 20, BLACK)
+            s.frame(x, 140, 116, 20, color)
+            s.center(x, 143, 116, "MIDI 3", 2, WHITE)
         s.fill(840, 0, 120, 20, BLACK)
         mix.key(s, 7, "DRUMS 1/2", True)
     else:
         comp.track_keys(s, p.get("selected", 3), p.get("held") in ("mute", "solo"))
     if p.get("popup"):
         mix.popup(s, p["popup"])
+    if p.get("dock"):
+        mix.dock(s)
     return s
 
 
@@ -255,7 +263,8 @@ def haze(mode, cells, **over):
 
 
 def drum_cells(shares, kit_off=False):
-    return [cell("SHARE", "OUT" if v == 0 else f"{v} %", v / 100, 1, v != 100, why="KIT OFF" if kit_off else None) for v in shares]
+    return [cell("SHARE", "OUT" if v == 0 else f"{v} %", v / 100, 1, v != 100, why="KIT OFF" if kit_off else None) if v is not None else None
+            for v in shares]
 
 
 # --- On the other pages ---
@@ -278,6 +287,21 @@ def frozen_oled(s, words=NAME + " FROZEN"):
     """Round the Deluge's OLED: at the foot of the left panel."""
     s.fill(6, 121, width(words, 2) + 8, 18, WHITE)
     s.text(10, 123, words, 2, BLACK)
+    return s
+
+
+def not_recorded(s):
+    """Record on while the encoders turn the sends: in the bank's place."""
+    s.right(956, 3, "NO AUTO", 2, AMBER)
+    return s
+
+
+def not_per_step():
+    """A step held: no send turns."""
+    s = mix.case(mix.SENDS, sends="dim")
+    s.fill(6 * COLUMN, 0, 2 * COLUMN, 20, BLACK)
+    s.fill(722, 0, 236, 20, WHITE)
+    s.center(722, 3, 236, "NOT PER STEP", 2, BLACK)
     return s
 
 
@@ -320,8 +344,8 @@ def cases():
         "14-step-held": haze("GRANULAR", granular(), held="step"),
         "15-frozen-alarm": haze("GRANULAR", granular(frozen=True, limited=True), frozen=True, alarm=ALARM),
         "16-kit-selected": haze("GRANULAR", granular(), selected=0),
-        "17-drums": haze("GRANULAR", drum_cells((0, 60, 100, 100, 100, 40, 100, 100)), drums=True, selected=0, kit="TR-808 12"),
-        "18-drums-kit-off": haze("GRANULAR", drum_cells((100,) * 8, True), drums=True, selected=0, kit="TR-808 OFF"),
+        "17-drums": haze("GRANULAR", drum_cells((0, 60, 100, 100, 100, 40, 100, 100)), drums=True, selected=0, kit="TR-808: 12"),
+        "18-drums-kit-off": haze("GRANULAR", drum_cells((100,) * 8, True), drums=True, selected=0, kit="TR-808: OFF"),
         "19-mix-sends": mix_page(NAME),
         "20-mix-without-it": mix_page(),
         "21-mix-frozen": frozen_key(mix_page()),
@@ -342,6 +366,13 @@ def cases():
         "39-frozen-delete-held": haze("GRANULAR", granular(frozen=True, at=.42), frozen=True, changed=("GRANULAR",), held="delete"),
         "40-mix-nothing-to-freeze": banner(mix_page(), "NOTHING TO FREEZE: NO TRACK SENDS"),
         "41-no-room": haze("DELAY", delay(frozen=True, loop="1/2"), frozen=True, changed=("DELAY",)),
+        "42-mix-sends-record-on": not_recorded(mix_page(NAME)),
+        "43-mix-sends-record-on-frozen": frozen_key(not_recorded(mix_page(NAME))),
+        "44-mix-sends-step-held": not_per_step(),
+        "45-no-track-sends-menu": haze("GRANULAR", granular(), unsent=True, dock=True),
+        "46-frozen-return-off-menu": haze("DELAY", delay(frozen=True, db=None), frozen=True, changed=("DELAY",), dock=True),
+        "47-drums-long-name-alarm": haze("GRANULAR", drum_cells((100,) * 8), drums=True, selected=0, kit="T24: 12", alarm=ALARM),
+        "48-drums-midi-drum": haze("GRANULAR", drum_cells((0, 60, None, 100, 100, 40, 100, 100)), drums=True, selected=0, kit="TR-808: 12", midi_drum=2),
         "28-later-stretch": haze("STRETCH", granular(), modes=MODES + ("STRETCH",)),
     }
 

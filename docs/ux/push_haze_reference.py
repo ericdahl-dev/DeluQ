@@ -9,12 +9,13 @@ For each case of push_haze.py but STRETCH's, which isn't built: its name, and a 
 RGB bytes. What the engine would say in each is in push_haze_cases.h, in numbers of its own. Run it again after changing the
 design's renderer.
 
-Those round the OLED are taken with nothing on it: the design's stand-in words are at places no OLED pixel at 3x can be.
+Those round the OLED are taken with nothing on it, and those under a menu without its first line: the design's stand-in
+words are at places no OLED pixel can be.
 """
 import push_everyday as everyday
 import push_haze as haze
 from hdmi_mix_page import H as HDMI_H, palette_rows
-from push_mix_page import H, rows_of
+from push_mix_page import BLACK, H, rows_of
 from push_song_compressor_reference import OUT, sums
 
 
@@ -29,6 +30,9 @@ def write(name, pictures):
 def cases():
     screens = haze.cases()
     del screens["28-later-stretch"]
+    for name, screen in screens.items():
+        if name.endswith("-menu"):
+            screen.fill(352, 56, 256, 14, BLACK)
     return {**screens, "24-oled-frozen": haze.frozen_oled(everyday.oled_view(())),
             "25-oled-frozen-mute-held": haze.frozen_oled(everyday.oled_view((), held="MUTE")),
             "26-oled-nothing-sent": everyday.oled_view(()),

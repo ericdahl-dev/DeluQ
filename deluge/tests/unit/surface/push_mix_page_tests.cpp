@@ -770,6 +770,22 @@ TEST(MixPagePans, ASendThatIsntOffNeverSaysSo) {
 	STRCMP_EQUAL("50", sendText(128).c_str());
 }
 
+// docs/ux/push-haze.md section 4: with Record on the page says that the sends aren't recorded, in the bank's place; with a
+// step held that none of them turns. Under VOLUME and PAN, which are recorded and are a step's, neither.
+TEST(MixPagePans, WhatTheSendsDontDoIsSaid) {
+	for (auto const turns : {command_path::Param::volume, command_path::Param::pan, command_path::Param::haze}) {
+		bool const sends = turns == command_path::Param::haze;
+		Model model;
+		Input in = song(24);
+		in.turns = turns;
+		CHECK(model.update(in, 0).sends == Page::Sends::plain);
+		in.status.device.recordOn = true;
+		CHECK(model.update(in, 0.1).sends == (sends ? Page::Sends::notRecorded : Page::Sends::plain));
+		in.status.haze.stepHeld = true;
+		CHECK(model.update(in, 0.2).sends == (sends ? Page::Sends::notPerStep : Page::Sends::plain));
+	}
+}
+
 // They come from the engine, by the track; a MIDI track has none.
 TEST(MixPagePans, TheModelShowsTheSendsWhileTheEncodersTurnThem) {
 	Model model;

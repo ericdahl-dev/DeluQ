@@ -83,7 +83,7 @@ The Deluge's effect stays `Grain` in its MOD FX menu. HAZE's first mode is `GRAN
 
 - **What would reach into a readout isn't drawn at all**, neither cut nor moved: `NO TRACK SENDS` always, `NO AUTO` only after `FROZEN` ([32](push-haze/32-no-track-sends-alarm.png)). A kit's name is cut as names are.
 - **While one of the first three stands and it is frozen, `FROZEN` is at 516, 0, 78, 20** ([39](push-haze/39-frozen-delete-held.png)). If a readout is there it isn't shown for that long, and the button goes on blinking.
-- **One line at most stands under the bars**, centered at y 119, 2x, WHITE, and while it does nothing else is drawn at y 118: no `AT FREEZE`, `FOR 1/4` or `LIMITED`. Frozen with RETURN at OFF it is `HAZE'S RETURN IS OFF: TURN RETURN UP`; else, if nothing is sent and it isn't frozen, `TO HEAR IT: PRESS MIX, THEN HAZE, AND TURN A TRACK UP`. On DRUMS there is none.
+- **One line at most stands under the bars**, centered at y 119, 2x, WHITE, and while it does nothing else is drawn at y 118: no `AT FREEZE`, `FOR 1/4` or `LIMITED`. Frozen with RETURN at OFF it is `HAZE'S RETURN IS OFF: TURN RETURN UP`; else, if nothing is sent and it isn't frozen, `TO HEAR IT: PRESS MIX, THEN HAZE, AND TURN A TRACK UP`. On DRUMS there is none. **Under the dock of a menu nothing stands in that row**, which it would cut ([45](push-haze/45-no-track-sends-menu.png), [46](push-haze/46-frozen-return-off-menu.png)).
 
 | Button | Light |
 |---|---|
@@ -122,7 +122,7 @@ Each mode has **its own eight values**, RETURN too, so its key flips between two
 
 - The list: `1/32`, `1/16T`, `1/16`, `1/8T`, `1/16.`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/2T`, `1/4.`, `1/2`. `T` is a triplet, the point dotted.
 - **It ends with the longest that fits in the one second at the present tempo**: `1/2` from 119 BPM, `1/4.` from 89, `1/4` from 60. A longer one is never offered.
-- **They follow the tempo.** When it falls so far that the chosen value no longer fits, half of it plays, or half again, which is still in time. Where the half isn't in the list (`1/16.` under 23 BPM) the next shorter value that is plays, and under 8 BPM, where not even `1/32` fits, the whole memory, shown as `MAX`. The page shows what sounds, and `FOR 1/2` (2x, DIM, X+10, 118) for what is chosen and comes back with the tempo ([11](push-haze/11-tempo-too-slow.png)).
+- **They follow the tempo.** When it falls so far that the chosen value no longer fits, half of it plays, or half again, which is still in time. Where the half isn't in the list (`1/16.` under 23 BPM) the next shorter value that is plays, and under 8 BPM, where not even `1/32` fits, the whole memory, shown as `MAX`. At the other end, a tempo so fast that a value is too short for the echo's own path (TIME) or for a loop, the next longer one plays, and with none long enough the shortest there can be, shown as `MIN`. The page shows what sounds, and `FOR 1/2` (2x, DIM, X+10, 118) for what is chosen and comes back with the tempo ([11](push-haze/11-tempo-too-slow.png)).
 - **The bar shows the place among the values that fit now**, the first at the left end and the last at the right, so it moves when the tempo does. The mark of the loaded value is at its place, or at the right end if that doesn't fit.
 - **A turn starts from the value that sounds** and chooses the next one, so `FOR` goes at the first step.
 - There are no free milliseconds: Eric's decision.
@@ -144,7 +144,9 @@ Each mode has **its own eight values**, RETURN too, so its key flips between two
 
 - Meters, peaks and fader marks stay as they are. Mix still opens on VOLUME.
 - **The send comes after the track's volume**, as the reverb's does: turned down or muted, a track sends less or nothing.
-- **It belongs to the track**, not the clip, and can't be automated in the first version (section 7).
+- **It belongs to the track**, not the clip, and can't be automated in the first version (section 7). Only while HAZE is chosen, since volumes and pans are:
+  - **Record on: `NO AUTO`**, 2x AMBER, right edge x 956, y 3, in the bank's place ([42](push-haze/42-mix-sends-record-on.png)), beside `FROZEN` ([43](push-haze/43-mix-sends-record-on-frozen.png)). `LET GO: ENDS` goes over it.
+  - **A step held: `NOT PER STEP`** in a WHITE box 722, 0, 236, 20, black text centered at y 3, and all sends DIM: none turns ([44](push-haze/44-mix-sends-step-held.png)). It goes over `FROZEN`, and `LET GO: ENDS` over it. While one of Master's boxes shows it isn't drawn.
 - **The reverb's send** isn't on the Mix page yet: it is on a gold knob and in the menus. When it gets the key the spec plans, that is the fourth, beside this one; LOAD and UNDERRUNS then have to give way, which is that page's own design.
 
 ### In a kit
@@ -154,10 +156,11 @@ A kick is mostly one drum of a kit, so a send for the whole kit isn't enough. Wi
 ![DRUMS](push-haze/17-drums.png)
 
 - It shows the kit's drums eight at a time, under them their names as on the Device page: **SHARE**, how much of the kit's send each drum gets, `OUT` or `1 %` to `100 %`. All start at `100 %`, so one turns the kit up on Mix and the kick to `OUT` here.
-- The strip says the kit and its send, `TR-808 12`, TEXT, at x 424, cut by the usual rule; FROZEN, a notice or a readout takes its place. The bars are in the kit's color, since these are the kit's values.
+- The strip says the kit and its send, `TR-808: 12`, TEXT, at x 424. The name is cut by the usual rule and the send never ([47](push-haze/47-drums-long-name-alarm.png)); FROZEN, a notice or a readout takes its place. The bars are in the kit's color, since these are the kit's values.
 - Each press of the last button goes on: `DRUMS 1/2`, `DRUMS 2/2`, and back to HAZE's eight controls. A kit of eight or fewer says `DRUMS`. The mode keys aren't shown here and their buttons are dark.
 - The keys below are the drums, with the rules of the Device page: a press selects, and sounds it where the song doesn't.
 - **Delete and a touch** put a share back as loaded. **Delete and a drum's key do nothing here**: on the Device page that resets the whole drum's sound, so the key doesn't say `RESET ALL` either.
+- **A drum with no sound of its own** (MIDI, gate) has its key and, where `KIT OFF` stands, `NO SEND`, 2x DIM ([48](push-haze/48-drums-midi-drum.png)).
 - With the kit's own send off all eight are dim and say `KIT OFF` ([18](push-haze/18-drums-kit-off.png)).
 
 ## 5. FREEZE
@@ -292,7 +295,6 @@ begins.
   `haze_core_tests.cpp`, `push_haze_page_tests.cpp`, and the engine's `haze_song_tests.cpp`.
 - **The pointer of a value exactly in the middle** stands on the bar's middle; the design's first pictures had it 1 px left,
   a rounding slip of the renderer.
-- **A drum with no sound of its own** (MIDI, gate) has its key and an empty column: it has nothing to send.
 - **DRUMS shows with Affect Entire on too**, since a kit's shares don't depend on it.
 - **The HDMI screen while a WAV take has failed:** `HAZE FROZEN` takes that block's second line, the reason, as it takes the
   file's name. A first line on red or amber is then 4 px less high, and ends where the box begins.

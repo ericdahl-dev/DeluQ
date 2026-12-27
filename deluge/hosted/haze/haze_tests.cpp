@@ -811,7 +811,8 @@ static void littleTime() {
 }
 
 static void firstDrumAttack() {
-	Part part;
+	auto its = std::make_unique<Part>();
+	Part& part = *its;
 	part.prepare(true);
 	Send send{.amount = kMostSend, .byDrum = true, .byShare = 1};
 	Share share{.percent = 0};
@@ -834,6 +835,23 @@ static void firstDrumAttack() {
 	hit(500, 1000); // A turn during the sound still glides
 	returns(part, mix, 2, {});
 	songGain(1);
+	share.percent = 0; // Turned while the drum is silent, for a render or for many: its next hit is at the new share from the start
+	for (int const silent : {1, 5}) {
+		for (int i = 0; i < silent; i++) {
+			CHECK(starts(part, 2));
+			returns(part, mix, 2, {});
+			songGain(1);
+		}
+		int32_t const whole = 10 * share.percent;
+		hit(whole, whole);
+		returns(part, mix, 2, {});
+		songGain(1);
+		share.percent = 100;
+	}
+	its.reset();
+	for (int i = 0; i < 1764; i++) { // What was heard of it goes out here, not in the next test
+		goesOn(mix, 2);
+	}
 }
 
 /// A drum's share of 0 sends nothing while its kit does, and all of them at 100 % by their drums are the kit as it is.

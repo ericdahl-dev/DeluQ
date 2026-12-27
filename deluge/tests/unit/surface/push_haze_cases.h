@@ -48,7 +48,7 @@ struct Case {
 		haze.positionMs = 102;
 		haze.sizeMs = 171;
 		haze.toneHz = 16000;
-		haze.timesFit = 12; // 126 BPM
+		haze.timeMost = haze.loopMost = 11; // 126 BPM
 		haze.timePlays = 7;
 		haze.loopPlays = 8;
 		haze.mostStepsBack = 4;
@@ -140,7 +140,7 @@ inline std::optional<Case> caseOf(std::string_view name) {
 		break;
 	case 11: // 100 BPM
 		c.delay().set({{Its::position, 11}});
-		c.told().timesFit = 11;
+		c.told().timeMost = c.told().loopMost = 10;
 		c.told().timePlays = 8;
 		break;
 	case 12: c.engine.status.recording = c.engine.status.device.recordOn = true; break;
@@ -174,7 +174,7 @@ inline std::optional<Case> caseOf(std::string_view name) {
 		break;
 	case 36: c.frozen().hand.back = true; break;
 	case 37: // 58 BPM
-		c.delay().told().timesFit = 8;
+		c.delay().told().timeMost = c.told().loopMost = 7;
 		c.told().loopPlays = 5;
 		break;
 	case 38: c.delay().frozen().set({{Its::level, 0}}); break;
@@ -182,6 +182,24 @@ inline std::optional<Case> caseOf(std::string_view name) {
 		c.delay().frozen().set({{Its::size, 11}});
 		c.told().loopPlays = 11;
 		c.told().mostStepsBack = 0;
+		break;
+	case 45: // 08 and 38 under a menu
+		c.told().sends = false;
+		c.engine.status.menu = true;
+		break;
+	case 46:
+		c.delay().frozen().set({{Its::level, 0}});
+		c.engine.status.menu = true;
+		break;
+	case 47:
+		c.kit(31).shares();
+		device::cases::put(c.engine.status.tracks[0].name, "THE LONGEST KIT NAME 24");
+		c.alarm = true;
+		break;
+	case 48: // The third drum is a MIDI one
+		c.kit(31, {0, 60, 255, 100, 100, 40, 100, 100}).shares();
+		c.told().loadedShares[2] = 255;
+		device::cases::put(c.engine.status.drums.names[2], "MIDI 3");
 		break;
 	default: return std::nullopt;
 	}
@@ -202,6 +220,22 @@ inline bool draw(std::string_view name, push_page::Pixels pixels) {
 	auto const nothing = [](mix::Page&) {};
 	if (name == "19-mix-sends") {
 		onMix([](mix::Page& p) { mix::cases::putSends(p, mix::cases::kSends); });
+	}
+	else if (name == "42-mix-sends-record-on" || name == "43-mix-sends-record-on-frozen") {
+		onMix([](mix::Page& p) {
+			mix::cases::putSends(p, mix::cases::kSends);
+			p.sends = mix::Page::Sends::notRecorded;
+		});
+		if (name.starts_with("43")) {
+			drawFrozenKey(s, false);
+		}
+	}
+	else if (name == "44-mix-sends-step-held") {
+		onMix([](mix::Page& p) {
+			mix::cases::putSends(p, mix::cases::kSends);
+			p.sends = mix::Page::Sends::notPerStep;
+		});
+		mix::drawNotPerStep(s);
 	}
 	else if (name == "20-mix-without-it") {
 		onMix(nothing);

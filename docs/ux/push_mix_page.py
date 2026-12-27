@@ -265,7 +265,7 @@ def column(s, i, t, any_solo, pans=False, sends=False):
             s.right(x + 75, 25, pan_text(t["pan"]), 2, ink)
             pan_bar(s, x, t["pan"], ink)
         elif sends:
-            s.right(x + 75, 25, send_text(t["send"]), 2, ink if t["send"] else DIM)
+            s.right(x + 75, 25, send_text(t["send"]), 2, ink if t["send"] and sends != "dim" else DIM)  # dim: a step is held
         else:
             s.right(x + 75, 25, volume_text(volume), 2, ink)
     s.fill(x + 4, 44, 112, 4, shown)
@@ -376,6 +376,9 @@ def case(changes=None, only=8, select=2, **over):
     return page({**BASE, "tracks": ts, **over})
 
 
+SENDS = {i: dict(send=v) for i, v in enumerate((31, 0, 64, 0, 97, 0, 51, 0))}
+
+
 def cases():
     silent = {i: dict(db=None, hold=None) for i in range(8)}
     second = [("LONG PAD SOUND", "SYNTH", 20, -13, -12, 102), ("ORCHESTRAL STR", "SYNTH", 45, -19, -16, 90),
@@ -414,7 +417,7 @@ def cases():
         "pans-from-101": page({**BASE, "bank": "101/108", "pans": True, "tracks": [
             {**t, "number": 101 + i, "pan": pan, "selected": i == 1}
             for i, (t, pan) in enumerate(zip(tracks(), (0, 128, 65, 63, 64, 0, 32, 0)))]}),
-        "sends": case({i: dict(send=v) for i, v in enumerate((31, 0, 64, 0, 97, 0, 51, 0))}, sends=True),
+        "sends": case(SENDS, sends=True),
         "sends-from-101": page({**BASE, "bank": "101/108", "sends": True, "tracks": [
             {**t, "number": 101 + i, "send": send, "selected": i == 1, "mute": i in (0, 1)}
             for i, (t, send) in enumerate(zip(tracks(), (128, 0, 1, 2, 64, 0, 0, 0)))]}),

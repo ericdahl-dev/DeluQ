@@ -258,7 +258,12 @@ void describe(engine_status::Haze& haze) {
 	haze.frozen = now.frozen;
 	haze.limited = now.limited;
 	haze.stepHeld = stepHeld();
-	haze.timesFit = uint8_t(timesThatFit(now.sixteenth));
+	Range const times = playableTimes(now.sixteenth, Control::position);
+	Range const loops = playableTimes(now.sixteenth, Control::size);
+	haze.timeLeast = times.least;
+	haze.timeMost = times.most;
+	haze.loopLeast = loops.least;
+	haze.loopMost = loops.most;
 	haze.timePlays = int8_t(now.timePlays);
 	haze.loopPlays = int8_t(now.loopPlays);
 	haze.stepsBack = uint8_t(std::min<int32_t>(now.stepsBack, 127));

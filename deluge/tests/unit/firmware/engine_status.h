@@ -219,12 +219,14 @@ struct Haze {
 	bool limited;       ///< Grains were held back in the last 1.5 s
 	bool stepHeld;      ///< A step is held in a clip: HAZE's knobs turn nothing
 	uint8_t songNumber; ///< Another for another song: the last bits of command_path::Queue::song()
-	uint8_t timesFit;   ///< How many of hosted::haze::kTimes fit at the present tempo
-	int8_t timePlays;   ///< DELAY: which of them TIME and LOOP sound as, or hosted::haze::kAll
+	int8_t timeLeast;   ///< DELAY: the first and the last of hosted::haze::kTimes that TIME can play at the present tempo, and LOOP
+	int8_t timeMost;    ///< (hosted::haze::playableTimes()): least past most for none
+	int8_t loopLeast;
+	int8_t loopMost;
+	int8_t timePlays;   ///< Which of them each sounds as, or hosted::haze::kAll, kMinTime or kMinLoop
 	int8_t loopPlays;
 	uint8_t stepsBack;  ///< A frozen DELAY's POSITION, in sixteenths, and the most there may be
 	uint8_t mostStepsBack;
-	uint8_t spare;
 	uint16_t positionMs; ///< GRANULAR's, as they sound
 	uint16_t sizeMs;
 	uint16_t toneHz;     ///< DELAY's: the lowpass's left of the middle, the highpass's right of it
@@ -236,9 +238,8 @@ struct Haze {
 	uint8_t shares[KitDrums::kMost];
 	uint8_t loadedShares[KitDrums::kMost];
 	uint8_t drums[KitDrums::kMost];
-	uint8_t spare2[2];
 };
-static_assert(sizeof(Haze) == 12 + 6 + 32 + 256 + 2, "no padding");
+static_assert(sizeof(Haze) == 14 + 6 + 32 + 256, "no padding");
 
 /// Plain bytes, all zero when there is no song.
 struct Status {

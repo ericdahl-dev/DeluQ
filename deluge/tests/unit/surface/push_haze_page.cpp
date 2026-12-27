@@ -57,8 +57,8 @@ public:
 	Eight(Told const& told, Page& page)
 	    : told_(told), page_(page), mode_(size_t(told.mode) % Told::kModes), delay_(mode_ == size_t(hosted::haze::Mode::delay)) {
 		if (delay_) {
-			told_.frozen ? stepsBack() : time(Its::position, "TIME", told_.timePlays);
-			time(Its::size, "LOOP", told_.loopPlays);
+			told_.frozen ? stepsBack() : time(Its::position, "TIME", told_.timePlays, told_.timeLeast, told_.timeMost);
+			time(Its::size, "LOOP", told_.loopPlays, told_.loopLeast, told_.loopMost);
 			if (Words& under = page_.under[size_t(Its::size)]; !told_.frozen && under.text.empty()) {
 				under = {"AT FREEZE", color::dim};
 			}
@@ -102,13 +102,14 @@ private:
 	void percentOf(Its which, char const* name, std::string const& text = {}) {
 		put(which, name, text.empty() ? format("%d %%", of(which)) : text, 100);
 	}
-	/// A note value: what sounds, at its place among those that fit now, and what was chosen if that doesn't.
-	void time(Its which, char const* name, int plays) {
-		auto const place = [this](int value) {
-			return value < 0 || value >= told_.timesFit ? 1.0 : double(value) / std::max(told_.timesFit - 1, 1);
+	/// A note value: what sounds, at its place among those that can play now, and what was chosen if that can't.
+	void time(Its which, char const* name, int plays, int least, int most) {
+		constexpr int kAll = hosted::haze::kAll;
+		auto const place = [least, most](int value) {
+			return value == kAll || value > most ? 1.0 : value < least ? 0.0 : double(value - least) / std::max(most - least, 1);
 		};
 		int const chosen = std::clamp<int>(of(which), 0, kTimes.size() - 1);
-		page_.columns[size_t(which)] = control(name, plays < 0 ? "MAX" : kTimes[size_t(plays) % kTimes.size()].name,
+		page_.columns[size_t(which)] = control(name, plays == kAll ? "MAX" : plays < 0 ? "MIN" : kTimes[size_t(plays) % kTimes.size()].name,
 		                                       place(plays), place(loaded(which)), chosen != loaded(which));
 		if (plays != chosen) {
 			page_.under[size_t(which)] = {std::string("FOR ") + kTimes[size_t(chosen)].name, color::dim};
@@ -179,7 +180,7 @@ Words saidOf(Page const& page, engine_status::Status const& status, engine_statu
 		said = {"NO AUTO", color::amber};
 	}
 	else if (page.drums && !page.frozen && kit != nullptr) {
-		std::string const send = " " + sendOf(status, status.currentTrack);
+		std::string const send = ": " + sendOf(status, status.currentTrack);
 		int const room = (right - left + 2) / (2 * font::kCellWidth) - int(send.size());
 		std::string const name = push_page::upper(std::string_view(kit->name, strnlen(kit->name, sizeof kit->name)));
 		return {readout::fitName(name, size_t(std::max(room, 0))) + send, color::text};
@@ -259,8 +260,12 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, device::H
 		}
 		for (int i = 0; i < kColumns; i++) {
 			int const drum = hand.firstDrum + i;
-			if (drum >= drums || told.shares[drum] == Told::kNoShare) {
-				continue; // None, or one with no sound of its own
+			if (drum >= drums) {
+				continue;
+			}
+			if (told.shares[drum] == Told::kNoShare) { // It has no sound of its own
+				page.noSend[size_t(i)] = true;
+				continue;
 			}
 			int const share = told.shares[drum], loaded = told.loadedShares[drum];
 			Control& c = page.columns[size_t(i)];
@@ -322,11 +327,17 @@ void render(Page const& page, OledImage oled, push_page::Pixels pixels) {
 	for (int i = 0; i < kColumns; i++) {
 		Control const& column = page.columns[size_t(i)];
 		device::drawColumn(s, i, column, page.color, page.touched == i && !column.idle, over);
-		if (Words const& under = page.under[size_t(i)]; page.line.empty() && !column.idle) {
+		if (page.noSend[size_t(i)]) {
+			s.text(i * kColumnWidth + 10, 93, "NO SEND", 2, color::dim);
+		}
+		// Under a dock nothing stands in this row: it would be cut
+		if (Words const& under = page.under[size_t(i)]; page.line.empty() && !column.idle && !page.dock) {
 			s.text(i * kColumnWidth + 10, 118, under.text, 2, under.color);
 		}
 	}
-	s.center(0, 119, kDisplayWidth, page.line, 2, color::white);
+	if (!page.dock) {
+		s.center(0, 119, kDisplayWidth, page.line, 2, color::white);
+	}
 	for (int i = 0; i < kColumns; i++) {
 		if (page.keys[size_t(i)].shown) {
 			push_page::drawNameKey(s, i, page.keys[size_t(i)]);
