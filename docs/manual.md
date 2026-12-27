@@ -2532,11 +2532,11 @@ here works today. The features for later have no plan or date yet.
 ### M24
 
 - **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
-- **Heard on the board:** the presets played there, and the controls and the map of models tried on the Push.
+- **Still to hear on the board:** the presets, with the controls and the map of models to try on the Push.
 
 ### HAZE
 
-- **Tried on the Push and heard on the board,** and its cost there measured
+- **Still to try on the Push and hear on the board,** with its cost there to measure
   ([HAZE, a texture effect](#haze-a-texture-effect) is built).
 - **STRETCH,** a third mode that reads the held second slower.
 
