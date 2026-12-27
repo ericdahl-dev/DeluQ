@@ -27,6 +27,7 @@ struct Verb {
 
 struct PanelPeer : FrontPanel {
 	std::vector<Verb> verbs;
+	uint32_t playing = 0; ///< song(), as a test sets it
 	Mirror shown; ///< The mirror, as a test sets it
 
 	void press(Button b) override { verbs.push_back(Verb::press(b)); }
@@ -38,6 +39,7 @@ struct PanelPeer : FrontPanel {
 	void command(command_path::Command const& c) override { verbs.push_back(Verb::command(c)); }
 	/// At once: the peer sends nothing anywhere, so nothing can be overtaken.
 	void inTurn(std::function<void()> then, bool /*press*/ = false) override { then(); }
+	uint32_t song() const override { return playing; }
 	Mirror const& mirror() const override { return shown; }
 };
 

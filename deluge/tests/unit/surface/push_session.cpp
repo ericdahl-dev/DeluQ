@@ -243,6 +243,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		if (in.engine->hasDashboard && in.engine->dashboard.statusRead) {
 			engine_status::Status const& status = in.engine->dashboard.status;
 			emit(core_.tracks(mix::trackKeys(status)));
+			core_.columns(status.gridCount);
 			master_ = status.master;
 			emit(core_.selected(mix::selectedKey(status)));
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
