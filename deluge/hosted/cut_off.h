@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // Whether a song, kit or synth file was cut off: a copy that broke off, or a disk that filled up, leaves a file that starts
 // as one and has no end. The firmware reads such a file as far as it goes and says nothing. For the loading of songs (engine
-// patch 0080) and the share sync's copies to the card.
+// patch 0080) and of presets (0085), and the share sync's copies to the card. Samples are in sample_cut_off.h.
 //
 // Every file the firmware writes ends by closing its outermost element, </song> say, and a Deluge reads a song back after a
 // save to see that it does (FileWriter::verifyWrittenFile()). So the look is at two pieces: the start, for what the
 // outermost element is, and the end, for its closing. A few blanks, line ends or zeros after it, or a comment, are no
 // matter. JSON ends with a brace.
 //
-// In doubt a file is whole: one whose outermost element isn't found in the first piece, or that can't be read. A JSON file
-// cut just behind an inner brace isn't noticed either.
+// In doubt a file is whole: one whose outermost element isn't found in the first piece, or that can't be read, or that ends
+// in a comment, which the firmware never writes. A JSON file cut just behind an inner brace isn't noticed either.
 //
 // Plain C++ with no firmware.
 #pragma once
@@ -44,6 +44,15 @@ bool cutOff(uint64_t size, Read&& read) {
 	bool const json = first != std::string_view::npos && head[first] == '{';
 	std::string_view closing;
 	if (!json) {
+		// What a comment says is no element
+		for (size_t at = head.find("<!--"); at != std::string_view::npos; at = head.find("<!--", at)) {
+			size_t const end = head.find("-->", at + 4);
+			if (end == std::string_view::npos) {
+				break; // an element before it is still found
+			}
+			std::fill(piece + at, piece + end + 3, ' ');
+		}
+		size_t const text = std::min(head.find("<!--"), head.size());
 		size_t rootAt = std::string_view::npos;
 		// "synth" is what old firmware called a sound's
 		for (std::string_view const end : {"</song", "</kit", "</sound", "</synth"}) {
@@ -51,7 +60,7 @@ bool cutOff(uint64_t size, Read&& read) {
 			for (size_t at = head.find(name, 1); at != std::string_view::npos; at = head.find(name, at + 1)) {
 				size_t const after = at + name.size();
 				bool const wholeName = after == head.size() || head[after] == '>' || kBlanks.contains(head[after]);
-				if (head[at - 1] == '<' && wholeName) {
+				if (head[at - 1] == '<' && wholeName && at < text) {
 					if (at < rootAt) {
 						rootAt = at;
 						closing = end;
@@ -62,6 +71,23 @@ bool cutOff(uint64_t size, Read&& read) {
 		}
 		if (closing.empty()) {
 			return false;
+		}
+		// An element with nothing in it closes itself: <kit />
+		char quote = 0;
+		for (size_t at = rootAt; at < head.size(); at++) {
+			char const c = head[at];
+			if (quote != 0) {
+				quote = c == quote ? 0 : quote;
+			}
+			else if (c == '"' || c == '\'') {
+				quote = c;
+			}
+			else if (c == '>') {
+				if (head[at - 1] == '/') {
+					return false;
+				}
+				break;
+			}
 		}
 	}
 
@@ -79,6 +105,9 @@ bool cutOff(uint64_t size, Read&& read) {
 		}
 		if (json) {
 			return tail[last] != '}';
+		}
+		if (tail.ends_with("-->")) {
+			return false;
 		}
 		size_t const at = tail.rfind(closing);
 		if (at == std::string_view::npos) {

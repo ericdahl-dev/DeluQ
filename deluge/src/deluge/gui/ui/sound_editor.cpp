@@ -1972,6 +1972,11 @@ bool SoundEditor::isEditingAutomationViewParam() {
 }
 
 ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRoutine) {
+	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
+	// DeluQ patch 0081: nor for the note editors, which read the current clip: a song just loaded may have none
+	if (getRootUI() == nullptr) {
+		return ActionResult::DEALT_WITH;
+	}
 	if (inNoteEditor()) {
 		return instrumentClipView.handleNoteEditorVerticalEncoderAction(offset, inCardRoutine);
 	}
@@ -1981,10 +1986,7 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
 	else if (Buttons::isShiftButtonPressed() || Buttons::isButtonPressed(deluge::hid::button::X_ENC)) {
 		return ActionResult::DEALT_WITH;
 	}
-	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
-	if (getRootUI() == nullptr) {
-		return ActionResult::DEALT_WITH;
-	}
+	// DeluQ patch 0081: the check of patch 0066 is above, ahead of the note editors
 	return getRootUI()->verticalEncoderAction(offset, inCardRoutine);
 }
 

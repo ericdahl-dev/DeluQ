@@ -23,6 +23,7 @@
 class InstrumentClip;
 class ModelStackWithSoundFlags;
 class NoteRow;
+class NoteRowVector; // DeluQ patch 0081
 class Sound;
 struct PendingNoteOn;
 
@@ -83,8 +84,9 @@ void sendWhatCanStart();
 /// The NoteRow's sequenced note is being stopped, or the NoteRow is going away
 void forgetNoteRow(NoteRow const* noteRow);
 
-/// DeluQ patch 0065: rows of this kit's Clip were deleted, and others may have moved
-void rowsMoved(InstrumentClip* clip);
+/// DeluQ patch 0081: a Clip's NoteRows were added, deleted or put elsewhere, so others may have moved. Called by the
+/// NoteRowVector itself, whoever changes it (patch 0065 had it for the rows deleted as a song loads alone)
+void rowsMoved(NoteRowVector& rows);
 
 /// The Clip is going away
 void forgetClip(InstrumentClip const* clip);

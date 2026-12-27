@@ -3,6 +3,7 @@
 #include "CppUTest/TestHarness.h"
 #include "share_sync.h"
 #include "ff.h"
+#include "sample_files.h"
 #include "test_card_image.h"
 #include <algorithm>
 #include <atomic>
@@ -847,6 +848,105 @@ TEST(ShareSync, AnOverwriteChecksTheOtherSidesContentEvenWhenItsStampMatches) {
 	STRCMP_EQUAL("card", readFile(sides.share / "SONGS/A.XML.1.bak").c_str());
 }
 
+// A save that FAT can't tell from the version the last sync left (the same size, in the same two seconds, or on a board
+// whose clock isn't set) is a change of the card's like any other (Dex h6ftq0l0). No count of the engine's writes here: the
+// engine may have started again since the save.
+TEST(ShareSync, ASaveThatLooksUnchangedWinsOverAnOlderEditInTheShare) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	writeFile(shared, "an older edit", 600);
+	CHECK_EQUAL(1, sides.sync().baks);
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", readFile(shared).c_str());
+	STRCMP_EQUAL("an older edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// The same save with no export after it (the power went): the start-up's two halves bring it into the share.
+TEST(ShareSync, ASaveThatLooksUnchangedReachesTheShareAfterARestart) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync(o).run();
+	o.writeShare = true;
+	o.writeCard = false;
+	Sync(o).run();
+	STRCMP_EQUAL("save", readFile(sides.share / "SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+}
+
+// A sync cut short after it copied the save, before its manifest: the save is still a change to the next one, which has only
+// the older manifest to go by.
+TEST(ShareSync, ASaveThatLooksUnchangedIsStillOneAfterASyncCutShort) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	std::string const manifest = readFile(sides.share / ".deluq-sync");
+	{
+		Sync cut(sides.options());
+		EndsInTime const inTime;
+		while (cut.result().copied == 0) {
+			CHECK_FALSE(cut.step([] { return true; }));
+			inTime.check();
+		}
+	}
+	CHECK(readFile(sides.share / ".deluq-sync") == manifest);
+	writeFile(shared, "an older edit", 600);
+	sides.sync();
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", readFile(shared).c_str());
+}
+
+// A save that comes as the sync ends, its manifest already written, is the next sync's.
+TEST(ShareSync, ASaveThatLooksUnchangedAsASyncEndsIsTheNextOnes) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", "base");
+	uint64_t writes = 0;
+	auto o = sides.options();
+	o.cardWrites = [&](std::string const&) { return writes; };
+	Sync s(o);
+	stepWith(s, [&] { return fs::exists(sides.share / ".deluq-sync"); },
+	         [&] {
+		         engineWrites("SONGS/A.XML", "save");
+		         writes++;
+	         });
+	STRCMP_EQUAL("base", readFile(sides.share / "SONGS/A.XML").c_str());
+	sides.sync();
+	STRCMP_EQUAL("save", readFile(sides.share / "SONGS/A.XML").c_str());
+}
+
+// What it costs: a file is read again only if it was written since the last sync, and not while the song waits to load.
+TEST(ShareSync, OnlyFilesWrittenSinceTheLastSyncAreReadAgain) {
+	Sides sides;
+	constexpr unsigned long kFileSectors = 2000;
+	std::string const sample(kFileSectors * 512, 's');
+	auto const sectorsOf = [](share_sync::Options const& o) {
+		unsigned long const before = test_card::sectors();
+		Sync(o).run();
+		return test_card::sectors() - before;
+	};
+	engineWrites("SAMPLES/A.WAV", sample);
+	sides.sync();
+	CHECK(sectorsOf(sides.options()) < kFileSectors); // the lists and the FAT, no contents
+	engineWrites("SAMPLES/A.WAV", sample);
+	auto o = sides.options();
+	o.writeShare = false;
+	CHECK(sectorsOf(o) < kFileSectors);
+	CHECK(sectorsOf(sides.options()) >= kFileSectors);
+	CHECK(sectorsOf(sides.options()) < kFileSectors);
+}
+
 TEST(ShareSync, ACardConflictWaitsForTheBackupFolderAndItsParentToBeSynced) {
 	Sides sides;
 	char const* const path = "SONGS/NESTED/A.XML";
@@ -1036,6 +1136,77 @@ TEST(ShareSync, ACopyThatBrokeOffDoesntComeOntoTheCard) {
 	writeFile(sides.share / "SONGS/NEW.XML", "<song\n\ta=\"1\">\n\t<b");
 	CHECK_EQUAL(1, sides.sync().skippedCutOff);
 	CHECK(sides.cardDir("SONGS").find("NEW.XML") == std::string::npos);
+}
+
+// The same of a sample: the lengths in its header say how long the whole file is.
+TEST(ShareSync, ASampleWhoseCopyBrokeOffStaysInTheShare) {
+	using namespace sample_files;
+	Sides sides;
+	for (std::string const path : {"SAMPLES/A.WAV", "SAMPLES/B.AIF", "SAMPLES/C.AIFF", "SONGS/D.wav"}) {
+		auto const sample = [&path](char const* sound, size_t size) {
+			std::string const body(size, sound[0]);
+			return path.find(".AIF") == std::string::npos
+			           ? wav(kFormat + chunk("data", body))
+			           : aiff(kCommon + aiffChunk("SSND", std::string(8, '\0') + body));
+		};
+		std::string const good = sample("good", 40000);
+		std::string const newer = sample("newer", 50000);
+		fs::path const shared = sides.share / path;
+		writeFile(shared, newer.substr(0, 30000), 120);
+		auto r = sides.sync();
+		CHECK_EQUAL(1, r.skippedCutOff);
+		CHECK_EQUAL(0, r.copied);
+		CHECK(r.log.back().find("skipped " + path + ": cut off") != std::string::npos);
+		CHECK(sides.card(path).empty()); // not put on the card,
+
+		writeFile(shared, good, 90);
+		CHECK_EQUAL(1, sides.sync().copied);
+		CHECK(sides.card(path) == good);
+
+		writeFile(shared, newer.substr(0, 30000));
+		r = sides.sync();
+		CHECK_EQUAL(1, r.skippedCutOff);
+		CHECK_EQUAL(1, r.skipped());
+		CHECK_EQUAL(0, r.copied);
+		CHECK(sides.card(path) == good); // nor over the one that is there
+		CHECK(readFile(shared) == newer.substr(0, 30000));
+
+		writeFile(shared, newer, 30);
+		CHECK_EQUAL(1, sides.sync().copied);
+		CHECK(sides.card(path) == newer);
+	}
+}
+
+// A copy that broke off before its first byte leaves an empty file.
+TEST(ShareSync, AnEmptySampleNeverReplacesTheCards) {
+	using namespace sample_files;
+	Sides sides;
+	std::string const good = wav(kFormat + chunk("data", std::string(4000, 's')));
+	writeFile(sides.share / "SAMPLES/A.WAV", good, 120);
+	sides.sync();
+	writeFile(sides.share / "SAMPLES/A.WAV", "");
+	CHECK_EQUAL(1, sides.sync().skippedCutOff);
+	CHECK(sides.card("SAMPLES/A.WAV") == good);
+}
+
+// Odd as its lengths are, a whole sample goes onto the card.
+TEST(ShareSync, SamplesWithOddHeadersAreCopied) {
+	using namespace sample_files;
+	Sides sides;
+	std::string const sound(30001, 's');
+	std::string never = wav(kFormat + chunk("data", sound));
+	never.replace(4, 4, le32(0)).replace(never.find("data") + 4, 4, le32(0));
+	std::string streamed = never;
+	streamed.replace(4, 4, le32(0xFFFFFFFF)).replace(streamed.find("data") + 4, 4, le32(0xFFFFFFFF));
+	std::string const whole = wav(kFormat + chunk("data", sound));
+	writeFile(sides.share / "SAMPLES/NEVER.WAV", never);
+	writeFile(sides.share / "SAMPLES/STREAMED.WAV", streamed);
+	writeFile(sides.share / "SAMPLES/BARE.WAV", whole.substr(0, whole.size() - 1));
+	writeFile(sides.share / "SAMPLES/TAGGED.WAV", wav(kFormat + chunk("data", sound) + chunk("LIST", "INFOISFT")));
+	auto const r = sides.sync();
+	CHECK_EQUAL(0, r.skipped());
+	CHECK_EQUAL(4, r.copied);
+	CHECK(sides.card("SAMPLES/NEVER.WAV") == never);
 }
 
 // Note patterns, MIDI track presets, MIDI device definitions and DX7 banks (zrpaae49) go both ways as songs do, whatever

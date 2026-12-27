@@ -467,6 +467,9 @@ does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are 
 the selected track's name turns white for as long as letting go is a tap.
 
 **Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+A clip whose launch style is FILL or ONCE is the exception: while the song plays, Mute and Solo leave it off, as Shift and
+its pad do. Launch it with its pad in song view. A FILL clip then plays up to the next launch, or to the next bar if
+nothing else plays, and stops there (tested on a PC, not yet tried on the board).
 
 **The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
 while it is soloed. Each is bright while held, too.
@@ -1207,8 +1210,13 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **`SONG FILE CUT OFF`** means that the end of the song's file is missing: a copy that broke off, say. It isn't loaded, so
   that you can't save a song with tracks or notes missing over the real one. The song you had is as it was, and the file is
   left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, and for the start song, where
-  DeluQ then starts with an empty song. Presets and kits aren't checked: one cut off may still load in part. Not yet tried
-  on the board.
+  DeluQ then starts with an empty song. Not yet tried on the board.
+- **`PRESET FILE CUT OFF`** means the same of a synth or kit preset. It isn't loaded, and the track, or the kit's row, keeps
+  the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose it; turn on
+  to another. Outside the browser, where Master steps through the presets, Master stops in front of it: turn the other way,
+  or use the browser. A new track, or one you change from synth to kit, passes over such a file and takes the next preset.
+  If the file of the preset you came from was cut off in the meantime, Back out of the browser can't always bring it back:
+  the track then keeps the one you tried last. Not yet tried on the board.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again. Its volumes, [Mute and Solo](#mute-and-solo) work until the new one starts (Mute and Solo
@@ -1452,6 +1460,9 @@ board.
   sync, and the other way round. To get rid of a file, delete it in both places.
 - **Changed on one side only:** that side's copy goes to the other. Before replacing a file, sync checks its contents,
   not just its size and time. If the file it would replace also changed, sync keeps that version as a `.bak`.
+  Whatever you save on the board counts as changed, also if the power went before it was copied into the folder, or the
+  board's clock is wrong. For that the first start after this update reads the whole card once, while the song plays
+  (tested on a PC, not yet tried on the board).
 - **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
   (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
   browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
@@ -1464,9 +1475,11 @@ board.
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
     long it pauses), or changed while it syncs: the next sync takes it;
-  - a song, synth or kit whose end is missing, because a copy into the folder broke off (the computer went to sleep or lost
-    its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync takes it. Samples
-    aren't checked (tested on a PC, not yet tried on the board);
+  - a song, synth, kit or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
+    went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
+    takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
+    A sample that has its full size, but silence where the rest should be, isn't noticed (tested on a PC, not yet tried
+    on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
     under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
@@ -1487,7 +1500,7 @@ board.
 | Share: 12 copied | Copied 12 files onto the card or into the folder. |
 | Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
 | Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
-| Share: 9 copied, 3 skipped: cut off | 3 songs, synths or kits whose end is missing were left: copy them into the folder again. |
+| Share: 9 copied, 3 skipped: cut off | 3 songs, synths, kits or samples whose end is missing were left: copy them into the folder again. |
 | Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
 | Share: card full, 9 of 12 copied | The card filled up. |
 | Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |
@@ -2533,11 +2546,11 @@ here works today. The features for later have no plan or date yet.
 ### M24
 
 - **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
-- **Heard on the board:** the presets played there, and the controls and the map of models tried on the Push.
+- **Still to hear on the board:** the presets, with the controls and the map of models to try on the Push.
 
 ### HAZE
 
-- **Tried on the Push and heard on the board,** and its cost there measured
+- **Still to try on the Push and hear on the board,** with its cost there to measure
   ([HAZE, a texture effect](#haze-a-texture-effect) is built).
 - **STRETCH,** a third mode that reads the held second slower.
 

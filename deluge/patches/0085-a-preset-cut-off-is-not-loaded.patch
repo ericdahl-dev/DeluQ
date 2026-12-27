@@ -1,0 +1,169 @@
+Subject: A synth or kit preset that was cut off is refused, and the track keeps the sound it has
+Purpose: A copy that breaks off leaves a preset with no end. The reader takes what is there and reports nothing, so a kit cut at
+  half took the track's place with half of its drums, and a save made the loss final. Now openInstrumentFile() looks at the
+  file's end, as patch 0080 does for a song (deluge/hosted/cut_off.h: two or three reads of a kilobyte, in doubt whole), before
+  anything is made: every load of a synth, a kit or a kit row's synth goes through it. A new error, PRESET FILE CUT OFF, goes the
+  way of the others to the display, and the browser says it as its cursor comes to the file, not only when the file is chosen, or
+  on Back out of the browser. Where nobody chose the preset (a new track, one that changes its type, a new song) the search passes
+  over such a file: refused there, it would be in the way of every new track. Stepping through the presets with no browser, the
+  display goes back to the name of the one that stayed. MIDI presets are not looked at.
+Why not host-side: the file is opened, and the error handed on, inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): a real Deluge loads such presets too, by reading
+Files: none
+Ticket: 99yac72m
+Test: HeadlessTests, CutPreset (deluge/tests/unit/headless/cut_preset_tests.cpp): each way a preset is loaded, cut in up to five
+  places, and whole ones of every kind. ShareSyncTests, CutOff (share_sync/cut_off_tests.cpp): the look itself
+
+diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
+index 95bf2c7f82c0116eca1e55839f87087d263805a0..ca45f2e5ea9b4c2d13694513c83e8c7d86a7a1a9 100644
+--- a/deluge/src/definitions_cxx.hpp
++++ b/deluge/src/definitions_cxx.hpp
+@@ -499,6 +499,7 @@ enum class Error {
+ 	POS_PAST_STRING,
+ 	FILE_NOT_SAVED,
+ 	TOO_MANY_PATCH_CABLES,
++	PRESET_FILE_CUT_OFF, // DeluQ patch 0085
+ };
+ 
+ enum class SampleRepeatMode {
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 52d2dba507ad24d7c8f8f45c1d4c228e4d8398a1..d6e5c7fbc2faee70d54fe98cd795204b1fd08dbb 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -269,7 +269,10 @@ useDefaultFolder:
+ 		return error;
+ 	}
+ 
+-	currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
++	// DeluQ patch 0085: one that was cut off is still refused when it is chosen
++	if (fileIndexSelected < 0 || currentInstrumentLoadError != Error::PRESET_FILE_CUT_OFF) {
++		currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
++	}
+ 
+ 	// The redrawing of the sidebar only actually has to happen if we just changed to a different type *or* if we came
+ 	// in from (musical) keyboard view, I think
+@@ -306,6 +309,10 @@ void LoadInstrumentPresetUI::currentFileChanged(int32_t movementDirection) {
+ 		currentInstrumentLoadError = performLoad();
+ 	}
+ 	currentUIMode = UI_MODE_NONE;
++	// DeluQ patch 0085: said at once, as the track's sound is not the one the cursor is on
++	if (currentInstrumentLoadError == Error::PRESET_FILE_CUT_OFF) {
++		display->displayError(currentInstrumentLoadError);
++	}
+ 	//}
+ }
+ 
+@@ -635,6 +642,10 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 				                                               false, &initialInstrument, &tempFilePointer,
+ 				                                               &initialName, &initialDirPath);
+ 				if (error != Error::NONE) {
++					// DeluQ patch 0085
++					if (error == Error::PRESET_FILE_CUT_OFF) {
++						display->displayError(error);
++					}
+ 					return;
+ 				}
+ 			}
+@@ -1306,7 +1317,9 @@ startDoingFolders:
+ 		// Look through our list of FileItems, for a preset.
+ 		for (int32_t i = 0; i < fileItems.getNumElements(); i++) {
+ 			auto* fileItem = (FileItem*)fileItems.getElementAddress(i);
+-			if (!fileItem->isFolder) {
++			// DeluQ patch 0085: nobody chose it, so not one that was cut off
++			if (!fileItem->isFolder
++			    && (fileItem->instrument || !StorageManager::presetFileCutOff(&fileItem->filePointer))) {
+ 				return fileItem; // We found a preset / file.
+ 			}
+ 		}
+@@ -1464,6 +1477,16 @@ needToGrabLeftmostButHaveToReadFirst:
+ 			}
+ 		}
+ 	}
++	// DeluQ patch 0085: nobody chose it, so the first that wasn't cut off
++	for (int32_t i = 0; i < fileItems.getNumElements(); i++) {
++		auto* fileItem = (FileItem*)fileItems.getElementAddress(i);
++		if (i > 0 && fileItem->isFolder) {
++			continue;
++		}
++		if (fileItem->instrument || !StorageManager::presetFileCutOff(&fileItem->filePointer)) {
++			return fileItem;
++		}
++	}
+ 	return (FileItem*)fileItems.getElementAddress(0);
+ }
+ 
+@@ -1659,6 +1682,8 @@ doPendingPresetNavigation:
+ 		    currentSong, nullptr, outputType, false, &toReturn.fileItem->instrument, &toReturn.fileItem->filePointer,
+ 		    &newName, &Browser::currentDir);
+ 		if (toReturn.error != Error::NONE) {
++			// DeluQ patch 0085: the display has the name of the one that didn't load
++			view.displayOutputName(oldInstrument, doBlink, displayClip);
+ 			emptyFileItems();
+ 			return toReturn;
+ 		}
+diff --git a/deluge/src/deluge/hid/display/display.cpp b/deluge/src/deluge/hid/display/display.cpp
+index 1e38242d91d7d76a99492e183f116cbd7a8d5445..222ae1b592fd43ff03b51efd8699ec9fede2b6f4 100644
+--- a/deluge/src/deluge/hid/display/display.cpp
++++ b/deluge/src/deluge/hid/display/display.cpp
+@@ -88,6 +88,9 @@ std::string_view getErrorMessage(Error error) {
+ 	case Error::FILE_NOT_SAVED:
+ 		return l10n::getView(STRING_FOR_ERROR_FILE_NOT_SAVED);
+ 
++	case Error::PRESET_FILE_CUT_OFF: // DeluQ patch 0085
++		return "PRESET FILE CUT OFF";
++
+ 	default:
+ 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
+ 	}
+diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
+index 48ac7ea41a863f24c61ce9b65eb65641725706ba..54e842895093ec93853f721b6efd2890a96b50b8 100644
+--- a/deluge/src/deluge/storage/storage_manager.cpp
++++ b/deluge/src/deluge/storage/storage_manager.cpp
+@@ -48,6 +48,7 @@
+ #include "version.h"
+ #include <string.h>
+ #include <utility> // DeluQ patch 0068
++#include "cut_off.h" // DeluQ patch 0085: deluge/hosted
+ 
+ extern "C" {
+ #include "RZA1/oled/oled_low_level.h"
+@@ -326,9 +327,26 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
+ 	}
+ 
+ 	Error error = openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
++	// DeluQ patch 0085: a preset that was cut off would load as far as it goes
++	if (error == Error::NONE && hosted::cutOff(smDeserializer.readFIL)) {
++		smDeserializer.closeWriter();
++		return Error::PRESET_FILE_CUT_OFF;
++	}
+ 	return error;
+ }
+ 
++// DeluQ patch 0085
++bool StorageManager::presetFileCutOff(FilePointer* filePointer) {
++	if (!filePointer->sclust) {
++		return false; // No file
++	}
++	smDeserializer.reset();
++	openFilePointer(filePointer, smDeserializer);
++	bool const cut = hosted::cutOff(smDeserializer.readFIL);
++	smDeserializer.closeWriter();
++	return cut;
++}
++
+ // Returns error status
+ // clip may be NULL
+ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, OutputType outputType,
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index ceb8394a39a8bf500c5f1e055038326323a107db..7453524b7781ed6ceb7e2e8b671b334d953713a1 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -460,6 +460,8 @@ void openFilePointer(FilePointer* fp, FileReader& reader);
+ Error checkSpaceOnCard();
+ 
+ Error openInstrumentFile(OutputType outputType, FilePointer* filePointer);
++/// DeluQ patch 0085: whether the end of this preset's file is missing. For before a load: it uses the same reader.
++bool presetFileCutOff(FilePointer* filePointer);
+ } // namespace StorageManager
+ 
+ extern FirmwareVersion song_firmware_version;

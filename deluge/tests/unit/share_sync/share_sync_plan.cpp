@@ -43,7 +43,7 @@ bool shareStampChanged(ShareFile const& s, Known const& k) {
 	return s.size != k.shareSize || s.mtimeNs != k.shareMtimeNs;
 }
 bool cardStampChanged(CardFile const& c, Known const& k, bool newCard) {
-	return newCard || c.size != k.cardSize || c.fatTime != k.cardFatTime;
+	return newCard || c.written || c.size != k.cardSize || c.fatTime != k.cardFatTime;
 }
 } // namespace
 
