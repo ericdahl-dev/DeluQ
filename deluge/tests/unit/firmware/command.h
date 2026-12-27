@@ -48,6 +48,11 @@ struct SwitchTrack {
 	int window; ///< As TurnParam's
 	int strip;  ///< 0 to 7: the button under the display; or kSelected
 	What what;
+	/// How many columns the Session grid had as the player saw the strips (engine_status::Status::gridCount), or kNotSaid. With
+	/// another number by the time the command runs, a strip may be another track's, and nothing is switched: a load deletes
+	/// the tracks that don't sound of the song that plays on
+	int columns = kNotSaid;
+	static constexpr int kNotSaid = -1;
 	/// The track worked on, the current clip's, wherever it is in the grid (window then says nothing)
 	static constexpr int kSelected = -1;
 	bool operator==(SwitchTrack const&) const = default;

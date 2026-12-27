@@ -38,6 +38,15 @@ using command_path::Param;
 Carry volumes[kSlots]{};
 CenterStop pans[kSlots]{};
 
+/// The Session grid's columns: the outputs with an active clip (engine_status::Status::gridCount).
+int32_t gridColumns() {
+	int32_t count = 0;
+	for (Output const* o = currentSong->firstOutput; o != nullptr; o = o->next) {
+		count += o->getActiveClip() != nullptr ? 1 : 0;
+	}
+	return count;
+}
+
 /// The track in a strip of the Mix page, as the page finds the one it shows there (push_mix_page.cpp,
 /// Model::column()) from what engine_status::collect() publishes: the Push's window from the Deluge's left edge
 /// (Song::songGridScrollX), then the Session grid's columns as SessionView::gridTrackFromIndex() orders them (private
@@ -46,10 +55,7 @@ CenterStop pans[kSlots]{};
 /// kMaxTracks outputs, which the page can't show (engine_status::kNotListed). From the song as it is now, whatever the
 /// surface saw.
 Output* trackInStrip(int window, int strip) {
-	int32_t count = 0;
-	for (Output const* o = currentSong->firstOutput; o != nullptr; o = o->next) {
-		count += o->getActiveClip() != nullptr ? 1 : 0;
-	}
+	int32_t const count = gridColumns();
 	int32_t const column = std::max<int32_t>(0, currentSong->songGridScrollX + window) + strip;
 	if (column >= std::min(count, engine_status::kMaxTracks)) {
 		return nullptr;
@@ -123,20 +129,6 @@ int32_t placeInLoop(Clip const* clip) {
 	int64_t const left = std::max<int64_t>(session.launchEventAtSwungTickCount - now, 0)
 	                     + repeats * session.currentArmedLaunchLengthForOneRepeat;
 	return int32_t((length - left % length) % length);
-}
-
-/// Whether the strips are still those the player saw as he pressed. A load first deletes the tracks that don't sound of the
-/// song that plays, the others move up, and the engine's status isn't said again before the new song has been read.
-bool stripsAreAsTold() {
-	static engine_status::Status told; // Too big for the stack
-	if (!engine_status::read(told)) {
-		return true; // Nobody shows them
-	}
-	int32_t count = 0;
-	for (Output const* o = currentSong->firstOutput; o != nullptr; o = o->next) {
-		count += o->getActiveClip() != nullptr ? 1 : 0;
-	}
-	return count == told.gridCount;
 }
 
 /// A track muted or soloed, or no more, while a loaded song waits. What Session's own functions do outside the wait
@@ -334,6 +326,10 @@ bool act(SelectTrack const& command) {
 
 bool act(SwitchTrack const& command) {
 	using namespace mix_command;
+	if (command.strip != SwitchTrack::kSelected && command.columns != SwitchTrack::kNotSaid
+	    && command.columns != gridColumns()) {
+		return true; // The strips have moved: they are said now, for the next press
+	}
 	Output* const output = command.strip == SwitchTrack::kSelected ? selectedTrack()
 	                       : slot(command.window, command.strip) < 0
 	                           ? nullptr
@@ -345,9 +341,6 @@ bool act(SwitchTrack const& command) {
 	if (getRootUI() == nullptr) { // None is up while a song is loaded, until it is complete
 		if (!loadedSongWaits()) {
 			return false;
-		}
-		if (command.strip != SwitchTrack::kSelected && !stripsAreAsTold()) {
-			return true; // Forgotten, or it would be another track's: they are said now, for the next press
 		}
 		return switchInTheWait(output->getActiveClip(), solo);
 	}

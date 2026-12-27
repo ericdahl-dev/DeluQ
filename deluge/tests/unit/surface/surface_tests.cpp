@@ -1640,6 +1640,20 @@ TEST(SurfaceMix, NoTapWithAKeyBetweenNorBothHeldNorWithNoTrackNorAcrossPages) {
 	CHECK(panel.verbs.empty());
 }
 
+// A key's strip is a track of the grid as the player saw it: with it goes how many columns that had, so that the engine
+// switches no other track once some have gone.
+TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
+	Core core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.columns(2);
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(SwitchTrack{
+	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .columns = 2})}));
+}
+
 // Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
 // for the song that has gone. The display says so once it is known.
 TEST(SurfaceMix, NoTapAcrossSongs) {

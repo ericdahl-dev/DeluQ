@@ -94,10 +94,10 @@ using What = SwitchTrack::What;
 
 /// Asks for a track of the song's to be muted or soloed, as the Push does. Tracks are counted from the song's last output:
 /// as the grid's columns are, and the strips.
-void ask(int track, What what) {
+void ask(int track, What what, int columns = SwitchTrack::kNotSaid) {
 	auto& commands = command_path::queue();
-	CHECK(commands.post(SwitchTrack{.window = 0, .strip = track, .what = what}, commands.song(),
-	                    serial_ports::picBytesRead()));
+	CHECK(commands.post(SwitchTrack{.window = 0, .strip = track, .what = what, .columns = columns},
+	                    commands.song(), serial_ports::picBytesRead()));
 }
 Clip* clipOf(int track) {
 	engine_status::Status status{};
@@ -787,7 +787,7 @@ TEST(LoadWait, AKeyPressedAsTheStripsMoveIsNoOtherTracks) {
 	STRCMP_EQUAL("011", playing().c_str());
 	std::vector<std::string> seen;
 	Script script{{
-	    [&] { seen.push_back(playing() + told()), ask(1, What::mute); },
+	    [&] { seen.push_back(playing() + told()), ask(1, What::mute, 2); },
 	    [&] { seen.push_back(playing() + told()); },
 	}};
 	watch.waiting = &armed;
@@ -795,7 +795,7 @@ TEST(LoadWait, AKeyPressedAsTheStripsMoveIsNoOtherTracks) {
 	TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
 	addOnceTask(
 	    [] {
-		    ask(1, What::mute);
+		    ask(1, What::mute, 3);
 		    loadSongUI.queueLoadNextSongIfAvailable(1);
 		    watch.over = true;
 		    host_stop::request();

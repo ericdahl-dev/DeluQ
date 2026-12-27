@@ -412,7 +412,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 			drumKey(strip, panel);
 		}
 		else if (auto const what = switching()) {
-			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what});
+			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what, .columns = columns_});
 		}
 		else {
 			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
