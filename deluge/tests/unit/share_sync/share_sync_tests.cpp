@@ -848,6 +848,105 @@ TEST(ShareSync, AnOverwriteChecksTheOtherSidesContentEvenWhenItsStampMatches) {
 	STRCMP_EQUAL("card", readFile(sides.share / "SONGS/A.XML.1.bak").c_str());
 }
 
+// A save that FAT can't tell from the version the last sync left (the same size, in the same two seconds, or on a board
+// whose clock isn't set) is a change of the card's like any other (Dex h6ftq0l0). No count of the engine's writes here: the
+// engine may have started again since the save.
+TEST(ShareSync, ASaveThatLooksUnchangedWinsOverAnOlderEditInTheShare) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	writeFile(shared, "an older edit", 600);
+	CHECK_EQUAL(1, sides.sync().baks);
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", readFile(shared).c_str());
+	STRCMP_EQUAL("an older edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// The same save with no export after it (the power went): the start-up's two halves bring it into the share.
+TEST(ShareSync, ASaveThatLooksUnchangedReachesTheShareAfterARestart) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync(o).run();
+	o.writeShare = true;
+	o.writeCard = false;
+	Sync(o).run();
+	STRCMP_EQUAL("save", readFile(sides.share / "SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+}
+
+// A sync cut short after it copied the save, before its manifest: the save is still a change to the next one, which has only
+// the older manifest to go by.
+TEST(ShareSync, ASaveThatLooksUnchangedIsStillOneAfterASyncCutShort) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	engineWrites("SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "save");
+	std::string const manifest = readFile(sides.share / ".deluq-sync");
+	{
+		Sync cut(sides.options());
+		EndsInTime const inTime;
+		while (cut.result().copied == 0) {
+			CHECK_FALSE(cut.step([] { return true; }));
+			inTime.check();
+		}
+	}
+	CHECK(readFile(sides.share / ".deluq-sync") == manifest);
+	writeFile(shared, "an older edit", 600);
+	sides.sync();
+	STRCMP_EQUAL("save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("save", readFile(shared).c_str());
+}
+
+// A save that comes as the sync ends, its manifest already written, is the next sync's.
+TEST(ShareSync, ASaveThatLooksUnchangedAsASyncEndsIsTheNextOnes) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", "base");
+	uint64_t writes = 0;
+	auto o = sides.options();
+	o.cardWrites = [&](std::string const&) { return writes; };
+	Sync s(o);
+	stepWith(s, [&] { return fs::exists(sides.share / ".deluq-sync"); },
+	         [&] {
+		         engineWrites("SONGS/A.XML", "save");
+		         writes++;
+	         });
+	STRCMP_EQUAL("base", readFile(sides.share / "SONGS/A.XML").c_str());
+	sides.sync();
+	STRCMP_EQUAL("save", readFile(sides.share / "SONGS/A.XML").c_str());
+}
+
+// What it costs: a file is read again only if it was written since the last sync, and not while the song waits to load.
+TEST(ShareSync, OnlyFilesWrittenSinceTheLastSyncAreReadAgain) {
+	Sides sides;
+	constexpr unsigned long kFileSectors = 2000;
+	std::string const sample(kFileSectors * 512, 's');
+	auto const sectorsOf = [](share_sync::Options const& o) {
+		unsigned long const before = test_card::sectors();
+		Sync(o).run();
+		return test_card::sectors() - before;
+	};
+	engineWrites("SAMPLES/A.WAV", sample);
+	sides.sync();
+	CHECK(sectorsOf(sides.options()) < kFileSectors); // the lists and the FAT, no contents
+	engineWrites("SAMPLES/A.WAV", sample);
+	auto o = sides.options();
+	o.writeShare = false;
+	CHECK(sectorsOf(o) < kFileSectors);
+	CHECK(sectorsOf(sides.options()) >= kFileSectors);
+	CHECK(sectorsOf(sides.options()) < kFileSectors);
+}
+
 TEST(ShareSync, ACardConflictWaitsForTheBackupFolderAndItsParentToBeSynced) {
 	Sides sides;
 	char const* const path = "SONGS/NESTED/A.XML";

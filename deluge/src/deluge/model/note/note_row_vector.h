@@ -30,4 +30,7 @@ public:
 	NoteRow* insertNoteRowAtIndex(int32_t index);
 	NoteRow* insertNoteRowAtY(int32_t y, int32_t* getIndex = nullptr);
 	void deleteNoteRowAtIndex(int32_t index, int32_t numToDelete = 1);
+	// DeluQ patch 0081: the array's own, and the notes that wait to be started follow their rows
+	void swapElements(int32_t i1, int32_t i2);
+	void repositionElement(int32_t iFrom, int32_t iTo);
 };

@@ -467,6 +467,9 @@ does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are 
 the selected track's name turns white for as long as letting go is a tap.
 
 **Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+A clip whose launch style is FILL or ONCE is the exception: while the song plays, Mute and Solo leave it off, as Shift and
+its pad do. Launch it with its pad in song view. A FILL clip then plays up to the next launch, or to the next bar if
+nothing else plays, and stops there (tested on a PC, not yet tried on the board).
 
 **The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
 while it is soloed. Each is bright while held, too.
@@ -1457,6 +1460,9 @@ board.
   sync, and the other way round. To get rid of a file, delete it in both places.
 - **Changed on one side only:** that side's copy goes to the other. Before replacing a file, sync checks its contents,
   not just its size and time. If the file it would replace also changed, sync keeps that version as a `.bak`.
+  Whatever you save on the board counts as changed, also if the power went before it was copied into the folder, or the
+  board's clock is wrong. For that the first start after this update reads the whole card once, while the song plays
+  (tested on a PC, not yet tried on the board).
 - **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
   (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
   browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
@@ -2540,11 +2546,11 @@ here works today. The features for later have no plan or date yet.
 ### M24
 
 - **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
-- **Heard on the board:** the presets played there, and the controls and the map of models tried on the Push.
+- **Still to hear on the board:** the presets, with the controls and the map of models to try on the Push.
 
 ### HAZE
 
-- **Tried on the Push and heard on the board,** and its cost there measured
+- **Still to try on the Push and hear on the board,** with its cost there to measure
   ([HAZE, a texture effect](#haze-a-texture-effect) is built).
 - **STRETCH,** a third mode that reads the held second slower.
 

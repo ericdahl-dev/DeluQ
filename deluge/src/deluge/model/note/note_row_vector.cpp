@@ -16,6 +16,7 @@
  */
 
 #include "model/note/note_row_vector.h"
+#include "model/clip/deferred_note_ons.h" // DeluQ patch 0081
 #include "model/note/note_row.h"
 #include "processing/engines/audio_engine.h"
 #include <new>
@@ -38,7 +39,9 @@ NoteRow* NoteRowVector::insertNoteRowAtIndex(int32_t index) {
 	}
 	void* memory = getElementAddress(index);
 
-	return new (memory) NoteRow();
+	auto* noteRow = new (memory) NoteRow();
+	DeferredNoteOns::rowsMoved(*this); // DeluQ patch 0081
+	return noteRow;
 }
 
 void NoteRowVector::deleteNoteRowAtIndex(int32_t startIndex, int32_t numToDelete) {
@@ -46,6 +49,18 @@ void NoteRowVector::deleteNoteRowAtIndex(int32_t startIndex, int32_t numToDelete
 		getElement(i)->~NoteRow();
 	}
 	deleteAtIndex(startIndex, numToDelete);
+	DeferredNoteOns::rowsMoved(*this); // DeluQ patch 0081
+}
+
+// DeluQ patch 0081: as rows are added and deleted, so when they change places
+void NoteRowVector::swapElements(int32_t i1, int32_t i2) {
+	OrderedResizeableArray::swapElements(i1, i2);
+	DeferredNoteOns::rowsMoved(*this);
+}
+
+void NoteRowVector::repositionElement(int32_t iFrom, int32_t iTo) {
+	OrderedResizeableArray::repositionElement(iFrom, iTo);
+	DeferredNoteOns::rowsMoved(*this);
 }
 
 NoteRow* NoteRowVector::insertNoteRowAtY(int32_t y, int32_t* getIndex) {
