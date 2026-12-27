@@ -8,7 +8,8 @@
 //
 // The firmware tells the two moments it alone knows (engine patch 0055, deluge/hosted/song_file_hooks.h): a song
 // chosen, and a save that succeeded. The MIDI command for the next song, the start song and the host's own loads don't
-// go that way and are never asked about.
+// go that way and are never asked about. But while the question before a new song is open, or its answer is under way, the
+// MIDI command does nothing, as with a browser open: the player is being asked about the work that load would lose.
 //
 // The firmware's thread, all of it. The surface reads load_question_state.h.
 #pragma once
@@ -36,6 +37,9 @@ Changed changed();
 /// on top any more. As often as the firmware's thread likes: the song's sums are taken once after a load and once as the
 /// song browser has opened, and never while a song loads or anything else is under way (a UI mode).
 State state();
+
+/// Whether the MIDI command for the next song is to do nothing now, as above. With the question open it says why.
+bool holdsNextSong();
 
 /// An answer. Nothing without an open question. saveThenLoad saves under the name the question shows, a free one, never
 /// over a file, and loads only if that worked: otherwise the question stays, failed, with CANCEL first. True if the

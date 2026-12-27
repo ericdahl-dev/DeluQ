@@ -740,7 +740,7 @@ void Core::clipButton(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	(isDelete ? deleteHeld_ : duplicateHeld_) = on;
 	if (on) {
 		clipButtonUsed_ = isDelete && deviceShown_; // There it is the page's
-		copyFrom_ = command_path::kNoRow;
+		duplicateHold_ += isDelete ? 0 : 1;
 	}
 	else if (!std::exchange(clipButtonUsed_, true)) {
 		panel.command(command_path::DeleteClip{command_path::kNoRow}); // Tapped: says what to do, the same for both
@@ -761,12 +761,8 @@ bool Core::clipPad(int pad, bool on, front_panel::FrontPanel& panel) {
 	if (!duplicateHeld_) {
 		panel.command(command_path::DeleteClip{row});
 	}
-	else if (copyFrom_ == command_path::kNoRow) {
-		copyFrom_ = row;
-		panel.command(command_path::DuplicateClip{.from = row, .to = command_path::kNoRow});
-	}
-	else if (row != copyFrom_) {
-		panel.command(command_path::DuplicateClip{.from = std::exchange(copyFrom_, command_path::kNoRow), .to = row});
+	else {
+		panel.command(command_path::DuplicateClip{.row = row, .hold = duplicateHold_});
 	}
 	return true;
 }

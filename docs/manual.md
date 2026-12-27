@@ -827,6 +827,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 **Delete and Duplicate** pass the engine's tests; not yet tried on the Push. A few cases: a clip the arrangement plays stays
 in the arrangement, and that can't be undone (the popup says "Kept in arranger. No undo"); the last clip can't be deleted;
 neither works while recording. A track whose only clip you delete keeps its row in the arranger, empty.
+Duplicate keeps to the clip you pressed: between its pad and the target row you can scroll to a row that wasn't on the
+screen. If that clip is deleted before the second press, nothing is copied and the popup says "That clip is gone".
 
 On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
 buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
@@ -1179,6 +1181,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   starts with, and loading a preset, kit or sample.
 - **Before a new song** (Shift + Browse) the same question comes, with SAVE, THEN NEW, NEW ANYWAY and CANCEL. With no
   work unsaved it is the Deluge's own: `Clear song?`, and Master for yes. A new song stops the one that plays.
+  While the question is open, the MIDI command for the next song does nothing: answer first, then send it again. (Passes
+  the engine's tests; not yet tried on the Push or the board.)
 - The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
   still shows the song browser.
 

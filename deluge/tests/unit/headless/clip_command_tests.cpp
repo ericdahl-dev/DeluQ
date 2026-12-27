@@ -405,6 +405,108 @@ TEST(ClipCommands, UndoOfACopyNeverTakesTheWrongClip) {
 	}
 }
 
+// The view scrolled between the two presses, by the touch strip say: the clip pressed first is copied, wherever it is by
+// then, not the one in the row it had. The copy comes up in the row pressed.
+TEST(ClipCommands, DuplicateCopiesTheClipPressedThoughTheViewScrollsBetween) {
+	if (!ready) {
+		return;
+	}
+	while (clips().size() < 12) {
+		sessionView.cloneClip(0, 1);
+		currentSong->songViewYScroll = 0;
+	}
+	actionLogger.deleteAllLogs();
+	auto const before = clips();
+	for (size_t i = 0; i < before.size(); i++) {
+		before[i]->section = uint8_t(i); // a copy is in the section after its clip's, which tells whose it is
+	}
+	int const source = 4;
+	for (int const scroll : {0, 2, 3, 5, 9, -2}) {
+		for (int const to : {0, 1, 2, 7}) {
+			currentSong->songViewYScroll = 3;
+			press(kDuplicate, true);
+			tapRow(source - 3);
+			currentSong->songViewYScroll = scroll;
+			tapRow(to);
+			press(kDuplicate, false);
+			if (scroll + to == source) { // the clip itself: still nowhere to copy it to
+				CHECK((clips() == before));
+				continue;
+			}
+			auto const after = clips();
+			CHECK_EQUAL(13, after.size());
+			auto const copy = std::ranges::find_if(
+			    after, [&before](Clip* clip) { return std::ranges::find(before, clip) == before.end(); });
+			CHECK_EQUAL(source + 1, (*copy)->section);
+			if (scroll + to >= 0 && scroll + to < 12) {
+				CHECK_EQUAL(to, int(copy - after.begin()) - currentSong->songViewYScroll);
+			}
+			undo();
+			CHECK((clips() == before));
+			CHECK_EQUAL(scroll, currentSong->songViewYScroll);
+		}
+	}
+}
+
+// The clip pressed first is deleted before the second press, and another may have its memory by then: nothing is copied, and
+// it says so. The next press is a first one again.
+TEST(ClipCommands, DuplicateCopiesNothingOnceTheClipPressedIsGone) {
+	if (!ready) {
+		return;
+	}
+	sessionView.cloneClip(0, 1);
+	currentSong->songViewYScroll = 0;
+	runFirmware();
+	press(kDuplicate, true);
+	tapRow(1);
+	sessionView.removeClip(clips()[1]);
+	sessionView.cloneClip(0, 1);
+	currentSong->songViewYScroll = 0;
+	auto const before = clips();
+	tapRow(5);
+	CHECK((clips() == before));
+	STRCMP_EQUAL("That clip is gone", popup().c_str());
+	tapRow(0);
+	STRCMP_EQUAL("Now press where to", popup().c_str());
+	tapRow(5);
+	press(kDuplicate, false);
+	CHECK_EQUAL(before.size() + 1, clips().size());
+}
+
+// Another song comes up between the presses: nothing of it is copied by a press meant for the last one's clip.
+TEST(ClipCommands, DuplicateForgetsTheClipWithItsSong) {
+	if (!ready) {
+		return;
+	}
+	press(kDuplicate, true);
+	tapRow(0);
+	loadHeadlessSong();
+	PadLEDs::skipGreyoutFade();
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	currentSong->songViewYScroll = 0;
+	changeRootUI(&sessionView);
+	runFirmware();
+	auto const before = clips();
+	tapRow(1);
+	press(kDuplicate, false);
+	CHECK((clips() == before));
+}
+
+// Duplicate let go and held again: the first press of the last time is forgotten.
+TEST(ClipCommands, DuplicateHeldAgainStartsAgain) {
+	if (!ready) {
+		return;
+	}
+	auto const before = clips();
+	press(kDuplicate, true);
+	tapRow(0);
+	press(kDuplicate, false);
+	press(kDuplicate, true);
+	tapRow(1);
+	press(kDuplicate, false);
+	CHECK((clips() == before));
+}
+
 // A pending overdub on the clip's track: the firmware deletes it when playback stops, and the track with it if no clip is
 // left there, but not the undo history. So that delete is no step of it, and what was in it is gone, as on the Deluge.
 TEST(ClipCommands, AClipWithAPendingOverdubOnItsTrackIsDeletedForGood) {
