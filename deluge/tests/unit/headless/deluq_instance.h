@@ -116,7 +116,7 @@ struct Config {
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
 	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never),
-	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce; on unless 0), DELUQ_CARD_FRAMES (cardFrames; 128, 96 or 64), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce; on unless 0), DELUQ_CARD_FRAMES (cardFrames; 128, or 96 or 64 for a test), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -188,6 +188,7 @@ private:
 	SoundCardKeeper::Card card_;
 	SoundCardKeeper keeper_;
 	bool cardFilled_ = false;    ///< The ring filled again since the sound card opened
+	unsigned filledAtOpen_ = 0;  ///< The keeper's opens then
 	bool ready_ = false;         ///< The song is loaded and nothing stops run() from running
 	bool stopped_ = false;
 	bool runnerStarted_ = false;
@@ -199,7 +200,7 @@ private:
 	std::unique_ptr<pad_latency::Run> padLatency_; ///< The pad latency measurement, if this is one
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool testFroze_ = false;     ///< freezeAfterSeconds' freeze has been
-	std::string wrongRate_;      ///< The words now shown about an interface at another rate (host_audio::wrongRate())
+	std::string wrongRate_;      ///< The words now shown about an interface at the wrong rate (host_audio::wrongRate())
 	bool playStarted_ = false;
 	double playStartedAt_ = 0;
 	uint32_t lastSample_ = 0;
@@ -237,6 +238,7 @@ struct Figures {
 	std::optional<double> latencySeconds{};     ///< From a render to the sound card's output, the period's mean (song_clock.h)
 	double longestLatencySeconds = 0;           ///< And the longest
 	std::optional<double> cardPpm{};            ///< The sound card's crystal against the host's clock (card_clock.h)
+	std::string wrongRate{};                    ///< What is wrong with the card's rate (host_audio::wrongRate()), if anything
 	unsigned cardFrames = 0;                    ///< The sound card's buffer (host_audio::cardFrames()); 0: nothing said of it
 	host_audio::CardWatch::Figures cardWatch{}; ///< How near the card came to running dry in this period (card_watch.h)
 	command_times::Times commands{};     ///< Since the program started (command_times.h)
@@ -249,7 +251,8 @@ struct Figures {
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
 /// gap is the period's (host_main.h). Then the period's renders by length, if there were any: "; renders of 0-15 frames
 /// 20655, 48-63 20655". Then the way
-/// to the sound card's output, once it is known: "; output latency 6.1 ms (7.0 at most), sound card clock +12.3 ppm". Then how near the
+/// to the sound card's output, once it is known: "; output latency 6.1 ms (7.0 at most), sound card clock +12.3 ppm". Then, if
+/// the card plays at the wrong rate, the words the HDMI screen has: "; SOUND CARD: EVO4 plays 9.8 % slow: replug it". Then how near the
 /// card came to running dry in the period: "; card buffer 128 frames, longest wait 0.98 ms (0 over 1.45 ms, 0 over 2.18),
 /// at least 205 frames left". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
 /// "; the longest a command held the engine's thread: volume 90 us (1234, mean 41 us), scroll 800 us (12, mean 500 us), a

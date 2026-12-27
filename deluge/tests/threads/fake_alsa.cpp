@@ -1,7 +1,9 @@
 #include "fake_alsa.h"
 #include <alsa/asoundlib.h>
-#include <cerrno>
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cstring>
 #include <chrono>
 #include <thread>
@@ -10,7 +12,7 @@
 // The player's calls come between its thread's start and its end, so no lock: ThreadSanitizer would say if it weren't so.
 namespace {
 fake_alsa::Script script;
-std::vector<std::string> log;
+std::vector<std::string> callsMade;
 size_t written = 0;
 char thePcm; // what a snd_pcm_t* points to
 char theCtl; // and a snd_ctl_t*
@@ -33,6 +35,8 @@ long waitInVain() {
 	return -EIO;
 }
 std::chrono::steady_clock::time_point paceStart;
+std::atomic<uint64_t> itsTicks{0};
+double itsTicksLeft = 0;
 
 /// The card a device's name is of: "hw:XR18", "hw:XR18,0" or "hw:1".
 fake_alsa::Card const* cardOf(std::string device) {
@@ -54,7 +58,7 @@ fake_alsa::Shape const* shapeIn(snd_pcm_format_t format) {
 	return nullptr;
 }
 void note(std::string call) {
-	log.push_back(std::move(call));
+	callsMade.push_back(std::move(call));
 }
 } // namespace
 
@@ -62,11 +66,14 @@ namespace fake_alsa {
 void start(Script with) {
 	script = std::move(with);
 	written = 0;
-	log.clear();
-	log.reserve(256);
+	callsMade.clear();
+	callsMade.reserve(256);
 	lastWritten.clear();
 	allTaken.clear();
 	nonblocking = false;
+}
+uint64_t ticks() {
+	return itsTicks;
 }
 std::vector<unsigned char> const& taken() {
 	return allTaken;
@@ -75,7 +82,7 @@ std::vector<unsigned char> const& lastPeriod() {
 	return lastWritten;
 }
 std::vector<std::string> const& calls() {
-	return log;
+	return callsMade;
 }
 } // namespace fake_alsa
 
@@ -144,6 +151,12 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const* data, snd_pcm_uframes_t
 		return waitInVain();
 	}
 	long const answer = written < script.writes.size() ? script.writes[written++] : script.then;
+	if (answer > 0 && script.byItself > 0) {
+		itsTicksLeft += double(answer) / script.byItself * DELUGE_CLOCKS_PER;
+		auto const whole = uint64_t(itsTicksLeft);
+		itsTicksLeft -= double(whole);
+		itsTicks += whole;
+	}
 	if (answer > 0) {
 		allTaken.insert(allTaken.end(), lastWritten.begin(), lastWritten.begin() + answer * long(lastWritten.size() / frames));
 	}
