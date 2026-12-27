@@ -282,11 +282,26 @@ TEST(MasterRecordWav, TheFormatsCapIsWholeFramesUnder4GB) {
 	CHECK(kMaxWavDataBytes + 6 + 36 > 0xFFFFFFFFull);
 }
 
-TEST(MasterRecordWav, ANameFromTheClockAndACounter) {
+TEST(MasterRecordWav, ANameFromTheSongAndTheClock) {
 	setenv("TZ", "UTC", 1);
 	tzset();
-	STRCMP_EQUAL("DELUQ-20261221-224801.WAV", recordingName(1797893281, 1).c_str()); // 2026-12-21 22:48:01 UTC
-	STRCMP_EQUAL("DELUQ-20261221-224801-2.WAV", recordingName(1797893281, 2).c_str());
+	std::time_t const when = 1797893281; // 2026-12-21 22:48:01 UTC
+	STRCMP_EQUAL("NIGHT BUS-20261221-224801.WAV", recordingName("  Night Bus ", when, 42, 1).c_str());
+	STRCMP_EQUAL("A_B_C_D-20261221-224801.WAV", recordingName("a/b:c?d", when, 42, 1).c_str());
+	STRCMP_EQUAL("A________B-20261221-224801.WAV", recordingName("a<>\"\\|*\t\x01" "b", when, 42, 1).c_str());
+	STRCMP_EQUAL("CAF_-20261221-224801.WAV", recordingName("..caf\xC3\xA9. ", when, 42, 1).c_str());
+	STRCMP_EQUAL("CON_MIX-20261221-224801.WAV", recordingName("con.mix", when, 42, 1).c_str());
+	STRCMP_EQUAL("ABCDEFGHIJKL-20261221-224801.WAV", recordingName("abcdefghijklmnop", when, 42, 1).c_str());
+	STRCMP_EQUAL("DELUQ-20261221-224801.WAV", recordingName("", when, 42, 1).c_str());
+	STRCMP_EQUAL("DELUQ-20261221-224801.WAV", recordingName("   ", when, 42, 1).c_str());
+}
+
+TEST(MasterRecordWav, Before2026TheNameUsesSecondsSinceBoot) {
+	setenv("TZ", "UTC", 1);
+	tzset();
+	STRCMP_EQUAL("BUS-UNDATED-42.WAV", recordingName("bus", 0, 42, 1).c_str());
+	STRCMP_EQUAL("BUS-UNDATED-42-2.WAV", recordingName("bus", 1767225599, 42, 2).c_str());
+	STRCMP_EQUAL("BUS-20260101-000000.WAV", recordingName("bus", 1767225600, 42, 1).c_str());
 }
 
 namespace {
@@ -352,12 +367,12 @@ TEST(MasterRecorder, ANameTakenGetsACounter) {
 	setenv("TZ", "UTC", 1);
 	tzset();
 	MemoryFiles disk;
-	disk.files["/r/DELUQ-20261221-224801.WAV"] = {};
-	disk.files["/r/.DELUQ-20261221-224801-2.WAV.part"] = {};
+	disk.files["/r/NIGHT-BUS-20261221-224801.WAV"] = {};
+	disk.files["/r/.NIGHT-BUS-20261221-224801-2.WAV.part"] = {};
 	Recorder recorder({.folder = "/r", .files = &disk, .ringFrames = 64, .now = [] { return std::time_t{1797893281}; },
 	                   .log = [](std::string const&) {}});
-	CHECK(recorder.start());
-	STRCMP_EQUAL("/r/DELUQ-20261221-224801-3.WAV", recorder.stop().path.c_str());
+	CHECK(recorder.start("Night-Bus"));
+	STRCMP_EQUAL("/r/NIGHT-BUS-20261221-224801-3.WAV", recorder.stop().path.c_str());
 }
 
 // The disk fills while recording: the writer finishes the file with what fit, stops by itself and says why, and the
@@ -513,6 +528,21 @@ TEST(MasterRecorder, APartFileLeftByACrashIsMadeAWavFile) {
 	STRCMP_EQUAL("master record: recovered /r/DELUQ-20261221-224801.WAV, 0:00.002 (100 frames), left unfinished by a "
 	             "crash or power cut",
 	             lines[0].c_str());
+}
+
+TEST(MasterRecorder, RecoversNamedTakesButLeavesOtherWavPartsAlone) {
+	MemoryFiles disk;
+	auto const left = bytesOf(kTwoFramesFile, sizeof(kTwoFramesFile));
+	disk.files["/r/.BUS-20261221-224801.WAV.part"] = left;
+	disk.files["/r/.BUS-UNDATED-42-2.WAV.part"] = left;
+	disk.files["/r/.other.WAV.part"] = left;
+	disk.files["/r/.BUS-bounce-20261221-224801.WAV.part"] = left;
+	auto const recovered = Recorder::recoverParts(disk, "/r", [](std::string const&) {});
+	LONGS_EQUAL(2, recovered.size());
+	CHECK(disk.exists("/r/BUS-20261221-224801.WAV"));
+	CHECK(disk.exists("/r/BUS-UNDATED-42-2.WAV"));
+	CHECK(disk.exists("/r/.other.WAV.part"));
+	CHECK(disk.exists("/r/.BUS-bounce-20261221-224801.WAV.part"));
 }
 
 TEST(MasterRecorder, APartThatCantBeSyncedStaysForRecovery) {
