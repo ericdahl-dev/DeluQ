@@ -110,6 +110,11 @@ Kit* kitOf(SoundDrum const* wanted) {
 	return nullptr;
 }
 
+void shareEdited(Kit& kit) {
+	kit.beenEdited(); // Keep the kit if another preset is previewed
+	refreshShares(kit);
+}
+
 /// What HAZE had before an edit, for undo: all its settings, or one track's send, or one drum's share. None of them is a param,
 /// so none of the firmware's own consequences keeps them. Reverting swaps it with what is there, so the same one undoes and
 /// redoes. The firmware wipes its log as a song goes; that, and that the track or drum is still there, is checked all the same.
@@ -129,7 +134,7 @@ public:
 		if (drum_ != nullptr) {
 			if (Kit* const kit = kitOf(drum_)) {
 				std::swap(value_, drum_->hazeShare.percent);
-				sharesChanged(*kit);
+				shareEdited(*kit);
 			}
 		}
 		else if (output_ == nullptr) {
@@ -238,7 +243,7 @@ State state() {
 	now.sixteenth = sixteenth();
 	now.timePlays = timeThatPlays(haze.settings.get(Mode::delay, Control::position), now.sixteenth);
 	int32_t const loop = haze.settings.get(Mode::delay, Control::size);
-	now.loopPlays = timeThatPlays(loop, now.sixteenth);
+	now.loopPlays = timeThatPlays(loop, now.sixteenth, Control::size);
 	now.mostStepsBack = mostStepsBack(loop, now.sixteenth);
 	now.stepsBack = std::min(haze.stepsBack, now.mostStepsBack);
 	return now;
@@ -267,12 +272,12 @@ bool act(TurnHaze const& command) {
 	}
 	if (delay && (control == Control::position || control == Control::size)) {
 		// From what sounds to the next that fits, so a turn is always heard
-		int32_t const fit = timesThatFit(sixteenth());
-		if (fit == 0) {
+		double const length = sixteenth();
+		range = playableTimes(length, control);
+		if (range.least > range.most) {
 			return false;
 		}
-		range.most = int8_t(fit - 1);
-		int32_t const plays = timeThatPlays(haze.settings.get(control), sixteenth());
+		int32_t const plays = timeThatPlays(haze.settings.get(control), length, control);
 		int32_t const to = turning.to(plays, command.steps, 1, kStepsAValue, range, kNoRest);
 		return to != plays && set(control, to, turnsStep);
 	}
@@ -343,7 +348,7 @@ bool act(TurnShare const& command) {
 	}
 	keepForUndo(turnsStep(), drum, nullptr, drum);
 	drum->hazeShare.percent = uint8_t(to);
-	sharesChanged(*kitOf(drum));
+	shareEdited(*kitOf(drum));
 	prepare();
 	return true;
 }
@@ -356,7 +361,7 @@ bool act(ResetShare const& command) {
 	keepForUndo(ownStep(), drum, nullptr, drum);
 	actionLogger.closeAction(ActionType::MISC);
 	drum->hazeShare.percent = drum->hazeShare.loaded;
-	sharesChanged(*kitOf(drum));
+	shareEdited(*kitOf(drum));
 	prepare();
 	return true;
 }

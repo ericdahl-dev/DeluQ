@@ -126,12 +126,18 @@ float toneHighpass(int32_t tone);
 /// The longest note value there may be: a little is left for the crossfade of a loop.
 inline constexpr double kLongestTime = kMemory - 0.006 * kSampleRate;
 
-/// How many of kTimes fit in the memory, a sixteenth being this many samples: the list that is offered.
-int32_t timesThatFit(double sixteenth);
-/// What plays for the value chosen: itself, or if it doesn't fit half of it, or half again; where the half isn't in the list,
-/// the next shorter one that is. kAll: not even the shortest fits.
+/// The entries of kTimes offered for TIME or LOOP. Empty if least > most.
+Range playableTimes(double sixteenth, Control control);
+inline int32_t timesThatFit(double sixteenth, Control control = Control::position) {
+	Range const range = playableTimes(sixteenth, control);
+	return range.most - range.least + 1;
+}
+/// Too short: the next long enough. Too long: halve until it fits, rounding down to a note in the list.
+/// If no note fits, play the longest time the memory holds or the shortest the echo or loop can play.
 inline constexpr int32_t kAll = -1;
-int32_t timeThatPlays(int32_t chosen, double sixteenth);
+inline constexpr int32_t kMinTime = -2;
+inline constexpr int32_t kMinLoop = -3;
+int32_t timeThatPlays(int32_t chosen, double sixteenth, Control control = Control::position);
 /// The length of what timeThatPlays() says.
 double timeInSamples(int32_t plays, double sixteenth);
 /// A frozen DELAY's POSITION: how many sixteenths back there is room for, this value of LOOP being chosen.

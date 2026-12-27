@@ -2062,7 +2062,9 @@ sent and plays it again, as a cloud of short grains (GRANULAR) or as echoes in t
   share of it, so the kick can stay out. Then the kit's own effects aren't in what is sent.
 - **What comes back** joins the tracks ahead of the song's volume, effects and compressor. A recording, a bounce and exported
   stems with the song's effects have it too.
-- **DELAY's times are note values,** up to the longest that fits in the second at the present tempo.
+- **DELAY offers note values** that fit in its second of memory and are long enough to play in time. If the tempo gets
+  too fast for TIME or LOOP, it plays the nearest longer value it can. If none is long enough, it plays the shortest
+  possible echo or loop. The song keeps the value you chose.
 - **When the engine is short of time** GRANULAR plays fewer grains before a voice is dropped.
 - **The song's file** has it only if a track sends or a setting was changed. A Deluge, or an older DeluQ, opens such a song and plays it without
   HAZE; saved there, the song has lost it.
