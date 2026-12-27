@@ -13,6 +13,8 @@
 #include "deluge.h"
 #include "drivers/pic/pic.h"
 #include "extern.h"
+#include "gui/ui/audio_recorder.h"
+#include "gui/ui/ui.h"
 #include "gui/ui_timer_manager.h"
 #include "hid/display/oled.h"
 #include "io/midi/midi_device_manager.h"
@@ -22,9 +24,12 @@
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "playback/mode/session.h"
+#include "model/sample/sample_recorder.h"
+#include "playback/playback_handler.h"
 #include "popup_display.h"
 #include "ring_position.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/stem_export/stem_export.h"
 #include "serial_ports.h"
 #include "scheduler_api.h"
 #include "task_scheduler/task_scheduler.h"
@@ -38,6 +43,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 #include <ctime>
 extern "C" {
@@ -167,6 +173,78 @@ void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	timespec const sleep{.tv_sec = 0, .tv_nsec = long((wait + slack) * 1e9)};
 	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
 }
+
+// run()'s slices: the most one lasts.
+constexpr double kSlice = 0.1;
+/// When run()'s slice under way is to end, or the host's work in a wait was last done, by the scheduler's clock. No wait is
+/// looked for outside run().
+constexpr double kNotRunning = std::numeric_limits<double>::infinity();
+double workDueFrom = kNotRunning;
+std::function<void()> const* workInAWait = nullptr; ///< run()'s inAWait
+int stopsTried = 0; ///< How often endTheWait() has asked a recording to end in this slice
+
+/// Recordings given up keep their files, as far as they are written: as after a stop between two slices, when the engine
+/// runs no more. Running on it would delete them.
+void keepFilesOfAbortedRecordings() {
+	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
+		if (recorder->status == RecorderStatus::ABORTED) {
+			recorder->filePathCreated.clear(); // which is all it goes by
+		}
+	}
+}
+
+/// A stop is asked for while one of the firmware's tasks waits: what it waits for is ended, the way the player would. The
+/// task then ends by itself, and with it the slice.
+void endTheWait() {
+	if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED
+	    || currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+		playbackHandler.endPlayback(); // As Play: the song loaded takes the other's place at once, stopped
+		keepFilesOfAbortedRecordings(); // The old song's takes, which a stop ends in the middle
+		return;
+	}
+	bool const samples = isUIOpen(&audioRecorder); // Into a synth or a drum
+	if (!samples && !stemExport.processStarted) {
+		return;
+	}
+	if (isUIModeActive(UI_MODE_STEM_EXPORT)) {
+		stemExport.stopStemExportProcess(); // As Back and OK: the stem's file is ended, and no other begun
+	}
+	else if (samples) {
+		audioRecorder.endRecordingSoon(); // As Record
+	}
+	// With no sound card none of the last samples it wants may be rendered: a second is enough
+	SampleRecorder* const recorder = audioRecorder.recorder;
+	if (++stopsTried > 10 && recorder != nullptr && recorder->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+		recorder->abort();
+		keepFilesOfAbortedRecordings();
+	}
+}
+
+// The popups' text, and the host's own work in a wait of the firmware's. One task for both: the scheduler's list has room
+// for one or two more.
+//
+// A task that waits (yield(): a loaded song for the other's loop to end, a stem export for each stem) goes on with the
+// scheduler inside itself, for as long as it takes, and the slice around it doesn't end. The scheduler then runs only
+// what is past its longest interval, this task among them.
+void popupTextAndWaits() {
+	popup_display::update();
+	static bool working = false;
+	double const now = getSystemTime();
+	if (now < workDueFrom + kSlice || working || sdRoutineLock || currentlyAccessingCard != 0) {
+		return;
+	}
+	working = true;
+	if (workInAWait != nullptr) {
+		audioRoutineNow(); // around it, as in run()
+		(*workInAWait)();
+		audioRoutineNow();
+	}
+	if (host_stop::requested()) {
+		endTheWait();
+	}
+	workDueFrom = getSystemTime();
+	working = false;
+}
 } // namespace
 
 void boot() {
@@ -264,7 +342,7 @@ void boot() {
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
 // (idleUntilNextTaskIsDue()). While it runs, this thread is real-time where the host allows it (host_realtime.h).
-double run(double seconds, std::function<void()> const& betweenSlices) {
+double run(double seconds, std::function<void()> const& betweenSlices, std::function<void()> const& inAWait) {
 	host_realtime::FirmwareThread const realtime;
 	static bool registered = false;
 	if (!registered) {
@@ -273,7 +351,7 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
 		// Less important than all of the firmware's own repeating tasks, whose priorities stop short of 50: popup_display.h.
-		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
+		addRepeatingTask(&popupTextAndWaits, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		taskManager.pollFloor = Time(kPollFloor);
@@ -287,14 +365,18 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 	}
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its
 	// only way out, and each slice starts it again where its clock left off (TaskManager::getSecondsFromStart()).
-	constexpr double kSlice = 0.1;
 	constexpr double kHurriedSlice = 0.005;
 	auto const started = std::chrono::steady_clock::now();
 	auto ran = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 	// A slice under a millisecond could be Time(0) to the scheduler, which means "run forever": never run one.
 	constexpr double kShortestSlice = 0.001;
 	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
-		taskManager.start(Time(std::min(hurried ? kHurriedSlice : kSlice, seconds - done)));
+		double const slice = std::min(hurried ? kHurriedSlice : kSlice, seconds - done);
+		workDueFrom = getSystemTime() + slice;
+		workInAWait = inAWait ? &inAWait : nullptr;
+		stopsTried = 0;
+		taskManager.start(Time(slice));
+		workDueFrom = kNotRunning;
 		if (betweenSlices) {
 			// After the host's work the scheduler would first run every task that went past its longest interval meanwhile,
 			// and the audio routine only once that is past its own, 2.9 ms, all the ring holds (chooseBestTask()'s

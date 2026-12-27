@@ -335,6 +335,9 @@ screen work, the song is loaded but stopped, and the engine tries the sound card
 and the song starts playing by itself within 5 s. The same happens if the EVO 4 is unplugged while the song plays: the
 song stands still where it was, and goes on from there when the card is back. The log says `sound card (any USB
 interface) not there` (or `gone`), and `found` when it is back.
+That holds too while a song you loaded waits for the playing one's loop to end: it waits until the card is back, then
+starts at the loop's end. (Before, the engine didn't look for the card in that wait, and only Play got out of it. Passes
+the engine's tests; not yet tried on the board.)
 
 Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
 plugged back in the sound came back within a few seconds. The log then read `sound card hw:EVO4 gone` and `found after
@@ -379,6 +382,8 @@ In the commands below, set `<board>` to your board's address or hostname.
 To stop the engine for a while without leaving DeluQ: `ssh arduino@<board> sudo systemctl stop deluq-engine`. It
 starts again at the next boot, or with `sudo systemctl start deluq-engine`. A stop is clean: the Push 2 gets its own
 colors back and goes back to Live mode.
+A stop doesn't wait for a loaded song to start, nor for a stem export to finish: the export is canceled, as with Back.
+(Passes the engine's tests; not yet tried on the board.)
 
 ## The Push 2
 
@@ -1177,6 +1182,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.
+  The position on the Push and the HDMI screen goes on meanwhile as ever, not in jumps of a second (not yet tried on
+  the board).
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
   starts with, and loading a preset, kit or sample.
 - **Before a new song** (Shift + Browse) the same question comes, with SAVE, THEN NEW, NEW ANYWAY and CANCEL. With no
