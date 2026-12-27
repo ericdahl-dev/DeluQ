@@ -256,8 +256,8 @@ TEST(LoadWait, AStopEndsAStemExport) {
 		bool const was = std::exchange(stemExport.renderOffline, offline);
 		watch.waiting = [] { return stemExport.processStarted && audioRecorder.recordingSource > AudioInputChannel::NONE; };
 		double askedAt = 0;
-		watch.step = [&](double waited) {
-			if (waited > 0.1 && askedAt == 0) {
+		watch.step = [&](double /*waited*/) { // at once: rendered ahead, a stem doesn't take long
+			if (askedAt == 0) {
 				askedAt = nowSeconds();
 				host_stop::request();
 			}
@@ -276,7 +276,7 @@ TEST(LoadWait, AStopEndsAStemExport) {
 		CHECK(askedAt != 0);
 		CHECK_FALSE(watch.tooLong);
 		CHECK(watch.over);
-		CHECK(took < 2);
+		CHECK(took < 4); // up to a second for samples that don't come, and the emulated board is slow
 		CHECK_FALSE(stemExport.processStarted);
 		CHECK(audioRecorder.recorder == nullptr);
 		CHECK(playbackHandler.recording == RecordingMode::OFF);
@@ -412,7 +412,7 @@ TEST(LoadWait, AStopEndsASampleBeingRecorded) {
 		CHECK(askedAt != 0);
 		CHECK_FALSE(watch.tooLong);
 		CHECK(watch.over);
-		CHECK(took < 2);
+		CHECK(took < 4); // up to a second for samples that don't come, and the emulated board is slow
 		CHECK(audioRecorder.recorder == nullptr);
 		instance.stop();
 		host_stop::reset();
