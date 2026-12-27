@@ -27,8 +27,9 @@ public:
 	static constexpr double kOffPpm = 3000;
 	static constexpr int kStretches = 2; ///< On end
 
-	/// A card just opened at this rate, that takes periods of this many frames.
-	void start(unsigned rate, unsigned periodFrames) {
+	/// A card just opened at this rate, that takes this many frames for each of the ring's periods: more than 32 if it is
+	/// converted for (rate_converter.h).
+	void start(unsigned rate, double periodFrames) {
 		*this = {};
 		rate_ = rate;
 		periodFrames_ = periodFrames;
@@ -41,7 +42,7 @@ public:
 		}
 		if (double const rate = over(quick_, kQuickNs, now, periods, underruns); rate > 0) {
 			otherRate_ = 0;
-			for (unsigned const known : {48000u, 88200u, 96000u}) {
+			for (unsigned const known : {44100u, 48000u, 88200u, 96000u}) {
 				if (known != rate_ && rate > known * 0.98 && rate < known * 1.02) {
 					otherRate_ = known;
 				}
@@ -91,7 +92,7 @@ private:
 	}
 
 	unsigned rate_ = 44100;
-	unsigned periodFrames_ = 32;
+	double periodFrames_ = 32;
 	Stretch quick_;
 	Stretch slow_;
 	unsigned otherRate_ = 0;

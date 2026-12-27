@@ -67,7 +67,7 @@ SoundCardKeeper::Card hostCard(std::string const& device) {
 	return {.open = [device](std::string& whyNot) { return host_audio::start(device.c_str(), &whyNot); },
 	        .lost = [] { return host_audio::lost(); },
 	        .close = [] { host_audio::stop(); },
-	        .again = &host_audio::shorterBufferFailed};
+	        .again = &host_audio::openAgain};
 }
 
 // The surface runner's options, with its readers of the engine (surface_runner.h): the card's levels, the engine's
@@ -675,7 +675,7 @@ std::string Report::text() const {
 	    ran, (unsigned long long)rendered, rendered / 44100.0, audio.periods, (unsigned long long)underruns, peakDB,
 	    playing ? "" : "; the song was stopped at the end");
 	if (soundCardOpens > 1) {
-		add(text, "sound card: opened %u times (it went away, or needed a longer buffer); the periods and the peak are since the last\n",
+		add(text, "sound card: opened %u times (it went away, or was opened again another way); the periods and the peak are since the last\n",
 		    soundCardOpens);
 	}
 	add(text,

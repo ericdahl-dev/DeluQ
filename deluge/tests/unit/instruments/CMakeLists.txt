@@ -28,6 +28,8 @@ add_executable(InstrumentTests
   # When the sound card plays which frame.
   ../firmware/card_clock_tests.cpp
   ../firmware/card_pace_tests.cpp
+  ../firmware/rate_converter_tests.cpp
+  ../firmware/paced_takes_tests.cpp
   # The engine-late counters' store, as another thread reads it.
   ../firmware/engine_late_tests.cpp
   odd_meter_grid_tests.cpp

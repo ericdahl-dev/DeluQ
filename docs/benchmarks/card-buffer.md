@@ -46,6 +46,32 @@ It isn't the EVO 4's doing, so it holds for any high-speed interface on this hos
 ms.** By the model, 64 x 2 and 128 x 2 frames do as well as 32 x 4. At 48 kHz, 32 x 4 is exactly at the edge (96 frames are 2.0 ms): use 5 periods.
 On a host with a threshold of 2 or more, 128 would lose some too; which is why the engine measures the pace of every card and doesn't take the rule's word.
 
+What DeluQ asks for (`cardBuffer()` in `deluge/tests/unit/firmware/paced_takes.h`), in the card's own frames:
+
+| The card | Period x periods | Heard later than on the EVO 4 by (worked out, with as much again in USB) |
+| --- | --- | --- |
+| 44.1 kHz, 32-frame periods | 32 x 4 = 128 | |
+| 48 kHz, 32 | 32 x 5 = 160 | 1.6 ms, of which 0.73 the converter's |
+| 44.1 kHz, 64 (a full-speed dongle can't do less than a millisecond) | 64 x 3 = 192 | 2.9 ms |
+| 48 kHz, 64 | 64 x 3 = 192 | 2.9 ms, of which 0.73 the converter's |
+| 44.1 kHz, 1024, the longest | 1024 x 3 = 3072 | 134 ms |
+
+**Longer periods don't take the engine's time.** Such a card has room for several of the ring's periods at once, and they are taken one after another
+all the same, each a sixteenth sooner than it plays. In `paced_takes_tests.cpp`, a minute of each length from 64 to 1024 with every wake of the player up to 0.2
+ms late: never dry, and never a whole ring taken in less than three quarters of its time. Taken as there is room, 128-frame periods take the whole ring at once.
+
+**The conversion to 48 kHz** (`rate_converter.h`), 64 taps a frame, by its tests:
+
+- level to 0.001 dB up to 18 kHz, -0.017 dB at 20;
+- beside a tone at -6 dBFS up to 18 kHz: -109 dB, images and rounding together; at 20 kHz -99 dB;
+- a mix at full scale that comes out over it is cut there, not wrapped;
+- 32 frames of delay, 0.73 ms, which the clock Ableton Link will use counts in.
+
+What it costs, counted under qemu-user one instruction at a time (armhf, `-O3 -mtune=cortex-a53`), the writing out for the card included: 5,600
+instructions a period for the mix, 50,500 for the mix and eight track pairs, the same for every period. That is 7.8 and 70 million a
+second. At one a cycle it would be 0.4 % and 3.5 % of a core at 2 GHz, and 25 us in each period's 726: an estimate, not timed on the board. It is all on the
+player's thread, so the engine's own load doesn't show it.
+
 ## What the engine does about it
 
 `deluge/tests/unit/firmware/card_pace.h`: the frames the card takes, by the host's clock, over 10 s at a time.

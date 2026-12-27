@@ -279,7 +279,7 @@ _Avoid_: bus (upstream's multitrack USB buses, which a track is routed to and le
 
 **Card**
 What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 or
-another USB interface through ALSA (`unit/firmware/host_audio_alsa.cpp`, which asks it for its outputs and sample format), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
+another USB interface through ALSA (`unit/firmware/host_audio_alsa.cpp`, which asks it for its outputs, sample format, rate and shortest period), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
 voice benchmark's, and deluq's with no sound card), or a test's, which follows a script or takes a period when told to
 (`unit/firmware/card_by_hand.h`). "Sound card" where the SD card's image, "the card" of the firmware's files, could
 be meant.
@@ -289,6 +289,16 @@ _Avoid_: output, sink (that's what is handed the periods played, `master_record:
 Whether the sound card takes its frames as fast as it should (`host_audio::CardPace`, `unit/firmware/card_pace.h`): at another of an
 interface's rates, or off its own by more than any clock is. Measured from the periods played; neither shows as an underrun.
 _Avoid_: card clock (that's when a frame is heard, fitted closely, for Link), drift (tens of ppm, and normal).
+
+**Rate converter**
+What makes the ring's 44.1 kHz 48 for a sound card that has nothing else (`host_audio::RateConverter`, `unit/firmware/rate_converter.h`), on the
+player's thread, the mix and the track pairs. A card that can do 44.1 never meets it, nor does what is recorded.
+_Avoid_: resampler (the engine's samples have theirs).
+
+**Paced card**
+A sound card whose shortest period is longer than the ring's 32 frames (`unit/firmware/paced_takes.h`): the ring's periods are taken for it one after
+another all the same, not several at once, and its longer buffer pays for that.
+_Avoid_: slow card.
 
 **Level meter**
 The sound card's underruns and recent peak as another thread reads them while the Codec ring's player plays
