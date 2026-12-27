@@ -245,7 +245,8 @@ using Command =
 struct Rule {
 	/// What becomes of it when one of the same kind, for the same target, still waits and nothing was pressed between: their
 	/// amounts add up in the one waiting, or the one waiting takes on the later amount, or it is one more.
-	enum class Merge : uint8_t { addUp, latest, never } merge;
+	/// Within an edit, turns may pass other turns but stop at a nonmerging command (mode, freeze, reset, NewEdit).
+	enum class Merge : uint8_t { addUp, addWithinEdit, latest, never } merge;
 	/// Whether its act() is told of it even when the song it was asked for on has gone, or it was given up on
 	/// (Queue::holding()): for a command the surface or a gesture that goes on has to hear of. Any other is dropped then.
 	bool toldOnceSongIsGone;
@@ -254,8 +255,9 @@ struct Rule {
 	bool holdsWhatFollows;
 };
 
-constexpr Rule ruleOf(TurnParam const& /*command*/) {
-	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+constexpr Rule ruleOf(TurnParam const& command) {
+	return {.merge = command.param == Param::haze ? Rule::Merge::addWithinEdit : Rule::Merge::addUp,
+	        .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(Bend const& /*command*/) {
 	return {.merge = Rule::Merge::latest, .toldOnceSongIsGone = true, .holdsWhatFollows = false};
@@ -289,7 +291,7 @@ constexpr Rule ruleOf(ResetSong const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(TurnHaze const& /*command*/) {
-	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+	return {.merge = Rule::Merge::addWithinEdit, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(ResetHaze const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
@@ -302,7 +304,7 @@ constexpr Rule ruleOf(FreezeHaze const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(TurnShare const& /*command*/) {
-	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+	return {.merge = Rule::Merge::addWithinEdit, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(ResetShare const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};

@@ -660,8 +660,9 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   page to the whole kit.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
-the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except SONG, a
-DRUM sound's three pages, an RXL sound's four and, in a kit, the last one.
+the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except SONG, which
+says FROZEN while [HAZE is frozen](#freeze), a DRUM sound's three pages, an RXL sound's four and, in a kit, the last one. On the song's
+page they are COMP, KNOBS and HAZE.
 
 **In a kit the buttons below the display are its drums**, of any kind (DRUM, RXL, another synth, samples), while Affect
 entire is off. Not tried on the Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
@@ -2075,11 +2076,13 @@ Then press **Convert**.
 
 - **On the Mix page, HAZE** makes the eight encoders the tracks' sends: OFF, then 1 to 50, numbered as volumes are. MIDI and
   CV tracks have none. Every send is OFF until you turn it, so a song without HAZE sounds and saves as it always did.
+- **A send can't be automated:** with Record on the Mix page says NO AUTO. With a step held it says NOT PER STEP, and no send turns.
 - **The send comes after the track's volume:** a track turned down or muted sends less or nothing.
 - **In a kit each drum has a share.** With the kit selected, HAZE's page has **DRUMS** over the last button. It shows the
   drums eight at a time, each with its SHARE of what the kit sends, OUT or 1 to 100 %: turn the kit up on the Mix page, and the
   kick to OUT here. Press the button again for the next eight, and after the last for HAZE's own controls. The buttons below are
-  the drums, as on the Device page. With the kit's own send at OFF the shares say KIT OFF. Once one share isn't 100 % the
+  the drums, as on the Device page. With the kit's own send at OFF the shares say KIT OFF. A drum
+  with no sound of its own (MIDI, gate) says NO SEND. Once one share isn't 100 % the
   kit's own effects aren't in what is sent.
 
 ### HAZE's page
@@ -2102,9 +2105,13 @@ its own eight values, so the two are two whole sounds, and the one you leave sta
 - **Turning, undo and Delete** are as on the song's compressor page: a touch is an undo step; hold Delete and touch an encoder to
   put it back as the song was loaded; a solid bar with a small mark is one you have changed. A turn is work that isn't saved.
 - **The numbers are what you hear.** A high PITCH makes grains shorter, and SIZE says so while its bar stays.
-- **TIME and LOOP are note values,** up to the longest that fits in the second: 1/2 from 119 BPM, 1/4 from 60. If the tempo falls
-  so that yours no longer fits, half of it plays, and FOR 1/2 under it says what comes back with the tempo.
-- **With RETURN at OFF** HAZE isn't run at all, and the other seven say NO RETURN.
+- **TIME and LOOP are note values,** up to the longest that fits in the second: 1/2 from 119 BPM, 1/4 from 60. A point is a dotted
+  note (`1/8.`), a T a triplet (`1/8T`). If the tempo falls so that yours no longer fits, half of it plays, and FOR 1/2 under it says
+  what comes back with the tempo. At a very fast tempo a value too short to play gives way to the next longer in the same way. The
+  song keeps the value you chose. MAX, at a very slow tempo, is the whole second; MIN, at a very fast one, the shortest there can be.
+- **AT FREEZE** under LOOP: you can set it beforehand, and hear it once HAZE is frozen.
+- **With RETURN at OFF** HAZE isn't run at all, and the other seven say NO RETURN. Frozen, it stays frozen and silent: turn RETURN up and
+  the same second is back.
 - **NO TRACK SENDS:** no track is turned up yet, and the page says how. You can set everything all the same.
 - **LIMITED,** in amber under DENSITY: the engine is short of time, and plays fewer grains rather than drop a voice.
 - **None of it can be automated.** With Record on the page says NO AUTO; with a step held, NOT PER STEP, and nothing turns.
@@ -2117,8 +2124,10 @@ its own eight values, so the two are two whole sounds, and the one you leave sta
 
 - **Tap it** (let go within 0.4 s) and the last second stays until you press Convert again. It is held from the press on.
 - **Hold it** and it is held only until you let go. After 0.4 s the display says **LET GO: ENDS**.
+- **Ending a freeze loses that second.** Undo doesn't bring it back.
 - **What you hear:** the tracks play on; nothing new goes into HAZE. In GRANULAR, turn POSITION through the held second. In DELAY it repeats
-  the last LOOP of it, and encoder 1 becomes POSITION too: NEWEST, or so many sixteenths further back. FEEDBACK does nothing and says FROZEN.
+  the last LOOP of it, and encoder 1 becomes POSITION too: NEWEST, or so many sixteenths further back.
+  NO ROOM there means that LOOP is so long that nothing is further back: make LOOP shorter. FEEDBACK does nothing and says FROZEN.
 - **Stop the song and it plays on,** which can end a song or bridge two. Press Convert to end it.
 - **It isn't saved,** is no undo step and no unsaved work. A song you load starts unfrozen, and the old song's sound is gone in a moment.
 - **The light:** dark, there is nothing to freeze; dim, ready; bright, you hold it; blinking, it stays frozen by itself.

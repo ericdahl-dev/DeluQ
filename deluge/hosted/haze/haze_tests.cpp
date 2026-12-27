@@ -159,7 +159,7 @@ static void values() {
 			i++;
 		}
 		int const p = timeThatPlays(i, sixteenthAt(bpm));
-		return std::string(p == kAll ? "MAX" : kTimes[size_t(p)].name);
+		return std::string(p == kAll ? "MAX" : p < 0 ? "MIN" : kTimes[size_t(p)].name);
 	};
 	CHECK(plays("1/2", 126) == "1/2");
 	CHECK(plays("1/2", 119) == "1/2");
@@ -174,6 +174,16 @@ static void values() {
 	CHECK(plays("1/2", 7) == "MAX");
 	CHECK(timesThatFit(sixteenthAt(126)) == 12);
 	CHECK(timesThatFit(sixteenthAt(100)) == 11);
+	CHECK(timesThatFit(sixteenthAt(600)) == 10); // Even 1/16T is shorter than the echo path
+	CHECK(plays("1/32", 600) == "1/16");
+	Settings const shortest = bareDelay(0, 0);
+	Sound const fast = soundOf(shortest, sixteenthAt(600), 0);
+	NEAR(fast.loop.delay, 1103 - 745, 0);
+	NEAR(fast.loop.loop_duration, 551.25, 0); // LOOP has room for 1/32 here
+	NEAR(soundOf(shortest, sixteenthAt(2000), 0).loop.loop_duration, 220.5, 1e-6); // 1/16T
+	CHECK(timesThatFit(sixteenthAt(10000)) == 0);
+	CHECK(plays("1/32", 10000) == "MIN");
+	NEAR(soundOf(shortest, sixteenthAt(10000), 0).loop.delay, 0, 0);
 	CHECK(mostStepsBack(5, kAt126) == 6);
 	CHECK(mostStepsBack(8, kAt126) == 4);
 	CHECK(mostStepsBack(11, kAt126) == 0);
@@ -382,6 +392,42 @@ static void stepsBack() {
 	t->set(soundOf(s, kAt126, 100)); // 7 is the furthest with room
 	out = play(*t, silence(5250 * 3));
 	NEAR(rms(out, 9000, 11000) / newest, 0.125, 0.02);
+
+	// Release, then freeze again a sample into a step. Even the first round is the newest.
+	t->freeze(false);
+	play(*t, silence(Texture::kStep + 1 - (in.size() + 9 * 5250) % Texture::kStep));
+	t->freeze(true);
+	t->set(soundOf(s, kAt126, 0));
+	out = play(*t, silence(5250 * 2));
+	NEAR(rms(out, 1750, 3750) / rms(out, 7000, 9000), 1, 0.02);
+	// Both commands can also run before the next render.
+	t->set(soundOf(s, kAt126, 4));
+	play(*t, silence(5250 * 2));
+	t->freeze(false);
+	t->freeze(true);
+	t->set(soundOf(s, kAt126, 0));
+	out = play(*t, silence(5250));
+	NEAR(rms(out, 1750, 3750) / newest, 1, 0.02);
+}
+
+/// What the next mode is set to mustn't change what is heard of this one on its way out.
+static void modeFadesAtItsOwnLevel() {
+	auto const fade = [](int level, int feedback, int reverb) {
+		auto t = std::make_unique<Texture>();
+		Settings s = bareDelay(2, 5);
+		s.set(Mode::delay, Control::level, 1);
+		t->set(soundOf(s, kAt126, 0));
+		play(*t, plucks(44000));
+		s.mode = Mode::granular;
+		s.set(s.mode, Control::level, level);
+		s.set(s.mode, Control::feedback, feedback);
+		s.set(s.mode, Control::reverb, reverb);
+		t->set(soundOf(s, kAt126, 0));
+		return play(*t, silence(220));
+	};
+	Audio const quiet = fade(1, 0, 0);
+	CHECK(rms(quiet, 0, quiet.size()) > 1e-5);
+	CHECK(hashOf(quiet) == hashOf(fade(55, 100, 100)));
 }
 
 /// The mode's change keeps the second that is held, and neither it nor a freeze nor a turn makes a click.
@@ -494,6 +540,7 @@ static void theEnds() {
 struct FakeSong {
 	std::unique_ptr<Part> part = std::make_unique<Part>();
 	Send send;
+	float gain = 1;
 	int renders = 0; ///< Those HAZE took part in
 	void prepare() { part->prepare(send.amount != 0); }
 };
@@ -521,16 +568,24 @@ static std::vector<int32_t> render(FakeSong& song, Audio const& track, Moment co
 		if (runs) {
 			returns(*song.part, mix.data(), block, moment);
 		}
+		if (song.gain != 1) {
+			for (int32_t& sample : mix) {
+				sample = int32_t(float(sample) * song.gain);
+			}
+		}
+		if (runs) {
+			songGain(song.gain);
+		}
 		all.insert(all.end(), mix.begin(), mix.end());
 	}
 	return all;
 }
 /// What HAZE added.
-static Audio added(std::vector<int32_t> const& mix, Audio const& track) {
+static Audio added(std::vector<int32_t> const& mix, Audio const& track, int32_t other = 1000) {
 	Audio x(track.size());
 	for (size_t i = 0; i < track.size(); i++) {
-		x[i] = {float(mix[2 * i] - 1000 - static_cast<int32_t>(track[i].l * 67108864.0f)) / 134217728.0f,
-		        float(mix[2 * i + 1] - 1000 - static_cast<int32_t>(track[i].r * 67108864.0f)) / 134217728.0f};
+		x[i] = {float(mix[2 * i] - other - static_cast<int32_t>(track[i].l * 67108864.0f)) / 134217728.0f,
+		        float(mix[2 * i + 1] - other - static_cast<int32_t>(track[i].r * 67108864.0f)) / 134217728.0f};
 	}
 	return x;
 }
@@ -599,6 +654,7 @@ static void noMemoryInTheAudioRoutine() {
 			TrackTap const tap(song.send, mix.data(), 128);
 		}
 		returns(*song.part, mix.data(), 128, {.sixteenth = kAt126, .direness = i % 15});
+		songGain(1);
 		song.prepare(); // refused in here
 	}
 	CHECK(allocations == had);
@@ -715,6 +771,28 @@ static void anotherSong() {
 	}
 }
 
+/// A direct swap: even a muted new song hears the old one's fade, at the old volume.
+static void oldSongGain() {
+	auto const tail = [](float before, float after) {
+		FakeSong old, song;
+		old.part->settings = bareDelay(5, 5);
+		old.send.amount = kMostSend;
+		old.prepare();
+		render(old, plucks(44100));
+		CHECK(old.part->freeze(true));
+		Audio const quiet = silence(2048);
+		old.gain = before;
+		render(old, quiet);
+		song.gain = after;
+		Audio const x = added(render(song, quiet), quiet, int32_t(1000 * after));
+		return rms(x, 0, x.size());
+	};
+	CHECK(tail(0, 1) == 0);
+	double const full = tail(1, 1);
+	CHECK(full > 0.001);
+	NEAR(tail(0.25f, 0) / full, 0.25, 0.001);
+}
+
 /// The engine with little time: grains go from the first sign of it on.
 static void littleTime() {
 	FakeSong song;
@@ -730,6 +808,32 @@ static void littleTime() {
 	CHECK(song.part->limited()); // for 1.5 s after
 	render(song, plucks(2 * 44100));
 	CHECK(!song.part->limited());
+}
+
+static void firstDrumAttack() {
+	Part part;
+	part.prepare(true);
+	Send send{.amount = kMostSend, .byDrum = true, .byShare = 1};
+	Share share{.percent = 0};
+	int32_t mix[4]{};
+	auto const hit = [&](int32_t first, int32_t last) {
+		CHECK(starts(part, 2));
+		TrackTap const track(send, mix, 2);
+		int32_t kit[4]{};
+		{
+			DrumTap const tap(share, kit, 2);
+			kit[0] = kit[2] = 1000;
+		}
+		int32_t const* const bus = drumsRendered();
+		CHECK(bus != nullptr && bus[0] == first && bus[2] == last);
+	};
+	hit(0, 0);
+	returns(part, mix, 2, {});
+	songGain(1);
+	share.percent = 100;
+	hit(500, 1000); // A turn during the sound still glides
+	returns(part, mix, 2, {});
+	songGain(1);
 }
 
 /// A drum's share of 0 sends nothing while its kit does, and all of them at 100 % by their drums are the kit as it is.
@@ -773,6 +877,7 @@ static void drums() {
 			}
 			std::vector<int32_t> const dry = mix;
 			returns(part, mix.data(), 32, {.sixteenth = kAt126, .direness = 0});
+			songGain(1);
 			for (size_t i = 0; i < 32; i++) {
 				out[at + i] = {float(mix[2 * i] - dry[2 * i]) / 134217728.0f, float(mix[2 * i + 1] - dry[2 * i + 1]) / 134217728.0f};
 			}
@@ -833,6 +938,7 @@ int hazeTests(bool few) {
 		freezeHolds();
 		freezeAtOnce();
 		stepsBack();
+		modeFadesAtItsOwnLevel();
 		noClicks();
 		fewerGrains();
 		theEnds();
@@ -842,7 +948,9 @@ int hazeTests(bool few) {
 		offAndOn();
 		theTail();
 		anotherSong();
+		oldSongGain();
 		littleTime();
+		firstDrumAttack();
 		drums();
 	}
 	std::printf(failures == 0 ? "HAZE: all fine\n" : "HAZE: %d FAILED\n", failures);

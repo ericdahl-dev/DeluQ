@@ -66,6 +66,8 @@ private:
 class Texture {
 public:
 	static constexpr int32_t kStep = 44; ///< Samples from one look at the settings to the next
+	static constexpr int32_t kLate = kStep + hazelib::PitchShifter::kDelay + hazelib::LoopingSamplePlayer::kReadDelay;
+	static constexpr int32_t kShortestLoop = 200;
 	static constexpr int32_t kMostGrains = hazelib::GranularSamplePlayer::kMaxNumGrains;
 
 	Texture();
@@ -75,7 +77,11 @@ public:
 	/// Heard from the next step on, without a click whatever changes. The first is there at once.
 	void set(Sound const& sound);
 	/// From the next sample rendered on.
-	void freeze(bool on) { frozen_ = on; }
+	void freeze(bool on) {
+		if (on != frozen_) {
+			newFreeze_ = frozen_ = on;
+		}
+	}
 	[[nodiscard]] bool frozen() const { return frozen_; }
 	/// No more grains than this, 1 to kMostGrains. Those too many end within 5 ms.
 	void limitGrains(int32_t most) { mostGrains_ = most; }
@@ -104,6 +110,7 @@ private:
 	Sound now_{}; ///< wanted_, the parts that glide on their way there
 	bool any_ = false;
 	bool frozen_ = false;
+	bool newFreeze_ = false;
 	bool limited_ = false;
 	int32_t mostGrains_ = kMostGrains;
 	int32_t at_ = 0;       ///< Samples since the last step
