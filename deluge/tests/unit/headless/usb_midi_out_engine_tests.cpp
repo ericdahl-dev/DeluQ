@@ -133,10 +133,12 @@ struct UsbMidiWorld {
 		usb_midi_link::service();
 	}
 	/// What the engine has queued goes out, as the audio routine and the main loop send it: the MIDI/gate output timer
-	/// armed and dispatched until it has nothing more due, the link's task, then the writer.
+	/// armed and dispatched until it has nothing more due, the link's task, then the writer. Just after a render, MIDI is due
+	/// a ring later, 3 ms, and at the most 10 (MIDIQueue::kMaxTicksAhead).
 	void deliver() {
 		AudioEngine::scheduleMidiGateOutISR(0);
-		for (int i = 0; i < 20; i++) {
+		uint32_t due = 0;
+		for (int i = 0; i < 20 || (i < 200 && midiEngine.nextMIDIDue(due)); i++) {
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 			host_time::dispatchInterrupts();
 		}

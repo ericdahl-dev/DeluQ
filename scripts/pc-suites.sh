@@ -187,8 +187,8 @@ headless() {
 	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args
 }
 # The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
-# card of 512-byte clusters (noRealCard, sampled_song.h). From scripts/card32k-groups.sh, which suites-run.sh reads too. A
-# process of their own: after them, PowerCut's recordings don't begin.
+# card of 512-byte clusters (noRealCard, sampled_song.h). From scripts/card32k-groups.sh, which suites-run.sh reads too. In
+# two processes, as the board runs them.
 STREAMING_32K=$(sh scripts/card32k-groups.sh streaming)
 card32k_groups() { sh scripts/card32k-groups.sh rest; }
 # groups <group...>: as CppUTest's options; none would run every test.
