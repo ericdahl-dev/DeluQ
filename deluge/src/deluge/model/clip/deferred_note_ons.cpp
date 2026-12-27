@@ -402,16 +402,20 @@ void forgetNoteRow(NoteRow const* noteRow) {
 }
 
 // DeluQ patch 0065: a sequenced note that waits finds its row again by its drum
-void rowsMoved(InstrumentClip* clip) {
+// DeluQ patch 0081: or, on a synth, by its note, which is its row's id
+void rowsMoved(NoteRowVector& rows) {
 	for (int32_t i = head; i < tail; i++) {
 		DeferredNoteOn& d = queue[i];
-		if (d.kind != Kind::SEQUENCED || d.clip != clip || d.drum == nullptr) {
+		if (d.kind != Kind::SEQUENCED || &d.clip->noteRows != &rows) {
 			continue;
 		}
-		int32_t index = 0;
-		if (NoteRow* row = clip->getNoteRowForDrum(d.drum, &index); row != nullptr) {
-			d.noteRow = row;
-			d.noteRowId = clip->getNoteRowId(row, index);
+		for (int32_t index = 0; index < rows.getNumElements(); index++) {
+			NoteRow* row = rows.getElement(index);
+			if (d.drum != nullptr ? row->drum == d.drum : row->y == d.noteRowId) {
+				d.noteRow = row;
+				d.noteRowId = d.drum != nullptr ? index : row->y;
+				break;
+			}
 		}
 	}
 }
