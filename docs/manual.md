@@ -464,6 +464,9 @@ does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are 
 the selected track's name turns white for as long as letting go is a tap.
 
 **Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+A clip whose launch style is FILL or ONCE is the exception: while the song plays, Mute and Solo leave it off, as Shift and
+its pad do. Launch it with its pad in song view. A FILL clip then plays up to the next launch, or to the next bar if
+nothing else plays, and stops there (tested on a PC, not yet tried on the board).
 
 **The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
 while it is soloed. Each is bright while held, too.
