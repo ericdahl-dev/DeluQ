@@ -47,6 +47,9 @@ struct CardFile {
 	uint32_t fatTime = 0; ///< FAT's packed local date (high 16 bits) and time (low 16): what the manifest compares
 	int64_t mtimeNs = 0;  ///< The same, in ns since the epoch: for "newer wins"
 	std::optional<uint64_t> hash{};
+	/// FAT's archive attribute: written, or renamed, since a sync last cleared it (share_sync.h). Its size and time may
+	/// still be the manifest's (FAT's time is to 2 s, and a clock can go back), so only its content tells.
+	bool written = false;
 };
 
 /// One file as both sides held it after the last sync that copied or checked it.
@@ -121,7 +124,7 @@ constexpr char const* kStartSong = "SONGS/HEADLESS.XML";
 constexpr uint32_t kStartSongWaits = 0xFFFFFFFF;
 
 /// The paths (as each side names them) whose content hash the planner needs: a file whose size or time isn't the
-/// manifest's, or one on both sides that the manifest doesn't know.
+/// manifest's, a card file written since the last sync, or one on both sides that the manifest doesn't know.
 struct Needed {
 	std::vector<std::string> share;
 	std::vector<std::string> card;

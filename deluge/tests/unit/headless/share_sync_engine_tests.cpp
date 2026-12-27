@@ -449,6 +449,31 @@ TEST(ShareSyncEngine, ASaveWaitingWhenTheEngineStopsIsExported) {
 	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
 }
 
+// A save lost to the export that should have followed it (the power went), of the same size and FAT time as the version the
+// last sync left: the next start still brings it into the share (Dex h6ftq0l0).
+TEST(ShareSyncEngine, ASaveThatLooksUnchangedReachesTheShareAtTheNextStart) {
+	if (!cardIn()) {
+		return;
+	}
+	char const* const path = "SONGS/SHARE-SAVE.XML";
+	auto const start = [&] {
+		configure();
+		share_sync_engine::atStart();
+		share_sync_engine::tick();
+		CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	};
+	writeCard(path, "<song a=\"1\"/>");
+	start();
+	STRCMP_EQUAL("<song a=\"1\"/>", readFile(share / path).c_str());
+	FILINFO before{};
+	CHECK_EQUAL(FR_OK, f_stat(path, &before));
+	CHECK_EQUAL(0, before.fattrib & AM_ARC);
+	writeCard(path, "<song a=\"2\"/>");
+	CHECK_EQUAL(FR_OK, f_utime(path, &before));
+	start(); // the list of saves to export is gone, as after a power cut
+	STRCMP_EQUAL("<song a=\"2\"/>", readFile(share / path).c_str());
+}
+
 // Only a file written and closed is a save: a read of it closed while it is open for writing isn't (S10).
 TEST(ShareSyncEngine, AReadClosedWhileTheFileIsOpenForWritingIsNoSave) {
 	if (!cardIn()) {
