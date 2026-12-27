@@ -1,11 +1,13 @@
 // Drums of a kit that are let go, or deleted, while they are still in use: as a song is loaded while another plays (engine
 // patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060, 0061
-// and 0064), what keeps a kit's rows as others are deleted (0065), and loads that fail (0063 and 0066).
+// and 0064), what keeps a kit's rows as others are deleted (0065), loads that fail (0063 and 0066), and hits that wait as
+// their rows are moved by hand, and the note editors open as a song loads (0081).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "deluq_instance.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/menus.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/views/arranger_view.h"
@@ -129,6 +131,37 @@ private:
 	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory_{};
 	serial_ports::Plug pic_{serial_ports::Item::pic};
 };
+
+/// A hit of this row, due in a render that has started all the voices it may: it waits for the next.
+void aHitWaits(InstrumentClip* clip, int index) {
+	POINTERS_EQUAL(clip, clip->output->getActiveClip());
+	for (int i = 0; i < 100 && !AudioEngine::wouldRefuseVoiceStart(); i++) {
+		AudioEngine::voiceStarted(0);
+	}
+	CHECK(AudioEngine::wouldRefuseVoiceStart());
+	PendingNoteOn hit{};
+	hit.noteRow = clip->noteRows.getElement(index);
+	hit.noteRowId = clip->getNoteRowId(hit.noteRow, index);
+	hit.velocity = 100;
+	CHECK(DeferredNoteOns::tryDefer(clip, hit));
+}
+bool isHeard(KitUp& up, Sound* sound) {
+	bool heard = sound->hasActiveVoices();
+	for (int i = 0; i < 20 && !heard; i++) {
+		up.run(1);
+		heard = sound->hasActiveVoices();
+	}
+	sound->killAllVoices();
+	return heard;
+}
+/// The kit's drum of this number, from the first.
+SoundDrum* drumOf(Kit* kit, int number) {
+	Drum* drum = kit->firstDrum;
+	for (int i = 0; i < number; i++) {
+		drum = drum->next;
+	}
+	return static_cast<SoundDrum*>(drum);
+}
 } // namespace
 
 TEST_GROUP(KitSongSwap) {
@@ -936,4 +969,173 @@ TEST(KitSongSwap, TheMenusVerticalEncoderFindsNoViewWhileASongLoads) {
 	POINTERS_EQUAL(&soundEditor, getCurrentUI());
 	getCurrentUI()->verticalEncoderAction(1, false);
 	changeRootUI(&sessionView);
+}
+
+// The rows of a kit that plays, changed by hand while a hit of another waits for a voice: each time the hit's row is moved
+// in memory, or gets another number, and the hit was dropped (engine patch 0081). A row deleted: its pad held, and Delete.
+TEST(KitSongSwap, AHitThatWaitsIsHeardAsAnotherRowIsDeleted) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true, 4);
+	Drum* const drum = drumOf(up.kit, 3);
+	instrumentClipView.padAction(0, 2, 127);
+	LONGS_EQUAL(UI_MODE_NOTES_PRESSED, currentUIMode);
+	aHitWaits(up.clip, 3);
+	instrumentClipView.buttonAction(deluge::hid::button::SAVE, true, false);
+	LONGS_EQUAL(3, up.clip->noteRows.getNumElements());
+	POINTERS_EQUAL(drum, up.clip->noteRows.getElement(2)->drum);
+	CHECK(isHeard(up, static_cast<SoundDrum*>(drum)));
+	instrumentClipView.buttonAction(deluge::hid::button::SAVE, false, false);
+	instrumentClipView.padAction(0, 2, 0);
+	changeRootUI(&sessionView);
+}
+
+// The hit of the row deleted isn't heard, nor another's in its place.
+TEST(KitSongSwap, AHitThatWaitsGoesWithItsRow) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true, 4);
+	Drum* const drum = drumOf(up.kit, 2);
+	instrumentClipView.padAction(0, 2, 127);
+	aHitWaits(up.clip, 2);
+	instrumentClipView.buttonAction(deluge::hid::button::SAVE, true, false);
+	LONGS_EQUAL(3, up.clip->noteRows.getNumElements());
+	CHECK_FALSE(isHeard(up, static_cast<SoundDrum*>(drum)));
+	CHECK_FALSE(isHeard(up, drumOf(up.kit, 3)));
+	instrumentClipView.buttonAction(deluge::hid::button::SAVE, false, false);
+	instrumentClipView.padAction(0, 2, 0);
+	changeRootUI(&sessionView);
+}
+
+// A row dragged past the hit's: its audition pad and its mute pad held, and the vertical encoder turned.
+TEST(KitSongSwap, AHitThatWaitsIsHeardAsAnotherRowIsDraggedPast) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true, 4);
+	Drum* const drum = drumOf(up.kit, 1);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth, 0, 127);
+	CHECK(isUIModeActive(UI_MODE_DRAGGING_KIT_NOTEROW));
+	aHitWaits(up.clip, 1);
+	instrumentClipView.verticalEncoderAction(1, false);
+	POINTERS_EQUAL(drum, up.clip->noteRows.getElement(0)->drum);
+	CHECK(isHeard(up, static_cast<SoundDrum*>(drum)));
+	instrumentClipView.padAction(kDisplayWidth, 0, 0);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+	up.letGoOfAll();
+	changeRootUI(&sessionView);
+}
+
+// A row put in another's place: both audition pads held, and the vertical encoder pressed.
+TEST(KitSongSwap, AHitThatWaitsIsHeardAsAnotherRowIsPutElsewhere) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true, 4);
+	Drum* const drum = drumOf(up.kit, 1);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 2, 127);
+	up.run(2);
+	LONGS_EQUAL(UI_MODE_AUDITIONING, currentUIMode);
+	aHitWaits(up.clip, 1);
+	instrumentClipView.buttonAction(deluge::hid::button::Y_ENC, true, false);
+	POINTERS_EQUAL(drum, up.clip->noteRows.getElement(0)->drum);
+	CHECK(isHeard(up, static_cast<SoundDrum*>(drum)));
+	instrumentClipView.buttonAction(deluge::hid::button::Y_ENC, false, false);
+	up.letGoOfAll();
+	changeRootUI(&sessionView);
+}
+
+// A row added below the first, for a new MIDI drum: the audition pad under it held, and MIDI pressed.
+TEST(KitSongSwap, AHitThatWaitsIsHeardAsARowIsAddedBelow) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true, 4);
+	Drum* const drum = drumOf(up.kit, 1);
+	up.clip->yScroll = -1;
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	aHitWaits(up.clip, 1);
+	instrumentClipView.buttonAction(deluge::hid::button::MIDI, true, false);
+	LONGS_EQUAL(5, up.clip->noteRows.getNumElements());
+	POINTERS_EQUAL(drum, up.clip->noteRows.getElement(2)->drum);
+	CHECK(isHeard(up, static_cast<SoundDrum*>(drum)));
+	instrumentClipView.buttonAction(deluge::hid::button::MIDI, false, false);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+	up.letGoOfAll();
+	changeRootUI(&sessionView);
+}
+
+// The same for a synth: its rows are known by their notes, and moved in memory as others are added for new notes.
+TEST(KitSongSwap, ASynthsNoteThatWaitsIsHeardAsRowsAreAdded) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	auto* const synth = static_cast<SoundInstrument*>(clip->output);
+	currentSong->setCurrentClip(clip);
+	changeRootUI(&instrumentClipView);
+	int index = 0;
+	NoteRow* const was = clip->getNoteRowForYNote(60, &index);
+	CHECK(was != nullptr);
+	clip->yScroll = clip->getYVisualFromYNote(60, currentSong) - 4; // in the middle of the pads
+	// Its own notes are in the first half of the loop
+	for (int i = 0; i < 500 && (synth->hasActiveVoices() || clip->lastProcessedPos < 186); i++) {
+		up.run(1);
+	}
+	CHECK_FALSE(synth->hasActiveVoices());
+	aHitWaits(clip, index);
+	for (int y : {0, 1, 2, 3, 5, 6, 7}) {
+		instrumentClipView.padAction(kDisplayWidth, y, 127);
+		instrumentClipView.padAction(kDisplayWidth, y, 0);
+	}
+	CHECK(clip->noteRows.getNumElements() >= 8);
+	CHECK(clip->getNoteRowForYNote(60) != was); // or this tests nothing
+	CHECK(isHeard(up, synth));
+	changeRootUI(&sessionView);
+}
+
+// The song MIDI chose is the current one a while before its view is open, and has no current clip yet. The vertical encoder
+// turned then, with a note editor open in the menus, went past the check of patch 0066: a crash (engine patch 0081).
+TEST(KitSongSwap, TheNoteEditorsVerticalEncoderFindsNoViewWhileASongLoads) {
+	if (noRealCard()) {
+		return;
+	}
+	using namespace deluge::hid::button;
+	enum class Open { rowEditor, rowsProbability, noteEditor };
+	for (Open const open : {Open::rowEditor, Open::rowsProbability, Open::noteEditor}) {
+		KitUp up(true, 4);
+		instrumentClipView.padAction(open == Open::noteEditor ? 0 : kDisplayWidth + 1, 1, 127);
+		up.run(2);
+		CHECK(open == Open::noteEditor ? instrumentClipView.enterNoteEditor() : instrumentClipView.enterNoteRowEditor());
+		if (open == Open::rowsProbability) {
+			soundEditor.enterSubmenu(&noteRowProbabilityMenu);
+			POINTERS_EQUAL(&noteRowProbabilityMenu, soundEditor.getCurrentMenuItem());
+		}
+		up.button(X_ENC, true); // held since before the load: turned with it, the vertical encoder transposes the notes
+		up.run(3);
+		CHECK(Buttons::isButtonPressed(X_ENC));
+		nullifyUIs(); // as a load does
+		currentUIMode = UI_MODE_LOADING_SONG_NEW_SONG_PLAYING;
+		currentSong->setCurrentClip(nullptr);
+		POINTERS_EQUAL(&soundEditor, getCurrentUI());
+		getCurrentUI()->verticalEncoderAction(1, false);
+		getCurrentUI()->verticalEncoderAction(1, true); // from the card's routine, as a Deluge's mostly is then
+		currentSong->setCurrentClip(up.clip);
+		currentUIMode = UI_MODE_NONE;
+		changeRootUI(&sessionView);
+		up.button(X_ENC, false);
+		up.run(3);
+		up.letGoOfAll();
+		instrumentClipView.exitNoteEditor(); // lets go of the pad of its note
+		playbackHandler.endPlayback();
+		instrumentClipView.forgetAuditionPads();
+		host_audio::stop();
+	}
 }

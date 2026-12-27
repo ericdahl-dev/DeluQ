@@ -1,0 +1,168 @@
+Subject: Notes that wait follow their rows, and no note editor under a loading song
+Purpose: Two that a review found left over from patches 0065 and 0066.
+  - A sequenced note that waits for room to start (DeferredNoteOns) knows its row by its address and its number. Patch 0065
+    told it when rows are deleted as a song loads. It was still dropped when the player deleted another row of the kit,
+    dragged one past it, put one elsewhere, or added one below; and on a synth, when a new note's row moved the others in
+    memory. Now the rows themselves (NoteRowVector) tell the notes that wait, whoever changes them.
+  - Patch 0066 has the vertical encoder do nothing in the menus while a song loads that MIDI chose, as there is no view under
+    them. The note editor and the note row editor came before that check, and read the current clip, which a song just
+    loaded may not have: a crash. The check is now ahead of them.
+Why not host-side: the rows, the queue of notes and the menus are inside the firmware.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex bw9ux085; found in a review of patches 0065 and 0066, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  AHitThatWaitsIsHeardAsAnotherRowIsDeleted, ...AsAnotherRowIsDraggedPast, ...AsAnotherRowIsPutElsewhere,
+  ...AsARowIsAddedBelow, ASynthsNoteThatWaitsIsHeardAsRowsAreAdded and
+  TheNoteEditorsVerticalEncoderFindsNoViewWhileASongLoads. All fail without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
+index 8368292c8ab130bb9977cfae1de2c11060b09896..8c97793e02ffeae9627056853b41ce98557b3c58 100644
+--- a/deluge/src/deluge/gui/ui/sound_editor.cpp
++++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
+@@ -1967,6 +1967,11 @@ bool SoundEditor::isEditingAutomationViewParam() {
+ }
+ 
+ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRoutine) {
++	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
++	// DeluQ patch 0081: nor for the note editors, which read the current clip: a song just loaded may have none
++	if (getRootUI() == nullptr) {
++		return ActionResult::DEALT_WITH;
++	}
+ 	if (inNoteEditor()) {
+ 		return instrumentClipView.handleNoteEditorVerticalEncoderAction(offset, inCardRoutine);
+ 	}
+@@ -1976,10 +1981,7 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
+ 	else if (Buttons::isShiftButtonPressed() || Buttons::isButtonPressed(deluge::hid::button::X_ENC)) {
+ 		return ActionResult::DEALT_WITH;
+ 	}
+-	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
+-	if (getRootUI() == nullptr) {
+-		return ActionResult::DEALT_WITH;
+-	}
++	// DeluQ patch 0081: the check of patch 0066 is above, ahead of the note editors
+ 	return getRootUI()->verticalEncoderAction(offset, inCardRoutine);
+ }
+ 
+diff --git a/deluge/src/deluge/model/clip/deferred_note_ons.cpp b/deluge/src/deluge/model/clip/deferred_note_ons.cpp
+index afc3a33b1fe29ed1fd414a16401eac588b431674..8243a0b025a0450e35faaee8a2442a516597709a 100644
+--- a/deluge/src/deluge/model/clip/deferred_note_ons.cpp
++++ b/deluge/src/deluge/model/clip/deferred_note_ons.cpp
+@@ -402,16 +402,20 @@ void forgetNoteRow(NoteRow const* noteRow) {
+ }
+ 
+ // DeluQ patch 0065: a sequenced note that waits finds its row again by its drum
+-void rowsMoved(InstrumentClip* clip) {
++// DeluQ patch 0081: or, on a synth, by its note, which is its row's id
++void rowsMoved(NoteRowVector& rows) {
+ 	for (int32_t i = head; i < tail; i++) {
+ 		DeferredNoteOn& d = queue[i];
+-		if (d.kind != Kind::SEQUENCED || d.clip != clip || d.drum == nullptr) {
++		if (d.kind != Kind::SEQUENCED || &d.clip->noteRows != &rows) {
+ 			continue;
+ 		}
+-		int32_t index = 0;
+-		if (NoteRow* row = clip->getNoteRowForDrum(d.drum, &index); row != nullptr) {
+-			d.noteRow = row;
+-			d.noteRowId = clip->getNoteRowId(row, index);
++		for (int32_t index = 0; index < rows.getNumElements(); index++) {
++			NoteRow* row = rows.getElement(index);
++			if (d.drum != nullptr ? row->drum == d.drum : row->y == d.noteRowId) {
++				d.noteRow = row;
++				d.noteRowId = d.drum != nullptr ? index : row->y;
++				break;
++			}
+ 		}
+ 	}
+ }
+diff --git a/deluge/src/deluge/model/clip/deferred_note_ons.h b/deluge/src/deluge/model/clip/deferred_note_ons.h
+index c43a239743e3288d4622dc0ec3a52be0ee12b7aa..c3b3f918b9ae3519a5205249a0b5d884d438ac6b 100644
+--- a/deluge/src/deluge/model/clip/deferred_note_ons.h
++++ b/deluge/src/deluge/model/clip/deferred_note_ons.h
+@@ -23,6 +23,7 @@
+ class InstrumentClip;
+ class ModelStackWithSoundFlags;
+ class NoteRow;
++class NoteRowVector; // DeluQ patch 0081
+ class Sound;
+ struct PendingNoteOn;
+ 
+@@ -83,8 +84,9 @@ void sendWhatCanStart();
+ /// The NoteRow's sequenced note is being stopped, or the NoteRow is going away
+ void forgetNoteRow(NoteRow const* noteRow);
+ 
+-/// DeluQ patch 0065: rows of this kit's Clip were deleted, and others may have moved
+-void rowsMoved(InstrumentClip* clip);
++/// DeluQ patch 0081: a Clip's NoteRows were added, deleted or put elsewhere, so others may have moved. Called by the
++/// NoteRowVector itself, whoever changes it (patch 0065 had it for the rows deleted as a song loads alone)
++void rowsMoved(NoteRowVector& rows);
+ 
+ /// The Clip is going away
+ void forgetClip(InstrumentClip const* clip);
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 47f80a2479b6ff9d100912a42412f489c416d089..f0e1a65b9379906658ee70d881a50a5c6e3ef9df 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -3330,7 +3330,7 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+ 					soundEditor.currentParamManager = &kept->paramManager;
+ 					view.setSoundEditorParamManager(&kept->paramManager);
+ 				}
+-				DeferredNoteOns::rowsMoved(this);
++				// DeluQ patch 0081: noteRows has told the notes that wait
+ 
+ 				AudioEngine::routineWithClusterLoading();
+ 			}
+diff --git a/deluge/src/deluge/model/note/note_row_vector.cpp b/deluge/src/deluge/model/note/note_row_vector.cpp
+index 1ccb8d2537ff9d1bb497793a8dc8ca67e0e78a52..aae86ebdbe2a971746c9bc1d539dc21853e4ac00 100644
+--- a/deluge/src/deluge/model/note/note_row_vector.cpp
++++ b/deluge/src/deluge/model/note/note_row_vector.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "model/note/note_row_vector.h"
++#include "model/clip/deferred_note_ons.h" // DeluQ patch 0081
+ #include "model/note/note_row.h"
+ #include "processing/engines/audio_engine.h"
+ #include <new>
+@@ -38,7 +39,9 @@ NoteRow* NoteRowVector::insertNoteRowAtIndex(int32_t index) {
+ 	}
+ 	void* memory = getElementAddress(index);
+ 
+-	return new (memory) NoteRow();
++	auto* noteRow = new (memory) NoteRow();
++	DeferredNoteOns::rowsMoved(*this); // DeluQ patch 0081
++	return noteRow;
+ }
+ 
+ void NoteRowVector::deleteNoteRowAtIndex(int32_t startIndex, int32_t numToDelete) {
+@@ -46,6 +49,18 @@ void NoteRowVector::deleteNoteRowAtIndex(int32_t startIndex, int32_t numToDelete
+ 		getElement(i)->~NoteRow();
+ 	}
+ 	deleteAtIndex(startIndex, numToDelete);
++	DeferredNoteOns::rowsMoved(*this); // DeluQ patch 0081
++}
++
++// DeluQ patch 0081: as rows are added and deleted, so when they change places
++void NoteRowVector::swapElements(int32_t i1, int32_t i2) {
++	OrderedResizeableArray::swapElements(i1, i2);
++	DeferredNoteOns::rowsMoved(*this);
++}
++
++void NoteRowVector::repositionElement(int32_t iFrom, int32_t iTo) {
++	OrderedResizeableArray::repositionElement(iFrom, iTo);
++	DeferredNoteOns::rowsMoved(*this);
+ }
+ 
+ NoteRow* NoteRowVector::insertNoteRowAtY(int32_t y, int32_t* getIndex) {
+diff --git a/deluge/src/deluge/model/note/note_row_vector.h b/deluge/src/deluge/model/note/note_row_vector.h
+index 275f9a2ef053b1bb5c53c7a39d624501e9921797..3e801c4ab3b2193ad414f80f09572313aea93f98 100644
+--- a/deluge/src/deluge/model/note/note_row_vector.h
++++ b/deluge/src/deluge/model/note/note_row_vector.h
+@@ -30,4 +30,7 @@ public:
+ 	NoteRow* insertNoteRowAtIndex(int32_t index);
+ 	NoteRow* insertNoteRowAtY(int32_t y, int32_t* getIndex = nullptr);
+ 	void deleteNoteRowAtIndex(int32_t index, int32_t numToDelete = 1);
++	// DeluQ patch 0081: the array's own, and the notes that wait to be started follow their rows
++	void swapElements(int32_t i1, int32_t i2);
++	void repositionElement(int32_t iFrom, int32_t iTo);
+ };
