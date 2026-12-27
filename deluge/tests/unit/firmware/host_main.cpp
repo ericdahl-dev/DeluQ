@@ -44,6 +44,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <malloc.h>
 #include <string_view>
 #include <ctime>
 extern "C" {
@@ -88,6 +89,13 @@ void midiAndGateOutputTimerInterrupt(uint32_t /*intSense*/) {
 	R_INTC_Disable(INTC_ID_TGIA[TIMER_MIDI_GATE_OUTPUT]);
 	timerClearCompareMatchTGRA(TIMER_MIDI_GATE_OUTPUT);
 	midiAndGateTimerGoneOff();
+}
+// Every freed block goes back to the C library's heap at once. Otherwise glibc sets small ones aside (its fastbins), and
+// joins all of them to their neighbors in one go when a big block is next freed or asked for, on whichever thread does
+// so. After a share sync of a card of 1900 files that was the longest gap between two audio calls of a whole start, 0.3 to
+// 0.6 ms on a PC (Dex 1uctup8s).
+void freeInSmallPieces() {
+	mallopt(M_MXFAST, 0);
 }
 // The timers, as main.c sets them up before deluge_main(), on the host clock (host_time.h).
 void setUpTimers() {
@@ -248,6 +256,7 @@ void popupTextAndWaits() {
 } // namespace
 
 void boot() {
+	freeInSmallPieces();
 	setUpTimers();
 	functionsInit();
 	currentPlaybackMode = &session;

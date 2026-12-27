@@ -292,6 +292,7 @@ namespace {
 // A piece is short on the UNO Q too, some 0.2 ms: the engine's audio routine runs only between two (share_sync_engine.cpp).
 constexpr size_t kEntriesAPiece = 8; ///< Folder entries listed a piece
 constexpr size_t kGroupsAPiece = 8;  ///< Paths planned a piece
+constexpr size_t kManifestReadAPiece = 1024; ///< Bytes of the manifest read a piece: some ten lines
 constexpr size_t kReleasedAPiece = 16; ///< Entries of each list given back a piece
 
 enum class Outcome : uint8_t {
@@ -564,10 +565,12 @@ struct Sync::State {
 		done
 	} phase = Phase::start;
 	Manifest manifest;
-	std::string manifestText; ///< The manifest as read, or as it is being written
+	std::string manifestText; ///< Of the manifest, what is read and not yet taken in, or the lines to be written next
+	int manifestReadFd = -1;  ///< The manifest, while it is read
+	bool manifestBegun = false; ///< Its first line taken in
 	int shareRootFd = -1;
 	std::string manifestTemp;
-	size_t manifestAt = 0;    ///< Where in it (loading), or the files written (writing)
+	size_t manifestAt = 0;    ///< The files written (writing)
 	int manifestFd = -1;      ///< Its temporary file, while it is written
 	bool manifestOk = true;
 	std::future<bool> manifestPlaced; ///< placeManifestLater()'s
@@ -575,10 +578,11 @@ struct Sync::State {
 	uint32_t serial = 0;
 	bool newCard = false;  ///< A card the last sync didn't see (share_sync_plan.h)
 	int64_t listedAt = 0;
-	std::vector<ShareFile> share;
+	// The lists of all files are deques: a vector moves all it has to a bigger block now and then, in one piece.
+	std::deque<ShareFile> share;
 	std::deque<struct stat> shareListed;
-	std::vector<CardFile> card;
-	std::vector<uint64_t> cardWritesListed; ///< Options::cardWrites of each of card, as it was listed
+	std::deque<CardFile> card;
+	std::deque<uint64_t> cardWritesListed; ///< Options::cardWrites of each of card, as it was listed
 	std::set<std::string> inUse;
 	/// The share's spelling of each component, including folders and entries we can't copy.
 	struct ShareName {
@@ -596,7 +600,7 @@ struct Sync::State {
 		std::optional<size_t> card;
 	};
 	std::unordered_map<std::string, size_t> groupAt;
-	std::vector<Group> groups;
+	std::deque<Group> groups;
 	size_t grouped = 0; ///< Groups done (needing, planning)
 
 	// Listing: the folders still to list ([on the card, path]), and the one open.
@@ -609,7 +613,7 @@ struct Sync::State {
 	std::filesystem::directory_iterator shareDir;
 
 	// Hashes still to work out: [side (true: card), path]
-	std::vector<std::pair<bool, std::string>> toHash;
+	std::deque<std::pair<bool, std::string>> toHash;
 	size_t hashing = 0;
 	uint64_t hashOffset = 0;
 	uint64_t hashValue = kHashStart;
@@ -624,9 +628,9 @@ struct Sync::State {
 		uint32_t fatTime;
 		uint64_t writes; ///< Options::cardWrites when it was listed
 	};
-	std::vector<Settled> settled;
+	std::deque<Settled> settled;
 
-	std::vector<Action> actions;
+	std::deque<Action> actions;
 	size_t acting = 0;
 	std::vector<Transfer> transfers; ///< The current action's, in order (a .bak first, then the copy)
 	bool actionBegun = false;
@@ -763,6 +767,9 @@ Sync::~Sync() {
 		close(s.manifestFd);
 		unlinkat(s.shareRootFd, s.manifestTemp.c_str(), 0);
 	}
+	if (s.manifestReadFd >= 0) {
+		close(s.manifestReadFd);
+	}
 	if (s.hashFd >= 0) {
 		close(s.hashFd);
 	}
@@ -837,27 +844,42 @@ void Sync::State::begin() {
 		phase = Phase::done;
 		return;
 	}
-	manifestText = readWhole(shareRootFd, kManifestName);
+	manifestReadFd = openat(shareRootFd, kManifestName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	struct stat st{};
+	if (manifestReadFd >= 0 && (fstat(manifestReadFd, &st) != 0 || !S_ISREG(st.st_mode))) {
+		close(std::exchange(manifestReadFd, -1)); // as if there were none
+	}
 	phase = Phase::loading;
 }
 
 void Sync::State::loadPiece() {
-	for (size_t n = 0; n < kManifestLinesAPiece && manifestAt < manifestText.size(); n++) {
-		size_t end = manifestText.find('\n', manifestAt);
+	char some[kManifestReadAPiece];
+	ssize_t const got = manifestReadFd < 0 ? 0 : read(manifestReadFd, some, sizeof(some));
+	manifestText.append(some, size_t(std::max<ssize_t>(got, 0)));
+	bool ended = got <= 0;
+	size_t at = 0;
+	while (at < manifestText.size()) {
+		size_t end = manifestText.find('\n', at);
 		if (end == std::string::npos) {
+			if (!ended) {
+				break; // the rest of this line comes with the next piece
+			}
 			end = manifestText.size();
 		}
-		std::string_view const line(manifestText.data() + manifestAt, end - manifestAt);
-		bool const first = manifestAt == 0;
-		manifestAt = end + 1;
-		if (!manifest.readLine(line, first)) {
+		bool const first = !std::exchange(manifestBegun, true);
+		if (!manifest.readLine(std::string_view(manifestText).substr(at, end - at), first)) {
 			manifest = {}; // not a manifest of ours: as if there were none
-			manifestAt = manifestText.size();
+			ended = true;
+			break;
 		}
+		at = end + 1;
 	}
-	if (manifestAt >= manifestText.size()) {
+	manifestText.erase(0, at);
+	if (ended) {
+		if (manifestReadFd >= 0) {
+			close(std::exchange(manifestReadFd, -1));
+		}
 		manifestText.clear();
-		manifestAt = 0;
 		listStart();
 	}
 }
