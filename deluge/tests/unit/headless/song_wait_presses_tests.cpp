@@ -55,7 +55,8 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-/// Something the player does, and whether the firmware has heard it.
+/// Something the player does, and whether the firmware has heard it. With no `heard` it is the last: it ends the wait, and
+/// there may be no look after it.
 struct Step {
 	std::function<void(serial_ports::Plug&)> act;
 	std::function<bool()> heard;
@@ -129,7 +130,6 @@ struct Watch {
 	Steps steps;
 	size_t next = 0;
 	bool acted = false;       ///< steps[next] is done, and not heard yet
-	bool mayChange = false;   ///< The steps are to end the wait, or move the launch
 	Song* old = nullptr;
 	double since = 0;         ///< When the wait began; 0 before it
 	int64_t launch = 0;       ///< The tick the new song is to start at
@@ -166,6 +166,9 @@ void look() {
 	}
 	if (!std::exchange(watch.acted, true)) {
 		watch.steps[watch.next].act(*watch.pic);
+		if (!watch.steps[watch.next].heard) {
+			watch.next++;
+		}
 	}
 	else if (watch.steps[watch.next].heard()) {
 		watch.next++;
@@ -424,8 +427,7 @@ TEST(SongWaitPresses, PlayEndsTheWait) {
 		if (encoder) {
 			steps.insert(steps.begin(), press(X_ENC));
 		}
-		// The song is swapped as Play is heard: nothing is left to look at
-		steps.back().heard = [] { return true; };
+		steps.back().heard = nullptr;
 		choose(How::midi, steps, true);
 		CHECK_EQUAL(encoder, playbackHandler.isEitherClockActive());
 		for (Button const button : {PLAY, X_ENC}) {
@@ -445,7 +447,7 @@ TEST(SongWaitPresses, PlayEndsTheWaitWithLoadHeld) {
 	playIn(sessionView);
 	browse();
 	Steps steps{does([] { enterUIMode(UI_MODE_HORIZONTAL_SCROLL); }), press(PLAY)};
-	steps.back().heard = [] { return true; };
+	steps.back().heard = nullptr;
 	choose(How::browserLoadHeld, steps, true);
 	CHECK_FALSE(playbackHandler.isEitherClockActive());
 	for (Button const button : {PLAY, LOAD}) {
