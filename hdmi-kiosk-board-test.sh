@@ -264,24 +264,64 @@ cat > "$T/bin/xrandr" <<-XR
 	esac
 	XR
 chmod +x "$T/bin/xrandr"
-# watch_session <DP-1's status at the start> [<seconds later> <status>]...: a kiosk-only session of about 2 s, DP-1's
-# status changing after those waits, each from the one before.
+# The watch sleeps WATCH_SECONDS (DELUQ_WATCH_SECONDS) between its looks, and a stand-in sleep on PATH counts those sleeps: the
+# watch calls it after each look, so a count that has risen is a look done. A change of status is waited for in looks,
+# not in seconds (tm1efam6): on a slow runner a pretend monitor that changed after a fixed time could be plugged back
+# before the watch had looked at it unplugged, and the watch then rightly saw nothing. Only a sleep of exactly that long is
+# counted; the stand-in kiosk below waits with 0.05.
+WATCH_SECONDS=0.1
+REAL_SLEEP=$(command -v sleep)
+cat > "$T/bin/sleep" <<-SL
+	#!/bin/sh
+	[ "\$1" != $WATCH_SECONDS ] || echo >> "$T/looks"
+	exec $REAL_SLEEP "\$@"
+	SL
+chmod +x "$T/bin/sleep"
+# looks_done: how many sleeps of the watch so far.
+looks_done() { wc -l < "$T/looks" 2> /dev/null || echo 0; }
+# The longest the pretend monitor waits for the watch to look, in seconds, before the test fails (a hung watch).
+LOOK_LIMIT=12
+# wait_looks <n>: waits until the watch has slept n times more than it has now. One look may have read DP-1 just before
+# the status was written, so after a write the caller asks for 2: the second look began after it. False, and a note in
+# $T/watch-timeout, if the watch didn't in LOOK_LIMIT seconds.
+wait_looks() {
+	want=$(( $(looks_done) + $1 ))
+	until=$(( $(date +%s) + LOOK_LIMIT ))
+	while [ "$(looks_done)" -lt "$want" ]; do
+		if [ "$(date +%s)" -ge "$until" ]; then
+			echo "the watch made no look in $LOOK_LIMIT s (waiting for look $want, at $(looks_done))" > "$T/watch-timeout"
+			return 1
+		fi
+		$REAL_SLEEP 0.05
+	done
+}
+# watch_session <DP-1's status at the start> [<status>]...: a kiosk-only session. The watch has looked at the first status
+# before DP-1 becomes each next one, and at the last before the session ends. watch_bad is set if the watch never looked.
 watch_session() {
-	rm -rf "${T:?}/home" "${T:?}/drm"
+	rm -rf "${T:?}/home" "${T:?}/drm" "$T/looks" "$T/watch-timeout" "$T/states-done"
+	watch_bad=""
 	mkdir -p "$T/home/deluq-kiosk" "$T/drm/card0-DP-1" "$T/drm/card0-HDMI-A-2"
 	echo disconnected > "$T/drm/card0-HDMI-A-2/status"
 	echo "$1" > "$T/drm/card0-DP-1/status"
 	shift
 	sysd kiosk-only
 	: > "$T/xrandr.log"
-	printf '#!/bin/sh\nsleep 1\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; [ $n -lt 2 ] || kill $PPID\nexit 0\n' \
-		> "$T/home/deluq-kiosk/HdmiKiosk"
+	# The stand-in kiosk's second run ends the session, but not before the pretend monitor has gone through its states.
+	printf '#!/bin/sh\nsleep 1\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs\n[ $n -ge 2 ] || exit 0\ni=0; while [ ! -e "%s/states-done" ] && [ $i -lt 300 ]; do sleep 0.05; i=$((i + 1)); done\nkill $PPID\nexit 0\n' \
+		"$T" > "$T/home/deluq-kiosk/HdmiKiosk"
 	chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
-	(while [ $# -ge 2 ]; do sleep "$1"; echo "$2" > "$T/drm/card0-DP-1/status"; shift 2; done) &
-	(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home DELUQ_DRM=$T/drm DELUQ_WATCH_SECONDS=0.1 \
-		timeout 20 sh ./kiosk-only-session.sh; true) > /dev/null 2>&1
+	(
+		wait_looks 1 && while [ $# -ge 1 ]; do
+			echo "$1" > "$T/drm/card0-DP-1/status"; shift
+			wait_looks 2 || break
+		done
+		: > "$T/states-done"
+	) &
+	(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home DELUQ_DRM=$T/drm DELUQ_WATCH_SECONDS=$WATCH_SECONDS \
+		timeout 30 sh ./kiosk-only-session.sh; true) > /dev/null 2>&1
 	wait
 	sleep 0.5
+	[ ! -f "$T/watch-timeout" ] || watch_bad="; $(cat "$T/watch-timeout")"
 }
 outputs_set() { grep -- '--output' "$T/xrandr.log" 2>/dev/null | tr '\n' ','; }
 said() { grep -c "monitor watch: DP-1 $1" "$T/home/deluq-kiosk/kiosk.log" 2>/dev/null; }
@@ -289,8 +329,8 @@ said() { grep -c "monitor watch: DP-1 $1" "$T/home/deluq-kiosk/kiosk.log" 2>/dev
 # After boot: no monitor, then one plugged in; X leaves its output off. Turned on once, said once; HDMI-2 untouched;
 # the watch ends with the session.
 xrandr_listing "$DP_OFF"
-watch_session disconnected 0.5 connected
-bad=""
+watch_session disconnected connected
+bad="$watch_bad"
 [ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not exactly one xrandr --output DP-1 --auto ($(outputs_set))"
 grep -q 'HDMI' "$T/xrandr.log" && bad="$bad; touched HDMI-2, which is disconnected"
 [ "$(said 'is plugged in')" = 1 ] || bad="$bad; kiosk.log doesn't say once that DP-1 was plugged in"
@@ -303,8 +343,8 @@ check kiosk-only-turns-a-late-monitor-on "$bad"
 # Plugged back: X keeps DP-1's mode while it is unplugged. Its mode is set afresh once (--off, then --auto), so the
 # monitor gets a picture whatever the link did meanwhile.
 xrandr_listing "$DP_ON"
-watch_session connected 0.4 disconnected 0.5 connected
-bad=""
+watch_session connected disconnected connected
+bad="$watch_bad"
 [ "$(outputs_set)" = "--output DP-1 --off,--output DP-1 --auto," ] || bad="$bad; not DP-1 off then on, once ($(outputs_set))"
 [ "$(said 'is plugged back')" = 1 ] || bad="$bad; kiosk.log doesn't say once that DP-1 was plugged back"
 check kiosk-only-turns-a-replugged-monitor-on "$bad"
@@ -312,7 +352,7 @@ check kiosk-only-turns-a-replugged-monitor-on "$bad"
 # A monitor there from boot, on: the watch leaves it alone (no blink at every boot), and asks xrandr once.
 xrandr_listing "$DP_ON"
 watch_session connected
-bad=""
+bad="$watch_bad"
 [ -z "$(outputs_set)" ] || bad="$bad; set outputs: $(outputs_set)"
 [ "$(wc -l < "$T/xrandr.log")" -le 1 ] || bad="$bad; called xrandr $(wc -l < "$T/xrandr.log") times"
 check kiosk-only-leaves-a-monitor-on-alone "$bad"
@@ -320,9 +360,9 @@ check kiosk-only-leaves-a-monitor-on-alone "$bad"
 # A monitor whose mode X can't set (its EDID unread): turned on once and said once, not again at every look.
 xrandr_listing "$DP_OFF"
 touch "$T/xrandr.nomode"
-watch_session disconnected 0.3 connected
+watch_session disconnected connected
 rm -f "$T/xrandr.nomode"
-bad=""
+bad="$watch_bad"
 [ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not exactly one xrandr --output DP-1 --auto ($(outputs_set))"
 [ "$(wc -l < "$T/xrandr.log")" -le 2 ] || bad="$bad; called xrandr $(wc -l < "$T/xrandr.log") times"
 [ "$(grep -c 'monitor watch' "$T/home/deluq-kiosk/kiosk.log")" = 1 ] || bad="$bad; said it more than once"
@@ -331,8 +371,8 @@ check kiosk-only-tries-a-modeless-monitor-once "$bad"
 # xrandr failing once (X busy) doesn't end the watch: it tries again at its next look.
 xrandr_listing "$DP_OFF"
 touch "$T/xrandr.fail"
-watch_session disconnected 0.3 connected
-bad=""
+watch_session disconnected connected
+bad="$watch_bad"
 [ ! -f "$T/xrandr.fail" ] || bad="$bad; xrandr never called"
 [ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not turned on after xrandr failed once ($(outputs_set))"
 check kiosk-only-watch-outlives-an-xrandr-failure "$bad"
