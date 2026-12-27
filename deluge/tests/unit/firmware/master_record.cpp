@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <regex>
 #include <sched.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -124,12 +125,55 @@ void wavHeader(uint8_t (&header)[kWavHeaderBytes], uint32_t dataBytes) {
 	put32(header + 40, dataBytes);
 }
 
-std::string recordingName(std::time_t when, int counter) {
+namespace {
+std::string songPrefix(std::string_view song) {
+	// Keep a dated take short enough for the Push's saved banner. A leading dot would hide the finished file.
+	constexpr std::string_view trim = " .\t\r\n\v\f";
+	auto const first = song.find_first_not_of(trim);
+	if (first == std::string_view::npos) {
+		return "DELUQ";
+	}
+	song.remove_prefix(first);
+	song = song.substr(0, song.find_last_not_of(trim) + 1);
+	std::string prefix;
+	for (unsigned char c : song) {
+		if (prefix.size() == 12) {
+			break;
+		}
+		if ((c & 0xC0) == 0x80) {
+			continue; // one underscore for the whole UTF-8 character
+		}
+		if (c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos) {
+			c = '_';
+		}
+		prefix += c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+	}
+	prefix.erase(prefix.find_last_not_of(" .") + 1);
+	// Windows treats CON.MIX-... as a device even with the rest of the name after the dot.
+	if (auto const dot = prefix.find('.'); dot != std::string::npos) {
+		std::string base = prefix.substr(0, dot);
+		base.erase(base.find_last_not_of(' ') + 1);
+		if (base == "CON" || base == "PRN" || base == "AUX" || base == "NUL"
+		    || (base.size() == 4 && (base.starts_with("COM") || base.starts_with("LPT"))
+		        && base[3] >= '1' && base[3] <= '9')) {
+			prefix[dot] = '_';
+		}
+	}
+	return prefix.empty() ? "DELUQ" : prefix;
+}
+} // namespace
+
+std::string recordingName(std::string_view song, std::time_t when, int64_t bootSeconds, int counter) {
+	std::string text = songPrefix(song);
 	std::tm local{};
-	localtime_r(&when, &local);
-	char name[48];
-	std::strftime(name, sizeof(name), "DELUQ-%Y%m%d-%H%M%S", &local);
-	std::string text = name;
+	if (localtime_r(&when, &local) && local.tm_year >= 2026 - 1900) {
+		char stamp[48];
+		std::strftime(stamp, sizeof(stamp), "-%Y%m%d-%H%M%S", &local);
+		text += stamp;
+	}
+	else {
+		text += "-UNDATED-" + std::to_string(bootSeconds);
+	}
 	if (counter > 1) {
 		text += "-" + std::to_string(counter);
 	}
@@ -398,12 +442,15 @@ Recorder::Recorder(Options options)
 std::vector<std::string> Recorder::recoverParts(Files& files, std::string const& folder,
                                                 std::function<void(std::string const&)> const& log) {
 	std::vector<std::string> recovered;
+	// Bounces share the folder and the .WAV.part ending. Only repair names the recorder makes.
+	std::regex const take(R"(\.(.{1,12})-([0-9]{8}-[0-9]{6}|UNDATED-[0-9]+)(-[0-9]+)?\.WAV\.part)");
 	for (std::string const& entry : files.list(folder)) {
-		if (!entry.starts_with(".DELUQ-") || !entry.ends_with(".WAV.part")) {
+		std::smatch match;
+		if (!std::regex_match(entry, match, take) || songPrefix(match[1].str()) != match[1].str()) {
 			continue;
 		}
 		std::string const part = folder + "/" + entry;
-		std::string name = entry.substr(1, entry.size() - 1 - 5); // DELUQ-....WAV
+		std::string name = entry.substr(1, entry.size() - 1 - 5); // strip the leading dot and .part
 		if (files.exists(folder + "/" + name)) {
 			name = name.substr(0, name.size() - 4) + "-RECOVERED.WAV";
 		}
@@ -458,7 +505,7 @@ std::string Recorder::name() const {
 	return name_;
 }
 
-bool Recorder::start() {
+bool Recorder::start(std::string_view song) {
 	std::lock_guard lock(control_);
 	if (shutDown_) {
 		return false;
@@ -490,9 +537,12 @@ bool Recorder::start() {
 		return false;
 	}
 	std::time_t const now = options_.now();
+	timespec uptime{};
+	clock_gettime(CLOCK_BOOTTIME, &uptime); // once for all tries, even if the next second ticks over
+
 	std::string name;
 	for (int counter = 1;; counter++) {
-		name = recordingName(now, counter);
+		name = recordingName(song, now, uptime.tv_sec, counter);
 		if (!files.exists(options_.folder + "/" + name) && !files.exists(options_.folder + "/." + name + ".part")) {
 			break;
 		}

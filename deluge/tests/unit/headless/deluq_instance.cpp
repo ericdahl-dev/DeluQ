@@ -109,7 +109,12 @@ surface::Runner::Options runnerOptions(Config const& config) {
 class RecorderControl : public surface::take::Control {
 public:
 	explicit RecorderControl(master_record::Recorder& recorder) : recorder_(recorder) {}
-	bool start() override { return recorder_.start(); }
+	bool start() override {
+		// On the surface runner's thread: only the firmware's thread may read the song itself.
+		engine_status::Status status{};
+		engine_status::read(status);
+		return recorder_.start(status.songName);
+	}
 	void stop() override { recorder_.requestStop(); }
 	Status status() override {
 		master_record::Recorder::Status const s = recorder_.status();

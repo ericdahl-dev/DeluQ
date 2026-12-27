@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -218,10 +219,10 @@ public:
 	Recorder& operator=(Recorder const&) = delete;
 
 	void period(int32_t const* frames, size_t count) noexcept override { ring_.push(frames, count); }
-	/// Starts a file, DELUQ-<date>-<time>.WAV (a counter after it if that is taken), making the folder if missing.
+	/// Starts a file named by recordingName(), making the folder if missing.
 	/// False if recording (and no stop asked for), after shutdown(), or if the file can't be made (status().stopped
 	/// says so). A take still being finished (a stop asked for, or stopped by itself) is waited for first.
-	bool start();
+	bool start(std::string_view song = {});
 	/// Asks the writer to stop and returns at once: what the player handed on before this goes in the file, which the
 	/// writer then finishes and renames (its line logged), and status().recording turns false. Never waits on the disk.
 	void requestStop();
@@ -237,7 +238,7 @@ public:
 	std::string name() const;
 	/// DELUQ_RECORDINGS if set, else $DELUQ_SHARE/RECORDINGS, else $HOME/deluq-share/RECORDINGS (the SMB share's).
 	static std::string folderFromEnvironment();
-	/// Each .DELUQ-*.WAV.part in the folder (a take a crash or power cut left) made a WAV file under its own name: its
+	/// Each .<name>.WAV.part a crash or power cut left made a WAV file under its own name: its
 	/// header's sizes set from its length in whole frames, the rest cut off. A line logged for each. Their paths.
 	static std::vector<std::string> recoverParts(Files& files, std::string const& folder,
 	                                             std::function<void(std::string const&)> const& log);
@@ -288,7 +289,8 @@ private:
 /// The 44-byte header of a WAV file holding dataBytes of 44.1 kHz stereo 24-bit PCM.
 void wavHeader(uint8_t (&header)[kWavHeaderBytes], uint32_t dataBytes);
 
-/// "DELUQ-YYYYMMDD-HHMMSS.WAV" for a local time; with "-N" before ".WAV" for counter N above 1.
-std::string recordingName(std::time_t when, int counter);
+/// SONG-YYYYMMDD-HHMMSS.WAV in local time, or SONG-UNDATED-<seconds since boot>.WAV before 2026.
+/// An unnamed song gets DELUQ. Counters above 1 go before .WAV.
+std::string recordingName(std::string_view song, std::time_t when, int64_t bootSeconds, int counter);
 
 } // namespace master_record
