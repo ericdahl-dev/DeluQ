@@ -1,7 +1,7 @@
 # DeluQ user manual
 
 DeluQ is the Synthstrom Deluge's firmware running on an Arduino UNO Q, played from an Ableton Push 2, heard through an
-Audient EVO 4, with a status screen on the board's HDMI output. This manual says what to plug in, what to press and
+USB audio interface (an Audient EVO 4 so far), with a status screen on the board's HDMI output. This manual says what to plug in, what to press and
 what you should see, for what is built and merged today. What is planned but not built is listed at the end, under
 [Coming](#coming).
 
@@ -58,16 +58,16 @@ something you did wrong.
    passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
    rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
    see [A blank HDMI screen](#a-blank-hdmi-screen).
-2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
-   waits for it: see [No sound card](#no-sound-card). Another interface can take its place: see
-   [Another audio interface](#another-audio-interface).
+2. **Your audio interface** into the board over USB. The engine plays through it. Without it the engine runs silent and
+   waits for it: see [No sound card](#no-sound-card). DeluQ is tried with the Audient EVO 4; which others it plays through
+   is in [Your audio interface](#your-audio-interface).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
 
 Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out)
 and [MIDI in](#midi-in).
 
-The Push 2 and the EVO 4 can also be plugged in later, or unplugged and plugged back: the engine finds them again by
+The Push 2 and the audio interface can also be plugged in later, or unplugged and plugged back: the engine finds them again by
 itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-or-back) and
 [No sound card](#no-sound-card).
 
@@ -86,7 +86,7 @@ Measured on the board (PR #20): the engine is running about 15 s after power-up,
 - **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
   the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display,
   with the selected track on its left and the names of the buttons under it.
-- **Sound:** the card's song starts playing by itself, through the EVO 4.
+- **Sound:** the card's song starts playing by itself, through your audio interface.
 
 The board boots straight into DeluQ: there is no desktop, no login and no keyboard needed.
 
@@ -141,12 +141,13 @@ which you hear as a click or a gap all the same:
   last reset it; DeluQ's keeps counting from the engine's start.
 - **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
   most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
-  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on (thousands aren't, and the line then says so in words): it will be
   what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
   card; not yet tried on the board.)
 - **card buffer**: how near the sound card came to running dry in these 300 s: the longest it made the engine wait to hand over the next piece (0.73 ms
-  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling. For a trial of a
-  shorter buffer, which would make the pads 1.45 ms quicker ([the card's buffer](benchmarks/card-buffer.md)). Not yet tried on the board.
+  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling.
+- **SOUND CARD: EVO4 plays 9.8 % slow: replug it**, only if it is so: the interface takes the sound at the wrong speed. See
+  [The sound card plays slow or fast](#the-sound-card-plays-slow-or-fast).
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -250,8 +251,9 @@ On the board, with the start-up song for 25 minutes each way (2026-12-24): the a
 late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
 of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
 
-For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for the shorter sound card buffer ([the card's
-buffer](benchmarks/card-buffer.md)); not yet tried on the board. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for a shorter sound card buffer, for a test only: on the board
+the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmarks/card-buffer.md)). The engine notices within half a
+minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
@@ -282,30 +284,34 @@ board**: they pass their tests on a PC.
 
 Docker and Arduino's own services stay on. A new board from a fresh flash, step by step: `docs/board-setup.md`.
 
-### Another audio interface
+### Your audio interface
 
-DeluQ plays through any class-compliant USB audio interface that can do 44.1 kHz, not only the EVO 4. **Tried only with
-pretend cards in the tests, with no real interface but the EVO 4 yet.** It finds the interface by itself, by what it can
-do.
+DeluQ plays through any class-compliant USB audio interface that runs at 44.1 or 48 kHz. **All but the EVO 4 is tried only with
+pretend cards in the tests, with no real interface yet.** It finds the interface by itself, by what it can do.
 
 - **The mix comes out of outputs 1 and 2.** On a mixer such as the Behringer XR18 that is USB channels 1 and 2. An
   interface with more than four outputs also plays each track on a pair of its own: see
   [Tracks on outputs of their own](#tracks-on-outputs-of-their-own).
 - **Two interfaces plugged in:** the one with the most outputs plays. The one that plays is never left for another: it
   changes when you unplug it, or when the engine restarts.
-- **Set the interface to 44.1 kHz.** DeluQ doesn't convert to another rate. An XR18 comes set to 48 kHz; change it in
-  X AIR Edit, under Setup, Audio/MIDI, Clock Rate. While it is at 48, the HDMI screen says
-  `XR18 IS AT 48 KHZ: SET IT TO 44.1` over the track strips, and the log says the same. Either there is no sound, or the
-  song plays too fast and too high: that depends on the interface.
-- **An interface that can't take sound in blocks of 32 samples isn't used.** The log says so, with the shortest block it
-  can take. Simple 16-bit USB sound dongles are often like that.
+- **44.1 or 48 kHz, as the interface is set.** The engine makes its sound at 44.1. For an interface at 48, as an XR18 comes, DeluQ converts it, the
+  mix and the tracks' pairs alike. You have nothing to set. It is heard about 1.6 ms later than at 44.1. What the conversion does to the
+  sound: level to 0.02 dB up to 20 kHz, and what it adds is 98 dB under the sound or less. An interface that can do 44.1 gets the sound as it is.
+- **If you'd rather have no conversion,** set the interface to 44.1 kHz. On an XR18: X AIR Edit, under Setup, Audio/MIDI, Clock Rate. Then
+  unplug it and plug it back in.
+- **An interface that takes 44.1 kHz and goes on at 48** plays too fast and too high for a second or two; DeluQ then hears it, and opens it again at 48.
+- **At 88.2 or 96 kHz** there is no sound. The HDMI screen says `XR18 AT 96 KHZ: SET 44.1 OR 48` over the track strips, and the log says the same.
+- **An interface that can't take sound in blocks of 32 samples** plays in longer ones, and is heard later. Simple USB sound dongles are often like that: in
+  blocks of 64, about 3 ms later. The engine has nearly as much time for its work as with any other (15/16). One whose shortest block is over 1024 isn't used; the log says so.
 - DeluQ never touches an interface's own volume or mixer settings. It never plays to the HDMI monitor or the board's own
   sound chip.
 - To force one interface, set `HEADLESS_AUDIO=hw:EVO4` (or another card's name from `/proc/asound/cards`) in the engine
   service, in place of `auto`.
+- **To see what it does with yours,** the log's line as it opens: `host_audio: hw:XR18 at 48000 Hz, DMA period 32 frames, card buffer 160 frames, TX ring
+  128 frames, 18 channels of S32_LE, converted from 44100 Hz`.
 
 A board gets this with `./hdmi-kiosk.sh kiosk-only`, which writes `auto` into the engine service. Until then it plays only
-through the EVO 4.
+through `hw:EVO4`.
 
 ### Tracks on outputs of their own
 
@@ -331,11 +337,14 @@ nothing is different.
 
 ### No sound card
 
-With no EVO 4 plugged in, the engine runs on without sound (not yet tried on the board): the Push 2 and the HDMI
-screen work, the song is loaded but stopped, and the engine tries the sound card again every 5 s. Plug the EVO 4 in
-and the song starts playing by itself within 5 s. The same happens if the EVO 4 is unplugged while the song plays: the
+With no audio interface plugged in, the engine runs on without sound (not yet tried on the board): the Push 2 and the HDMI
+screen work, the song is loaded but stopped, and the engine tries the sound card again every 5 s. Plug one in
+and the song starts playing by itself within 5 s. The same happens if it is unplugged while the song plays: the
 song stands still where it was, and goes on from there when the card is back. The log says `sound card (any USB
 interface) not there` (or `gone`), and `found` when it is back.
+That holds too while a song you loaded waits for the playing one's loop to end: it waits until the card is back, then
+starts at the loop's end. (Before, the engine didn't look for the card in that wait, and only Play got out of it. Passes
+the engine's tests; not yet tried on the board.)
 
 Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
 plugged back in the sound came back within a few seconds. The log then read `sound card hw:EVO4 gone` and `found after
@@ -380,6 +389,8 @@ In the commands below, set `<board>` to your board's address or hostname.
 To stop the engine for a while without leaving DeluQ: `ssh arduino@<board> sudo systemctl stop deluq-engine`. It
 starts again at the next boot, or with `sudo systemctl start deluq-engine`. A stop is clean: the Push 2 gets its own
 colors back and goes back to Live mode.
+A stop doesn't wait for a loaded song to start, nor for a stem export to finish: the export is canceled, as with Back.
+(Passes the engine's tests; not yet tried on the board.)
 
 ## The Push 2
 
@@ -828,6 +839,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 **Delete and Duplicate** pass the engine's tests; not yet tried on the Push. A few cases: a clip the arrangement plays stays
 in the arrangement, and that can't be undone (the popup says "Kept in arranger. No undo"); the last clip can't be deleted;
 neither works while recording. A track whose only clip you delete keeps its row in the arranger, empty.
+Duplicate keeps to the clip you pressed: between its pad and the target row you can scroll to a row that wasn't on the
+screen. If that clip is deleted before the second press, nothing is copied and the popup says "That clip is gone".
 
 On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
 buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
@@ -874,7 +887,7 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 
 (Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
 volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. With Record on while the
-arrangement plays, a turn is recorded as automation; in song view it is not, as on the Deluge. It isn't the EVO 4's level.
+arrangement plays, a turn is recorded as automation; in song view it is not, as on the Deluge. It isn't your audio interface's level.
 One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
 
 What the Deluge's select knob does outside menus is on **Shift + Master**:
@@ -1176,10 +1189,14 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.
+  The position on the Push and the HDMI screen goes on meanwhile as ever, not in jumps of a second (not yet tried on
+  the board).
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
   starts with, and loading a preset, kit or sample.
 - **Before a new song** (Shift + Browse) the same question comes, with SAVE, THEN NEW, NEW ANYWAY and CANCEL. With no
   work unsaved it is the Deluge's own: `Clear song?`, and Master for yes. A new song stops the one that plays.
+  While the question is open, the MIDI command for the next song does nothing: answer first, then send it again. (Passes
+  the engine's tests; not yet tried on the Push or the board.)
 - The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
   still shows the song browser.
 
@@ -2048,7 +2065,7 @@ DeluQ in December 2026. HAZE isn't made or approved by Mutable Instruments.
 
 ## Recording what you hear to a WAV file
 
-DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
+DeluQ can record exactly what it sends to your audio interface, the master after the song's effects, to a WAV file on the board.
 (Built and tested in the engine's own tests on a PC; **not yet tried on the Push or the board.**)
 
 - **Start:** hold **Setup** and press **Record**. The Push display shows a red-outlined `WAV 0:00` tag at the top
@@ -2094,7 +2111,7 @@ board with `scp`. The board's storage had about
 - **A disk too slow:** the audio never waits for the disk. If the disk falls more than 4 seconds behind, the audio it
   couldn't take is written as silence in its place, so the file keeps its length and stays in time. The tag turns
   amber (`GAP` and the time), the banner says `DISK TOO SLOW: WAV GAP AT <time>`, and the log counts the frames.
-- The time on the tag is the audio in the file: while the EVO 4 is unplugged nothing plays, so nothing is recorded
+- The time on the tag is the audio in the file: while the audio interface is unplugged nothing plays, so nothing is recorded
   and the time stands still.
 
 ## MIDI out
@@ -2269,7 +2286,7 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
   its own copy of the card first. The synths, kits and samples a song uses must be on the card either way.
   **Samples** play in full: the bounce waits for each to be read from the card, however far ahead of real time it
   renders.
-- **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
+- **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to your audio interface (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
   a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
   folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed over any WAV
@@ -2334,10 +2351,10 @@ What to look for:
 
 - `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
   longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
-  song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
+  song isn't playing; `no sound card` means your audio interface isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
-- `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,
-  or [another audio interface](#another-audio-interface). The reason is in brackets. `host_audio: hw:EVO4 at 44100 Hz ...`
+- `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`:
+  [your audio interface](#your-audio-interface). The reason is in brackets. `host_audio: hw:EVO4 at 44100 Hz ...`
   names the one that plays, and `passed over: ...` one that couldn't.
 - `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
   [The Push's own colors](#the-pushs-own-colors).
@@ -2355,12 +2372,28 @@ What to look for:
 
 1. Look at the HDMI screen. ENGINE STARTING: wait 20 s. ENGINE NOT RUNNING: go to step 3.
 2. If the HDMI screen shows the song playing (BAR.BEAT moving) and OUT shows a level, the engine is playing: check
-   the EVO 4's volume, its headphone or speaker output, and its cables.
-3. Check the EVO 4 is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
+   your audio interface's volume, its headphone or speaker output, and its cables. On a mixer, check that the USB channels 1 and 2 are
+   what you hear, and that they are up.
+3. Check your audio interface is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
    HDMI screen shows STOP, and the log says `sound card (any USB interface) not there`. Plug it in; the song starts by itself.
 4. If BAR.BEAT says STOP, press Play.
 5. Still nothing: restart the service, `ssh arduino@<board> sudo systemctl restart deluq-engine`, or power-cycle
    the board.
+
+### The sound card plays slow or fast
+
+The HDMI screen says `EVO4 PLAYS 9.8 % SLOW: REPLUG IT` over the track strips (with your interface's name and figure), and so do the log and
+the status line. The interface takes the sound more than 0.3 % too slowly or too fast, though nothing else looks wrong: the song drags, with small
+holes in it. It takes the engine 20 to 30 s to be sure, and as long to take the message away once it is right.
+
+1. Unplug the interface and plug it back in. The song goes on by itself.
+2. If it comes back, try another socket of the USB hub, or another hub.
+3. Still there: that interface doesn't keep its rate on this board. Use another, and tell us its name.
+
+`XR18 AT 96 KHZ: SET 44.1 OR 48` is another message: see [Your audio interface](#your-audio-interface).
+
+(Passes the tests with a pretend card; not yet seen on the board since. It did happen there, with a shorter buffer: 39,757 samples a second for a day,
+and only the clock's figure showed it.)
 
 ### A blank HDMI screen
 

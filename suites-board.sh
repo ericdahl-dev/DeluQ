@@ -4,7 +4,7 @@
 # real-time rights), one summary line per suite, each suite's output in suite-<name>.txt. DELUGE_DOCKER=1 runs each in
 # the deluge-armhf container instead, as before the board had the armhf libraries.
 # Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
-#   there), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
+#   there), HEADLESS_AUDIO (default hw:EVO4), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
 # suites.txt (copied with this script) says which suites are pure. Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
@@ -49,8 +49,8 @@ done
 # As spike-run.sh runs it: one voice, offline, into a WAV.
 pure RenderSpike RENDER_VOICES=1 RENDER_WAV="$S/render_spike_1v.wav" && rc=0 || rc=$?
 report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'
-# As headless-run.sh runs it: real-time, through the EVO 4, which may be busy for a while after another run.
-H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
+# As headless-run.sh runs it: real-time, through the sound card, which may be busy for a while after another run.
+H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
 for try in 1 2 3 4; do
 	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 		$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \
@@ -61,7 +61,7 @@ for try in 1 2 3 4; do
 			&& rc=0 || rc=$?
 	fi
 	grep -qi busy "$S/suite-HeadlessTests.txt" && [ $try -lt 4 ] || break
-	echo "HeadlessTests: EVO 4 busy, retrying in 20 s"; sleep 20
+	echo "HeadlessTests: the sound card is busy, retrying in 20 s"; sleep 20
 done
 report HeadlessTests $rc "$S/suite-HeadlessTests.txt" 'underruns|audio routine|real-time'
 exit $failed

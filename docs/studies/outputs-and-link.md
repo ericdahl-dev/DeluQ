@@ -127,7 +127,8 @@ The Push's Mix page and the HDMI strips show each track's pair, such as `3/4`. L
 
 ### The interface: 44.1 kHz, USB, hot-plug
 
-- **44.1 kHz only.** The engine can't run at another rate, and resampling 18 channels isn't worth it. The XR18
+- **44.1 kHz only.** (Not since yv2s96zu: a card at 48 is converted for, all 18 channels, at an estimated 4 % of a core;
+  one with longer periods is played too. The manual says how.) The engine can't run at another rate, and resampling 18 channels isn't worth it. The XR18
   "operates at 48 kHz by default, but can be changed to 44.1 kHz", with the main outputs muted first (*documented*,
   [its manual](https://www.adorama.com/col/productManuals/BEXR16.pdf)); the setting is in X AIR Edit under Setup, Audio/MIDI,
   Clock Rate ([a user's report](https://forum.audacityteam.org/t/asio-problems-on-xr18-solved/59033)). Left

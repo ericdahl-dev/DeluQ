@@ -164,6 +164,7 @@ void forgetSong() {
 	song_compressor::newSong();
 	haze_command::newSong();
 	touch_strip_command::forgetSong();
+	forgetClipToCopy();
 }
 
 void newSong() {

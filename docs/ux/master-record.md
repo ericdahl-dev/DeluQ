@@ -15,7 +15,7 @@ disagree, this text is right.
 
 ## 1. What it is, and what it isn't
 
-- **It records what goes to the EVO 4:** the master, after the song's master effects, as the player hands each
+- **It records what goes to the audio interface:** the master, after the song's master effects, as the player hands each
   period to the card. It writes 44.1 kHz stereo 24-bit PCM (the top 24 bits of the card's 32-bit samples) into
   `$HOME/deluq-share/RECORDINGS/`, the SMB share's folder, or `DELUQ_RECORDINGS` if that is set
   (`Recorder::folderFromEnvironment()`). It writes to the board's disk, never into `card.img`, which the firmware
@@ -99,7 +99,7 @@ across a page change:
   its 10 Hz poll sees `status().recording` false, so a slow disk never holds up the surface. Neither ever runs on the
   player's thread.
 - **The elapsed time** is `Recorder::status().frames / 44100`, rounded down: the frames in the file, not the wall
-  clock. While the EVO 4 is gone the player hands nothing on, so the time stands still and the file doesn't grow.
+  clock. While the audio interface is gone the player hands nothing on, so the time stands still and the file doesn't grow.
   That is correct, and no extra state is needed.
 - **The surface polls `status()`** at its 10 Hz model update (`Model::update()`). That is how `dropped`,
   `disk_full` and `size_cap` reach it.

@@ -195,10 +195,11 @@ struct DeleteClip {
 	int row; ///< 0 at the bottom to 7
 	bool operator==(DeleteClip const&) const = default;
 };
-/// Duplicate held, a clip's pad, then another row's: the clip copied there, as the Deluge does with the first held.
+/// A pad pressed with Duplicate held: the first is of the clip to copy, the next of the row to copy it to, as on the Deluge
+/// with the first held. Which clip the first was is for the engine to keep: by the second, another can be in its row.
 struct DuplicateClip {
-	int from;
-	int to; ///< Or kNoRow: only the first is pressed yet
+	int row;       ///< 0 at the bottom to 7
+	uint32_t hold; ///< Counts the times Duplicate was pressed: with another, the first press is to come again
 	bool operator==(DuplicateClip const&) const = default;
 };
 inline constexpr int kNoRow = -1;

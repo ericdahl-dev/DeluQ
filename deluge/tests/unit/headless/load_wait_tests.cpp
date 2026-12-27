@@ -1,0 +1,420 @@
+// While a loaded song waits for the playing one's loop to end, or a stem is recorded, the firmware waits inside one of its
+// tasks (yield()), and the main loop's slices, between which the host does its own work, don't end. The host's work goes on
+// all the same (host_main::run()'s inAWait): the sound card is looked for, a clean stop is heard, the engine's status is
+// said; but no step of the share sync, which would read and write the card in the middle of a load.
+#include "CppUTest/TestHarness.h"
+#include "deluq_instance.h"
+#include "engine_status.h"
+#include "extern.h"
+#include "gui/ui/audio_recorder.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/sound_editor.h"
+#include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "host_audio.h"
+#include "host_main.h"
+#include "host_stop.h"
+#include "model/sample/sample_recorder.h"
+#include "playback/playback_handler.h"
+#include "processing/sound/sound_instrument.h"
+#include "processing/stem_export/stem_export.h"
+#include "sampled_song.h"
+#include "scheduler_api.h"
+#include "share_sync_engine.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace sampled_song;
+
+namespace {
+char const* const kPlays = "SONGS/WAITA.XML";
+char const* const kNext = "SONGS/WAITB.XML"; ///< The one after it in the folder
+
+double nowSeconds() {
+	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// What a test does on the firmware's thread while its task waits: called about every 10 ms, with the seconds since the wait
+// began. A wait that doesn't end is ended after kTooLong, so that a test fails and doesn't hang.
+constexpr double kTooLong = 6;
+struct Watch {
+	std::function<bool()> waiting;
+	std::function<void(double)> step;
+	double since = 0;
+	bool over = false;    ///< The wait has ended
+	bool tooLong = false; ///< It was ended here
+} watch;
+
+void look() {
+	if (watch.over || !watch.waiting()) {
+		return;
+	}
+	if (watch.since == 0) {
+		watch.since = nowSeconds();
+	}
+	double const waited = nowSeconds() - watch.since;
+	if (waited > kTooLong) {
+		if (!watch.tooLong) {
+			watch.tooLong = true;
+			if (stemExport.processStarted) {
+				stemExport.stopStemExportProcess();
+			}
+			else if (audioRecorder.recorder != nullptr) {
+				audioRecorder.recorder->abort();
+			}
+			else {
+				playbackHandler.endPlayback();
+			}
+			host_stop::request();
+		}
+		return;
+	}
+	watch.step(waited);
+}
+
+bool armed() {
+	return currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+}
+} // namespace
+
+TEST_GROUP(LoadWait) {
+	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
+	bool there = true;  ///< The sound card is plugged in
+	bool sound = false; ///< It plays, to nowhere; or it takes nothing, and the engine's time stands still
+	int opens = 0;      ///< Tries to open it
+	bool open = false;
+	std::vector<std::string> said;
+	std::filesystem::path share;
+
+	void setup() override { watch = {}; }
+	void teardown() override {
+		host_stop::reset();
+		if (card && playbackHandler.isEitherClockActive()) {
+			playbackHandler.endPlayback();
+		}
+		if (!share.empty()) {
+			std::filesystem::remove_all(share); // this test's own, from mkdtemp()
+		}
+	}
+	deluq::Config config() {
+		deluq::Config made;
+		made.soundCard = {.open =
+		                      [this](std::string& whyNot) {
+			                      opens++;
+			                      whyNot = "No such device";
+			                      open = there && (!sound || host_audio::start("null"));
+			                      return open;
+		                      },
+		                  .lost = [this] { return !there; },
+		                  .close =
+		                      [this] {
+			                      open = false;
+			                      if (sound) {
+				                      host_audio::stop();
+			                      }
+		                      }};
+		made.soundCardRetrySeconds = 0.2;
+		made.log = [this](std::string const& line) { said.push_back(line); };
+		return made;
+	}
+	/// Two songs on the card, a loop of 2 s; the first loaded.
+	void songs() {
+		mountTheCard();
+		std::string const text =
+		    SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}), 384).text();
+		writeCardFile(kPlays, text.data(), text.size());
+		writeCardFile(kNext, text.data(), text.size());
+		loadSong(kPlays);
+	}
+	/// The instance plays the first song, the MIDI command loads the next, and step is called while that waits. The run ends
+	/// once the load has.
+	void playIntoTheWait(deluq::Instance& instance, std::function<void(double)> step) {
+		songs();
+		instance.run(0.3); // the card found, and the song started
+		CHECK(playbackHandler.isEitherClockActive());
+		watch.waiting = &armed;
+		watch.step = std::move(step);
+		TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
+		addOnceTask(
+		    [] {
+			    loadSongUI.queueLoadNextSongIfAvailable(1);
+			    watch.over = true;
+			    host_stop::request(); // the run has shown what it is to
+		    },
+		    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+		instance.run(20);
+		removeTask(looker);
+		CHECK(watch.since != 0); // it did wait
+	}
+};
+
+// The sound card is unplugged while the next song waits, and the engine's time stands still with it: that song could never
+// start. The card is looked for all the same, and once it is back the song starts.
+TEST(LoadWait, ACardThatGoesAwayInTheWaitIsFoundAgain) {
+	if (!card) {
+		return;
+	}
+	sound = true;
+	deluq::Instance instance(config());
+	bool closed = false;
+	playIntoTheWait(instance, [&](double waited) {
+		if (opens == 1) {
+			there = false;
+		}
+		closed = closed || !open;
+		there = there || waited > 0.8;
+	});
+	CHECK(closed);
+	CHECK(opens >= 3); // not there twice, and then it was
+	CHECK_FALSE(watch.tooLong);
+	CHECK(watch.over);
+	STRCMP_EQUAL("WAITB", currentSong->name.get());
+	CHECK(playbackHandler.isEitherClockActive());
+	instance.stop();
+}
+
+// A stop asked for while the next song waits ends the run at once, not at the loop's end, which here never comes. What a
+// stop does otherwise is done: the sound card closed, the saves still waiting copied into the share. In the wait itself
+// nothing was.
+TEST(LoadWait, AStopInTheWaitIsHeardAndFinishesTheSaves) {
+	if (!card) {
+		return;
+	}
+	char name[] = "/tmp/deluq-wait-XXXXXX";
+	CHECK(mkdtemp(name) != nullptr);
+	share = name;
+	auto options = config();
+	options.share = share;
+	deluq::Instance instance(options);
+	for (int i = 0; i < 200 && (share_sync_engine::busy() || share_sync_engine::savesWaiting()); i++) {
+		instance.run(0.05); // the card's files, copied into the share after the start
+	}
+	double askedAt = 0;
+	bool keptWaiting = true;
+	playIntoTheWait(instance, [&](double waited) {
+		keptWaiting = keptWaiting && share_sync_engine::savesWaiting();
+		if (waited > 1.5 && askedAt == 0) { // longer than the share sync waits for the card to be quiet
+			askedAt = nowSeconds();
+			host_stop::request();
+		}
+	});
+	double const took = nowSeconds() - askedAt;
+	CHECK_FALSE(watch.tooLong);
+	CHECK(askedAt != 0);
+	CHECK(took < 1);
+	CHECK(keptWaiting);
+	auto const result = instance.stop();
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	CHECK_FALSE(open);
+	CHECK_EQUAL(0, result.exitStatus());
+	CHECK(std::filesystem::exists(share / kNext));
+}
+
+// The engine's status is said ten times a second in the wait too, as it is otherwise, for the Push's and the HDMI screen's
+// position. It was once a second.
+TEST(LoadWait, TheStatusIsSaidAsOftenAsEver) {
+	if (!card) {
+		return;
+	}
+	auto options = config();
+	options.push2Display = true; // which installs the status
+	deluq::Instance instance(options);
+	int seen = 0;
+	int32_t last = -1;
+	playIntoTheWait(instance, [&](double waited) {
+		static engine_status::Status status;
+		currentSong->songGridScrollX++; // what it says is new each time
+		if (engine_status::read(status) && std::exchange(last, status.gridScroll) != status.gridScroll) {
+			seen++;
+		}
+		if (waited > 2) {
+			host_stop::request();
+		}
+	});
+	instance.stop();
+	CHECK_COMPARE(seen, >=, 15);
+	CHECK_COMPARE(seen, <=, 25);
+}
+
+// A stop while the firmware exports its stems cancels the export, as Back does, and the stem under way is a whole file.
+TEST(LoadWait, AStopEndsAStemExport) {
+	if (!card) {
+		return;
+	}
+	for (bool const offline : {true, false}) { // rendered ahead, or as it plays: with no sound card that stands still
+		watch = {};
+		deluq::Instance instance(config());
+		songs();
+		instance.run(0.3);
+		bool const was = std::exchange(stemExport.renderOffline, offline);
+		watch.waiting = [] { return stemExport.processStarted && audioRecorder.recordingSource > AudioInputChannel::NONE; };
+		double askedAt = 0;
+		watch.step = [&](double /*waited*/) { // at once: rendered ahead, a stem doesn't take long
+			if (askedAt == 0) {
+				askedAt = nowSeconds();
+				host_stop::request();
+			}
+		};
+		TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
+		addOnceTask(
+		    [] {
+			    stemExport.startStemExportProcess(StemExportType::CLIP);
+			    watch.over = true;
+		    },
+		    100, 0, "export", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+		instance.run(20);
+		double const took = nowSeconds() - askedAt;
+		removeTask(looker);
+		stemExport.renderOffline = was;
+		CHECK(askedAt != 0);
+		CHECK_FALSE(watch.tooLong);
+		CHECK(watch.over);
+		CHECK(took < 4); // up to a second for samples that don't come, and the emulated board is slow
+		CHECK_FALSE(stemExport.processStarted);
+		CHECK(audioRecorder.recorder == nullptr);
+		CHECK(playbackHandler.recording == RecordingMode::OFF);
+		CHECK_EQUAL(0, instance.stop().exitStatus());
+		host_stop::reset();
+	}
+}
+
+// A take is under way in the song that plays as the stop comes: its file is left on the card, as after any other stop. As
+// a song's load goes on, the firmware deletes the file of a take given up.
+TEST(LoadWait, AStopInTheWaitLeavesATakesFileAsAnyStopDoes) {
+	if (noRealCard()) {
+		return;
+	}
+	char const* const folder = "SAMPLES/CLIPS/TEMP/DELUQTST";
+	auto const take = [folder] {
+		DIR dir;
+		FILINFO info;
+		std::string found;
+		if (f_opendir(&dir, folder) == FR_OK) {
+			while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != 0) {
+				found = std::string(folder) + "/" + info.fname;
+			}
+			f_closedir(&dir);
+		}
+		return found;
+	};
+	sound = true;
+	uint32_t const saves = std::exchange(SampleRecorder::millisecondsBetweenSaves, 200);
+	for (bool const inTheWait : {false, true}) {
+		watch = {};
+		deluq::Instance instance(config());
+		songs(); // one for the MIDI command
+		loadSong(SongFile(120)
+		             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 384 * 8}}), 384 * 8)
+		             .audioClip("", 0, 0, 384 * 8, "isArmedForRecording=\"1\"",
+		                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+		instance.run(0.3);
+		playbackHandler.endPlayback();
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		instance.run(1.5);
+		auto const recording = [] {
+			auto& clips = currentSong->sessionClips;
+			return clips.getClipAtIndex(clips.getNumElements() - 1)->getCurrentlyRecordingLinearly();
+		};
+		CHECK(recording());
+		bool stillRecording = !inTheWait;
+		watch.waiting = &armed;
+		watch.step = [&](double waited) {
+			if (waited > 0.3 && !host_stop::requested()) {
+				stillRecording = recording();
+				host_stop::request();
+			}
+		};
+		TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
+		if (inTheWait) {
+			addOnceTask(
+			    [] {
+				    loadSongUI.queueLoadNextSongIfAvailable(1);
+				    watch.over = true;
+				    host_stop::request();
+			    },
+			    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+		}
+		instance.run(inTheWait ? 20 : 0.3);
+		removeTask(looker);
+		CHECK_EQUAL(inTheWait, watch.over);
+		CHECK_FALSE(watch.tooLong);
+		CHECK(stillRecording);
+		instance.stop();
+		host_stop::reset();
+		playbackHandler.recording = RecordingMode::OFF;
+		std::string const file = take();
+		CHECK(!file.empty());
+		std::string const wav = readCardFile(file);
+		CHECK(wav.starts_with("RIFF"));
+		CHECK(wav.size() > 44100 * 3); // a second of it, at 24 bits, at the least
+		host_main::run(0.2); // the engine of the next test goes on, and lets go of the recording
+		loadSong(kNext);
+		host_main::run(0.2);
+		f_unlink(file.c_str());
+	}
+	SampleRecorder::millisecondsBetweenSaves = saves;
+}
+
+// A sample being recorded into a synth (the sample browser's Record), which waits in the same way: a stop ends it as Record
+// does, and its file is whole. With no sound card too, where nothing more is recorded. (Not on a card of small clusters: in
+// a wait the firmware writes a cluster every 50 ms, which of 512 bytes takes ten seconds for this one.)
+TEST(LoadWait, AStopEndsASampleBeingRecorded) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const withSound : {true, false}) {
+		watch = {};
+		opens = 0;
+		sound = true;
+		there = true;
+		deluq::Instance instance(config());
+		songs();
+		instance.run(0.3);
+		playbackHandler.endPlayback();
+		watch.waiting = [] { return isUIOpen(&audioRecorder); };
+		double askedAt = 0;
+		watch.step = [&](double waited) {
+			there = withSound || waited < 0.3;
+			if (waited > 0.6 && askedAt == 0) {
+				askedAt = nowSeconds();
+				host_stop::request();
+			}
+		};
+		TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
+		addOnceTask(
+		    [] {
+			    Clip* const clip = currentSong->sessionClips.getClipAtIndex(0);
+			    auto* const synth = static_cast<SoundInstrument*>(clip->output);
+			    currentSong->setCurrentClip(clip);
+			    changeRootUI(&instrumentClipView);
+			    soundEditor.currentSound = synth;
+			    soundEditor.currentSourceIndex = 0;
+			    soundEditor.currentSource = &synth->sources[0];
+			    soundEditor.currentMultiRange = synth->sources[0].getOrCreateFirstRange();
+			    if (openUI(&audioRecorder)) {
+				    audioRecorder.process();
+			    }
+			    watch.over = true;
+			    host_stop::request();
+		    },
+		    100, 0, "sample", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+		instance.run(20);
+		double const took = nowSeconds() - askedAt;
+		removeTask(looker);
+		CHECK(askedAt != 0);
+		CHECK_FALSE(watch.tooLong);
+		CHECK(watch.over);
+		CHECK(took < 4); // up to a second for samples that don't come, and the emulated board is slow
+		CHECK(audioRecorder.recorder == nullptr);
+		instance.stop();
+		host_stop::reset();
+	}
+}

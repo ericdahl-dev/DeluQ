@@ -58,7 +58,7 @@ std::string soundCardName(std::string const& device) {
 	return device == host_audio::kAnyInterface ? "(any USB interface)" : device;
 }
 
-/// An interface at another rate, in words for the HDMI screen's banner: the firmware's thread puts, the runner's reads.
+/// An interface at the wrong rate, in words for the HDMI screen's banner: the firmware's thread puts, the runner's reads.
 /// A slot of its own: the firmware's popups go before it.
 popup_text::Slot wrongRateNotice;
 
@@ -66,7 +66,8 @@ popup_text::Slot wrongRateNotice;
 SoundCardKeeper::Card hostCard(std::string const& device) {
 	return {.open = [device](std::string& whyNot) { return host_audio::start(device.c_str(), &whyNot); },
 	        .lost = [] { return host_audio::lost(); },
-	        .close = [] { host_audio::stop(); }};
+	        .close = [] { host_audio::stop(); },
+	        .again = &host_audio::openAgain};
 }
 
 // The surface runner's options, with its readers of the engine (surface_runner.h): the card's levels, the engine's
@@ -262,8 +263,8 @@ Instance::Instance(Config config)
 		log("DELUQ_CARD_FRAMES refused: " + config_.cardFramesRefused);
 	}
 	else if (config_.cardFrames != host_audio::kCardFrames) {
-		log("sound card buffer: " + std::to_string(config_.cardFrames) + " frames asked for (DELUQ_CARD_FRAMES)"
-		    + (config_.cardFrames < 96 ? ", for a test only: a stall of the board is a click" : ""));
+		log("sound card buffer: " + std::to_string(config_.cardFrames)
+		    + " frames asked for (DELUQ_CARD_FRAMES), for a test only: a card may not keep its rate with it");
 	}
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
@@ -398,7 +399,7 @@ void Instance::count() {
 	periodUnderruns_ += more;
 }
 
-// An interface at another rate: on the HDMI screen for as long as it is, and in the log once (the keeper's line says it
+// An interface at the wrong rate: on the HDMI screen for as long as it is, and in the log once (the keeper's line says it
 // when no card plays).
 void Instance::showWrongRate(bool cardPlaying) {
 	std::string const& words = host_audio::wrongRate();
@@ -415,18 +416,23 @@ void Instance::showWrongRate(bool cardPlaying) {
 	wrongRateNotice.put(notice);
 	if (cardPlaying) {
 		log(words.empty() ? "sound card: at the engine's rate again"
-		                  : "sound card: " + words + " (until then the song is too fast and too high)");
+		                  : "sound card: " + words + " (until then the song plays at the wrong speed)");
 	}
 }
 
 // Between two slices of the main loop, on the firmware's thread: the sound card looked for, the song started once it
-// is there, and the status line when its period is over.
-void Instance::housekeeping() {
+// is there, and the status line when its period is over. Or in a wait of one of the firmware's tasks.
+void Instance::housekeeping(When when) {
+	if (when == When::inAWait) {
+		// The scheduler is past the slice's end, and runs the status's own task only once that is past its longest
+		// interval, a second
+		engine_status::publishNow();
+	}
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
 	showWrongRate(cardPlaying);
 	track_outputs::follow(host_audio::trackPairs()); // before the first render for a card just opened
-	cardFilled_ = cardFilled_ && cardPlaying; // a card plugged in again starts empty too
+	cardFilled_ = cardFilled_ && cardPlaying && keeper_.opens() == filledAtOpen_; // a card opened again starts empty too
 	if (cardPlaying && !cardFilled_) {
 		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
 		// the ring again before anything else is done, or the song would start with its first periods late (Dex
@@ -437,6 +443,7 @@ void Instance::housekeeping() {
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 		}
 		cardFilled_ = true;
+		filledAtOpen_ = keeper_.opens();
 		if (!playStarted_) {
 			// The engine's first renders are now: with none to go by, it took this one for as long as it lasts, and itself for
 			// overloaded (direness 14, which takes 1.75 s to fall). Nothing has played yet, so the song starts without it.
@@ -449,6 +456,9 @@ void Instance::housekeeping() {
 		// The card's song plays by itself, from the firmware's own play button's code, as at every boot; unless Play was
 		// pressed while the card was looked for: the song then plays on as it was started, not again from the top.
 		if (!playbackHandler.isEitherClockActive()) {
+			if (when == When::inAWait) {
+				return; // not in the middle of a stem export
+			}
 			playbackHandler.setupPlaybackUsingInternalClock();
 		}
 		lastSample_ = AudioEngine::audioSampleTimer;
@@ -474,8 +484,10 @@ void Instance::housekeeping() {
 		latency_.count++;
 	}
 	count();
-	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
-	host_main::hurry(share_sync_engine::busy());
+	if (when == When::betweenSlices) {
+		share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
+		host_main::hurry(share_sync_engine::busy());
+	}
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
 		engine_late::Counts late = lateAtPeriodStart_;
@@ -502,6 +514,7 @@ void Instance::housekeeping() {
 		                .latencySeconds = latency_.count > 0 ? std::optional(latency_.seconds / latency_.count) : std::nullopt,
 		                .longestLatencySeconds = latency_.most,
 		                .cardPpm = host_audio::cardLine(line) && line.rateKnown ? std::optional(line.ppm()) : std::nullopt,
+		                .wrongRate = cardPlaying ? wrongRate_ : "",
 		                .cardFrames = host_audio::cardFrames(),
 		                .cardWatch = host_audio::takeCardWatch(),
 		                .commands = command_times::times,
@@ -525,7 +538,8 @@ double Instance::run(double seconds) {
 		return 0;
 	}
 	// A stop asked for (host_stop.h) ends the loop; stop() then ends the instance as it does at the end of its time.
-	double const ran = host_main::run(seconds, [this] { housekeeping(); });
+	double const ran = host_main::run(
+	    seconds, [this] { housekeeping(When::betweenSlices); }, [this] { housekeeping(When::inAWait); });
 	report_.ran += ran;
 	return ran;
 }
@@ -661,7 +675,7 @@ std::string Report::text() const {
 	    ran, (unsigned long long)rendered, rendered / 44100.0, audio.periods, (unsigned long long)underruns, peakDB,
 	    playing ? "" : "; the song was stopped at the end");
 	if (soundCardOpens > 1) {
-		add(text, "sound card: opened %u times (it went away); the periods and the peak are since the last\n",
+		add(text, "sound card: opened %u times (it went away, or was opened again another way); the periods and the peak are since the last\n",
 		    soundCardOpens);
 	}
 	add(text,
@@ -757,6 +771,9 @@ std::string statusLine(Figures const& figures) {
 		if (figures.cardPpm) {
 			add(line, ", sound card clock %+.1f ppm", *figures.cardPpm);
 		}
+	}
+	if (!figures.wrongRate.empty()) {
+		add(line, "; SOUND CARD: %s", figures.wrongRate.c_str());
 	}
 	if (figures.cardFrames != 0) {
 		host_audio::CardWatch::Figures const& watch = figures.cardWatch;

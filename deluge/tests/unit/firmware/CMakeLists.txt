@@ -294,9 +294,13 @@ function(deluge_headless_profile name)
   # The firmware's freeze (FREEZE_WITH_ERROR) goes to the host's own (popup_display.cpp), whichever display is on.
   # And a song's deletion is noted by the Command path (command_path_engine.cpp): the first call of Song::~Song().
   # And as a loaded song's view opens, what was played meanwhile is forgotten (song_loads.cpp).
+  # And a clip that leaves the song's isn't copied by Duplicate any more (clip_command_engine.cpp), and the MIDI command
+  # for the next song does nothing over the question before a new song (load_question.cpp).
   target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError"
     "LINKER:--wrap=_ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song"
     "LINKER:--wrap=_Z18setUIForLoadedSongP4Song"
+    "LINKER:--wrap=_ZN10MidiFollow10removeClipEP4ClipP10ModelStack"
+    "LINKER:--wrap=_ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa"
     "LINKER:--wrap=_Z13GetSerializerv")
 endfunction()
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with

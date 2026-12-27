@@ -2692,10 +2692,16 @@ TEST(SurfaceQuantize, DeleteAndDuplicateHeldTakeThePadsPresses) {
 	panel.verbs.clear();
 	core.fromPush({0xB0, 88, 127}, panel);
 	core.fromPush({0x90, pad(0, 1), 100}, panel);
-	core.fromPush({0x90, pad(1, 1), 100}, panel); // its own row again
+	core.fromPush({0x90, pad(1, 1), 100}, panel); // its own row again: the engine knows whether its clip is still there
 	core.fromPush({0x90, pad(0, 4), 100}, panel);
 	core.fromPush({0xB0, 88, 0}, panel);
-	CHECK((panel.verbs == Verbs{Verb::command(DuplicateClip{1, kNoRow}), Verb::command(DuplicateClip{1, 4})}));
+	CHECK((panel.verbs == Verbs{Verb::command(DuplicateClip{1, 1}), Verb::command(DuplicateClip{1, 1}),
+	                            Verb::command(DuplicateClip{4, 1})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 88, 127}, panel); // held again, it starts again
+	core.fromPush({0x90, pad(2, 6), 100}, panel);
+	core.fromPush({0xB0, 88, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(DuplicateClip{6, 2})}));
 	panel.verbs.clear();
 	core.fromPush({0x80, pad(0, 1), 0}, panel);
 	CHECK(panel.verbs.empty());

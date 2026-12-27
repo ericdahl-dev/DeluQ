@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -168,12 +169,44 @@ TEST(SoundCardKeeper, AnotherReasonIsSaidAtOnce) {
 	keeper.tick(0);
 	keeper.tick(5);
 	CHECK_EQUAL(1, (int)said.lines.size());
-	reason = "XR18 is at 48 kHz: set it to 44.1";
+	reason = "XR18 at 96 kHz: set 44.1 or 48";
 	keeper.tick(10);
 	keeper.tick(15);
 	CHECK_EQUAL(2, (int)said.lines.size());
-	STRCMP_EQUAL("sound card (any USB interface) still not there after 10 s (XR18 is at 48 kHz: set it to 44.1)",
+	STRCMP_EQUAL("sound card (any USB interface) still not there after 10 s (XR18 at 96 kHz: set 44.1 or 48)",
 	             said.lines[1].c_str());
+}
+
+// A card that plays, but not as it should with what was asked of it: closed and opened again in the same tick, which is said.
+TEST(SoundCardKeeper, ACardToBeOpenedAgainIsAtOnce) {
+	FakeCard card;
+	Lines said;
+	bool again = false;
+	auto functions = card.card();
+	functions.again = [&again](std::string& why) {
+		why = "EVO4 plays 9.8 % slow";
+		return std::exchange(again, false);
+	};
+	SoundCardKeeper keeper("hw:EVO4", functions, 5, said.log());
+	keeper.tick(0);
+	keeper.tick(1);
+	CHECK_EQUAL(1, card.opens);
+	again = true;
+	CHECK(keeper.tick(2));
+	CHECK_EQUAL(1, card.closes);
+	CHECK_EQUAL(2, card.opens);
+	CHECK_EQUAL(2u, keeper.opens());
+	CHECK_EQUAL(1, (int)said.lines.size());
+	STRCMP_EQUAL("sound card: EVO4 plays 9.8 % slow; opened again", said.lines[0].c_str());
+	CHECK(keeper.tick(2.1));
+	CHECK_EQUAL(2, card.opens);
+	// It won't open again: looked for as any other that isn't there.
+	again = true;
+	card.there = false;
+	CHECK_FALSE(keeper.tick(3));
+	CHECK_FALSE(keeper.tick(7.9));
+	CHECK_EQUAL(3, card.opens);
+	STRCMP_CONTAINS("not there (No such device): trying again every 5 s", said.lines[2].c_str());
 }
 
 // The stop closes a card that is open, once, and none that isn't.
@@ -263,6 +296,18 @@ TEST(EngineStatusLine, SaysTheOutputLatencyAndTheCardsClock) {
 	STRCMP_EQUAL(" on CPU); output latency 6.1 ms (7.0 at most), sound card clock -12.3 ppm", endOf(0.00612, -12.34).c_str());
 }
 
+// A card at the wrong rate: in words, where no figure on the line has to be known to be bad.
+TEST(EngineStatusLine, SaysInWordsThatTheCardPlaysAtTheWrongRate) {
+	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,
+	                                            .latencySeconds = 0.0079,
+	                                            .longestLatencySeconds = 0.0089,
+	                                            .cardPpm = -98530.0,
+	                                            .wrongRate = "EVO4 plays 9.8 % slow: replug it",
+	                                            .cardFrames = 128});
+	STRCMP_CONTAINS("sound card clock -98530.0 ppm; SOUND CARD: EVO4 plays 9.8 % slow: replug it; card buffer 128 frames",
+	                line.c_str());
+}
+
 // How near the sound card came to running dry (card_watch.h), with a card's own buffer to say it of: not for the null card.
 TEST(EngineStatusLine, SaysHowNearTheCardCameToRunningDry) {
 	auto const endOf = [](unsigned frames, host_audio::CardWatch::Figures const& watch) {
@@ -277,7 +322,7 @@ TEST(EngineStatusLine, SaysHowNearTheCardCameToRunningDry) {
 	             endOf(128, {.longestUs = 751}).c_str());
 }
 
-// DELUQ_CARD_FRAMES: 128 unless it is 96 or 64; anything else is refused in words, and 128.
+// DELUQ_CARD_FRAMES: 128 unless it is 96 or 64, for a test; anything else is refused in words, and 128.
 TEST(EngineStatusLine, TheCardsBufferIsASettingWithThreeValues) {
 	std::string refused;
 	for (unsigned const frames : {128u, 96u, 64u}) {

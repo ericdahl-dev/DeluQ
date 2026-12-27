@@ -6,16 +6,21 @@
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
 #include "hid/display/display.h"
+#include "io/midi/midi_follow.h"
 #include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
+#include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "playback/mode/playback_mode.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
+#include <algorithm>
 #include <cstdint>
+#include <limits>
+#include <optional>
 
 namespace command_path {
 namespace {
@@ -88,7 +93,39 @@ bool undoable(Clip* clip) {
 	}
 	return true;
 }
+
+/// What Duplicate was pressed on first, until it is copied. By the clip, not its row: the view can scroll before the next
+/// press, and clips come and go.
+struct ToCopy {
+	uint32_t hold;
+	Clip* clip; ///< Null once it has left the song's clips: another can have its address by then
+};
+std::optional<ToCopy> toCopy;
+
+/// SessionView::cloneClip(), which takes the rows of both, for a clip that may be off the screen: the view is scrolled
+/// for it to where neither row is below 0, and back.
+void cloneToRow(int32_t index, int32_t row) {
+	int32_t const scroll = currentSong->songViewYScroll;
+	int32_t const to = scroll + row;
+	int32_t const lower = std::min(index, to);
+	if (std::max(index, to) - lower > std::numeric_limits<uint8_t>::max()) {
+		return; // More rows apart than it can be told
+	}
+	currentSong->songViewYScroll = lower;
+	sessionView.cloneClip(uint8_t(index - lower), uint8_t(to - lower));
+	currentSong->songViewYScroll += scroll - lower; // It scrolls by one for a copy that goes in below its clip
+}
+
+void clipLeaves(Clip const* clip) {
+	if (toCopy && toCopy->clip == clip) {
+		toCopy->clip = nullptr;
+	}
+}
 } // namespace
+
+void forgetClipToCopy() {
+	toCopy.reset();
+}
 
 bool act(DeleteClip const& command) {
 	if (command.row == kNoRow) {
@@ -127,18 +164,31 @@ bool act(DeleteClip const& command) {
 }
 
 bool act(DuplicateClip const& command) {
-	Clip* const clip = canEdit() ? sessionView.getClipOnScreen(command.from) : nullptr;
-	if (clip == nullptr) {
+	if (!canEdit()) {
 		return false;
 	}
-	if (command.to == kNoRow) {
-		display->displayPopup("Now press where to");
+	if (!toCopy || toCopy->hold != command.hold) {
+		toCopy.reset();
+		if (Clip* const clip = sessionView.getClipOnScreen(command.row)) {
+			toCopy = {.hold = command.hold, .clip = clip};
+			display->displayPopup("Now press where to");
+		}
 		return false;
 	}
+	int32_t const from = toCopy->clip != nullptr ? currentSong->sessionClips.getIndexForClip(toCopy->clip) : -1;
+	if (from == -1) {
+		toCopy.reset();
+		display->displayPopup("That clip is gone");
+		return false;
+	}
+	if (from == command.row + currentSong->songViewYScroll) {
+		return false; // The clip itself: a row to copy it to is still to come
+	}
+	toCopy.reset();
 	int32_t const before = currentSong->sessionClips.getNumElements();
 	int32_t const scrollBefore = currentSong->getYScrollSongViewWithoutPendingOverdubs();
 	uintptr_t const all = everyClip();
-	sessionView.cloneClip(uint8_t(command.from), uint8_t(command.to));
+	cloneToRow(from, command.row);
 	if (currentSong->sessionClips.getNumElements() != before + 1) {
 		return false; // It has said why
 	}
@@ -160,3 +210,17 @@ bool act(DuplicateClip const& command) {
 }
 
 } // namespace command_path
+
+// A clip leaves the song's clips, deleted for good or into the undo history, or is freed: each of them has MIDI Follow
+// forget it first (MidiFollow::removeClip(Clip*, ModelStack*)), wrapped at link time by the compiler's name for it
+// (CMakeLists.txt). Were it to change, ClipCommands' DuplicateCopiesNothingOnceTheClipPressedIsGone would fail.
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" {
+void __real__ZN10MidiFollow10removeClipEP4ClipP10ModelStack(MidiFollow* follow, Clip* clip, ModelStack* modelStack);
+void __wrap__ZN10MidiFollow10removeClipEP4ClipP10ModelStack(MidiFollow* follow, Clip* clip, ModelStack* modelStack);
+void __wrap__ZN10MidiFollow10removeClipEP4ClipP10ModelStack(MidiFollow* follow, Clip* clip, ModelStack* modelStack) {
+	command_path::clipLeaves(clip);
+	__real__ZN10MidiFollow10removeClipEP4ClipP10ModelStack(follow, clip, modelStack);
+}
+}
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

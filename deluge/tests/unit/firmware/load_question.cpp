@@ -6,6 +6,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
+#include "hid/display/display.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "playback/mode/session.h"
@@ -269,6 +270,17 @@ Changed changed() {
 	return {.work = now.work != asItsFile->work, .performance = now.performance != asItsFile->performance};
 }
 
+bool holdsNextSong() {
+	State const now = state();
+	if (!now.newSong || now.phase == Phase::none) {
+		return false;
+	}
+	if (now.open()) {
+		display->displayPopup("Answer first");
+	}
+	return true;
+}
+
 State state() {
 	bool const browser = getCurrentUI() == &loadSongUI;
 	// Sums only with nothing under way: while a song loads the firmware's loop goes on (LoadSongUI::performLoad() waits
@@ -415,3 +427,19 @@ bool act(AnswerLoad const& command) {
 	return command.choice <= uint8_t(Choice::cancel) && load_question::answer(Choice(command.choice));
 }
 } // namespace command_path
+
+// The MIDI command for the next song, LoadSongUI::queueLoadNextSongIfAvailable(int8_t), by the compiler's name for it,
+// wrapped at link time (CMakeLists.txt). The firmware ignores it with a browser open; the question before a new song is
+// over the Deluge's Clear song?, which is none. Were it to change, LoadQuestion's
+// TheNextSongCommandWaitsForTheNewSongQuestionsAnswer would fail.
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" {
+void __real__ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa(LoadSongUI* ui, int8_t offset);
+void __wrap__ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa(LoadSongUI* ui, int8_t offset);
+void __wrap__ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa(LoadSongUI* ui, int8_t offset) {
+	if (!load_question::holdsNextSong()) {
+		__real__ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa(ui, offset);
+	}
+}
+}
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

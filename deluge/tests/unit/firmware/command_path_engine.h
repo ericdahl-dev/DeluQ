@@ -45,6 +45,8 @@ bool act(BrowseTrack const& command);            // browse_command_engine.cpp
 bool act(AnswerLoad const& command);             // load_question.cpp
 bool act(DeleteClip const& command);             // clip_command_engine.cpp
 bool act(DuplicateClip const& command);          // clip_command_engine.cpp
+/// The clip Duplicate was pressed on first is forgotten (clip_command_engine.cpp).
+void forgetClipToCopy();
 bool act(SelectDrum const& command);             // drum_command_engine.cpp
 bool act(LetGoDrum const& command);              // drum_command_engine.cpp
 bool act(ResetDrum const& command);              // hosted_command_engine.cpp

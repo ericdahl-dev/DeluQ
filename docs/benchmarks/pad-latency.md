@@ -33,7 +33,7 @@ which only the waits count and code takes no time at all.
 | 4 | The note starts: its voice is made in the same call | firmware | nothing; but the fifth note and later since the last render wait for the next one | 0 | |
 | 5 | Its first render. Upstream leaves the voice out of the render it starts in (engine patch 0018 changes that) | firmware | the audio routine, which renders when the card has taken 32 frames | 0.7 to 1.5 ms as upstream; at once, the default: 0 to 1.5 with whole periods | done |
 | 6 | The Codec ring, 128 frames | the player: SCHED_FIFO 80 | the periods queued ahead | 2.9 ms, and up to 0.6 within the period | only with less room for a late render |
-| 7 | The sound card's own buffer, 4 periods of 32 frames | the kernel, the EVO 4 | the 96 frames before it | 2.2 ms (worked out) | only with less room for a card that stalls: the EVO's periods stop for up to 2.8 ms about every 306 s |
+| 7 | The sound card's own buffer, 4 periods of 32 frames | the kernel, the EVO 4 | the 96 frames before it | 2.2 ms (worked out) | no: with less, the card doesn't keep its rate ([the card's buffer](card-buffer.md)) |
 | 8 | The EVO 4's converter | the EVO 4 | unknown | not seen by the measurement | no |
 
 So the steady part, the two buffers, is about 5 ms. What varied was mostly step 2, until the Push's bytes woke the runner,
@@ -137,8 +137,9 @@ The gains are from the simulated figures, unless they say otherwise.
    through it too. The gain is only in the worst cases. It stayed under 1 ms at 99.9 % on the board
    (0.90, and 1.00 at the worst), so there is no need for it now.
 
-Not advised: a shorter card buffer or ring. Each period less saves 0.7 ms and takes away the room that covers the EVO's
-stalls and the engine's late renders.
+Not a way: a shorter card buffer. Tried on the board at 96 frames, it cost a tenth of the song's frames and brought 0.4 ms, not the 1.45
+worked out ([the card's buffer](card-buffer.md)). All figures on this page are from 128; one taken at 96 doesn't count. Nor a shorter ring: each period
+less saves 0.7 ms and takes away the room for the engine's late renders.
 
 ## What waking costs
 
