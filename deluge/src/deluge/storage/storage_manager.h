@@ -460,6 +460,8 @@ void openFilePointer(FilePointer* fp, FileReader& reader);
 Error checkSpaceOnCard();
 
 Error openInstrumentFile(OutputType outputType, FilePointer* filePointer);
+/// DeluQ patch 0085: whether the end of this preset's file is missing. For before a load: it uses the same reader.
+bool presetFileCutOff(FilePointer* filePointer);
 } // namespace StorageManager
 
 extern FirmwareVersion song_firmware_version;

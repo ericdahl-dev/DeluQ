@@ -499,6 +499,7 @@ enum class Error {
 	POS_PAST_STRING,
 	FILE_NOT_SAVED,
 	TOO_MANY_PATCH_CABLES,
+	PRESET_FILE_CUT_OFF, // DeluQ patch 0085
 };
 
 enum class SampleRepeatMode {

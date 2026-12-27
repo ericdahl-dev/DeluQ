@@ -88,6 +88,9 @@ std::string_view getErrorMessage(Error error) {
 	case Error::FILE_NOT_SAVED:
 		return l10n::getView(STRING_FOR_ERROR_FILE_NOT_SAVED);
 
+	case Error::PRESET_FILE_CUT_OFF: // DeluQ patch 0085
+		return "PRESET FILE CUT OFF";
+
 	default:
 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
 	}

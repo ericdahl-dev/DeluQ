@@ -1207,8 +1207,13 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **`SONG FILE CUT OFF`** means that the end of the song's file is missing: a copy that broke off, say. It isn't loaded, so
   that you can't save a song with tracks or notes missing over the real one. The song you had is as it was, and the file is
   left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, and for the start song, where
-  DeluQ then starts with an empty song. Presets and kits aren't checked: one cut off may still load in part. Not yet tried
-  on the board.
+  DeluQ then starts with an empty song. Not yet tried on the board.
+- **`PRESET FILE CUT OFF`** means the same of a synth or kit preset. It isn't loaded, and the track, or the kit's row, keeps
+  the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose it; turn on
+  to another. Outside the browser, where Master steps through the presets, Master stops in front of it: turn the other way,
+  or use the browser. A new track, or one you change from synth to kit, passes over such a file and takes the next preset.
+  If the file of the preset you came from was cut off in the meantime, Back out of the browser can't always bring it back:
+  the track then keeps the one you tried last. Not yet tried on the board.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again. Its volumes, [Mute and Solo](#mute-and-solo) work until the new one starts (Mute and Solo
@@ -1464,9 +1469,11 @@ board.
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
     long it pauses), or changed while it syncs: the next sync takes it;
-  - a song, synth or kit whose end is missing, because a copy into the folder broke off (the computer went to sleep or lost
-    its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync takes it. Samples
-    aren't checked (tested on a PC, not yet tried on the board);
+  - a song, synth, kit or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
+    went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
+    takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
+    A sample that has its full size, but silence where the rest should be, isn't noticed (tested on a PC, not yet tried
+    on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
     under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
@@ -1487,7 +1494,7 @@ board.
 | Share: 12 copied | Copied 12 files onto the card or into the folder. |
 | Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
 | Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
-| Share: 9 copied, 3 skipped: cut off | 3 songs, synths or kits whose end is missing were left: copy them into the folder again. |
+| Share: 9 copied, 3 skipped: cut off | 3 songs, synths, kits or samples whose end is missing were left: copy them into the folder again. |
 | Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
 | Share: card full, 9 of 12 copied | The card filled up. |
 | Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |

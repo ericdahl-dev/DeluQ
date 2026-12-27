@@ -3,6 +3,7 @@
 #include "CppUTest/TestHarness.h"
 #include "share_sync.h"
 #include "ff.h"
+#include "sample_files.h"
 #include "test_card_image.h"
 #include <algorithm>
 #include <atomic>
@@ -1036,6 +1037,77 @@ TEST(ShareSync, ACopyThatBrokeOffDoesntComeOntoTheCard) {
 	writeFile(sides.share / "SONGS/NEW.XML", "<song\n\ta=\"1\">\n\t<b");
 	CHECK_EQUAL(1, sides.sync().skippedCutOff);
 	CHECK(sides.cardDir("SONGS").find("NEW.XML") == std::string::npos);
+}
+
+// The same of a sample: the lengths in its header say how long the whole file is.
+TEST(ShareSync, ASampleWhoseCopyBrokeOffStaysInTheShare) {
+	using namespace sample_files;
+	Sides sides;
+	for (std::string const path : {"SAMPLES/A.WAV", "SAMPLES/B.AIF", "SAMPLES/C.AIFF", "SONGS/D.wav"}) {
+		auto const sample = [&path](char const* sound, size_t size) {
+			std::string const body(size, sound[0]);
+			return path.find(".AIF") == std::string::npos
+			           ? wav(kFormat + chunk("data", body))
+			           : aiff(kCommon + aiffChunk("SSND", std::string(8, '\0') + body));
+		};
+		std::string const good = sample("good", 40000);
+		std::string const newer = sample("newer", 50000);
+		fs::path const shared = sides.share / path;
+		writeFile(shared, newer.substr(0, 30000), 120);
+		auto r = sides.sync();
+		CHECK_EQUAL(1, r.skippedCutOff);
+		CHECK_EQUAL(0, r.copied);
+		CHECK(r.log.back().find("skipped " + path + ": cut off") != std::string::npos);
+		CHECK(sides.card(path).empty()); // not put on the card,
+
+		writeFile(shared, good, 90);
+		CHECK_EQUAL(1, sides.sync().copied);
+		CHECK(sides.card(path) == good);
+
+		writeFile(shared, newer.substr(0, 30000));
+		r = sides.sync();
+		CHECK_EQUAL(1, r.skippedCutOff);
+		CHECK_EQUAL(1, r.skipped());
+		CHECK_EQUAL(0, r.copied);
+		CHECK(sides.card(path) == good); // nor over the one that is there
+		CHECK(readFile(shared) == newer.substr(0, 30000));
+
+		writeFile(shared, newer, 30);
+		CHECK_EQUAL(1, sides.sync().copied);
+		CHECK(sides.card(path) == newer);
+	}
+}
+
+// A copy that broke off before its first byte leaves an empty file.
+TEST(ShareSync, AnEmptySampleNeverReplacesTheCards) {
+	using namespace sample_files;
+	Sides sides;
+	std::string const good = wav(kFormat + chunk("data", std::string(4000, 's')));
+	writeFile(sides.share / "SAMPLES/A.WAV", good, 120);
+	sides.sync();
+	writeFile(sides.share / "SAMPLES/A.WAV", "");
+	CHECK_EQUAL(1, sides.sync().skippedCutOff);
+	CHECK(sides.card("SAMPLES/A.WAV") == good);
+}
+
+// Odd as its lengths are, a whole sample goes onto the card.
+TEST(ShareSync, SamplesWithOddHeadersAreCopied) {
+	using namespace sample_files;
+	Sides sides;
+	std::string const sound(30001, 's');
+	std::string never = wav(kFormat + chunk("data", sound));
+	never.replace(4, 4, le32(0)).replace(never.find("data") + 4, 4, le32(0));
+	std::string streamed = never;
+	streamed.replace(4, 4, le32(0xFFFFFFFF)).replace(streamed.find("data") + 4, 4, le32(0xFFFFFFFF));
+	std::string const whole = wav(kFormat + chunk("data", sound));
+	writeFile(sides.share / "SAMPLES/NEVER.WAV", never);
+	writeFile(sides.share / "SAMPLES/STREAMED.WAV", streamed);
+	writeFile(sides.share / "SAMPLES/BARE.WAV", whole.substr(0, whole.size() - 1));
+	writeFile(sides.share / "SAMPLES/TAGGED.WAV", wav(kFormat + chunk("data", sound) + chunk("LIST", "INFOISFT")));
+	auto const r = sides.sync();
+	CHECK_EQUAL(0, r.skipped());
+	CHECK_EQUAL(4, r.copied);
+	CHECK(sides.card("SAMPLES/NEVER.WAV") == never);
 }
 
 // Note patterns, MIDI track presets, MIDI device definitions and DX7 banks (zrpaae49) go both ways as songs do, whatever
