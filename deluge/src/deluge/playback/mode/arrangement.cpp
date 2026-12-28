@@ -330,6 +330,12 @@ justDoArp:
 		return;
 	}
 
+	// DeluQ patch 0089: while another song is read from the card, the end waits. If it is sound, it starts from here, and
+	// needs the clock running; if not, the arrangement ends then
+	if (playbackHandler.swungTicksTilNextEvent == 2147483647 && preLoadedSong && !preLoadedSongIsComplete) {
+		playbackHandler.swungTicksTilNextEvent = 24;
+	}
+
 	// If nothing further in the arrangement, we usually just stop playing
 	if (playbackHandler.swungTicksTilNextEvent == 2147483647
 	    && playbackHandler.isInternalClockActive()

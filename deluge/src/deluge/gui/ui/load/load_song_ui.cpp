@@ -392,6 +392,12 @@ static void makeRoomBesideTheSongThatPlays() {
 	AudioEngine::logAction("arming for song swap");
 	AudioEngine::songSwapAboutToHappen();
 	AudioEngine::logAction("song swap armed");
+
+	// That leaves Record on if playback ended while the new song was read
+	if (playbackHandler.recording != RecordingMode::OFF) {
+		playbackHandler.recording = RecordingMode::OFF;
+		playbackHandler.setLedStates();
+	}
 }
 // DeluQ patch 0089 end
 

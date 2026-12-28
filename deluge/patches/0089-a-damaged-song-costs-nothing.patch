@@ -7,18 +7,26 @@ Purpose: While a song plays, loading another first deleted what wouldn't sound o
   Only if there is memory for both, which deluge/hosted/room_for_a_song.h judges by the file's size: read with too little, a
   song can freeze the firmware (E410), or lose parts without a word. If not, room is made first, as before. A song that
   turns out bigger than its file promised is read again, with room made.
+  The playing song thus goes on as it is during the read, and three things in it had to follow:
+  - An arrangement that comes to its end then waits there. It used to be the session by then; ended, it stopped the clock, and
+    the new song came up silent. If the new song is refused, the arrangement ends.
+  - Record goes off with the old song also if playback ended during the read (its last section, say).
+  - The clip that the clock's scale goes by is kept, off or not. Deleted, it was still read. It can now go off during the read;
+    off before, it was deleted without this patch too.
   After a damaged song the song view is up, as patch 0063 has it.
-Why not host-side: the order of reading and deleting is inside LoadSongUI::performLoad().
+Why not host-side: the order of reading and deleting is inside LoadSongUI::performLoad(), the rest in the song and the arranger.
 Upstream: not proposed (for Eric to raise): the same order is in upstream's code, by reading. There the new song would more
-  often lie in the slower memory, as the old one's parts still have the fast one when it is read
+  often lie in the slower memory, as the old one's parts still have the fast one when it is read. The clip that the clock's
+  scale goes by is deleted there as well
 Files: none
 Ticket: qfl0cifa
 Test: HeadlessTests, DamagedSong (deluge/tests/unit/headless/damaged_song_tests.cpp): four kinds of damage, chosen in the browser
-  and by MIDI, compared by what a save would write; the arrangement and Record; and with little memory. SongSwap
+  and by MIDI, compared by what a save would write; the arrangement and Record; and with little memory. SongReadBeside
+  (song_read_beside_tests.cpp): what happens in the playing song during the read, and a JSON song read again. SongSwap
   (song_swap_tests.cpp): AFailedLoadClearsOnlyThePrunedClipsLaunchMacro, now with little memory
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e26317d9453b6 100644
+index 7854b299d28c4e81b038bdf6a16417a348c6d687..5ae4a9cb71b0e6607f50be68a33c40998a191f32 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -53,6 +53,7 @@
@@ -29,7 +37,7 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
  
  namespace deluge::gui {
  
-@@ -375,6 +376,25 @@ static bool songsAreSwapped() {
+@@ -375,6 +376,31 @@ static bool songsAreSwapped() {
  }
  // DeluQ patch 0086 end
  
@@ -49,13 +57,19 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
 +	AudioEngine::logAction("arming for song swap");
 +	AudioEngine::songSwapAboutToHappen();
 +	AudioEngine::logAction("song swap armed");
++
++	// That leaves Record on if playback ended while the new song was read
++	if (playbackHandler.recording != RecordingMode::OFF) {
++		playbackHandler.recording = RecordingMode::OFF;
++		playbackHandler.setLedStates();
++	}
 +}
 +// DeluQ patch 0089 end
 +
  // Before calling this, you must set loadButtonReleased.
  void LoadSongUI::performLoad() {
  	hosted::unplayable::begin(); // DeluQ patch 0050
-@@ -405,11 +425,10 @@ void LoadSongUI::performLoad() {
+@@ -405,11 +431,10 @@ void LoadSongUI::performLoad() {
  		return;
  	}
  
@@ -71,7 +85,7 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
  
  	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
  	indicator_leds::setLedState(IndicatorLED::LOAD, false);
-@@ -418,30 +437,42 @@ void LoadSongUI::performLoad() {
+@@ -418,30 +443,42 @@ void LoadSongUI::performLoad() {
  	display->displayLoadingAnimationText("Loading");
  	nullifyUIs();
  
@@ -121,7 +135,7 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
  		display->displayError(error);
  		activeDeserializer->closeWriter();
  fail:
-@@ -503,6 +534,10 @@ gotErrorAfterCreatingSong:
+@@ -503,6 +540,10 @@ gotErrorAfterCreatingSong:
  	if (error == Error::NONE) {
  		error = activeDeserializer->takeReportedError();
  	}
@@ -132,7 +146,7 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
  	if (error != Error::NONE) {
  		goto gotErrorAfterCreatingSong;
  	}
-@@ -528,6 +563,11 @@ gotErrorAfterCreatingSong:
+@@ -528,6 +569,11 @@ gotErrorAfterCreatingSong:
  		goto gotErrorAfterCreatingSong;
  	}
  
@@ -144,3 +158,34 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e2631
  	audioFileManager.thingBeginningLoading(ThingType::SONG);
  
  	// Search existing RAM for all samples, to lay a claim to any which will be needed for this new Song.
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index e78bc104b69203861a8a430646b899c207d96159..0fd9e40c4d1c5c9bfa4b7234696e98a37041bbcd 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2680,7 +2680,8 @@ void Song::deleteSoundsWhichWontSound() {
+ 		Clip* clip = *it;
+ 
+ 		AudioEngine::routineWithClusterLoading();
+-		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
++		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()
++		    && clip != syncScalingClip) { // DeluQ patch 0089: the clock's scale is read from it until the song goes
+ 			// Arranger ClipInstances may still reference this Clip - remove them so they don't dangle (E455)
+ 			clip->output->deleteAnyInstancesOfClip(clip);
+ 			it.deleteClip(InstrumentRemoval::NONE);
+diff --git a/deluge/src/deluge/playback/mode/arrangement.cpp b/deluge/src/deluge/playback/mode/arrangement.cpp
+index 3980eb84492fa069f07c7bf589709eb0d68a4c00..164763071577cb0a5373766f997b63b072a4149e 100644
+--- a/deluge/src/deluge/playback/mode/arrangement.cpp
++++ b/deluge/src/deluge/playback/mode/arrangement.cpp
+@@ -330,6 +330,12 @@ justDoArp:
+ 		return;
+ 	}
+ 
++	// DeluQ patch 0089: while another song is read from the card, the end waits. If it is sound, it starts from here, and
++	// needs the clock running; if not, the arrangement ends then
++	if (playbackHandler.swungTicksTilNextEvent == 2147483647 && preLoadedSong && !preLoadedSongIsComplete) {
++		playbackHandler.swungTicksTilNextEvent = 24;
++	}
++
+ 	// If nothing further in the arrangement, we usually just stop playing
+ 	if (playbackHandler.swungTicksTilNextEvent == 2147483647
+ 	    && playbackHandler.isInternalClockActive()
