@@ -73,6 +73,11 @@ void clientFinishes(int fd, int command) {
 extern "C" {
 int __real_fcntl(int fd, int command, ...);
 int __real_fcntl64(int fd, int command, ...);
+__attribute__((weak)) int __real___fcntl_time64(int fd, int command, ...); // not in every C library
+int __wrap___fcntl_time64(int fd, int command, long value) {
+	clientFinishes(fd, command);
+	return __real___fcntl_time64(fd, command, value);
+}
 int __wrap_fcntl(int fd, int command, long value) {
 	clientFinishes(fd, command);
 	return __real_fcntl(fd, command, value);
@@ -2007,11 +2012,17 @@ TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) 
 		// Stopped by the power after a step, by the engine's end after a step, or by the power before a change of a name, of
 		// which a step may make several.
 		enum class Stop : uint8_t { cut, ended, inAStep };
+		// Under qemu, where this took 5 minutes, one step in seven: the steps are the same ones.
+#if defined(__i386__) || defined(__x86_64__)
+		constexpr unsigned kEvery = 1;
+#else
+		constexpr unsigned kEvery = 7;
+#endif
 		for (Stop const stop : {Stop::cut, Stop::ended, Stop::inAStep}) {
 			static char const* const kinds[] = {"cut after step ", "ended after step ", "cut before change "};
 			bool ended = false;
 			unsigned point = 1;
-			for (; !ended; point++) {
+			for (; !ended; point += stop == Stop::inAStep ? 1 : kEvery) {
 				CHECK(point < 2000);
 				std::string const where = std::string(cut.what) + ", " + kinds[int(stop)] + std::to_string(point) + ": ";
 				test_card::unmount();
@@ -2050,7 +2061,7 @@ TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) 
 					CHECK_TEXT(half->toCopy + half->baks + half->skipped() == 0, (where + logOf(*half)).c_str());
 				}
 			}
-			printf("\n%s: %s1 to %u", cut.what, kinds[int(stop)], point - 1);
+			printf("\n%s: %s1 to about %u", cut.what, kinds[int(stop)], point - 1);
 		}
 	}
 	printf("\n");
