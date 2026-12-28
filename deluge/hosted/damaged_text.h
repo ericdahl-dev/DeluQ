@@ -38,12 +38,18 @@ public:
 	void feed(std::string_view piece) {
 		for (size_t at = 0; at < piece.size() && !over(); at++) {
 			char const c = piece[at];
-			if (state_ == State::value && length_ > 1 && !suspect_ && hexDigit(c)) { // most of a song: no more to see
-				last_ = static_cast<uint8_t>(c);
-				length_++;
-				continue;
+			if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+				// Most of a song, and most of it in names and values, with no more to see
+				last_ = last_ << 8 | static_cast<uint8_t>(c);
+				bool const inValue = state_ == State::value && length_ > 1 && (!hex_ || hexDigit(c));
+				length_ += inValue ? 1 : 0;
+				if (inValue || state_ == State::text || state_ == State::attribute) {
+					continue;
+				}
 			}
-			certain(c);
+			else {
+				certain(c);
+			}
 			if (!suspect_ && !comment_ && !closed_) {
 				json_ ? json(c) : xml(c);
 			}

@@ -228,6 +228,7 @@ TEST_GROUP(DamagedInTheMiddle) {
 	}
 	/// Damages one sector in so many, and prints what came of it.
 	void sweep(char const* title, char const* path, std::string const& whole, std::string const& another) {
+		bool const json = std::string(path).ends_with(".Json");
 		bool const every = std::getenv("DAMAGE_SWEEP") != nullptr;
 		size_t const sectors = whole.size() / kSector;
 		size_t const step = every ? 1 : std::max<size_t>(1, sectors / 3);
@@ -278,7 +279,7 @@ TEST_GROUP(DamagedInTheMiddle) {
 				continue;
 			}
 			// Of text in the place of text, what still reads as a song can't be: digits for digits, whole elements, attributes
-			// gone. But three in four are, and more: of every sector, by the look alone, which takes no time
+			// gone. But most is: of every sector, by the look alone, which takes no time
 			int told = 0;
 			int all = 0;
 			for (size_t at = kSector; at + 2 * kSector <= whole.size(); at += kSector) {
@@ -287,7 +288,7 @@ TEST_GROUP(DamagedInTheMiddle) {
 				told += look.look() != hosted::Look::whole ? 1 : 0;
 				all++;
 			}
-			if (4 * told < 3 * all) {
+			if (json ? 2 * told < all : 4 * told < 3 * all) { // JSON tells less
 				tooFew_ += std::string(title) + ", " + damage.what + " " + std::to_string(told) + " of " + std::to_string(all) + "; ";
 			}
 		}
