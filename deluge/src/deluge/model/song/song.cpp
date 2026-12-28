@@ -2680,7 +2680,8 @@ void Song::deleteSoundsWhichWontSound() {
 		Clip* clip = *it;
 
 		AudioEngine::routineWithClusterLoading();
-		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
+		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()
+		    && clip != syncScalingClip) { // DeluQ patch 0089: the clock's scale is read from it until the song goes
 			// Arranger ClipInstances may still reference this Clip - remove them so they don't dangle (E455)
 			clip->output->deleteAnyInstancesOfClip(clip);
 			it.deleteClip(InstrumentRemoval::NONE);
