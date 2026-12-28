@@ -2680,7 +2680,8 @@ void Song::deleteSoundsWhichWontSound() {
 		Clip* clip = *it;
 
 		AudioEngine::routineWithClusterLoading();
-		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
+		if (!clip->isActiveOnOutput() && clip != view.activeModControllableModelStack.getTimelineCounterAllowNull()
+		    && clip != syncScalingClip) { // DeluQ patch 0089: the clock's scale is read from it until the song goes
 			// Arranger ClipInstances may still reference this Clip - remove them so they don't dangle (E455)
 			clip->output->deleteAnyInstancesOfClip(clip);
 			it.deleteClip(InstrumentRemoval::NONE);
@@ -5914,6 +5915,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
 		leaveCurrentClip(); // DeluQ patch 0087
+	}
+
+	// DeluQ patch 0091: nor is its pad held any more in the song view, and the gold knobs aren't its: those are on a clip there
+	// only while its pad is held. Now, while the clip is still there for what lets go of it
+	if (view.activeModControllableModelStack.getTimelineCounterAllowNull() == clip) {
+		sessionView.clipPressEnded();
+		// Nor is its menu open, or its new name being typed
+		UIType const open = getCurrentUI()->getUIType();
+		if (getRootUI() == &sessionView && (open == UIType::CONTEXT_MENU || open == UIType::RENAME)) {
+			changeRootUI(&sessionView);
+		}
 	}
 
 	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it

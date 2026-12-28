@@ -130,6 +130,20 @@ inline void takeAllMemory(Blocks& blocks) {
 	}
 }
 
+/// Takes the memory that is left, the fast one too, but for this many KiB, in blocks of 64 KiB or less.
+inline void takeAllMemoryBut(size_t spare, Blocks& taken) {
+	takeAllMemory(taken);
+	for (uint32_t const size : {4 << 10, 1 << 10, 256, 64}) {
+		while (void* const block = GeneralMemoryAllocator::get().allocMaxSpeed(size)) {
+			taken.push_back(block);
+		}
+	}
+	for (size_t given = 0; given < spare << 10 && !taken.empty(); taken.pop_back()) {
+		given += GeneralMemoryAllocator::get().getAllocatedSize(taken.back());
+		GeneralMemoryAllocator::get().dealloc(taken.back());
+	}
+}
+
 /// Whether there is no card like a Deluge's to play from: none at all, or one of small clusters. A playing sample holds
 /// the cluster it is in and the next, and time-stretch reads around both, so from clusters of 512 bytes (the headless
 /// tests' usual card's: less than a render of wide samples) samples cut out and stretched ones dip, however fast they are

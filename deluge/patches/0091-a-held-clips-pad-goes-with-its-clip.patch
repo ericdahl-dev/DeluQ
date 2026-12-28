@@ -1,0 +1,37 @@
+Subject: A held pad is let go of when its overdub is deleted
+Purpose: In the song view's grid an overdub that waits to record is on its source's pad. With that pad held, not tapped, whatever
+  deleted the overdub (Stop, the loop command again, an undo, or the bar's end if Record had gone off by itself) left the pad
+  held and the gold knobs on it, with its memory freed: freeze E411 for a synth, E410 for a kit or an audio track, at once or
+  as a knob was turned. The clip's menu, launch style or new name, opened over it, stayed open on it too. Now
+  Song::removeSessionClip() ends the press first, as letting go does, without the tap's action, and closes those. Another
+  clip's pad held meanwhile stays held. Patch 0087 did the same for the clip's open view, and 0074 for an undo of a take.
+Why not host-side: the clip is deleted, and the press left on it, inside the firmware's own functions.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: lkmwiwgj
+Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): the ones named ItsPadHeld... fail
+  without the patch, but for the synth's undo, which patch 0074 covers
+
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index e78bc104b69203861a8a430646b899c207d96159..b86ae67f268b1b953e9ea7c57962724a85fbf9cd 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -5916,6 +5916,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
+ 		leaveCurrentClip(); // DeluQ patch 0087
+ 	}
+ 
++	// DeluQ patch 0091: nor is its pad held any more in the song view, and the gold knobs aren't its: those are on a clip there
++	// only while its pad is held. Now, while the clip is still there for what lets go of it
++	if (view.activeModControllableModelStack.getTimelineCounterAllowNull() == clip) {
++		sessionView.clipPressEnded();
++		// Nor is its menu open, or its new name being typed
++		UIType const open = getCurrentUI()->getUIType();
++		if (getRootUI() == &sessionView && (open == UIType::CONTEXT_MENU || open == UIType::RENAME)) {
++			changeRootUI(&sessionView);
++		}
++	}
++
+ 	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it
+ 	for (Action* action : actionLogger.firstAction) {
+ 		for (; action != nullptr; action = action->nextAction) {
