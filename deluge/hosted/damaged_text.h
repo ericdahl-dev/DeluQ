@@ -62,6 +62,12 @@ public:
 		return damaged_ ? Look::damaged : suspect_ || (root_ != 0 && !closed_ && !closedItself_) ? Look::suspect : Look::whole;
 	}
 
+	/// For the share sync, which asks more than the loaders: whether there is a zero between two characters that are more than
+	/// a blank, up to the end of the outermost element if that is one of ours, and in no comment.
+	[[nodiscard]] bool holed() const { return holed_; }
+	/// Whether the outermost element is one of ours: a song, a preset or JSON.
+	[[nodiscard]] bool ours() const { return root_ != 0; }
+
 private:
 	static bool blank(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }
 	static bool hexDigit(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'); }
@@ -80,6 +86,13 @@ private:
 	/// Looks for a zero between the start of the outermost element and its end, whatever else there is. One in a comment
 	/// is no matter, nor are any behind the end; where that is, tells its closing tag.
 	void certain(char c) {
+		if (c == 0) {
+			hole_ = hole_ || (begun_ && !comment_);
+		}
+		else if (!blank(c)) {
+			begun_ = true;
+			holed_ = holed_ || hole_;
+		}
 		if (c == 0) {
 			zero_ = zero_ || (root_ != 0 && !comment_);
 		}
@@ -279,6 +292,9 @@ private:
 	bool comment_ = false;
 	bool dashes_ = false; ///< The comment ends with -->
 	bool zero_ = false;
+	bool begun_ = false; ///< Something more than a blank was there,
+	bool hole_ = false;  ///< then a zero,
+	bool holed_ = false; ///< then something again
 	uint64_t last_ = 0;     ///< The last eight characters
 	uint64_t root_ = 0;     ///< What closes the outermost element, as last_ has it
 	uint64_t rootMask_ = 0; ///< And how long that is

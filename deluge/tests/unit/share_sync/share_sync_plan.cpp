@@ -174,7 +174,7 @@ std::map<std::string, Path> gather(Input const& input) {
 		paths[key(c.path)].card = &c;
 	}
 	for (auto& [k, p] : paths) {
-		p.known = input.manifest.find(k);
+		p.known = input.noLastSync ? nullptr : input.manifest.find(k);
 		std::sort(p.share.begin(), p.share.end(), [](auto* a, auto* b) { return a->path < b->path; });
 	}
 	return paths;

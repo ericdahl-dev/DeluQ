@@ -23,6 +23,9 @@ target_compile_definitions(ShareSyncTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DI
 # Which thread puts a file in place, how much a piece reads of the share, and the share's publish and directory flush
 # fault seams.
 target_link_options(ShareSyncTests PRIVATE LINKER:--wrap=rename LINKER:--wrap=renameat LINKER:--wrap=renameat2
-  LINKER:--wrap=fsync LINKER:--wrap=read)
+  LINKER:--wrap=fsync LINKER:--wrap=read
+  # A computer that writes just as the sync asks who does, and how many reads a piece makes. Either name, as the C library
+  # has its files' offsets.
+  LINKER:--wrap=fcntl LINKER:--wrap=fcntl64 LINKER:--wrap=pread LINKER:--wrap=pread64 LINKER:--wrap=unlinkat)
 set_target_properties(ShareSyncTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME ShareSyncTests COMMAND ShareSyncTests)

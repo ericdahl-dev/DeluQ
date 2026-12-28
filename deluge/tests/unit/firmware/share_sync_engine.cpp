@@ -183,13 +183,12 @@ void beginExport() {
 	runningKind = Kind::exported;
 }
 
-/// What an export didn't copy because a computer is writing it, or just has, is tried again a few times. The player hears of
-/// what won't come right by itself at once, and of the rest once it is given up: the next whole sync takes it.
+/// What an export didn't copy because a computer is writing it, or just has, is tried again a few times. When the tries end
+/// with a save not in the share, for whatever reason, the player hears of it: the next whole sync takes it.
 void finishExport() {
 	bool const later = last.skippedBusy + last.skippedChanged > 0;
-	bool const stuck = last.failed || last.cardFull + last.skippedBadName + last.skippedCutOff + last.skippedDamaged > 0;
 	bool const again = later && retries < kRetries;
-	if ((stuck && retries == 0) || (later && !again)) {
+	if (!again && (last.failed || last.noShare || last.skipped() + last.leftOnCard > 0)) {
 		popup(share_sync::kNotExported);
 	}
 	if (again) {
@@ -366,8 +365,7 @@ void noteSaved(std::string const& path) {
 	saved.insert(path);
 	writes[share_sync::key(path)]++;
 	lastSaveAt = nowSeconds();
-	retries = 0;
-	retryAt = 0;
+	retryAt = 0; // but one try fewer is left, or a save now and then would put off for ever what the player is told
 }
 } // namespace
 } // namespace share_sync_engine

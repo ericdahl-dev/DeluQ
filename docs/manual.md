@@ -1463,9 +1463,10 @@ board.
 - **Into the folder, right away:** a song, synth, kit, note pattern, MIDI preset, device definition or
   recording you save on the board is copied into the folder a
   moment after it is saved. Saves waiting when the engine stops are copied first. If a computer has the folder's copy open
-  for writing, or changed it in the last few seconds, the save is tried again after 10, 20 and 40 seconds. If it still can't
-  go, or never can (two folders whose names differ only in case, say), the popup says "Not copied to share"; a save given up
-  that way goes with the next full sync (tested on a PC, not yet tried on the board).
+  for writing, or changed it in the last few seconds, the save is tried again after 10, 20 and 40 seconds. If it still
+  isn't there then, or can't go for another reason (two folders whose names differ only in case, a newer version from the
+  computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it (tested on a PC, not
+  yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -1485,8 +1486,8 @@ board.
   browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
   the card file alone and says so in the log. If a client replaces the folder's file just as an export goes into place,
   the client's version is kept as a `.bak`. If the power goes in the middle of that, the next sync brings the folder's
-  version back as a `.bak`; one whose name isn't known any more is called `RECOVERED.bak` (tested on a PC, not yet tried
-  on the board).
+  version back as a `.bak`; one whose name isn't known any more is called `RECOVERED.bak`. A version that is there already,
+  as the file itself or as one of its `.bak` files, isn't kept a second time (tested on a PC, not yet tried on the board).
 - **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
   back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
   folder's old one is kept as `SONGS/HEADLESS.XML.bak`. A file that sync has to leave the first time, because the card
@@ -1502,7 +1503,8 @@ board.
     went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
     takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
     A sample that has its full size, but silence where the rest should be, isn't noticed (tested on a PC, not yet tried
-    on the board). An empty song or preset counts as one whose end is missing;
+    on the board). A song or preset with nothing in it counts as one whose end is missing. One
+    on the card, a sample too, doesn't go over the folder's good one either: it is treated as a damaged one there;
   - a song or preset that is damaged for certain, with zeros where text should be: it never replaces the other side's. One in
     the folder stays there; copy a good one in again. One on the card is copied into the folder as a `.bak`, and the next
     sync brings the folder's good one back onto the card. A song or preset that only may be damaged is copied, and if the

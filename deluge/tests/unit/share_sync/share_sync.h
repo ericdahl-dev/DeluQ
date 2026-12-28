@@ -42,7 +42,7 @@ constexpr char const* kTempName = ".deluq-sync.tmp";
 /// The same in the share. One that is left is a copy of a card's file that was cut short: it is removed.
 constexpr char const* kStageName = ".deluq-sync.new";
 /// What a share file that an export replaces is called, before its own name, until it is a .bak or removed. One that is left
-/// is brought back as a .bak.
+/// is brought back as a .bak, but for one that the share or the card still has.
 constexpr char const* kOldPrefix = ".deluq-sync.old.";
 /// On the card, in its root: the engine has started on this card. Its date is that of the first start.
 constexpr char const* kStartedName = ".deluq-started";
@@ -92,6 +92,7 @@ struct Result {
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
 	unsigned skippedCutOff = 0;  ///< Files in the share whose end is missing: a copy that broke off (songs, kits, synths, samples)
+	unsigned leftOnCard = 0;     ///< An export: saves whose file in the share is the newer, which only a whole sync settles
 	unsigned skippedDamaged = 0; ///< Songs and presets that are damaged for certain (damaged_text.h), on either side
 	unsigned skipped() const {
 		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff + skippedDamaged;
