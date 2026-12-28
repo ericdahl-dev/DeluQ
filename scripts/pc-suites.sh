@@ -54,10 +54,13 @@ TARGETS=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && $5 != "-" && !
 failed=0
 # The shuffle seed of HeadlessTests' parts: HEADLESS_SEED, or a new one. REPEAT is the command that runs the same order again.
 if [ -n "${HEADLESS_SEED:-}" ]; then
+	good=1
 	case $HEADLESS_SEED in
-	0* | *[!0-9]* | ??????????*)
-		echo "HEADLESS_SEED must be a number from 1 to 2147483647 (a seed for CppUTest's -s), not '$HEADLESS_SEED'" >&2; exit 2 ;;
+	0* | *[!0-9]* | ???????????*) good=0 ;;
+	*) [ "$HEADLESS_SEED" -le 2147483647 ] || good=0 ;;
 	esac
+	[ $good = 1 ] || {
+		echo "HEADLESS_SEED must be a number from 1 to 2147483647 (a seed for CppUTest's -s), not '$HEADLESS_SEED'" >&2; exit 2; }
 	SEED=$HEADLESS_SEED
 else
 	SEED=$(( $(od -An -N4 -tu4 /dev/urandom 2> /dev/null | tr -d ' ') % 2147483646 + 1 ))

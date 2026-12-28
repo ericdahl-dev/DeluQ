@@ -181,7 +181,10 @@ HEADLESS_SEED=4242 pc seeded
 check seed-from-environment '[ "$(seeds)" = 4242 ]'
 check seed-from-environment-in-summary 'grep -q "seed 4242" "$T/seeded/summary.md" && grep -q "HEADLESS_SEED=4242 sh scripts/pc-suites.sh" "$T/seeded/summary.md"'
 check seed-parts-still-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
-for bad in abc 0 -5 12.5 99999999999; do
+# The largest seed has ten digits, as about half of the random ones do: the command in the summary must take them back.
+HEADLESS_SEED=2147483647 pc largest
+check seed-of-ten-digits '[ "$(seeds)" = 2147483647 ]'
+for bad in abc 0 -5 12.5 2147483648 99999999999; do
 	check "bad-seed-$bad-stops-the-run" '! HEADLESS_SEED=$bad BUILD="$T/badseed" PATH="$T/bin:$PATH" sh "$PC" > "$T/badseed.out" 2>&1 && grep -q "HEADLESS_SEED" "$T/badseed.out"'
 done
 echo PopupDisplay > "$T/lose"
