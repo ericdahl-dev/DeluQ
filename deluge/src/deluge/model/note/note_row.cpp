@@ -4688,13 +4688,9 @@ uint32_t NoteRow::getLivePos(ModelStackWithNoteRow const* modelStack) {
 		numSwungTicksInSinceLastActioned = -numSwungTicksInSinceLastActioned;
 	}
 
-	int32_t livePos = effectiveLastProcessedPos + numSwungTicksInSinceLastActioned;
-
-	if (livePos < 0) {
-		livePos += modelStack->getLoopLength(); // Could happen if reversing and currentPosHere is 0.
-	}
-
-	return livePos;
+	// DeluQ patch 0094: as Clip::getLivePos()
+	return wrapLivePos(effectiveLastProcessedPos + numSwungTicksInSinceLastActioned, modelStack->getLoopLength(),
+	                   modelStack->isCurrentlyPlayingReversed());
 }
 
 bool NoteRow::hasIndependentPlayPos() {

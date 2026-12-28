@@ -179,6 +179,8 @@ int32_t Clip::getMaxZoom() {
 	return thisLength >> kDisplayWidthMagnitude;
 }
 
+extern bool currentlyActioningSwungTickOrResettingPlayPos; // DeluQ patch 0094
+
 uint32_t Clip::getLivePos() const {
 	int32_t currentPosHere = lastProcessedPos;
 
@@ -188,12 +190,20 @@ uint32_t Clip::getLivePos() const {
 		numSwungTicksInSinceLastActioned = -numSwungTicksInSinceLastActioned;
 	}
 
-	int32_t livePos = currentPosHere + numSwungTicksInSinceLastActioned;
-	if (livePos < 0) {
-		livePos += loopLength; // Could happen if reversing and currentPosHere is 0.
-	}
+	// DeluQ patch 0094: it can be past the end too
+	return wrapLivePos(currentPosHere + numSwungTicksInSinceLastActioned, loopLength, currentlyPlayingReversed);
+}
 
-	return livePos;
+// DeluQ patch 0094: a play-pos with the ticks since the last one taken on, wrapped round the loop. It can be past the end:
+// after the Clip was shortened, until the next ticks have wrapped it, or if the Clip is still marked active in an arrangement
+// which no longer has it, where no tick moves it. Only right at the end while a tick is being processed is it left there:
+// the Clip may yet stop, extend or pingpong at that tick.
+int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed) {
+	if (pos >= 0 && (pos < loopLength || (pos == loopLength && !reversed && currentlyActioningSwungTickOrResettingPlayPos))) {
+		return pos;
+	}
+	int32_t const wrapped = pos % loopLength;
+	return wrapped < 0 ? wrapped + loopLength : wrapped;
 }
 
 uint32_t Clip::getActualCurrentPosAsIfPlayingInForwardDirection() {

@@ -1,0 +1,90 @@
+Subject: Where a clip plays right now is always within its loop
+Purpose: Between two ticks, Clip::getLivePos() adds the ticks since the last one to the clip's position. Before the start (played
+  backwards) it was wrapped once; past the end it wasn't at all, as the next tick is always due by the end. Not always:
+  a clip or a row that has just been made shorter is past its new end until the next tick, or for some more if it is many
+  loops past; and a clip put into an arrangement and taken out again by an undo while it plays stays marked as playing, while
+  no tick moves it any more. A MIDI pitch bend recorded there was written past the end: freeze iiii, llll for a row's
+  own bend from an MPE keyboard, and E437 backwards. A release build has no such check but for the last, and keeps
+  automation past the clip's end. Now the position is wrapped round the loop, however far out, for a clip and for a row with a
+  position of its own. Only right at the end while that very tick is being processed is it left alone, as before: the clip may
+  yet stop, extend or turn round there. What is saved or played by the ticks is unchanged.
+Why not host-side: the position is worked out inside the clip's and the row's own functions.
+Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
+Files: none
+Ticket: 5kpxxgez
+Test: HeadlessTests, AutomationPastTheEnd (deluge/tests/unit/headless/automation_past_the_end_tests.cpp): all five freeze without
+  the patch
+
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index 12e6e5b34097b183fb9feea0247d1529299b6625..d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -179,6 +179,8 @@ int32_t Clip::getMaxZoom() {
+ 	return thisLength >> kDisplayWidthMagnitude;
+ }
+ 
++extern bool currentlyActioningSwungTickOrResettingPlayPos; // DeluQ patch 0094
++
+ uint32_t Clip::getLivePos() const {
+ 	int32_t currentPosHere = lastProcessedPos;
+ 
+@@ -188,12 +190,20 @@ uint32_t Clip::getLivePos() const {
+ 		numSwungTicksInSinceLastActioned = -numSwungTicksInSinceLastActioned;
+ 	}
+ 
+-	int32_t livePos = currentPosHere + numSwungTicksInSinceLastActioned;
+-	if (livePos < 0) {
+-		livePos += loopLength; // Could happen if reversing and currentPosHere is 0.
+-	}
++	// DeluQ patch 0094: it can be past the end too
++	return wrapLivePos(currentPosHere + numSwungTicksInSinceLastActioned, loopLength, currentlyPlayingReversed);
++}
+ 
+-	return livePos;
++// DeluQ patch 0094: a play-pos with the ticks since the last one taken on, wrapped round the loop. It can be past the end:
++// after the Clip was shortened, until the next ticks have wrapped it, or if the Clip is still marked active in an arrangement
++// which no longer has it, where no tick moves it. Only right at the end while a tick is being processed is it left there:
++// the Clip may yet stop, extend or pingpong at that tick.
++int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed) {
++	if (pos >= 0 && (pos < loopLength || (pos == loopLength && !reversed && currentlyActioningSwungTickOrResettingPlayPos))) {
++		return pos;
++	}
++	int32_t const wrapped = pos % loopLength;
++	return wrapped < 0 ? wrapped + loopLength : wrapped;
+ }
+ 
+ uint32_t Clip::getActualCurrentPosAsIfPlayingInForwardDirection() {
+diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
+index a5d11219d1dcbff30539dd372fb9cde67b5a4c5e..d33db66a4426a2404790b53585b29953a12fc4a8 100644
+--- a/deluge/src/deluge/model/clip/clip.h
++++ b/deluge/src/deluge/model/clip/clip.h
+@@ -47,6 +47,8 @@ class ModelStackWithTimelineCounter;
+ class Serializer;
+ class Deserializer;
+ 
++int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed); // DeluQ patch 0094
++
+ class Clip : public TimelineCounter {
+ 
+ public:
+diff --git a/deluge/src/deluge/model/note/note_row.cpp b/deluge/src/deluge/model/note/note_row.cpp
+index 13aac1942f83d845ec18053e025398ea829638f2..b13423255cc951c2d9bd5c0d934e56bc5d497980 100644
+--- a/deluge/src/deluge/model/note/note_row.cpp
++++ b/deluge/src/deluge/model/note/note_row.cpp
+@@ -4688,13 +4688,9 @@ uint32_t NoteRow::getLivePos(ModelStackWithNoteRow const* modelStack) {
+ 		numSwungTicksInSinceLastActioned = -numSwungTicksInSinceLastActioned;
+ 	}
+ 
+-	int32_t livePos = effectiveLastProcessedPos + numSwungTicksInSinceLastActioned;
+-
+-	if (livePos < 0) {
+-		livePos += modelStack->getLoopLength(); // Could happen if reversing and currentPosHere is 0.
+-	}
+-
+-	return livePos;
++	// DeluQ patch 0094: as Clip::getLivePos()
++	return wrapLivePos(effectiveLastProcessedPos + numSwungTicksInSinceLastActioned, modelStack->getLoopLength(),
++	                   modelStack->isCurrentlyPlayingReversed());
+ }
+ 
+ bool NoteRow::hasIndependentPlayPos() {
