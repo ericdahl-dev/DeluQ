@@ -1213,11 +1213,12 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   that you can't save a song with tracks or notes missing over the real one. The song you had is as it was, and the file is
   left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, and for the start song, where
   DeluQ then starts with an empty song. Not yet tried on the board.
-- **`SONG FILE DAMAGED`** means that the file has its start and end, but something in between that no song can have: a
-  stretch of zeros, or of another file, as a failing card or a copy that went wrong leaves. It used to load without a word,
-  with tracks missing. Now it is refused as one cut off is, and the file is left as it is: use another copy of the song.
-  Damage that still reads as a proper song, one digit for another, say, can't be told. `SD card error` instead means that the
-  card itself couldn't read the file: try again, and copy what is on the card while you can. Not yet tried on the board.
+- **`SONG FILE DAMAGED`** means that the file has its start and end, but something in between in which the engine would lose
+  its way: a stretch of zeros, or of another file, as a failing card or a copy that went wrong leaves. It used to load
+  without a word, with tracks missing. Now it is refused as one cut off is, and the file is left as it is: use another copy
+  of the song. Zeros are always told. Of damage that is itself a piece of a song about one in four isn't, as it still reads
+  as one: with a song that sounds wrong, don't save over the file. `SD card error` instead means that the card itself
+  couldn't read the file: try again, and copy what is on the card while you can. Not yet tried on the board.
 - **`PRESET FILE CUT OFF`** is `SONG FILE CUT OFF` of a synth or kit preset. It isn't loaded, and the track, or the kit's
   row, keeps the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose
   it; turn on to another. Outside the browser, where Master steps through the presets, Master stops in front of it: turn

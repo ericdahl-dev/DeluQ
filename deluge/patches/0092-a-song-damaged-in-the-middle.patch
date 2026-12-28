@@ -2,18 +2,19 @@ Subject: A song, kit or synth file damaged in the middle is refused, and so is o
 Purpose: A file with a sector of zeros or of another file in it loaded without a word: the reader skips what it can't make out,
   with every track after it perhaps, and a save then made the loss final. A sector that the card can't read looked to the reader
   like the end of the file, so that lost everything after it. Now the whole text is looked through once before anything is given
-  up or made (deluge/hosted/damaged_text.h), for what nobody who wrote it can have meant: a zero byte, an element closed by
-  another's name, an attribute without quotes, and so on. A song says SONG FILE DAMAGED and a preset PRESET FILE DAMAGED, and
-  the browser stays; if the card reports an error, SD card error. A preset takes the ways of one that was cut off (patch 0085),
-  and one that nobody chose is passed over. An error that the card reports only later, as the file is read, comes out as the
-  file is closed. What is odd but sound loads as before: the reader itself is unchanged.
+  up or made (deluge/hosted/damaged_text.h), for what the reader would lose its way in: a zero byte, elements closed out of
+  step, other text in the notes' digits, and so on. Whatever the firmware saves passes, names with quotes in them too, and so
+  does all that it reads soundly; so some damage passes as well. A song says SONG FILE DAMAGED and a preset PRESET FILE DAMAGED,
+  and the browser stays; if the card reports an error, SD card error. A preset takes the ways of one that was cut off (patch
+  0085), and one that nobody chose is passed over. An error that the card reports only later, as the file is read, comes out as
+  the file is closed. The reader itself is unchanged.
 Why not host-side: most of it is. The files are opened, and the errors handed on, inside the firmware's own functions
 Upstream: not proposed (for Eric to raise): a real Deluge loads such files too, by reading
 Files: none
 Ticket: ppcr1ba2
 Test: HeadlessTests, DamagedInTheMiddle (deluge/tests/unit/headless/damaged_in_the_middle_tests.cpp): songs damaged at many
-  places in five ways and held against the whole ones, a card that fails, presets, and the time it takes. ShareSyncTests,
-  DamagedText (share_sync/damaged_text_tests.cpp): the look itself, and what is odd but whole
+  places in five ways and held against the whole ones, a card that fails or is slow, presets, saves with odd names in them, and
+  the time it takes. ShareSyncTests, DamagedText (share_sync/damaged_text_tests.cpp): the look itself, and what is odd but whole
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
 index ca45f2e5ea9b4c2d13694513c83e8c7d86a7a1a9..a1c31705e96a67382165dec130066e6de45613c6 100644
