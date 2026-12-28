@@ -15,6 +15,7 @@
 #include "popup_text.h"
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 
 using namespace sampled_song;
 
@@ -239,6 +240,18 @@ TEST(CutSong, AJsonSongLoadsWholeAndIsRefusedCutOff) {
 	CHECK_EQUAL(5, currentSong->key.rootNote);
 }
 
+namespace {
+/// The processor time this thread has used, in milliseconds. What the look costs the audio is the work it does: a wall
+/// clock adds whatever time the thread is not on a core (the runner's other jobs, under qemu the emulator's own), which
+/// no length of the look in the engine has a part in. The wall time is printed beside it. (Not shown to be what failed
+/// CI once: on black2 under qemu the two agree to within 0.1 ms, 2.4 to 4.8 ms, and the failure was not reproduced.)
+double cpuMilliseconds() {
+	timespec now{};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+	return (double)now.tv_sec * 1e3 + (double)now.tv_nsec * 1e-6;
+}
+} // namespace
+
 // The look at the end of a song of 4 MB, many times a real one's size. The load reads the file in pieces of 32 KB with
 // nothing between; the look reads 3 KB at most, so it holds the audio up less than one of those.
 TEST(CutSong, TheLookAtALongSongIsShort) {
@@ -251,10 +264,14 @@ TEST(CutSong, TheLookAtALongSongIsShort) {
 	FIL file;
 	CHECK_EQUAL(FR_OK, f_open(&file, kNext, FA_READ));
 	double worst = 0;
+	double worstWall = 0;
 	for (int i = 0; i < 20; i++) {
 		auto const before = std::chrono::steady_clock::now();
+		double const cpuBefore = cpuMilliseconds();
 		CHECK_FALSE(hosted::cutOff(file));
-		worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
+		worst = std::max(worst, cpuMilliseconds() - cpuBefore);
+		worstWall = std::max(
+		    worstWall, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
 		CHECK_EQUAL(0, f_tell(&file));
 	}
 	static char piece[32768];
@@ -263,6 +280,8 @@ TEST(CutSong, TheLookAtALongSongIsShort) {
 	CHECK_EQUAL(FR_OK, f_read(&file, piece, sizeof piece, &got));
 	double const read = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
 	f_close(&file);
-	printf("the look at a song of 4 MB: %.3f ms at most; one piece of the load: %.3f ms\n", worst, read);
+	printf("the look at a song of 4 MB: %.3f ms of processor time at most (%.3f ms by the wall clock); one piece of the "
+	       "load: %.3f ms\n",
+	       worst, worstWall, read);
 	CHECK(worst < 20);
 }

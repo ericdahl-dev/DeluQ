@@ -11,6 +11,7 @@
 #include "CppUTest/TestHarness.h"
 #include "command_path.h"
 #include "fake_usb.h"
+#include "host_encoder_pins.h"
 #include "pic_protocol.h"
 #include "pretend_push.h"
 #include "scroll_command.h"
@@ -187,6 +188,9 @@ TEST_GROUP(PushWirePin) {
 
 	void teardown() override {
 		command_path::say({});
+		// A swipe on the touch strip turns the vertical encoder: the turns it asked for and the firmware hasn't read are
+		// not for the next test, which would find them in the pins.
+		host_encoder_pins::forget();
 	}
 };
 

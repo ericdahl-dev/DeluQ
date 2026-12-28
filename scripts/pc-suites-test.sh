@@ -10,6 +10,9 @@
 # - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
 #   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
 # - HeadlessTests in parts: together they run each test once, and a test lost between them fails the run.
+# - HeadlessTests' parts run shuffled (CppUTest's -s), all with one seed that is new for each run, set by HEADLESS_SEED to
+#   repeat a run, and named in the summary with the command that repeats it, in a failed part's lines too. Shuffling adds
+#   no run: the same parts, the other runs not shuffled.
 # - A run that hangs is stopped at its time limit, and the summary names the test it was in.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
@@ -162,15 +165,40 @@ check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
 check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
 check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 5 ]'
+# Shuffled: the parts (their own card images, card-1 to card-3) all run with -s and one seed, the runs on the 32 KiB cards
+# not, and no run is added. The seed is new for each run, and HEADLESS_SEED sets it. Seeds are as CppUTest takes them
+# (a number above 0); anything else stops the run before it builds.
+seeds() { grep -E '^HeadlessTests card=[^ ]*/card-[123]\.img ' "$T/runs" | sed -nE 's/.* -s ([0-9]+)( .*)?$/\1/p' | sort -u; }
+check parts-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img .* -s [0-9]+( |\$)" "$T/runs")" = 3 ]'
+check parts-share-one-seed '[ "$(seeds | wc -l)" = 1 ]'
+check other-runs-not-shuffled '! grep -E "card32k" "$T/runs" | grep -q -- " -s [0-9]"'
+check shuffling-adds-no-run '[ "$(grep -c "^HeadlessTests" "$T/runs")" = 5 ]'
+first=$(seeds)
+pc again
+check seed-new-each-run '[ -n "$(seeds)" ] && [ "$(seeds)" != "$first" ]'
+check seed-in-summary 'grep -q "shuffled.* seed $first\\b" "$T/pc/summary.md" && grep -q "HEADLESS_SEED=$first sh scripts/pc-suites.sh" "$T/pc/summary.md"'
+HEADLESS_SEED=4242 pc seeded
+check seed-from-environment '[ "$(seeds)" = 4242 ]'
+check seed-from-environment-in-summary 'grep -q "seed 4242" "$T/seeded/summary.md" && grep -q "HEADLESS_SEED=4242 sh scripts/pc-suites.sh" "$T/seeded/summary.md"'
+check seed-parts-still-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
+# The largest seed has ten digits, as about half of the random ones do: the command in the summary must take them back.
+HEADLESS_SEED=2147483647 pc largest
+check seed-of-ten-digits '[ "$(seeds)" = 2147483647 ]'
+for bad in abc 0 -5 12.5 2147483648 99999999999; do
+	check "bad-seed-$bad-stops-the-run" '! HEADLESS_SEED=$bad BUILD="$T/badseed" PATH="$T/bin:$PATH" sh "$PC" > "$T/badseed.out" 2>&1 && grep -q "HEADLESS_SEED" "$T/badseed.out"'
+done
 echo PopupDisplay > "$T/lose"
 check a-lost-test-fails '! BUILD="$T/lost" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-lost-test-in-summary 'grep -q "^- HeadlessTests: FAIL: its parts ran 7 tests, and it has 8 to run" "$T/lost/summary.md"'
 rm -f "$T/lose"
 cp "$T/tests" "$T/tests.good"; echo ScrollCommand.Fails >> "$T/tests"
-check a-failing-part-fails '! BUILD="$T/part-fails" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+check a-failing-part-fails '! HEADLESS_SEED=777 BUILD="$T/part-fails" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-failing-part-in-summary 'grep -q "^- HeadlessTests-1: FAIL (exit 1)" "$T/part-fails/summary.md" &&
 	grep -q "Failure in TEST(ScrollCommand, Fails)" "$T/part-fails/summary.md" &&
 	grep -q "^- HeadlessTests-2: PASS" "$T/part-fails/summary.md"'
+# A failed part names its seed, and the command that runs it again.
+check a-failing-part-names-seed-and-command 'grep -q "seed 777" "$T/part-fails/summary.md" &&
+	grep -q "Repeat: HEADLESS_SEED=777 sh scripts/pc-suites.sh" "$T/part-fails/summary.md"'
 cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Hangs >> "$T/tests"
 check a-hang-fails '! LIMIT=1 BUILD="$T/hangs" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(ScrollCommand, Hangs)" "$T/hangs/summary.md"'
@@ -201,6 +229,13 @@ rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
+# The armhf run keeps the usual order: under qemu it is there for the ARM build, and a shuffled one failed in CI in ways the
+# same seed didn't repeat. HEADLESS_SEED shuffles it all the same.
+check armhf-not-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img " "$T/runs")" = 3 ] && [ -z "$(seeds)" ]'
+check armhf-says-usual-order 'grep -q "in their usual order" "$T/armhf/summary.md" && ! grep -qi "seed [0-9]" "$T/armhf/summary.md"'
+HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake pc armhf-seeded
+check armhf-shuffled-when-asked '[ "$(seeds)" = 4242 ] && grep -q "HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake sh" "$T/armhf-seeded/summary.md"'
+TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 # The allocator's tests (run32) are 32-bit x86 only: ARM's CMake has no such targets.
 check armhf-leaves-out-run32 '! grep -qE "MemoryManagerTests|SmallPointerTests" "$T/ninja.args" "$T/runs" "$T/armhf/summary.md"'
 check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"'
