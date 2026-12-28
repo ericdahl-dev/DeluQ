@@ -1,0 +1,146 @@
+Subject: A song that turns out damaged costs the one that plays nothing
+Purpose: While a song plays, loading another first deleted what wouldn't sound of it, to make room: clips that were off, tracks
+  with none on, drums with no notes. Its undo steps went too, Record was switched off, and an arrangement went over to the
+  session. A file that starts as a song but is damaged further on, as with a clip on a track it hasn't got, was refused only
+  after that, and unsaved work in those parts was gone. Now the new song is read first, and room is made once it is known to
+  be sound, before its samples are loaded. The file is still read once.
+  Only if there is memory for both, which deluge/hosted/room_for_a_song.h judges by the file's size: read with too little, a
+  song can freeze the firmware (E410), or lose parts without a word. If not, room is made first, as before. A song that
+  turns out bigger than its file promised is read again, with room made.
+  After a damaged song the song view is up, as patch 0063 has it.
+Why not host-side: the order of reading and deleting is inside LoadSongUI::performLoad().
+Upstream: not proposed (for Eric to raise): the same order is in upstream's code, by reading. There the new song would more
+  often lie in the slower memory, as the old one's parts still have the fast one when it is read
+Files: none
+Ticket: qfl0cifa
+Test: HeadlessTests, DamagedSong (deluge/tests/unit/headless/damaged_song_tests.cpp): four kinds of damage, chosen in the browser
+  and by MIDI, compared by what a save would write; the arrangement and Record; and with little memory. SongSwap
+  (song_swap_tests.cpp): AFailedLoadClearsOnlyThePrunedClipsLaunchMacro, now with little memory
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 7854b299d28c4e81b038bdf6a16417a348c6d687..fbde1a5339d0de2fd6baaeafcc5e26317d9453b6 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -53,6 +53,7 @@
+ #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
++#include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -375,6 +376,25 @@ static bool songsAreSwapped() {
+ }
+ // DeluQ patch 0086 end
+ 
++// DeluQ patch 0089 begin
++/// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
++static void makeRoomBesideTheSongThatPlays() {
++	actionLogger.deleteAllLogs();
++
++	if (arrangement.hasPlaybackActive()) {
++		playbackHandler.switchToSession();
++	}
++
++	loadSongUI.deletedPartsOfOldSong = true;
++
++	// Note: this is dodgy, but in this case we don't reset view.activeControllableClip here - we let the user keep
++	// fiddling with it. It won't get deleted.
++	AudioEngine::logAction("arming for song swap");
++	AudioEngine::songSwapAboutToHappen();
++	AudioEngine::logAction("song swap armed");
++}
++// DeluQ patch 0089 end
++
+ // Before calling this, you must set loadButtonReleased.
+ void LoadSongUI::performLoad() {
+ 	hosted::unplayable::begin(); // DeluQ patch 0050
+@@ -405,11 +425,10 @@ void LoadSongUI::performLoad() {
+ 		return;
+ 	}
+ 
+-	actionLogger.deleteAllLogs();
+-
+-	if (arrangement.hasPlaybackActive()) {
+-		playbackHandler.switchToSession();
+-	}
++	// DeluQ patch 0089: with memory for both, the song that plays is whole until the new one has been read, as only then is
++	// it known not to be damaged
++	bool bothFit = playbackHandler.isEitherClockActive()
++	               && hosted::roomForASong(f_size(&activeDeserializer->readFIL));
+ 
+ 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
+ 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
+@@ -418,30 +437,42 @@ void LoadSongUI::performLoad() {
+ 	display->displayLoadingAnimationText("Loading");
+ 	nullifyUIs();
+ 
+-	deletedPartsOfOldSong = true;
+-
+ 	// If not currently playing, don't load both songs at once (this avoids any RAM overfilling, fragmentation etc.)
+ 	if (!playbackHandler.isEitherClockActive()) {
+ 		// Otherwise, a timer might get called and try to access Clips that we may have deleted below (really?)
+ 		uiTimerManager.unsetTimer(TimerName::PLAY_ENABLE_FLASH);
+ 
++		// DeluQ patch 0089: here, as the song that plays may keep both
++		actionLogger.deleteAllLogs();
++		deletedPartsOfOldSong = true;
+ 		deleteOldSongBeforeLoadingNew();
+ 	}
+ 	else {
+-		// Note: this is dodgy, but in this case we don't reset view.activeControllableClip here - we let the user keep
+-		// fiddling with it. It won't get deleted.
+-		AudioEngine::logAction("arming for song swap");
+-		AudioEngine::songSwapAboutToHappen();
+-		AudioEngine::logAction("song swap armed");
++		// DeluQ patch 0089: now, or once the new song has been read
++		uiTimerManager.unsetTimer(TimerName::PLAY_ENABLE_FLASH);
++		if (!bothFit) {
++			makeRoomBesideTheSongThatPlays();
++		}
+ 		playbackHandler.songSwapShouldPreserveTempo = Buttons::isButtonPressed(deluge::hid::button::TEMPO_ENC);
+ 	}
+ 
++readTheSong: // DeluQ patch 0089
+ 	void* songMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
+ 	if (!songMemory) {
+ ramError:
+ 		error = Error::INSUFFICIENT_RAM;
+ 
+ someError:
++		// DeluQ patch 0089: they didn't fit after all. Again, with room made
++		if (bothFit && error == Error::INSUFFICIENT_RAM) {
++			activeDeserializer->closeWriter();
++			makeRoomBesideTheSongThatPlays();
++			bothFit = false;
++			error = StorageManager::openDelugeFile(currentFileItem, "song");
++			if (error == Error::NONE) {
++				goto readTheSong;
++			}
++		}
+ 		display->displayError(error);
+ 		activeDeserializer->closeWriter();
+ fail:
+@@ -503,6 +534,10 @@ gotErrorAfterCreatingSong:
+ 	if (error == Error::NONE) {
+ 		error = activeDeserializer->takeReportedError();
+ 	}
++	// DeluQ patch 0089: read with too little memory, neither a good song nor a damaged one is sure to be that
++	if (bothFit && !hosted::roomWasEnough()) {
++		error = Error::INSUFFICIENT_RAM;
++	}
+ 	if (error != Error::NONE) {
+ 		goto gotErrorAfterCreatingSong;
+ 	}
+@@ -528,6 +563,11 @@ gotErrorAfterCreatingSong:
+ 		goto gotErrorAfterCreatingSong;
+ 	}
+ 
++	// DeluQ patch 0089: the new song is sound. Its samples get the room
++	if (bothFit) {
++		makeRoomBesideTheSongThatPlays();
++	}
++
+ 	audioFileManager.thingBeginningLoading(ThingType::SONG);
+ 
+ 	// Search existing RAM for all samples, to lay a claim to any which will be needed for this new Song.
