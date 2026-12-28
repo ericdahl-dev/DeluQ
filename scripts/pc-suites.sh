@@ -36,7 +36,8 @@
 #   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
 #   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
 #   HEADLESS_SEED (the shuffle seed of HeadlessTests' parts, a number from 1 to 2147483647; default a new one for each run,
-#   printed in the summary with the command that repeats the run, and in a failed part's lines).
+#   printed in the summary with the command that repeats the run, and in a failed part's lines; with TOOLCHAIN set
+#   the default is the usual order, not shuffled).
 #   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 480).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
@@ -62,10 +63,12 @@ if [ -n "${HEADLESS_SEED:-}" ]; then
 	[ $good = 1 ] || {
 		echo "HEADLESS_SEED must be a number from 1 to 2147483647 (a seed for CppUTest's -s), not '$HEADLESS_SEED'" >&2; exit 2; }
 	SEED=$HEADLESS_SEED
+elif [ -n "${TOOLCHAIN:-}" ]; then
+	SEED="" # the armhf run, under qemu: the usual order, unless a seed is given
 else
 	SEED=$(( $(od -An -N4 -tu4 /dev/urandom 2> /dev/null | tr -d ' ') % 2147483646 + 1 ))
 fi
-REPEAT="HEADLESS_SEED=$SEED${TOOLCHAIN:+ TOOLCHAIN=$TOOLCHAIN} sh scripts/pc-suites.sh"
+REPEAT="${SEED:+HEADLESS_SEED=$SEED }${TOOLCHAIN:+TOOLCHAIN=$TOOLCHAIN }sh scripts/pc-suites.sh"
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
 # tail_of <file>: the last lines of a failure's output, as a code block.
@@ -205,7 +208,7 @@ headless() {
 	cp "$BUILD/card.img" "$BUILD/card-$1.img"
 	# -s: shuffled, the same order of the whole program's tests in each part (each runs those of its groups).
 	repeat="Repeat: $REPEAT"
-	run HeadlessTests-$1 HeadlessTests "Shuffled, seed $SEED." -- HEADLESS_CARD="$BUILD/card-$1.img" -- -s $SEED $args
+	run HeadlessTests-$1 HeadlessTests "${SEED:+Shuffled, seed $SEED.}" -- HEADLESS_CARD="$BUILD/card-$1.img" -- ${SEED:+-s $SEED} $args
 	repeat=""
 }
 # The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
@@ -242,7 +245,11 @@ if [ "${RUN:-1}" = 0 ]; then
 	exit $failed
 fi
 
-say "HeadlessTests' parts run shuffled (CppUTest -s), seed $SEED. To run the same order again: $REPEAT"
+if [ -n "$SEED" ]; then
+	say "HeadlessTests' parts run shuffled (CppUTest -s), seed $SEED. To run the same order again: $REPEAT"
+else
+	say "HeadlessTests' parts run in their usual order."
+fi
 say ""
 rm -f "$BUILD"/result-*.md "$BUILD"/result-*.failed "$BUILD"/suite-*.txt
 # The card image, as headless-run.sh makes it. And one with a real card's 32 KiB clusters (FAT16, as the Deluge formats one

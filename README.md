@@ -217,6 +217,7 @@ so a build that took them from anywhere else would miss on nearly every compile.
   test group needs no change: it runs in the last part. To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
   The parts run shuffled (CppUTest's `-s`), all with one seed that is new for each run. The summary names it and the
   command that runs the same order again (`HEADLESS_SEED=<seed> sh scripts/pc-suites.sh`), and so does a failed part.
+  The armhf run under qemu keeps the usual order, unless `HEADLESS_SEED` is set.
 - SectionReorder (`deluge/tests/section_reorder`, ninja target `section_reorder_tests`): run. Every section move's
   undo/redo round trip against a mock song, 266,112 scenarios at 64 sections. Not CppUTest: its `Passed N ...` line is
   its count line.

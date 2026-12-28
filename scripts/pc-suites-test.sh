@@ -229,6 +229,13 @@ rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
+# The armhf run keeps the usual order: under qemu it is there for the ARM build, and a shuffled one failed in CI in ways the
+# same seed didn't repeat. HEADLESS_SEED shuffles it all the same.
+check armhf-not-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img " "$T/runs")" = 3 ] && [ -z "$(seeds)" ]'
+check armhf-says-usual-order 'grep -q "in their usual order" "$T/armhf/summary.md" && ! grep -qi "seed [0-9]" "$T/armhf/summary.md"'
+HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake pc armhf-seeded
+check armhf-shuffled-when-asked '[ "$(seeds)" = 4242 ] && grep -q "HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake sh" "$T/armhf-seeded/summary.md"'
+TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 # The allocator's tests (run32) are 32-bit x86 only: ARM's CMake has no such targets.
 check armhf-leaves-out-run32 '! grep -qE "MemoryManagerTests|SmallPointerTests" "$T/ninja.args" "$T/runs" "$T/armhf/summary.md"'
 check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"'
