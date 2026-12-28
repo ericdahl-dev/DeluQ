@@ -17,7 +17,11 @@ void* allocLowSpeed(uint32_t /*requiredSize*/, void* /*thingNotToStealFrom*/) {
 void* allocMaxSpeed(uint32_t /*requiredSize*/, void* /*thingNotToStealFrom*/) {
 	unbuiltFirmware();
 }
+<<<<<<< harness
 // The firmware checks how much of its own stack is left, a hardware debugging aid; a host process has its own stack.
+=======
+// Rendering calls it, and the host's stack isn't the firmware's to check.
+>>>>>>> upstream ef60d30df1a4dffa12eace717d8c0d002159d62b
 void GeneralMemoryAllocator::checkStack(char const* /*caller*/) {
 }
 void GeneralMemoryAllocator::putStealableInQueue(Stealable* /*stealable*/, StealableQueue /*q*/) {

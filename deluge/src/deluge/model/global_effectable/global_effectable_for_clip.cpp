@@ -179,14 +179,6 @@ GlobalEffectableForClip::GlobalEffectableForClip() {
 	// Width goes ahead of the pan, which places the widened or narrowed image
 	deluge::dsp::renderStereoWidth(global_effectable_audio, stereoWidth);
 
-	// DeluQ patch 0082: a kit that sends to HAZE by its drums: their shares with the kit's volume and pan, no effects
-	if (int32_t* const drums = hosted::haze::drumsRendered(); drums != nullptr) {
-		int32_t const lastTime = postReverbVolumeLastTime;
-		processReverbSendAndVolume({reinterpret_cast<StereoSample*>(drums), output.size()}, reverbBuffer, volumePostFX,
-		                           postReverbVolume, 0, pan, true);
-		postReverbVolumeLastTime = lastTime;
-	}
-
 	processReverbSendAndVolume(global_effectable_audio, reverbBuffer, volumePostFX, postReverbVolume, reverbSendAmount,
 	                           pan, true);
 

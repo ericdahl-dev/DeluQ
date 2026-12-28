@@ -63,8 +63,7 @@ public:
 	                        ModelStack* modelStack);
 
 	void clearStoredClips();
-	// DeluQ patch 0062: pass a model stack when the clip is still attached and its held notes can be released.
-	void removeClip(Clip* clip, ModelStack* modelStack = nullptr);
+	void removeClip(Clip* clip);
 
 	// midi CC mappings
 	int32_t getCCFromParam(deluge::modulation::params::Kind paramKind, int32_t paramID);

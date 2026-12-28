@@ -37,7 +37,7 @@ index 3a0857196f3bbb5bf40de6730b9045d6d72c91d4..0dbaf97841eae1124cb3f02081a9366d
  	void beginEditingSectionRepeatsNum();
  	void goToArrangementEditor();
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index 09239a0e23f2d90fdfeb3388375528c507989842..97e8e36494d321ac0abd669686d16fb84b5fda28 100644
+index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..fe1f49dc8da887fca5529278a65964683d2a6b34 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
 +++ b/deluge/src/deluge/model/action/action_logger.cpp
 @@ -449,6 +449,9 @@ enum class Animation {
@@ -50,7 +50,7 @@ index 09239a0e23f2d90fdfeb3388375528c507989842..97e8e36494d321ac0abd669686d16fb8
  	currentSong->deletePendingOverdubs();
  
  	Animation whichAnimation = Animation::NONE;
-@@ -838,6 +841,12 @@ currentClipSwitchedOver:
+@@ -832,6 +835,12 @@ currentClipSwitchedOver:
  			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
  		}
  

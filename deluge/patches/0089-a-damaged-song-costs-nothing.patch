@@ -159,10 +159,10 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..5ae4a9cb71b0e6607f50be68a33c4099
  
  	// Search existing RAM for all samples, to lay a claim to any which will be needed for this new Song.
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index e78bc104b69203861a8a430646b899c207d96159..0fd9e40c4d1c5c9bfa4b7234696e98a37041bbcd 100644
+index d72db509f1f802d1c811343024621efae8daa4a0..1a70cc0d8842bfd500af1176a41731cb4d81bf6a 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2680,7 +2680,8 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2679,7 +2679,8 @@ void Song::deleteSoundsWhichWontSound() {
  		Clip* clip = *it;
  
  		AudioEngine::routineWithClusterLoading();

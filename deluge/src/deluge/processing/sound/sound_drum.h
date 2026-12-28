@@ -18,7 +18,6 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
-#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
 #include "model/drum/drum.h"
 #include "modulation/arpeggiator.h"
 #include "processing/sound/sound.h"
@@ -36,9 +35,6 @@ public:
 	// this attribute, land every CHOKE drum in the same group on load - reproducing the old
 	// behaviour where there was only ever one implicit, kit-wide choke group.
 	uint8_t chokeGroup = 1;
-
-	/// DeluQ patch 0082: how much of its kit's HAZE send the drum gets
-	hosted::haze::Share hazeShare;
 
 	SoundDrum() : Drum(DrumType::SOUND) {}
 

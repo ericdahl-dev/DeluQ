@@ -59,10 +59,10 @@ index c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d..1476ad511be4ca25745eb3124e7e4e04
  		}
  
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b44003d145 100644
+index d8c6555217e3c480b8c850f800bf761e0595a97b..9e9b84930cc4f1b7d9637c88c3e324167e97c32c 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
-@@ -2288,6 +2288,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2284,6 +2284,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
  		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
  	}
@@ -70,7 +70,7 @@ index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b4
  
  	if (instrumentClipView.editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
  		// in case we were editing quantize/humanize
-@@ -2303,8 +2304,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2299,8 +2300,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -81,7 +81,7 @@ index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b4
  
  	Drum* drum = nullptr;
  
-@@ -2330,6 +2331,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2326,6 +2327,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  		// If NoteRow doesn't exist here, don't try to create one
  		else {

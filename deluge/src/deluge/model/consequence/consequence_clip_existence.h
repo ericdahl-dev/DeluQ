@@ -35,5 +35,4 @@ public:
 	int32_t clipIndex;
 	ExistenceChangeType type;
 	bool shouldBeActiveWhileExistent;
-	uint8_t clipLaunchMacroSlots = 0; // DeluQ patch 0062: the eight session macro slots cleared on removal
 };

@@ -18,7 +18,7 @@ Test: HeadlessTests, Takes.AfterOneOfAnAudioTrackWithNoInputTheNextSongLoads (E0
   (deluge/tests/unit/headless/takes_tests.cpp)
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 958a04e5c79ca439c405fd32395f41b71ab56078..48b43572f52214e4bbf6a5d428788da23a26edcf 100644
+index a9e560674893bb8832e5929734456a7b7a8125ae..f1acdb271b45b59e7981f51fa0b44b9e13cfd73d 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -809,6 +809,13 @@ holdingRecord:
@@ -36,10 +36,10 @@ index 958a04e5c79ca439c405fd32395f41b71ab56078..48b43572f52214e4bbf6a5d428788da2
  				}
  
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 27c1fa5055492e89e392db1f89d099f8cc5416f2..a81fcb3e88f6f5b993bb6c9612db8e5612083816 100644
+index 2199315ee1ff32966e9b483f01585de4a4708ec7..6d50e7a1fb25509454ff6989d1cce6f0a2126039 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -5970,6 +5970,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+@@ -5963,6 +5963,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
  	sessionClips.deleteAtIndex(clipIndex);
  }
  
@@ -64,7 +64,7 @@ index 27c1fa5055492e89e392db1f89d099f8cc5416f2..a81fcb3e88f6f5b993bb6c9612db8e56
  // originalClipIndex is optional
  bool Song::deletePendingOverdubs(Output* onlyWithOutput, int32_t* originalClipIndex,
                                   bool createConsequencesForOtherLinearlyRecordingClips) {
-@@ -6063,6 +6081,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+@@ -6056,6 +6074,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
  			return nullptr;
  		}
  	}
@@ -89,10 +89,10 @@ index b0483a08d47de1d658f96a0a8a3f13f2e14dd1fc..f6300da2c44a96a9ed3399d2fb89326a
  	                           bool createConsequencesForOtherLinearlyRecordingClips = false);
  	Clip* getPendingOverdubWithOutput(Output* output);
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 9adbeed70f93bb3920086914d09c951480610e7c..412b3b2a1904ebd3e49cd99a7be443e8cc34354d 100644
+index 2aa86c992d1ff233917eced4a8c19538eee7c271..be68ed512cf205af72448d81d477d2ddc9e8a266 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -294,6 +294,7 @@ bool Session::giveClipOpportunityToBeginLinearRecording(Clip* clip, int32_t clip
+@@ -295,6 +295,7 @@ bool Session::giveClipOpportunityToBeginLinearRecording(Clip* clip, int32_t clip
  void Session::doLaunch(bool isFillLaunch) {
  	bool loopSongSelfWrap = !isFillLaunch && loopSongSelfWrapArmed;
  	if (!isFillLaunch) {
@@ -100,7 +100,7 @@ index 9adbeed70f93bb3920086914d09c951480610e7c..412b3b2a1904ebd3e49cd99a7be443e8
  		loopSongSelfWrapArmed = false;
  		loopSongWrapArmed = false;
  	}
-@@ -2232,6 +2233,7 @@ void Session::resetPlayPos(int32_t newPos, bool doingComplete, int32_t buttonPre
+@@ -2237,6 +2238,7 @@ void Session::resetPlayPos(int32_t newPos, bool doingComplete, int32_t buttonPre
  	// In case any still playing after switch from arrangement. Remember,
  	// this function will be called on playback begin, song swap, and more
  	currentSong->deactivateAnyArrangementOnlyClips();

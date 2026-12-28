@@ -20,7 +20,6 @@
 #include "definitions_cxx.hpp"
 #include "hid/button.h"
 #include "model/clip/clip_instance_vector.h"
-#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
 #include "model/sample/sample_recorder.h"
 #include "modulation/params/param.h"
 #include "util/d_string.h"
@@ -143,8 +142,6 @@ public:
 	// Output settings are public throughout the existing firmware model.
 	// NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes)
 	bool trackLink{false};
-	/// DeluQ patch 0082: what the track sends to HAZE. A track's own: a preset neither has nor changes it
-	hosted::haze::Send hazeSend;
 	// offset_shift also moves every value bound to the baseline, for an undo record whose baseline
 	// could not hold the whole of a rebase's difference.
 	Error setPresetParameter(Song* song, ModControllable* owner, deluge::modulation::params::Kind kind, int32_t id,

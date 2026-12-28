@@ -1220,10 +1220,6 @@ void renderAudio(size_t numSamples) {
 	if (currentSong != nullptr) {
 		currentSong->renderAudio(renderingBuffer, reverbBuffer.data(), sideChainHitPending);
 	}
-	// DeluQ patch 0082: the song has gone, and the last of its HAZE goes out softly
-	else {
-		hosted::haze::goesOn(&renderingBuffer.data()->l, numSamples);
-	}
 
 	renderReverb(numSamples);
 

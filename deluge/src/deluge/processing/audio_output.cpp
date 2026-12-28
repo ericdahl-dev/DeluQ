@@ -72,7 +72,6 @@ void AudioOutput::cloneFrom(ModControllableAudio* other) {
 
 	mode = static_cast<AudioOutputMode>(std::clamp<int>(modeInt, 0, kNumAudioOutputModes - 1));
 	outputRecordingFrom = nullptr;
-	hazeSend.amount = ao->hazeSend.amount; // DeluQ patch 0082: the copy sends to HAZE as the track does
 	// old style cloning overdubs
 	if (mode == AudioOutputMode::looper || mode == AudioOutputMode::sampler) {
 		// if the original track hasn't been recorded into then we'll just be a player. Avoids doubling monitoring

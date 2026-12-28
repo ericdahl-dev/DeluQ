@@ -68,8 +68,7 @@ public:
 	}
 
 	// used to identify the UI as a clip UI or not.
-	// DeluQ patch 0087: asked with no current clip too, as an undo or redo chooses its view
-	ClipMinder* toClipMinder() override { return onArrangerView ? nullptr : this; }
+	ClipMinder* toClipMinder() override { return getUIContextType() == UIType::ARRANGER ? nullptr : this; }
 
 	void setAutomationParamType();
 

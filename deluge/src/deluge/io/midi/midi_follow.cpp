@@ -29,11 +29,7 @@
 #include "hid/display/display.h"
 #include "io/midi/device_specific/midi_device_launch_control_xl.h"
 #include "io/midi/midi_device.h"
-<<<<<<< ours
 #include "io/midi/midi_device_manager.h"
-=======
-#include "io/midi/midi_device_manager.h" // DeluQ patch 0062: cable argument for internal note-offs
->>>>>>> theirs
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_takeover.h"
 #include "model/clip/clip_instance.h"
@@ -735,15 +731,9 @@ void MidiFollow::clearStoredClips() {
 /// removes a specific clip pointer from the clipForLastNoteReceived array
 /// if a clip is deleted, it should be removed from this array to ensure note off's don't get sent
 /// to delete clips
-void MidiFollow::removeClip(Clip* clip, ModelStack* modelStack) {
+void MidiFollow::removeClip(Clip* clip) {
 	for (int32_t i = 0; i <= 127; i++) {
 		if (clipForLastNoteReceived[i] == clip) {
-			// DeluQ patch 0062: release only the notes routed here. In the destructor, just forget them.
-			if (modelStack != nullptr) {
-				// A non-MPE note-off without MIDI thru doesn't use the input cable or channel.
-				sendNoteToClip(MIDIDeviceManager::dinMIDIPorts, clip, MIDIMatchType::CHANNEL, false, 0, i, kDefaultLiftValue, nullptr, false,
-				               modelStack, false);
-			}
 			clipForLastNoteReceived[i] = nullptr;
 		}
 	}

@@ -584,10 +584,6 @@ void AutomationView::openedInBackground() {
 			instrumentClipView.recalculateColours();
 		}
 	}
-	// DeluQ patch 0051: its rows are the arranger's, which may not have been up since the song's tracks or its scroll changed
-	else {
-		arrangerView.repopulateOutputsOnScreen(false);
-	}
 
 	bool renderingToStore = (currentUIMode == UI_MODE_ANIMATION_FADE);
 
