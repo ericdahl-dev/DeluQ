@@ -190,7 +190,7 @@ show() {
 # between them. SongWaitPresses waits for songs' loops to end, 80 s of it, so it is with the first. (Four parts, with the
 # others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
 HEADLESS_1="ScrollCommand SongWaitPresses"
-HEADLESS_2="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
+HEADLESS_2="DamagedInTheMiddle SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_PARTS="1 2 3"
 # headless_groups <part>: its groups, one a line.
 headless_groups() {

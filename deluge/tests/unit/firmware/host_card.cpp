@@ -187,6 +187,16 @@ void serveAudio() {
 WriteOrder order;
 bool flushesHeld = false; ///< holdFlushes()
 std::function<void(Done const&)> recorder;
+std::function<bool(uint64_t)> badSectors; ///< setBadSectors()
+/// Whether a test has made one of these unreadable.
+bool cannotRead(LBA_t sector, UINT count) {
+	for (UINT i = 0; badSectors && i < count; i++) {
+		if (badSectors(sector + i)) {
+			return true;
+		}
+	}
+	return false;
+}
 
 // What the firmware wrote put on the disk, on the thread of its own transfers. An eMMC takes some milliseconds, now and then
 // a hundred, so the card isn't taken: sample clusters go on being read, by the card reader, and handed over, and the audio
@@ -254,6 +264,7 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 		}
 		ok = ownTransfers().ok();
 	}
+	ok = ok && (write || !cannotRead(sector, count));
 	cardReader().resume();
 	currentlyAccessingCard = 0;
 	if (write) {
@@ -374,6 +385,9 @@ bool flushHere() {
 }
 void setRecorder(std::function<void(Done const&)> to) {
 	recorder = std::move(to);
+}
+void setBadSectors(std::function<bool(uint64_t)> bad) {
+	badSectors = std::move(bad);
 }
 void setBeforeOwnTransfer(std::function<void()> before) {
 	ownTransfers().setBefore(std::move(before));

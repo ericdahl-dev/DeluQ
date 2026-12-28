@@ -54,6 +54,7 @@
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
 #include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
+#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
 
 namespace deluge::gui {
 
@@ -430,6 +431,21 @@ void LoadSongUI::performLoad() {
 		performingLoad = false;
 		return;
 	}
+	// DeluQ patch 0092: nor one that is damaged in the middle for certain, or that the card can't read to its end. One that
+	// only looks so loads, and the player is told once it has
+	hosted::Look const look =
+	    hosted::lookThrough(activeDeserializer->readFIL, [] { AudioEngine::routineWithClusterLoading(); });
+	if (look == hosted::Look::damaged || look == hosted::Look::unreadable) {
+		activeDeserializer->closeWriter();
+		if (look == hosted::Look::damaged) {
+			display->displayPopup("SONG FILE DAMAGED");
+		}
+		else {
+			display->displayError(Error::SD_CARD);
+		}
+		performingLoad = false;
+		return;
+	}
 
 	// DeluQ patch 0089: with memory for both, the song that plays is whole until the new one has been read, as only then is
 	// it known not to be damaged
@@ -551,7 +567,7 @@ gotErrorAfterCreatingSong:
 
 	FRESULT success = activeDeserializer->closeWriter();
 	if (success != FR_OK) {
-		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_LOADING_SONG));
+		display->displayError(Error::SD_CARD); // DeluQ patch 0092: that is what it was
 		goto fail;
 	}
 
@@ -721,6 +737,10 @@ swapDone:
 		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
 			display->displayPopup(unplayable);
 		}
+	}
+	// DeluQ patch 0092: this first, if both are to be said
+	if (look == hosted::Look::suspect) {
+		display->displayPopup(hosted::kMayBeDamaged);
 	}
 
 	performingLoad = false;

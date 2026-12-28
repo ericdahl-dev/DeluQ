@@ -91,6 +91,9 @@ std::string_view getErrorMessage(Error error) {
 	case Error::PRESET_FILE_CUT_OFF: // DeluQ patch 0085
 		return "PRESET FILE CUT OFF";
 
+	case Error::PRESET_FILE_DAMAGED: // DeluQ patch 0092
+		return "PRESET FILE DAMAGED";
+
 	default:
 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
 	}

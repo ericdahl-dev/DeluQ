@@ -11,6 +11,10 @@ void runTask(TaskID /*id*/) {
 void yield(RunCondition /*until*/) {
 	unbuiltFirmware();
 }
+int8_t addOnceTask(TaskHandle /*task*/, uint8_t /*priority*/, double /*timeToWait*/, const char* /*name*/,
+                   ResourceID /*resources*/) {
+	unbuiltFirmware();
+}
 bool yieldWithTimeout(RunCondition /*until*/, double /*timeout*/) {
 	unbuiltFirmware();
 }
