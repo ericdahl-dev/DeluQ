@@ -214,7 +214,7 @@ so a build that took them from anywhere else would miss on nearly every compile.
   gets real-time rights for the timing tests.
   It runs in three parts at once, by test group, each with a card image of its own, and the other suites run beside
   them: most of its time is spent waiting. The script checks that the parts ran every test the program lists. A new
-  test group needs no change: it runs in the last part. To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
+  test group needs no change: it runs in the last part, and the summary has each part's time (they were balanced on 2026-12-28; look at them as groups are added). To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
   The parts run shuffled (CppUTest's `-s`), all with one seed that is new for each run. The summary names it and the
   command that runs the same order again (`HEADLESS_SEED=<seed> sh scripts/pc-suites.sh`), and so does a failed part.
   The armhf run under qemu keeps the usual order, unless `HEADLESS_SEED` is set.

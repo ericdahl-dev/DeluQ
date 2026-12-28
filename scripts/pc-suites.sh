@@ -192,6 +192,13 @@ show() {
 HEADLESS_1="ScrollCommand SongWaitPresses"
 HEADLESS_2="DamagedInTheMiddle SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_PARTS="1 2 3"
+# Where the time goes, a group alone (seconds: a PC / armhf under qemu, both on omarchy-black2, 2026-12-28): PowerCut 174 / 200,
+# LoadQuestion 37 / 38, ShareSyncEngine 15 / 34, LoadWait 25 / 25, SongReadBeside 22 / 22, DamagedSong 19 / 21, LoadWaitFill
+# 17 / 16. With them in the last part, it took 587 s under qemu there, and 434 to 469 s on a PC, against the limit: part 1 is
+# mostly waiting (SongWaitPresses), so it takes the loads, and PowerCut goes to part 2. A group named here is moved from the
+# last part, which a new group lands in, so look at its time (the summary has each part's) when the parts grow.
+HEADLESS_1="$HEADLESS_1 LoadQuestion LoadWait LoadWaitFill SongReadBeside DamagedSong"
+HEADLESS_2="$HEADLESS_2 PowerCut"
 # headless_groups <part>: its groups, one a line.
 headless_groups() {
 	case $1 in
