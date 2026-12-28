@@ -59,18 +59,18 @@ index d6e5c7fbc2faee70d54fe98cd795204b1fd08dbb..f52788c296bf95aca230f0e3b6319e4c
  					}
  					return;
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 7854b299d28c4e81b038bdf6a16417a348c6d687..eede5a3189276b20ee374d4125dff3ec1ce0f077 100644
+index 5ae4a9cb71b0e6607f50be68a33c40998a191f32..a1a973636325627256fe60f03e2b94a2bb4be80a 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-@@ -53,6 +53,7 @@
- #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+@@ -54,6 +54,7 @@
  #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
  #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
+ #include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
 +#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
  
  namespace deluge::gui {
  
-@@ -404,6 +405,20 @@ void LoadSongUI::performLoad() {
+@@ -430,6 +431,20 @@ void LoadSongUI::performLoad() {
  		performingLoad = false;
  		return;
  	}
@@ -89,8 +89,8 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..eede5a3189276b20ee374d4125dff3ec
 +		return;
 +	}
  
- 	actionLogger.deleteAllLogs();
- 
+ 	// DeluQ patch 0089: with memory for both, the song that plays is whole until the new one has been read, as only then is
+ 	// it known not to be damaged
 diff --git a/deluge/src/deluge/hid/display/display.cpp b/deluge/src/deluge/hid/display/display.cpp
 index 222ae1b592fd43ff03b51efd8699ec9fede2b6f4..ca867a2b8bf3feeb9abc2e087a749a66f2da1f6c 100644
 --- a/deluge/src/deluge/hid/display/display.cpp

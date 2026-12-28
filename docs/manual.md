@@ -1220,9 +1220,9 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   card itself couldn't read the file: try again, and copy what is on the card while you can. Not yet tried on the board.
 - **`PRESET FILE CUT OFF`** is `SONG FILE CUT OFF` of a synth or kit preset. It isn't loaded, and the track, or the kit's
   row, keeps the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose
-  it; turn on to another. Outside the browser, where Master steps through the presets, Master stops in front of it: turn the other way,
-  or use the browser. A new track, or one you change from synth to kit, passes over such a file and takes the next preset.
-  If the file of the preset you came from was cut off in the meantime, Back out of the browser can't always bring it back:
+  it; turn on to another. Outside the browser, where Master steps through the presets, Master stops in front of it: turn
+  the other way, or use the browser. A new track, or one you change from synth to kit, passes over such a file and takes the
+  next preset. If the file of the preset you came from was cut off in the meantime, Back out of the browser can't always bring it back:
   the track then keeps the one you tried last. Not yet tried on the board.
 - **`PRESET FILE DAMAGED`** is `SONG FILE DAMAGED` of a synth, kit or MIDI preset, and the track keeps its sound in the same
   ways; `SD card error`, too, if the card can't read the preset. Not yet tried on the board.
