@@ -12,14 +12,14 @@ Test: HeadlessTests, SongReadBeside (deluge/tests/unit/headless/song_read_beside
   ARecordingGoesOnAsRoomIsMade guards what is not to be there
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 8d51f05e2b19762054ecda4e87c11d45b200488e..fc8cdd1f1323062d8fbe10ad7236f11b27673577 100644
+index 1480fc3ff2ac502e08965f0d2303c28b9121abef..ac48186115ff02a459a9aa1d1942e08ebee5397d 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -393,6 +393,7 @@ static void forgetHeldPads() {
  // DeluQ patch 0089 begin
  /// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
  static void makeRoomBesideTheSongThatPlays() {
-+	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: first, as recordings are ended below, after the undo steps go
++	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: nothing is added once the undo steps go
  	actionLogger.deleteAllLogs();
  
  	if (arrangement.hasPlaybackActive()) {

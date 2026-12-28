@@ -251,6 +251,28 @@ TEST(HeldIntoALoad, AnAuditionPad) {
 	}
 }
 
+// With nothing playing, and a song chosen in the browser: the old one is deleted first, so if the new one can't be read there
+// is an empty one, in the view the pad was held in.
+TEST(HeldIntoALoad, AnAuditionPadWithNothingPlaying) {
+	if (noRealCard()) {
+		return;
+	}
+	for (Next const next : {Next::damaged, Next::loads}) {
+		playIn(instrumentClipView, next);
+		playbackHandler.endPlayback();
+		run(3);
+		press(kAudition, 3);
+		LONGS_EQUAL(1, sounding());
+		loadSong(kNext);
+		run(3);
+		STRCMP_EQUAL_TEXT(next == Next::loads ? "ZZHELDB" : "", currentSong->name.get(), name(next));
+		LONGS_EQUAL_TEXT(0, instrumentClipView.getNumNoteRowsAuditioning(), name(next));
+		letGo(kAudition, 3);
+		nothingIsHeld(next);
+		host_audio::stop();
+	}
+}
+
 // The keyboard remembers which keys are down: one from before the load sounded with the first one pressed after it.
 TEST(HeldIntoALoad, AKeyOfTheKeyboard) {
 	if (noRealCard()) {

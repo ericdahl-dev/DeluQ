@@ -13,7 +13,7 @@ Upstream: not proposed (for Eric to raise): a real Deluge sets the mode to none 
 Files: none
 Ticket: xol5wens
 Test: HeadlessTests, HeldIntoALoad (deluge/tests/unit/headless/held_into_a_load_tests.cpp): each thing held into a next song that is
-  cut off, damaged or good. All fail without the patch
+  cut off, damaged or good, by MIDI, and an audition pad with nothing playing. All fail without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp
 index f38c268d3f968806858fe7f3aaff08cd1ef7674f..98570eaa9fc1897e637d9fc51c4bb3669de55b1a 100644
@@ -46,7 +46,7 @@ index d359c7876a51dd8956c3ffddfc4b4bb169e4ed24..e4a3ce29405b2507d383e77604e21967
  	uint8_t highlightedNotes[kHighestKeyboardNote] = {0};
  	uint8_t nornsNotes[kHighestKeyboardNote] = {0};
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 24271a5b444767c167bd8deaf2b44ef4a1572010..8d51f05e2b19762054ecda4e87c11d45b200488e 100644
+index 24271a5b444767c167bd8deaf2b44ef4a1572010..1480fc3ff2ac502e08965f0d2303c28b9121abef 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -21,9 +21,11 @@
@@ -107,7 +107,17 @@ index 24271a5b444767c167bd8deaf2b44ef4a1572010..8d51f05e2b19762054ecda4e87c11d45
  	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
  	indicator_leds::setLedState(IndicatorLED::LOAD, false);
  	indicator_leds::setLedState(IndicatorLED::BACK, false);
-@@ -523,8 +541,21 @@ fail:
+@@ -515,6 +533,9 @@ fail:
+ 
+ 		// If we already deleted the old song, make a new blank one. This will take us back to InstrumentClipView.
+ 		if (!currentSong) {
++			// DeluQ patch 0095: nothing is held in it, nor stutters
++			forgetHeldPads();
++			stutterer.endStutter();
+ 			setupBlankSong();
+ 			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
+ 		}
+@@ -523,8 +544,21 @@ fail:
  		else {
  			currentUIMode = UI_MODE_NONE;
  			// DeluQ patch 0064: a pad held there is let go now, as the song view wouldn't know it
@@ -130,7 +140,7 @@ index 24271a5b444767c167bd8deaf2b44ef4a1572010..8d51f05e2b19762054ecda4e87c11d45
  			changeRootUI(&sessionView);
  		}
  
-@@ -709,6 +740,9 @@ swapDone:
+@@ -709,6 +743,9 @@ swapDone:
  
  	audioFileManager.thingFinishedLoading();
  

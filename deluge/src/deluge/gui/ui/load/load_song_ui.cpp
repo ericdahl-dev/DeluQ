@@ -393,7 +393,7 @@ static void forgetHeldPads() {
 // DeluQ patch 0089 begin
 /// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
 static void makeRoomBesideTheSongThatPlays() {
-	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: first, as recordings are ended below, after the undo steps go
+	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: nothing is added once the undo steps go
 	actionLogger.deleteAllLogs();
 
 	if (arrangement.hasPlaybackActive()) {
@@ -536,6 +536,9 @@ fail:
 
 		// If we already deleted the old song, make a new blank one. This will take us back to InstrumentClipView.
 		if (!currentSong) {
+			// DeluQ patch 0095: nothing is held in it, nor stutters
+			forgetHeldPads();
+			stutterer.endStutter();
 			setupBlankSong();
 			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
 		}
