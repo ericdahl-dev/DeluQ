@@ -1,6 +1,7 @@
 // The offline codec and the OS timer on its clock (host_audio_offline.h), for the bounce profile. In place of
 // host_audio_alsa.cpp (the SSI's rings, played by ALSA) and host_clock.cpp (the OS timer on the real host clock).
 #include "host_audio_offline.h"
+#include "codec_ring.h"
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -184,3 +185,9 @@ uint32_t getTimerValue(int timerNo) {
 }
 }
 // NOLINTEND(readability-identifier-naming)
+
+// The sound card's count (codec_ring.h), which the audio routine's watch for a late period asks for (late_moment.h): here
+// the frames taken by the bounce, on the engine's own thread.
+uint64_t host_audio::framesTaken() {
+	return takenTotal;
+}
