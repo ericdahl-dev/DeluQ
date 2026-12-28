@@ -1,8 +1,10 @@
 // The firmware's start-up and main loop on a Linux host, headless (the headless profile): deluge.cpp's deluge_main()
 // without its hardware set-up, then the firmware's own task scheduler (OSLikeStuff/task_scheduler) in this thread.
 #pragma once
+#include "late_moment.h"
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 namespace host_main {
 // Starts the firmware as deluge_main() does, without the hardware: settings, the audio engine, the blank song.
@@ -45,6 +47,11 @@ struct AudioRoutineTiming {
 };
 AudioRoutineTiming audioRoutineTiming();
 void resetAudioRoutineTiming();
+// The first late period from now on, and the audio routine call that held the engine up (late_moment.h). noticed is called
+// once, at the end of the call it is noticed at, on the firmware's thread and inside the audio routine's task: it may
+// neither wait nor allocate. Null ends the watch; what was found stays until the next one starts.
+void watchForLate(std::function<void()> noticed);
+std::optional<late_moment::Moment> const& firstLate();
 // From any thread: the time the audio routine has taken in all, since the program started (never reset), in seconds.
 // The HDMI status line's AUDIO LOAD is its share of real time. The scheduler no longer runs the routine again while
 // start() is idle (engine patch 0006; yield()'s idle loop, as when a song loads, still does), so this is mostly its
