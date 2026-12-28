@@ -8,13 +8,15 @@
 #include "deluq_instance.h"
 #include "gui/views/session_view.h"
 #include "hid/display/display.h"
+#include "host_card.h"
 #include "host_audio.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note_row.h"
 #include "popup_text.h"
-#include <chrono>
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 using namespace sampled_song;
 
@@ -22,6 +24,7 @@ namespace {
 constexpr char const* kPlays = "SONGS/ZZCUTA.XML"; ///< The last in the folder but one, and
 constexpr char const* kNext = "SONGS/ZZCUTB.XML";  ///< the one after it
 constexpr char const* kJson = "SONGS/ZZCUTC.Json";
+constexpr int kMostTransfers = 200; ///< The look is 138 on a card of 512-byte clusters: the file's FAT, twice, to its tail.
 
 /// Two tracks, a clip in each, three notes in each.
 std::string wholeSong() {
@@ -240,7 +243,11 @@ TEST(CutSong, AJsonSongLoadsWholeAndIsRefusedCutOff) {
 }
 
 // The look at the end of a song of 4 MB, many times a real one's size. The load reads the file in pieces of 32 KB with
-// nothing between; the look reads 3 KB at most, so it holds the audio up less than one of those.
+// nothing between; the look reads 3 KB at most, so it holds the audio up less than one of those. What it costs the audio is
+// the work it does, so the test counts that work (what the look asks of the file, and what the file asks of the card), not
+// the time it takes: a clock also counts whatever time the thread is not on a core (a busy runner, under qemu the emulator's
+// own), which no length of the look in the engine has a part in. (A limit of 20 ms of wall time failed CI in 2 of 3 shuffled
+// armhf runs under qemu; the one of the thread's processor time that replaced it was not shown to be what failed.)
 TEST(CutSong, TheLookAtALongSongIsShort) {
 	if (!card) {
 		return;
@@ -248,21 +255,36 @@ TEST(CutSong, TheLookAtALongSongIsShort) {
 	std::string text = wholeSong();
 	text.insert(text.find("<instruments>"), "<!-- " + std::string(4 << 20, 'A') + " -->\n");
 	put(kNext, text);
+
+	// What the look asks of the file: pieces of at most 1 KB, as many as the head, the blanks at the tail and its end take.
+	size_t asked = 0;
+	size_t reads = 0;
+	CHECK_FALSE(hosted::cutOff(text.size(), [&](uint64_t offset, char* to, size_t size) {
+		asked += size;
+		reads++;
+		memcpy(to, text.data() + offset, size);
+		return true;
+	}));
+	CHECK(reads <= 3);
+	CHECK(asked <= 3 * 1024);
+
+	// What the file asks of the card: each transfer the firmware's thread makes, here counted, is a time the audio
+	// waits on the card. The look seeks to the tail through the file's clusters (512 bytes each here, 8192 of them), so it
+	// reads the FAT's sectors that lead there, not the file.
 	FIL file;
 	CHECK_EQUAL(FR_OK, f_open(&file, kNext, FA_READ));
-	double worst = 0;
+	int transfers = 0;
+	host_card::setBeforeOwnTransfer([&] { transfers++; });
+	int most = 0;
 	for (int i = 0; i < 20; i++) {
-		auto const before = std::chrono::steady_clock::now();
+		transfers = 0;
 		CHECK_FALSE(hosted::cutOff(file));
-		worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
+		most = std::max(most, transfers);
 		CHECK_EQUAL(0, f_tell(&file));
 	}
-	static char piece[32768];
-	UINT got = 0;
-	auto const before = std::chrono::steady_clock::now();
-	CHECK_EQUAL(FR_OK, f_read(&file, piece, sizeof piece, &got));
-	double const read = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+	host_card::setBeforeOwnTransfer(nullptr);
 	f_close(&file);
-	printf("the look at a song of 4 MB: %.3f ms at most; one piece of the load: %.3f ms\n", worst, read);
-	CHECK(worst < 20);
+	printf("the look at a song of 4 MB: asks for %zu bytes in %zu reads; %d transfers of the card at most\n", asked, reads,
+	       most);
+	CHECK(most <= kMostTransfers);
 }

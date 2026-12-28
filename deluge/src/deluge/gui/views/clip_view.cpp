@@ -69,7 +69,8 @@ ActionResult ClipView::buttonAction(deluge::hid::Button b, bool on, bool inCardR
 
 	// Horizontal encoder button press-down - don't let it do its zoom level thing if zooming etc not currently
 	// accessible
-	if (b == X_ENC && on && !getCurrentClip()->currentlyScrollableAndZoomable()) {}
+	// DeluQ patch 0086: a song just loaded may have no current clip, and the old one's view still gets the presses
+	if (b == X_ENC && on && (!getCurrentClip() || !getCurrentClip()->currentlyScrollableAndZoomable())) {}
 
 #ifdef BUTTON_SEQUENCE_DIRECTION_X
 	else if (x == BUTTON_SEQUENCE_DIRECTION_X && y == BUTTON_SEQUENCE_DIRECTION_Y) {

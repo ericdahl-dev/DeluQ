@@ -47,6 +47,8 @@ class ModelStackWithTimelineCounter;
 class Serializer;
 class Deserializer;
 
+int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed); // DeluQ patch 0094
+
 class Clip : public TimelineCounter {
 
 public:

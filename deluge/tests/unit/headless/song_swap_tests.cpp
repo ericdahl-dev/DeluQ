@@ -70,7 +70,8 @@ TEST(SongSwap, ATrackIsKeptWhileAClipOfItIs) {
 	loadSong("SONGS/SWAP.XML");
 }
 
-// A failed load can leave the playing song with one less clip on a track, and a macro pointing at the deleted clip.
+// With too little memory for both songs (engine patch 0089), a failed load can leave the playing song with one less clip on a
+// track, and a macro pointing at the deleted clip.
 TEST(SongSwap, AFailedLoadClearsOnlyThePrunedClipsLaunchMacro) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
@@ -103,7 +104,11 @@ TEST(SongSwap, AFailedLoadClearsOnlyThePrunedClipsLaunchMacro) {
 	view.setActiveModControllableTimelineCounter(kept);
 	CHECK(kept->isActiveOnOutput());
 	CHECK_FALSE(pruned->isActiveOnOutput());
-	loadSong("SONGS/SWAPBAD.XML");
+	{
+		Blocks taken;
+		takeAllMemoryBut(1000, taken);
+		loadSong("SONGS/SWAPBAD.XML");
+	}
 
 	POINTERS_EQUAL(playing, currentSong);
 	POINTERS_EQUAL(&sessionView, getCurrentUI());

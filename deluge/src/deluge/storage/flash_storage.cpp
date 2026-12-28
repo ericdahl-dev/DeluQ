@@ -764,10 +764,11 @@ void readSettings() {
 		gui::menu_item::fillColourMenu.value = static_cast<gui::menu_item::Colour::Option>(buffer[165]);
 	}
 	if (buffer[166] >= gui::menu_item::kNumPadColours) {
-		gui::menu_item::fillColourMenu.value = gui::menu_item::Colour::MAGENTA;
+		gui::menu_item::onceColourMenu.value = gui::menu_item::Colour::MAGENTA; // DeluQ patch 0090: ONCE's, not FILL's
 	}
 	else {
-		gui::menu_item::fillColourMenu.value = static_cast<gui::menu_item::Colour::Option>(buffer[166]);
+		gui::menu_item::onceColourMenu.value =
+		    static_cast<gui::menu_item::Colour::Option>(buffer[166]); // DeluQ patch 0090
 	}
 	if (gui::menu_item::fillColourMenu.value == gui::menu_item::Colour::RED
 	    && gui::menu_item::onceColourMenu.value == gui::menu_item::Colour::RED) {

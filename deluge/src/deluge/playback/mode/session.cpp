@@ -327,6 +327,8 @@ void Session::doLaunch(bool isFillLaunch) {
 		        || playbackHandler.lastSwungTickActioned < clip->fillEventAtTickCount)) {
 			/* This clip needs no action, since it is not a fill clip,
 			   or it is but it's not time to start it, or it's not armed at all. */
+			// DeluQ patch 0084: but a solo goes on
+			anySoloingAfter = anySoloingAfter || clip->soloingInSessionMode;
 			continue;
 		}
 
@@ -1473,7 +1475,8 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
 		    clip->loopLength); // Allow it to return our same Clip if it wants - and if it's active, which could be what
 		                       // we want in the case of arming-to-solo if Clip already active
 
-		if (clip->launchStyle == LaunchStyle::FILL) {
+		// DeluQ patch 0084: with nothing else playing there is no clip to wait for, and the length isn't used
+		if (clip->launchStyle == LaunchStyle::FILL && waitForClip) {
 			longestStartingClipLength = waitForClip->loopLength;
 		}
 		else {
@@ -1500,7 +1503,7 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
 		}
 
 		// If section was empty, use longest clip waitForClip length instead
-		if (longestStartingClipLength == 0) {
+		if (longestStartingClipLength == 0 && waitForClip) { // DeluQ patch 0084: if there is one
 			longestStartingClipLength = waitForClip->loopLength;
 		}
 	}
@@ -1518,6 +1521,13 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
 	// This case, too, can only actually happen if no Clips are playing
 	else if (launchStatus == LaunchStatus::LAUNCH_ALONG_WITH_EXISTING_LAUNCHING) {
 		armClipsAlongWithExistingLaunching(armState, section, clip);
+		// DeluQ patch 0084: a FILL clip plays up to that launch, as below, and doesn't start with it
+		if (clip) {
+			scheduleFillClip(clip);
+		}
+		else {
+			scheduleFillClips(section);
+		}
 	}
 
 	else { // LaunchStatus::LAUNCH_USING_QUANTIZATION
@@ -2162,7 +2172,8 @@ bool Session::endPlayback() {
 
 	// If we were waiting for a launch event, we've now stopped so will never reach that point in time, so we'd better
 	// swap right now.
-	if (launchEventAtSwungTickCount || currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+	// DeluQ patch 0086: by the song that waits, not by the UI mode, which a press may have changed
+	if (launchEventAtSwungTickCount || (preLoadedSong && preLoadedSongIsComplete)) {
 		cancelAllLaunchScheduling();
 
 		if (preLoadedSong && preLoadedSongIsComplete) {

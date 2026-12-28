@@ -122,7 +122,9 @@ TEST_GROUP(OutputMetersInTheSong) {
 TEST(OutputMetersInTheSong, APlayingSynthsMeterRisesAndTheSilentOutputsStayAtZero) {
 	Rendering song;
 	song.play(60);
-	output_meters::meters().take(0);
+	for (int32_t output = 0; output < 3; output++) {
+		output_meters::meters().take(output); // what they had read before
+	}
 	for (int block = 0; block < 40; block++) {
 		song.render();
 	}

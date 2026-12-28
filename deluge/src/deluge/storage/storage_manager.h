@@ -460,6 +460,13 @@ void openFilePointer(FilePointer* fp, FileReader& reader);
 Error checkSpaceOnCard();
 
 Error openInstrumentFile(OutputType outputType, FilePointer* filePointer);
+/// DeluQ patch 0085: whether the end of this preset's file is missing. For before a load: it uses the same reader.
+bool presetFileCutOff(FilePointer* filePointer);
+/// DeluQ patch 0092: whether this is what openInstrumentFile() says of a preset that is not to be loaded, for a word to the
+/// player: cut off, damaged, or on a bad spot of the card.
+inline bool presetRefused(Error error) {
+	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD;
+}
 } // namespace StorageManager
 
 extern FirmwareVersion song_firmware_version;

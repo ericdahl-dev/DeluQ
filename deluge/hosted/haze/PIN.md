@@ -89,8 +89,8 @@ Instructions for each block of 32 frames, armhf (`-O3 -mtune=cortex-a53`), count
 | DELAY | 32,100 | 32,350 | 1.01 | 44.2 |
 | DELAY, frozen | 27,835 | 29,608 | 1.06 | 38.4 |
 
-An eight-voice chord of M24's dearest model is 256 million a second and took about 22 % of one core on the board, so the
-most HAZE takes, all its grains, should be near 9 % of a core, and at its defaults 4 %. **That is an estimate: HAZE hasn't been timed on the board.**
+Timed on the board on 2026-12-27, the engine stopped, on one core, four tracks sending: GRANULAR takes 4.5 % of a core at DENSITY
+50 % and 7.2 % at 100 %, DELAY 4.0 %, and no more when frozen. The longest block took 163 µs of a period's 726.
 
 On a PC, blocks of 32, the best of seven passes for each: GRANULAR at 50 % takes 5.0 µs (longest
 6.5), at 100 % 8.3 (9.5), DELAY 3.5 (3.6) and frozen 3.1 (3.3), of a period's 726; half a minute after the last sound it is the same.

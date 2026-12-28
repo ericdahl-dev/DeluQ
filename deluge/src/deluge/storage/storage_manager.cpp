@@ -48,6 +48,8 @@
 #include "version.h"
 #include <string.h>
 #include <utility> // DeluQ patch 0068
+#include "cut_off.h" // DeluQ patch 0085: deluge/hosted
+#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
 
 extern "C" {
 #include "RZA1/oled/oled_low_level.h"
@@ -305,6 +307,18 @@ void StorageManager::openFilePointer(FilePointer* fp, FileReader& reader) {
 	reader.readFIL.fptr = 0;       /* Set file pointer top of the file */
 }
 
+// DeluQ patch 0092
+/// What the text of an open preset is worth, looked through from start to end. One that only looks damaged is fine.
+static Error lookThroughPreset(FIL& file, bool* suspect = nullptr) {
+	hosted::Look const look = hosted::lookThrough(file, [] { AudioEngine::routineWithClusterLoading(); });
+	if (suspect != nullptr) {
+		*suspect = look == hosted::Look::suspect;
+	}
+	return look == hosted::Look::damaged      ? Error::PRESET_FILE_DAMAGED
+	       : look == hosted::Look::unreadable ? Error::SD_CARD
+	                                          : Error::NONE;
+}
+
 Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* filePointer) {
 
 	AudioEngine::logAction("openInstrumentFile");
@@ -326,7 +340,44 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
 	}
 
 	Error error = openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
+	// DeluQ patch 0085: a preset that was cut off would load as far as it goes
+	if (error == Error::NONE && hosted::cutOff(smDeserializer.readFIL)) {
+		smDeserializer.closeWriter();
+		return Error::PRESET_FILE_CUT_OFF;
+	}
+	// DeluQ patch 0092: one damaged in the middle would load without what is there, and perhaps all after it
+	if (error == Error::NONE) {
+		bool suspect = false;
+		error = lookThroughPreset(smDeserializer.readFIL, &suspect);
+		if (error != Error::NONE) {
+			smDeserializer.closeWriter();
+		}
+		static bool toBeSaid = false;
+		if (suspect && !toBeSaid) {
+			// Once the preset has loaded: until then "Loading" would take its place
+			toBeSaid = addOnceTask(
+			               [] {
+				               toBeSaid = false;
+				               display->displayPopup(hosted::kMayBeDamaged);
+			               },
+			               100, 0.1, "suspect preset", RESOURCE_SD | RESOURCE_SD_ROUTINE)
+			           >= 0;
+		}
+	}
 	return error;
+}
+
+// DeluQ patch 0085
+bool StorageManager::presetFileCutOff(FilePointer* filePointer) {
+	if (!filePointer->sclust) {
+		return false; // No file
+	}
+	smDeserializer.reset();
+	openFilePointer(filePointer, smDeserializer);
+	bool const cut = hosted::cutOff(smDeserializer.readFIL)
+	                 || lookThroughPreset(smDeserializer.readFIL) != Error::NONE; // DeluQ patch 0092
+	smDeserializer.closeWriter();
+	return cut;
 }
 
 // Returns error status
@@ -753,6 +804,10 @@ Error StorageManager::openXMLFile(FilePointer* filePointer, XMLDeserializer& rea
 	if (err == Error::NONE)
 		return Error::NONE;
 	reader.closeWriter();
+	// DeluQ patch 0092: the card's fault, if it couldn't be read
+	if (f_error(&reader.readFIL) != FR_OK) {
+		return Error::SD_CARD;
+	}
 
 	return Error::FILE_CORRUPTED;
 }
@@ -769,6 +824,10 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
 	if (err == Error::NONE)
 		return Error::NONE;
 	reader.closeWriter();
+	// DeluQ patch 0092: the card's fault, if it couldn't be read
+	if (f_error(&reader.readFIL) != FR_OK) {
+		return Error::SD_CARD;
+	}
 
 	return Error::FILE_CORRUPTED;
 }
@@ -954,6 +1013,12 @@ void FileReader::readDone() {
 }
 
 FRESULT FileReader::closeWriter() {
+	// DeluQ patch 0092: a read that failed looked like the file's end to the reader
+	if (!memoryBased && f_error(&readFIL) != FR_OK) {
+		FRESULT const error = static_cast<FRESULT>(f_error(&readFIL));
+		f_close(&readFIL);
+		return error;
+	}
 	if (!memoryBased)
 		return f_close(&readFIL);
 	else

@@ -322,7 +322,7 @@ State state() {
 			return question;
 		}
 		State now = question;
-		bool const armed = currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+		bool const armed = isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED);
 		now.phase = armed ? Phase::armed : Phase::loading;
 		now.loops = armed ? uint16_t(std::clamp<int32_t>(session.numRepeatsTilLaunch, 1, 9999)) : 0;
 		show(now);

@@ -21,6 +21,7 @@
 #include "hid/display/display.h"
 #include "hid/display/oled.h"
 #include "hid/led/pad_leds.h"
+#include "model/song/song.h" // DeluQ patch 0086
 #include "util/misc.h"
 #include <utility>
 
@@ -108,6 +109,10 @@ bool changeUIAtLevel(UI* newUI, int32_t level) {
 // Called when we navigate between "root" UIs, like sessionView, instrumentClipView, automationView,
 // performanceView, etc.
 void changeRootUI(UI* newUI) {
+	// DeluQ patch 0086: nor is a view opened (patch 0023) on the old song: the performance view's Keyboard button did
+	if (numUIsOpen == 0 && preLoadedSong != nullptr && preLoadedSongIsComplete) {
+		return;
+	}
 	newUI = newUI->getUI();
 	uiNavigationHierarchy[0] = newUI;
 	numUIsOpen = 1;
@@ -182,6 +187,10 @@ UI* getUIUpOneLevel(int32_t numLevelsUp) {
 
 // If UI not found, chaos
 void closeUI(UI* uiToClose) {
+	// DeluQ patch 0086: none is open while a loaded song waits to start (patch 0023), and there is none to go back to
+	if (numUIsOpen == 0) {
+		return;
+	}
 
 	bool redrawMainPads = false;
 	bool redrawSidebar = false;

@@ -53,6 +53,8 @@
 #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
+#include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
+#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
 
 namespace deluge::gui {
 
@@ -220,7 +222,8 @@ ActionResult LoadSongUI::buttonAction(deluge::hid::Button b, bool on, bool inCar
 		}
 		else {
 			// If all essential samples are already loaded, we can arm right away
-			if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED) {
+			// DeluQ patch 0086: with another mode's bit beside it too
+			if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
 				bool result = session.armForSongSwap();
 
 				// If arming couldn't really be done, and song has already swapped...
@@ -346,6 +349,59 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
 	currentUIMode = UI_MODE_NONE;
 }
 
+// DeluQ patch 0086 begin
+/// The mode of the wait for the swap: armed, or not yet, with LOAD still held.
+static uint32_t modeWhileWaiting;
+
+/// Whether the wait is over: doSongSwap() has taken preLoadedSong for the current one. The UI mode doesn't tell. The view
+/// that was open still gets the presses, and some change the mode: the horizontal encoder's push adds its bit, Scale puts
+/// its own mode in place of this one. The old song was then deleted while it still played. Until the swap a mode that was
+/// put in place of the wait's is taken back, as other code goes by it.
+static bool songsAreSwapped() {
+	if (preLoadedSong == nullptr) {
+		return true;
+	}
+	if (isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+	    || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)) {
+		modeWhileWaiting = currentUIMode & EXCLUSIVE_UI_MODES_MASK;
+		// LOAD let go: buttonAction() has armed the swap then, but for a song that MIDI chose, whose view got the release
+		if (modeWhileWaiting == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED
+		    && !Buttons::isButtonPressed(deluge::hid::button::LOAD)) {
+			loadSongUI.buttonAction(deluge::hid::button::LOAD, false, false);
+		}
+	}
+	else {
+		enterUIMode(modeWhileWaiting);
+	}
+	return false;
+}
+// DeluQ patch 0086 end
+
+// DeluQ patch 0089 begin
+/// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
+static void makeRoomBesideTheSongThatPlays() {
+	actionLogger.deleteAllLogs();
+
+	if (arrangement.hasPlaybackActive()) {
+		playbackHandler.switchToSession();
+	}
+
+	loadSongUI.deletedPartsOfOldSong = true;
+
+	// Note: this is dodgy, but in this case we don't reset view.activeControllableClip here - we let the user keep
+	// fiddling with it. It won't get deleted.
+	AudioEngine::logAction("arming for song swap");
+	AudioEngine::songSwapAboutToHappen();
+	AudioEngine::logAction("song swap armed");
+
+	// That leaves Record on if playback ended while the new song was read
+	if (playbackHandler.recording != RecordingMode::OFF) {
+		playbackHandler.recording = RecordingMode::OFF;
+		playbackHandler.setLedStates();
+	}
+}
+// DeluQ patch 0089 end
+
 // Before calling this, you must set loadButtonReleased.
 void LoadSongUI::performLoad() {
 	hosted::unplayable::begin(); // DeluQ patch 0050
@@ -375,12 +431,26 @@ void LoadSongUI::performLoad() {
 		performingLoad = false;
 		return;
 	}
-
-	actionLogger.deleteAllLogs();
-
-	if (arrangement.hasPlaybackActive()) {
-		playbackHandler.switchToSession();
+	// DeluQ patch 0092: nor one that is damaged in the middle for certain, or that the card can't read to its end. One that
+	// only looks so loads, and the player is told once it has
+	hosted::Look const look =
+	    hosted::lookThrough(activeDeserializer->readFIL, [] { AudioEngine::routineWithClusterLoading(); });
+	if (look == hosted::Look::damaged || look == hosted::Look::unreadable) {
+		activeDeserializer->closeWriter();
+		if (look == hosted::Look::damaged) {
+			display->displayPopup("SONG FILE DAMAGED");
+		}
+		else {
+			display->displayError(Error::SD_CARD);
+		}
+		performingLoad = false;
+		return;
 	}
+
+	// DeluQ patch 0089: with memory for both, the song that plays is whole until the new one has been read, as only then is
+	// it known not to be damaged
+	bool bothFit = playbackHandler.isEitherClockActive()
+	               && hosted::roomForASong(f_size(&activeDeserializer->readFIL));
 
 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
@@ -389,30 +459,42 @@ void LoadSongUI::performLoad() {
 	display->displayLoadingAnimationText("Loading");
 	nullifyUIs();
 
-	deletedPartsOfOldSong = true;
-
 	// If not currently playing, don't load both songs at once (this avoids any RAM overfilling, fragmentation etc.)
 	if (!playbackHandler.isEitherClockActive()) {
 		// Otherwise, a timer might get called and try to access Clips that we may have deleted below (really?)
 		uiTimerManager.unsetTimer(TimerName::PLAY_ENABLE_FLASH);
 
+		// DeluQ patch 0089: here, as the song that plays may keep both
+		actionLogger.deleteAllLogs();
+		deletedPartsOfOldSong = true;
 		deleteOldSongBeforeLoadingNew();
 	}
 	else {
-		// Note: this is dodgy, but in this case we don't reset view.activeControllableClip here - we let the user keep
-		// fiddling with it. It won't get deleted.
-		AudioEngine::logAction("arming for song swap");
-		AudioEngine::songSwapAboutToHappen();
-		AudioEngine::logAction("song swap armed");
+		// DeluQ patch 0089: now, or once the new song has been read
+		uiTimerManager.unsetTimer(TimerName::PLAY_ENABLE_FLASH);
+		if (!bothFit) {
+			makeRoomBesideTheSongThatPlays();
+		}
 		playbackHandler.songSwapShouldPreserveTempo = Buttons::isButtonPressed(deluge::hid::button::TEMPO_ENC);
 	}
 
+readTheSong: // DeluQ patch 0089
 	void* songMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
 	if (!songMemory) {
 ramError:
 		error = Error::INSUFFICIENT_RAM;
 
 someError:
+		// DeluQ patch 0089: they didn't fit after all. Again, with room made
+		if (bothFit && error == Error::INSUFFICIENT_RAM) {
+			activeDeserializer->closeWriter();
+			makeRoomBesideTheSongThatPlays();
+			bothFit = false;
+			error = StorageManager::openDelugeFile(currentFileItem, "song");
+			if (error == Error::NONE) {
+				goto readTheSong;
+			}
+		}
 		display->displayError(error);
 		activeDeserializer->closeWriter();
 fail:
@@ -474,6 +556,10 @@ gotErrorAfterCreatingSong:
 	if (error == Error::NONE) {
 		error = activeDeserializer->takeReportedError();
 	}
+	// DeluQ patch 0089: read with too little memory, neither a good song nor a damaged one is sure to be that
+	if (bothFit && !hosted::roomWasEnough()) {
+		error = Error::INSUFFICIENT_RAM;
+	}
 	if (error != Error::NONE) {
 		goto gotErrorAfterCreatingSong;
 	}
@@ -481,7 +567,7 @@ gotErrorAfterCreatingSong:
 
 	FRESULT success = activeDeserializer->closeWriter();
 	if (success != FR_OK) {
-		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_LOADING_SONG));
+		display->displayError(Error::SD_CARD); // DeluQ patch 0092: that is what it was
 		goto fail;
 	}
 
@@ -497,6 +583,11 @@ gotErrorAfterCreatingSong:
 	                                                    currentFilenameWithoutExtension.get());
 	if (error != Error::NONE) {
 		goto gotErrorAfterCreatingSong;
+	}
+
+	// DeluQ patch 0089: the new song is sound. Its samples get the room
+	if (bothFit) {
+		makeRoomBesideTheSongThatPlays();
 	}
 
 	audioFileManager.thingBeginningLoading(ThingType::SONG);
@@ -546,7 +637,8 @@ gotErrorAfterCreatingSong:
 				goto swapDone;
 			}
 
-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+			// DeluQ patch 0086: kept here too
+			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
 			if (display->haveOLED()) {
 				displayArmedPopup();
 			}
@@ -564,7 +656,8 @@ gotErrorAfterCreatingSong:
 			else {
 				display->setText("DONE", false, 255, true, NULL, false, true);
 			}
-			currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
+			// DeluQ patch 0086: kept here too
+			modeWhileWaiting = currentUIMode = UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
 		}
 
 		// We're now waiting, either for the user to arm, or for the arming to launch the song-swap. Get loading all the
@@ -575,10 +668,8 @@ gotErrorAfterCreatingSong:
 		AudioEngine::logAction("waiting for samples");
 #ifdef USE_TASK_MANAGER
 		// make sure we don't get stuck
-		yield([]() {
-			return currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED
-			       && currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED;
-		});
+		// DeluQ patch 0086: until the songs are swapped, whatever the UI mode is by then
+		yield(&songsAreSwapped);
 #else
 		// If any more waiting required before the song swap actually happens, do that
 		while (currentUIMode != UI_MODE_LOADING_SONG_NEW_SONG_PLAYING) {
@@ -646,6 +737,10 @@ swapDone:
 		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
 			display->displayPopup(unplayable);
 		}
+	}
+	// DeluQ patch 0092: this first, if both are to be said
+	if (look == hosted::Look::suspect) {
+		display->displayPopup(hosted::kMayBeDamaged);
 	}
 
 	performingLoad = false;

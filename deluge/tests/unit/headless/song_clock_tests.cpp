@@ -13,6 +13,12 @@
 
 using namespace sampled_song;
 
+// audio_engine.cpp's own, which its header doesn't declare: what of the last render is still to go into the ring.
+namespace AudioEngine {
+extern StereoSample* renderingBufferOutputPos;
+extern StereoSample* renderingBufferOutputEnd;
+} // namespace AudioEngine
+
 TEST_GROUP(SongClock) {
 	bool const atOnce = std::exchange(Voice::soundsAtOnce, true); // as deluq plays
 	void teardown() override { Voice::soundsAtOnce = atOnce; }
@@ -37,9 +43,12 @@ TEST(SongClock, ANoteIsHeardWhenItSays) {
 		time.run(0.5);
 		auto const latency = song_clock::latency();
 		CHECK(latency.has_value());
-		// From a render to the output: a ring, less what the card has taken since. No card has any more in it here.
-		CHECK(*latency > 32 / kRate);
-		CHECK(*latency < 128 / kRate + kLate);
+		// From a render to the output: a ring, less what the card has taken since, and what is rendered and waits for room in
+		// the ring, which every other period is one of the card's (renders are of two). No card has any more in it here.
+		auto const waiting = AudioEngine::renderingBufferOutputEnd - AudioEngine::renderingBufferOutputPos;
+		CHECK(waiting <= 32);
+		CHECK(*latency > (32 + waiting) / kRate);
+		CHECK(*latency < (128 + waiting) / kRate + kLate);
 
 		currentSong->lastClipInstanceEnteredStartPos = -1;
 		playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);

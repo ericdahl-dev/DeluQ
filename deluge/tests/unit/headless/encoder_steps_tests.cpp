@@ -37,7 +37,7 @@ TEST_GROUP(FastVerticalEncoder) {
 
 	/// Four audio clips, each on a track of its own.
 	void loadFourTracks() {
-		std::string const wav = putWav("STEPS", 0.5, sine(300));
+		std::string const wav = putWav("ENCSTEPS", 0.5, sine(300));
 		SongFile song;
 		for (int i = 0; i < 4; i++) {
 			song.audioClip(wav, 0, 22050, 192);

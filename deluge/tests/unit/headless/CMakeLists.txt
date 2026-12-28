@@ -8,12 +8,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   # HeadlessTests: every *_tests.cpp in this folder, each of which says at its top what it tests. A new one needs no line
   # here: it is found, and runs after the others.
   file(GLOB found_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
-  # The order the others run in: CppUTest runs the last listed first. They share one running firmware, and what some
-  # leave behind others trip over: this order passes, and so does that of the file names, but shuffled (-s<seed>) they
-  # don't (Dex ivchytsu: a preset loaded with a clip view open, whose song the test took away, and more). And
-  # engine_status_tests.cpp is to run before freeze_tests.cpp, since once the main loop has run a while, a song loaded
-  # outside a task is billed to the task in the scheduler's first slot, there the status task, which is then held off past
-  # what ASongLoadsWithTheTaskInstalled waits. So the order is fixed until they stand on their own. The three in ../firmware are the host layer's own (ThreadTests runs them too).
+  # The order the others run in: CppUTest runs the last listed first. They share one running firmware, and each starts from
+  # the same state of it (known_start.h), so they pass shuffled too (-s<seed>), and backwards (-b). The order stays fixed so
+  # that two runs are alike. The three in ../firmware are the host layer's own (ThreadTests runs them too).
   set(ordered_TESTS
     deluq_instance_tests.cpp
     share_sync_engine_tests.cpp
@@ -68,14 +65,15 @@ if (DELUGE_HOST_MAIN_LOOP)
   list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
   list(REMOVE_ITEM found_TESTS ${ordered_TESTS})
   # simulated_time.cpp: simulated time (../firmware/simulated_time.h), for idle_tests.cpp.
-  add_executable(HeadlessTests ${deluq_SOURCES} ../firmware/simulated_time.cpp ${found_TESTS} ${ordered_TESTS})
+  add_executable(HeadlessTests ${deluq_SOURCES} ../firmware/simulated_time.cpp known_start.cpp ${found_TESTS} ${ordered_TESTS})
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile Surface Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   # pad_latency_tests.cpp: the measurement's own song.
   target_compile_definitions(HeadlessTests PRIVATE PAD_LATENCY_SONG="${CMAKE_CURRENT_LIST_DIR}/pad_latency/SONGS/PADTEST.XML")
-  target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
+  # known_start.cpp: a voice start that the machine held up isn't what one costs.
+  target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections "LINKER:--wrap=_ZN11AudioEngine12voiceStartedEj")
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one
   # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It

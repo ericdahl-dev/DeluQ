@@ -6,13 +6,20 @@
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/views/session_view.h"
+#include "gui/waveform/waveform_render_data.h"
+#include "gui/waveform/waveform_renderer.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "host_card.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
+#include "model/sample/sample_cluster.h"
 #include "playback/mode/session.h"
+#include "storage/cluster/cluster.h"
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <memory>
 #include <vector>
 
 using namespace sampled_song;
@@ -63,7 +70,12 @@ Heard playedAlone(MainLoop& loop) {
 } // namespace
 
 TEST_GROUP(AudioClipRecording) {
-	void teardown() override { playbackHandler.recording = RecordingMode::OFF; }
+	void teardown() override {
+		playbackHandler.recording = RecordingMode::OFF;
+		host_card::setBeforeOwnTransfer(nullptr);
+		SampleRecorder::millisecondsBetweenSaves = betweenSaves;
+	}
+	uint32_t const betweenSaves = SampleRecorder::millisecondsBetweenSaves;
 };
 
 // Play pressed while some of the last render waits for room in the codec's ring, as it can be. That is no part of a
@@ -251,13 +263,14 @@ TEST(AudioClipRecording, ATempolessTakeCanBeTrimmedBackToOneCluster) {
 	LONGS_EQUAL(kept, sample.lengthInSamples);
 	loop.run(0.25);
 	LONGS_EQUAL(1, sample.clusters.getNumElements());
-	char const* const path =
+	std::string const path =
 	    sample.tempFilePathForRecording.isEmpty() ? sample.filePath.get() : sample.tempFilePathForRecording.get();
 	std::string const wav = readCardFile(path);
 	CHECK(wav.starts_with("RIFF"));
 	LONGS_EQUAL(sample.audioDataStartPosBytes + kept * frameBytes, wav.size());
 	playbackHandler.endPlayback();
 	loop.run(0.1);
+	f_unlink(path.c_str()); // a take as short as this is none that another test looks for in its song's folder
 }
 
 // The button that ends a recording is taken to have been pressed a little before it is heard of, and that much is taken
@@ -495,4 +508,149 @@ TEST(AudioClipRecording, OneGivenUpWithNoClockYetLeavesTheOther) {
 	loop.run(0.5);
 	CHECK_FALSE(other->isEmpty());
 	CHECK(AudioEngine::firstRecorder == nullptr);
+}
+
+namespace {
+/// Records as many whole clusters more, at once, as the audio routine does a little at a time while the card is waited for.
+void captureClusters(SampleRecorder& recorder, int clusters) {
+	size_t const frames = clusters * Cluster::size / (recorder.recordingNumChannels * 3);
+	std::vector<StereoSample> some(frames, StereoSample{1 << 28, -(1 << 27)});
+	recorder.feedAudio(some);
+}
+
+/// Records on until the list of the recording's clusters has gone elsewhere to grow, as something is right behind it in memory.
+/// There it goes round, and its entries shift as it grows. Else it may just grow on where it is, and no entry move.
+void recordUntilTheListMoves(SampleRecorder& recorder, MainLoop& loop) {
+	auto& clusters = recorder.sample->clusters;
+	Blocks behind;
+	{
+		Blocks all;
+		for (uint32_t const size : {1024, 256, 64}) {
+			while (void* const block = GeneralMemoryAllocator::get().allocMaxSpeed(size)) {
+				all.push_back(block);
+			}
+		}
+		auto const list = reinterpret_cast<uintptr_t>(clusters.getElement(0));
+		std::erase_if(all, [&](void* block) {
+			auto const at = reinterpret_cast<uintptr_t>(block);
+			bool const isBehind = at > list && at - list < 4096;
+			if (isBehind) {
+				behind.push_back(block);
+			}
+			return isBehind;
+		});
+	}
+	SampleCluster const* const before = clusters.getElement(0);
+	for (int i = 0; i < 200 && clusters.getElement(0) == before; i++) {
+		captureClusters(recorder, 1);
+		loop.run(0.02);
+	}
+	CHECK(clusters.getElement(0) != before);
+}
+} // namespace
+
+// Every few seconds a recording's header is brought up to date, for which its first cluster is read back if its memory was
+// needed meanwhile. On a slow card the recording gets another cluster before that is done, and its list of them may move for
+// it. The cluster was then taken from the list's old place, where another one's entry was by now, the one being recorded: its
+// reason was given back, freeze E364, and the first one's never was (engine patch 0093).
+TEST(AudioClipRecording, AResampleGoesOnWhileItsStartIsReadBack) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	MainLoop loop;
+	loop.run(0.1);
+	SampleRecorder::millisecondsBetweenSaves = 0;
+	CHECK(audioRecorder.beginOutputRecording());
+	SampleRecorder& recorder = *audioRecorder.recorder;
+	recorder.numSamplesToRunBeforeBeginningCapturing = 0;
+	auto& clusters = recorder.sample->clusters;
+	recordUntilTheListMoves(recorder, loop);
+	loop.run(0.1);
+	int moves = 0;
+	for (int i = 0; i < 40; i++) {
+		{
+			Blocks all;
+			takeAllMemory(all); // the first cluster's among it: it is written, and nobody holds it
+		}
+		POINTERS_EQUAL(nullptr, clusters.getElement(0)->cluster);
+		host_card::setBeforeOwnTransfer([&] {
+			Cluster const* const first = clusters.getElement(0)->cluster;
+			if (first != nullptr && !first->loaded) { // it is being read back
+				SampleCluster const* const before = clusters.getElement(0);
+				captureClusters(recorder, 1 + i % 4);
+				moves += clusters.getElement(0) != before ? 1 : 0;
+			}
+		});
+		captureClusters(recorder, 1);
+		loop.run(0.05);
+		host_card::setBeforeOwnTransfer(nullptr);
+		CHECK(clusters.getElement(0)->cluster != nullptr);
+		LONGS_EQUAL(0, clusters.getElement(0)->cluster->numReasonsToBeLoaded);
+	}
+	CHECK(moves > 0);
+	std::string const path = recorder.filePathCreated.get();
+	audioRecorder.endRecordingSoon();
+	size_t const length = recorder.sample->audioDataStartPosBytes + recorder.sample->audioDataLengthBytes;
+	loop.run(2);
+	CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE);
+	std::string const wav = readCardFile(path);
+	LONGS_EQUAL(length, wav.size());
+	// Its header says so too: what was written there each time was its own
+	CHECK(wav.starts_with("RIFF"));
+	STRCMP_EQUAL("data", wav.substr(36, 4).c_str());
+	uint32_t said = 0;
+	std::memcpy(&said, &wav[40], sizeof said);
+	LONGS_EQUAL(length - 44, said);
+	f_unlink(path.c_str());
+}
+
+// A clip that records is drawn as it goes on, and what its picture needs is read back too. If the entry in the list's old
+// place had no cluster, there was nothing to draw and nothing to give back: the one read back was held for good, and the
+// recording given up, or its song gone, found it so, freeze E078 (engine patch 0093).
+TEST(AudioClipRecording, AClipIsDrawnAsItRecordsAndThenGivenUp) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	loadSong(SongFile(120)
+	             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}}))
+	             .audioClip("", 0, 0, 384 * 64, "isArmedForRecording=\"1\"",
+	                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	MainLoop loop;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.1);
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	SampleRecorder& recorder = *clip.recorder;
+	Sample& sample = *recorder.sample;
+	auto& clusters = sample.clusters;
+	recordUntilTheListMoves(recorder, loop);
+	for (int i = 0; i < 80; i++) { // five to a column of the picture, which reads one of them
+		captureClusters(recorder, 1);
+		loop.run(0.02);
+	}
+	{
+		Blocks all;
+		takeAllMemory(all); // all but the first two and the one being recorded
+	}
+	int moves = 0;
+	host_card::setBeforeOwnTransfer([&] {
+		SampleCluster const* const before = clusters.getElement(0);
+		captureClusters(recorder, 1);
+		moves += clusters.getElement(0) != before ? 1 : 0;
+	});
+	auto picture = std::make_unique<deluge::gui::WaveformRenderData>();
+	picture->xScroll = -1;
+	waveformRenderer.findPeaksPerCol(&sample, 0, recorder.numSamplesCaptured / kDisplayWidth, picture.get(), &recorder);
+	host_card::setBeforeOwnTransfer(nullptr);
+	CHECK(moves > 0);
+	loop.run(1); // what was captured meanwhile is written
+	clip.abortRecording();
+	loop.run(0.5);
+	CHECK(AudioEngine::firstRecorder == nullptr);
+	playbackHandler.endPlayback();
+	loop.run(0.1);
 }
