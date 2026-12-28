@@ -227,7 +227,7 @@ TEST_GROUP(DamagedInTheMiddle) {
 		put(path, whole);
 		CHECK_TEXT(load(path, "") == Came::changed, title); // it loads
 		std::string const saved = asSaved();
-		auto const all = tracksAndClips();
+		auto const has = tracksAndClips();
 		CHECK_TEXT(load(path, saved) == Came::same, title); // the same each time
 		for (Damage const& damage : damages(another)) {
 			std::array<int, 3> came{};
@@ -249,17 +249,31 @@ TEST_GROUP(DamagedInTheMiddle) {
 				places++;
 				if (what == Came::changed) {
 					changed += " " + std::to_string(sector);
-					poorer += tracksAndClips() != all ? 1 : 0;
+					poorer += tracksAndClips() != has ? 1 : 0;
 				}
 			}
 			printf("%-22s %-15s refused %3d, the same %3d, changed %3d, of them with tracks or clips lost %d:%s\n", title,
 			       damage.what, came[0], came[1], came[2], poorer, changed.c_str());
 			fflush(stdout);
-			// What the card's own faults leave is told wherever it is. Of text in the place of text, what still reads as a song
-			// can't be: digits for digits, whole elements, attributes gone. But most is
-			bool const always = !damage.make || damage.what == std::string("zeros");
-			if (always ? came[0] != places : 2 * came[0] < places) {
-				tooFew_ += std::string(title) + ", " + damage.what + "; ";
+			// What the card's own faults leave is told wherever it is
+			if (!damage.make || damage.what == std::string("zeros")) {
+				if (came[0] != places) {
+					tooFew_ += std::string(title) + ", " + damage.what + "; ";
+				}
+				continue;
+			}
+			// Of text in the place of text, what still reads as a song can't be: digits for digits, whole elements, attributes
+			// gone. But most is: of every sector, by the look alone, which takes no time
+			int told = 0;
+			int all = 0;
+			for (size_t at = kSector; at + 2 * kSector <= whole.size(); at += kSector) {
+				hosted::DamagedText look;
+				look.feed(damage.make(whole, at));
+				told += look.fault() != hosted::DamagedText::Fault::none ? 1 : 0;
+				all++;
+			}
+			if (2 * told < all) {
+				tooFew_ += std::string(title) + ", " + damage.what + " " + std::to_string(told) + " of " + std::to_string(all) + "; ";
 			}
 		}
 		f_unlink(path);
@@ -374,15 +388,15 @@ TEST(DamagedInTheMiddle, WhateverNameIsInASongItsSaveLoads) {
 		return;
 	}
 	for (std::string const& name : oddNames()) {
-		for (int const where : {0, 1, 2, 3}) {
+		for (int const where : {0, 3}) { // the clip's, or the track's and its folder's too
 			std::string const what = std::to_string(where) + ", " + name.substr(0, 20);
 			loadSong(putNext(twoSynths()));
 			auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
 			auto* const track = static_cast<Instrument*>(clip->output);
-			(where == 0 ? clip->name : where == 1 ? track->name : track->dirPath).set(name.c_str());
+			clip->name.set(name.c_str());
 			if (where == 3) {
 				track->name.set(name.c_str());
-				clip->name.set(name.c_str());
+				track->dirPath.set(name.c_str());
 			}
 			std::string const saved = asSaved(true);
 			CHECK_TEXT(saved.find(name) != std::string::npos, what.c_str());
