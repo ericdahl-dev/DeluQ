@@ -793,6 +793,13 @@ void KeyboardScreen::exitAuditionMode() {
 	}
 }
 
+// DeluQ patch 0095: no key is held any more, what they sounded is stopped by the caller
+void KeyboardScreen::forgetPads() {
+	memset(&pressedPads, 0, sizeof(pressedPads));
+	currentNotesState = {0};
+	lastNotesState = {0};
+}
+
 bool KeyboardScreen::opened() {
 	focusRegained();
 	openedInBackground();

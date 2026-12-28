@@ -1,0 +1,104 @@
+Subject: A take that ends as a song is read can be undone if the song it is in stays
+Purpose: While a song is read no view is open, and the action logger takes no action without one. A recording that ended just then, as
+  one whose pad was tapped ends with the bar, got no undo step, though its song stayed if the new one was refused. Now what is
+  recorded while the playing song is still whole gets its step, as one of the song view, which opens then. That ends as soon as
+  the new song is known to be sound, or memory is short: the undo steps are deleted then, and the song's clips that won't
+  sound, and nothing is added until a view is open again. So no step points into a song that has gone.
+Why not host-side: the action logger refuses, and the undo steps are, inside the firmware's own functions.
+Upstream: not proposed (for Eric to raise): a real Deluge refuses the action too, by reading, and has deleted the older steps as well
+Files: none
+Ticket: yuhrd8mc
+Test: HeadlessTests, SongReadBeside (deluge/tests/unit/headless/song_read_beside_tests.cpp): ARecordingFinishes fails without the patch;
+  ARecordingGoesOnAsRoomIsMade guards what is not to be there
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 1480fc3ff2ac502e08965f0d2303c28b9121abef..ac48186115ff02a459a9aa1d1942e08ebee5397d 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -393,6 +393,7 @@ static void forgetHeldPads() {
+ // DeluQ patch 0089 begin
+ /// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
+ static void makeRoomBesideTheSongThatPlays() {
++	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: nothing is added once the undo steps go
+ 	actionLogger.deleteAllLogs();
+ 
+ 	if (arrangement.hasPlaybackActive()) {
+@@ -476,6 +477,7 @@ void LoadSongUI::performLoad() {
+ 
+ 	display->displayLoadingAnimationText("Loading");
+ 	nullifyUIs();
++	songStaysIfRefused = bothFit; // DeluQ patch 0096
+ 
+ 	// If not currently playing, don't load both songs at once (this avoids any RAM overfilling, fragmentation etc.)
+ 	if (!playbackHandler.isEitherClockActive()) {
+@@ -516,6 +518,7 @@ someError:
+ 		display->displayError(error);
+ 		activeDeserializer->closeWriter();
+ fail:
++		songStaysIfRefused = false; // DeluQ patch 0096
+ 		// We couldn't load the requested song. Recover to a usable state and stop.
+ 		//
+ 		// The original code reconstructed a Song into `songMemory` here and loaded it (without ever swapping it in),
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.h b/deluge/src/deluge/gui/ui/load/load_song_ui.h
+index ca0ed821690ad45584f94411235136920e2c83d5..ac7a1117190ee375a84a388cf8740e54bc8ce407 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.h
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.h
+@@ -39,6 +39,8 @@ public:
+ 	bool isLoadingSong();
+ 
+ 	bool deletedPartsOfOldSong;
++	/// DeluQ patch 0096: a song is being read, and the one that plays is whole and stays if it is refused
++	bool songStaysIfRefused = false;
+ 
+ 	// ui
+ 	UIType getUIType() override { return UIType::LOAD_SONG; }
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index b0bc7151e85cd2cffa41888937031c9c9350de1b..23c10f175e7489fb4f9cd036211324bbe30c6fd7 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -19,6 +19,7 @@
+ #include "definitions_cxx.hpp"
+ #include "gui/ui/keyboard/keyboard_screen.h"
+ #include "gui/ui/load/load_pattern_ui.h"
++#include "gui/ui/load/load_song_ui.h" // DeluQ patch 0096
+ #include "gui/ui/ui.h"
+ #include "gui/views/arranger_view.h"
+ #include "gui/views/audio_clip_view.h"
+@@ -108,11 +109,18 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
+ 		deleteLog(AFTER);
+ 	}
+ 
++	// DeluQ patch 0096: while a song is read, with no view open. What is recorded in the one that plays can be undone if that
++	// one stays, and the song view opens then
++	bool const besideARead =
++	    newActionType == ActionType::RECORD && loadSongUI.songStaysIfRefused && getRootUI() == nullptr;
++	RootUI* const viewOfAction = besideARead ? &sessionView : getRootUI();
++
+ 	// If not on a View, not allowed!
+ 	// Exception for sound editor note editor UI which can edit notes on the grid
+ 	// Exception for sound editor note row editor UI which can edit note rows on the grid
+ 	// Exception for loadPatternUI which does edit note rows on the grid
+-	if (!actionAllowedFromUI(getCurrentUI() == getRootUI(), getCurrentUI() == &soundEditor,
++	if (!actionAllowedFromUI(besideARead || getCurrentUI() == getRootUI(), // DeluQ patch 0096
++	                         getCurrentUI() == &soundEditor,
+ 	                         soundEditor.inNoteEditor() || soundEditor.inNoteRowEditor(),
+ 	                         getCurrentUI() == &loadPatternUI, origin,
+ 	                         Output::SongWrite::replaying() || Output::SongWrite::recordingInput())) {
+@@ -144,7 +152,7 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
+ 	// See if we can add to an existing action...
+ 	else if (addToExistingIfPossible != ActionAddition::NOT_ALLOWED && firstAction[BEFORE]
+ 	         && firstAction[BEFORE]->openForAdditions && firstAction[BEFORE]->type == newActionType
+-	         && firstAction[BEFORE]->view == getRootUI()
++	         && firstAction[BEFORE]->view == viewOfAction // DeluQ patch 0096
+ 	         && (addToExistingIfPossible == ActionAddition::ALLOWED
+ 	             || firstAction[BEFORE]->creationTime == AudioEngine::audioSampleTimer)) {
+ 		newAction = firstAction[BEFORE];
+@@ -217,7 +225,7 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
+ 		// newAction->modKnobModeSongView = currentSong->modKnobMode;
+ 		newAction->affectEntireSongView = currentSong->affectEntire;
+ 
+-		newAction->view = getRootUI();
++		newAction->view = viewOfAction; // DeluQ patch 0096
+ 		newAction->viewIsArrangersAutomation = arrangersAutomationViewIsRoot();
+ 		newAction->currentClip = getCurrentClip();
+ 	}
