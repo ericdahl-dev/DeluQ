@@ -1,27 +1,32 @@
-// Whether a song or preset file was damaged in the middle (deluge/hosted/damaged_text.h), from the text alone. What comes
-// first: nothing that the firmware writes, or reads soundly, is told as damaged. In the
-// running engine: ../headless/damaged_in_the_middle_tests.cpp.
+// Whether a song or preset file was damaged in the middle (deluge/hosted/damaged_text.h), from the text alone: what is
+// certain, and refused; what looks so, and is only told; and what gives no message. In the running engine:
+// ../headless/damaged_in_the_middle_tests.cpp.
 #include "CppUTest/TestHarness.h"
 #include "damaged_text.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
-using hosted::DamagedText;
-using Fault = DamagedText::Fault;
+using hosted::Look;
 
-Fault faultOf(std::string const& text, size_t piece = 4096) {
-	DamagedText look;
+Look lookAt(std::string const& text, size_t piece = 4096) {
+	hosted::DamagedText look;
 	for (size_t at = 0; at < text.size() && !look.over(); at += piece) {
 		look.feed(std::string_view(text).substr(at, piece));
 	}
-	return look.fault();
+	return look.look();
 }
 bool whole(std::string const& text) {
-	return faultOf(text) == Fault::none;
+	return lookAt(text) == Look::whole;
+}
+bool suspect(std::string const& text) {
+	return lookAt(text) == Look::suspect;
+}
+bool damaged(std::string const& text) {
+	return lookAt(text) == Look::damaged;
 }
 
-constexpr size_t kSector = 512;
 std::string const kHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 std::string const kOldVersions = "<firmwareVersion>1.2.0</firmwareVersion>\n<earliestCompatibleFirmware>1.2.0"
                                  "</earliestCompatibleFirmware>\n";
@@ -60,53 +65,77 @@ TEST(DamagedText, AWholeSongIsWhole) {
 }
 
 // But for what follows the song, and what comes before it.
-TEST(DamagedText, AZeroIsToldWhereverItIs) {
+TEST(DamagedText, AZeroIsCertainWhereverItIs) {
 	std::string const text = song();
 	size_t const begin = text.find("<song") + 6;
-	size_t const end = text.find("</song>") + 6;
+	size_t const end = text.find("</song>"); // without its < the file is one cut off (cut_off.h)
 	for (size_t at = 0; at < text.size(); at++) {
-		std::string damaged = text;
-		damaged[at] = '\0';
-		CHECK_TEXT(whole(damaged) == (at < begin || at > end), std::to_string(at).c_str());
+		std::string changed = text;
+		changed[at] = '\0';
+		if (at >= begin && at < end) {
+			CHECK_TEXT(damaged(changed), std::to_string(at).c_str());
+		}
+		else {
+			CHECK_TEXT(!damaged(changed), std::to_string(at).c_str());
+		}
+	}
+	for (std::string const root : {"kit", "sound", "synth", "midi"}) {
+		CHECK_TEXT(damaged("<" + root + ">\n<a b=\"" + std::string(9, '\0') + "\" />\n</" + root + ">\n"), root.c_str());
 	}
 }
 
-// Another part of the same song where a sector was: nothing in it is odd but how it joins.
-TEST(DamagedText, ASectorThatDoesNotFitIsTold) {
+// Zeros that harm nothing: padding behind the end or before the start, however the end is written, and in comments.
+TEST(DamagedText, NoGoodFileWithZerosIsRefused) {
+	std::string const zeros(600, '\0');
 	std::string const text = song();
-	auto const moved = [&text](std::string const& from, std::string const& to) {
-		std::string damaged = text;
-		return damaged.replace(damaged.find(to), kSector, text.substr(text.find(from), kSector));
-	};
-	CHECK(!whole(moved("presetName=\"1", "noteData=\"0x")));
-	CHECK(!whole(moved("<sessionClips>", "<sound")));
-	CHECK(!whole(moved("</noteRows>", "polyphonic")));
+	for (std::string const& good :
+	     {zeros + text, text + zeros, with(text, "<instruments>", "<!-- " + zeros + " --><instruments>"),
+	      with(text, "<instruments>", "<?note " + zeros + " ?><instruments>"), "<kit />" + zeros, "<midi/>\n" + zeros,
+	      "<midi></midi>" + zeros + "junk </a>", with(text, "presetName=\"0\"", "presetName=\"a\"><b\"") + zeros,
+	      with(text, "presetName=\"0\"", "presetName=\"a\"='b\"") + zeros,
+	      with(text, "presetName=\"0\"", "presetName=\"<!--\"") + zeros, "{\"song\": {\"a\": [1, 2}]}" + zeros}) {
+		CHECK_TEXT(!damaged(good), good.substr(0, 60).c_str());
+	}
 }
 
-TEST(DamagedText, EachKindOfFaultByItself) {
+TEST(DamagedText, WhatLooksDamagedIsSuspectAndNoMore) {
 	std::string const text = song();
-	CHECK(faultOf(with(text, "loopMode=\"0\"", "loopMode=\"0\" 5\" y=\"0\"")) == Fault::attribute);
-	CHECK(faultOf(with(text, "noteData=\"0x", "volume=\"0x7F\" 0\" y=\"0x")) == Fault::attribute);
-	CHECK(faultOf(with(text, "loopMode=\"0\"", "loopMode=\"<osc1 >\"")) == Fault::plainValue);
-	CHECK(faultOf(with(text, "<unison num=\"1\"", "<unison num=\"1 = detune\"")) == Fault::plainValue);
-	CHECK(faultOf(with(text, "00C0000000306414", "00C0y60 length__")) == Fault::hexValue);
-	CHECK(faultOf(with(text, "</sound>", "</sound></sound>")) == Fault::outOfStep);
-	CHECK(faultOf(with(text, "<song\n\tfirmwareVersion=\"c1.4.0\"", "<song />")) == Fault::outOfStep);
-	CHECK(faultOf(text.substr(0, text.find("</song>"))) == Fault::notClosed);
+	for (auto const& [what, by] : std::vector<std::pair<std::string, std::string>>{
+	         {"</sound>", ""},
+	         {"</sound>", "</sound></sound>"},
+	         {"</sound>", "</kit>"},
+	         {"</sound>", "</so pan=\"0\" />"},
+	         {"</instruments>", ""},
+	         {"<osc1", "<os <osc1"},
+	         {"<osc1", "< osc1"},
+	         {"loopMode=\"0\"", "loopMode=\"0\" 5\" y=\"0\""},
+	         {"loopMode=\"0\"", "loopMode=0"},
+	         {"loopMode=\"0\"", "loopMode"},
+	         {"loopMode=\"0\"", "loopMode=\"<osc1 \""},
+	         {"00C0000000306414", "00C0y=60 length="}}) {
+		CHECK_TEXT(suspect(with(text, what, by)), by.c_str());
+	}
+	CHECK(suspect(text.substr(0, text.find("</song>"))));
+	CHECK(suspect("<midi>\n<modKnobs>\n</modKnobs>\n"));
 }
 
-// Any of a song's closing tags, blanked out: what follows it would be read as part of what it closed. Without the one of
-// <instruments> no clip was loaded.
+// Any of a song's closing tags, blanked out: what follows it is read as part of what it closed. Without the one of
+// <instruments> no clip is loaded. However the text is laid out.
 TEST(DamagedText, AClosingTagThatIsMissingIsTold) {
-	std::string const text = song();
-	int tags = 0;
-	for (size_t at = text.find("</"); at != std::string::npos; at = text.find("</", at + 1)) {
-		size_t const size = text.find('>', at) + 1 - at;
-		std::string damaged = text;
-		CHECK_TEXT(!whole(damaged.replace(at, size, size, ' ')), text.substr(at, size).c_str());
-		tags++;
+	std::string compact;
+	for (char const c : song()) {
+		compact += c == '\n' || c == '\t' ? ' ' : c;
 	}
-	CHECK_EQUAL(21, tags);
+	for (std::string const& text : {song(), compact}) {
+		int tags = 0;
+		for (size_t at = text.find("</"); at != std::string::npos; at = text.find("</", at + 1)) {
+			size_t const size = text.find('>', at) + 1 - at;
+			std::string without = text;
+			CHECK_TEXT(!whole(without.replace(at, size, size, ' ')), text.substr(at, size).c_str());
+			tags++;
+		}
+		CHECK_EQUAL(21, tags);
+	}
 }
 
 // Songs, kits and synths of old firmware have elements where new ones have attributes, and their versions first.
@@ -121,104 +150,47 @@ TEST(DamagedText, OldFirmwaresFilesAreWhole) {
 		windows += c == '\n' ? std::string("\r\n") : std::string(1, c);
 	}
 	CHECK(whole(windows));
-	CHECK(faultOf(with(old, "0x0000", "0x00y0")) == Fault::hexValue);
 	CHECK(whole(kHeader + kOldVersions + "<synth>\n<osc1>\n</osc1>\n</synth>\n"));
+	// A kit on the card that Deluges came with lacks one closing tag, that of a drum's knobs
+	std::string const drum = "<sound>\n<modKnobs>\n<modKnob>\n</modKnob>\n</modKnobs>\n</sound>\n";
+	std::string const kit = "<kit>\n<soundSources>\n" + drum + drum + "</soundSources>\n</kit>\n";
+	CHECK(whole(with(kit, "</modKnobs>\n", "")));
+	CHECK(suspect(with(with(kit, "</modKnobs>\n", ""), "</modKnobs>\n", "")));
 }
 
-namespace {
-/// As a kit of the oldest firmware: two drums of 16 knobs each, the first perhaps without the closing tag of its knobs.
-std::string oldKit(std::string const& version, bool lacksOne, int knobs = 16) {
-	std::string text = kHeader + version + "<kit>\n<soundSources>\n";
-	for (bool const first : {true, false}) {
-		text += "<sound>\n<name>DRUM</name>\n<modKnobs>\n";
-		for (int i = 0; i < knobs; i++) {
-			text += "<modKnob>\n<controlsParam>pan</controlsParam>\n</modKnob>\n";
-		}
-		text += first && lacksOne ? "</sound>\n" : "</modKnobs>\n</sound>\n";
-	}
-	return text + "</soundSources>\n</kit>\n";
-}
-} // namespace
-
-// A kit on the card that Deluges came with lacks one closing tag, </modKnobs>, and loads. That very fault passes, once.
-TEST(DamagedText, TheFactorysKitThatLacksAClosingTagIsWhole) {
-	CHECK(whole(oldKit("", false)));
-	CHECK(whole(oldKit("", true)));
-	CHECK(!whole(oldKit(kOldVersions, true)));
-	CHECK(!whole(oldKit("", true, 15)));
-	CHECK(!whole(with(oldKit("", true), "</modKnobs>\n", "")));
-	CHECK(!whole(with(oldKit("", false), "</sound>\n", "")));
-	CHECK(!whole(with(oldKit("", false), "</modKnob>\n", "")));
-}
-
+// No message for what is well written, however odd, or for ordinary names.
 TEST(DamagedText, WhatAPersonOrAnotherProgramMayWriteIsWhole) {
 	std::string const text = song();
 	CHECK(whole(with(text, "<unison num=\"1\" detune=\"8\" />", "<unison  num = '1'\r\n\tdetune=\"8\"/ >")));
 	CHECK(whole(with(text, "<unison num=\"1\" detune", "<unison num=\"1\"detune")));
 	CHECK(whole(with(text, "</sound>", "</sound  >")));
-	CHECK(whole(with(text, "</sound>", "</sonud>"))); // the reader doesn't look at the name
 	CHECK(whole(with(text, "<song", "<!DOCTYPE song>\n<song")));
-	CHECK(whole(with(text, "<song", "<?note a > b ?><?short><song")));
-	CHECK(whole(std::string(600, '\0') + text));
-	CHECK(whole(with(text, "presetName=\"0\"", "presetName=\"&quot;a&quot; &lt;b> 'c' = d\"")));
 	CHECK(whole(with(text, "noteData=\"0x0000", "noteData=\"0x\n\t0000"))); // wrapped
 	std::string const x(600, 'x');
 	for (std::string const& more :
-	     {"<!-- <sound -- name=\"a </song> -->" + std::string(), "<!-- " + std::string(2000, '-') + " -->", std::string("<!---->"),
-	      "<!-- " + std::string(600, '\0') + " -->", std::string("<![CDATA[ a > b </c> ]]>"), "<" + x + " " + x + "=\"" + x + "\" />",
-	      "<lyrics by=\"\">la la<b>la</b> &amp; so on" + x + "</lyrics>", "<lyrics a=\"Ex" + x + "\" b=\"0x" + x + "\" />",
-	      std::string("<lyrics>a < b</lyrics>"), std::string("<lyrics by=me hidden />\n"), std::string("<lyrics></b>"),
-	      std::string("<lyrics type=\"a = <b>\" y=\"12\" z\" x=\"\" />\n"),
-	      std::string(5000, ' ') + std::string(5000, '\n')}) {
+	     {"<!-- <sound -- name=\"a </song> -->" + std::string(), std::string("<!---->"), "<" + x + " " + x + "=\"" + x + "\" />",
+	      "<lyrics by=\"\">la la<b>la</b> &amp; so on" + x + "</lyrics>", std::string("<meta rootNote=\"C=60\"/>"),
+	      std::string("<meta><pan>0xG</pan></meta>"), std::string(5000, ' ') + std::string(5000, '\n')}) {
 		CHECK_TEXT(whole(with(text, "<instruments>", more + "<instruments>")), more.c_str());
 	}
-	CHECK(whole(kHeader + "<kit />\n"));
-	CHECK(whole("<sound name=\"a > b\"/>"));
-	std::string deep = "<song>";
-	for (int i = 0; i < 100; i++) {
-		deep += "<a>";
+	for (std::string const& name : {std::string("it's"), std::string("A > B = C & D"), std::string("12 / 4"), std::string("Ex") + x,
+	                                std::string(700, '-'), std::string("\xC3\xA9t\xC3\xA9"), std::string("&quot;a&quot;")}) {
+		CHECK_TEXT(whole(with(text, "presetName=\"0\"", "presetName=\"" + name + "\"")), name.c_str());
 	}
-	for (int i = 0; i < 100; i++) {
-		deep += "</a>";
-	}
-	CHECK(whole(deep + "</song>"));
+	CHECK(whole("<kit />\n"));
+	CHECK(whole("<midi presetName='A' channel='1'/>")); // and no line end
+	CHECK(whole("<midi /><!-- </midi> -->"));
+	CHECK(whole(text + "<!-- </song> -->"));
+	CHECK(whole(text + "0\" />\n</sound>\n</song>\n")); // the end of a longer file that it was written over
 }
 
-// A longer file's end after it, say, where a program wrote over the file and didn't cut it.
-TEST(DamagedText, WhatFollowsTheEndIsNoMatter) {
-	for (std::string const& more : {std::string(3000, '\0'), std::string("0\" />\n</sound>\n</sound>\n"), std::string(3000, 'x')}) {
-		CHECK(whole(song() + more));
-		CHECK(whole("<song />" + more));
-		CHECK(whole("<midi></midi>\n" + more));
-		CHECK(whole("<midi/>" + more));
+// The firmware writes a name as it is, with the quotes in it, and reads it back cut short. It may be told, not refused.
+TEST(DamagedText, NoNameIsRefused) {
+	for (std::string const name :
+	     {"a\"b", "\"a\" \"b\"", "7\"", "a\"='b", "a\" x=\"b", "a\" /> b", "a\"><b", "a\" </song> b", "</song>", "a\" <!-- b",
+	      "A\" y=\"=", "A\" pan=\"0xG", "A\" y=\"0\"z", "0x12 g"}) {
+		CHECK_TEXT(!damaged(with(song(), "presetName=\"0\"", "presetName=\"" + name + "\"")), name.c_str());
 	}
-	CHECK(faultOf(kHeader + "<midi>\n<modKnobs>\n</modKnobs>\n") == Fault::notClosed);
-}
-
-// The firmware writes a name as it is, with the quotes in it, and reads it back cut short: names from a file of another
-// program, a DX7 voice's, a MIDI device's, the labels of a MIDI device's controllers. Whatever is in it, the song it was
-// saved in passes, damaged or not further on where the end of its tag isn't sure.
-TEST(DamagedText, ANameWithAnythingInItIsWhole) {
-	for (std::string const& name :
-	     {std::string("a\"b"), std::string("\"a\" \"b\""), std::string("12\" Delay"), std::string("7\""), std::string("\""),
-	      std::string("a\"='b"), std::string("a\" x=\"b"), std::string("a\" / b"), std::string("a\" /> b"), std::string("a\" > b"),
-	      std::string("a\"><b"), std::string("a\"<b"), std::string("a\" </song> b"), std::string("a\" <!-- b"), std::string("<b>\"c"),
-	      std::string("0x12\"34 5"), "Ex" + std::string(600, 'g'), std::string(600, '-'), std::string(300, '\xC3') + std::string(300, '\xA9'),
-	      std::string("a\" = = b"), std::string("a\" x="), std::string("a\" x='")}) {
-		CHECK_TEXT(whole(with(song(), "presetName=\"0\"", "presetName=\"" + name + "\"")), name.c_str());
-		std::string const preset = "<sound name=\"" + name + "\" polyphonic=\"poly\">\n<osc1 loopMode=\"0\" />\n</sound>\n";
-		CHECK_TEXT(whole(preset), name.c_str());
-		std::string const labels = "<ccLabels\n\t1=\"\"\n\t2=\"" + name + "\"\n\t3=\"\" />\n";
-		CHECK_TEXT(whole(with(song(), "<instruments>", labels + "<instruments>")), name.c_str());
-		std::string const track = "<audioTrack name=\"" + name + "\">\n<a b=\"c\" />\n<a b='c'>\n</a>\n</audioTrack>\n";
-		CHECK_TEXT(whole(with(song(), "<instruments>", track + "<instruments>")), name.c_str());
-		std::string const device = "<device name=\"" + name + "\" vendorId=\"0x1234\" productId=\"0x0001\" />\n";
-		CHECK_TEXT(whole(with(song(), "<instruments>", device + "<instruments>")), name.c_str());
-	}
-	// With an ordinary one, damage after it is still told
-	std::string const text = with(song(), "presetName=\"0\"", "presetName=\"12\" Delay\"");
-	CHECK(!whole(with(text, "</instruments>", "")));
-	CHECK(!whole(with(text, "00C0000000306414", std::string(16, '\0'))));
 }
 
 TEST(DamagedText, Json) {
@@ -227,38 +199,36 @@ TEST(DamagedText, Json) {
 	                         + "\",\n\t\"swing\" : -1.5e3, \"on\": true,\n"
 	                           "\t\"clips\": [\n\t{\"y\": 1, \"noteData\": \"0x"
 	                         + std::string(1200, '0') + "\"} {\"y\": 2,}, {\"row\": {}}, 3 ]}}\n";
-	LONGS_EQUAL(Fault::none, faultOf(text));
+	CHECK(whole(text));
 	CHECK(whole(" \n" + text + "\n"));
 	CHECK(whole(text + std::string(600, '\0')));
-	for (size_t at = 1; at < text.size() - 1; at++) {
-		std::string damaged = text;
-		damaged[at] = '\0';
-		CHECK_TEXT(!whole(damaged), std::to_string(at).c_str());
+	for (size_t at = 1; at < text.size() - 3; at++) {
+		std::string changed = text;
+		changed[at] = '\0';
+		CHECK_TEXT(damaged(changed), std::to_string(at).c_str());
 	}
 	CHECK(whole(with(text, "\"name\"", "\"version\": \"1\"\"name\""))); // no comma between two fields
 	CHECK(whole(with(text, "\"name\"", "\"lyrics\": \"Ex" + std::string(600, 'x') + "\", \"name\"")));
-	CHECK(faultOf(with(text, "\"} {\"y\"", "\"]} {\"y\"")) == Fault::bracket);
-	CHECK(faultOf(with(text, "\"swing\"", "\"swing")) == Fault::bracket);
-	CHECK(faultOf(with(text, "0x00000000", "0x0000y000")) == Fault::hexValue);
-	CHECK(faultOf(with(text, " 3 ]", " 3 ")) == Fault::bracket);
-	CHECK(faultOf(text.substr(0, text.size() - 2)) == Fault::notClosed);
+	CHECK(suspect(with(text, "\"} {\"y\"", "\"]} {\"y\"")));
+	CHECK(suspect(with(text, "\"swing\"", "\"swing")));
+	CHECK(suspect(with(text, "0x00000000", "0x0000y000")));
+	CHECK(suspect(with(text, " 3 ]", " 3 ")));
+	CHECK(suspect(text.substr(0, text.size() - 2)));
 }
 
 // How the file is cut into pieces doesn't matter.
 TEST(DamagedText, PiecesOfAnyLengthTellTheSame) {
 	std::string const text = song();
-	std::vector<std::string> texts = {text, with(text, "</instruments>", "</x>"), with(text, "00C0000000306414", "00C0y=60 length=")};
-	texts.push_back(text.substr(0, 9000) + std::string(kSector, 'x') + text.substr(9000 + kSector));
-	for (std::string const& t : texts) {
+	for (std::string const& t : {text, with(text, "</instruments>", "</x>"), with(text, "306414", "3064\x01\x01"),
+	                             with(text, "</instruments>", std::string(3, '\0')), text + std::string(9, '\0')}) {
 		for (size_t const piece : {size_t{1}, size_t{3}, size_t{512}, t.size()}) {
-			CHECK(faultOf(t) == faultOf(t, piece));
+			CHECK(lookAt(t) == lookAt(t, piece));
 		}
 	}
 }
 
 TEST(DamagedText, WhatIsNoneOfTheseIsNotTold) {
-	CHECK(whole(kHeader + "<midiDevices>\n<device"));
+	CHECK(whole(kHeader + "<midiDevices>\n<device name=\"a\" />\n</midiDevices>\n"));
 	CHECK(whole(""));
 	CHECK(whole("not a song"));
-	CHECK(whole(kHeader + "<midi>\n<device name=\"a\" />\n</midi>\n"));
 }

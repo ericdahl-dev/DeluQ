@@ -1,8 +1,9 @@
 // A song file that is damaged in the middle, its start and end as they were: a card has lost a sector, or a copy went wrong.
 // The firmware reads it without a word, and what it can't make out it skips, with every track after it perhaps; a save then
-// makes the loss final. So its whole text is looked through before anything of the song that is there is given up, and one
-// that the firmware's reader would lose its way in is refused (deluge/hosted/damaged_text.h, engine patch 0092), as is one
-// that the card can't read; presets too. But first of all: whatever the firmware saves loads again. What the look tells from the text alone is in ../share_sync/damaged_text_tests.cpp.
+// makes the loss final. So its whole text is looked through before anything of the song that is there is given up
+// (deluge/hosted/damaged_text.h, engine patch 0092). One with a zero byte in it is refused, as is one that the card can't
+// read; one that only looks damaged loads, and the player is told. Presets too. What the look makes of the text alone is in
+// ../share_sync/damaged_text_tests.cpp.
 //
 // The sweep damages songs at many places in several ways, holds what comes up against the whole song, by what a save of each
 // would write, and prints a table. By itself it takes a few places of each song; DAMAGE_SWEEP=1 takes every sector, and
@@ -12,7 +13,9 @@
 #include "damaged_text.h"
 #include "deluq_instance.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "hid/display/display.h"
 #include "host_audio.h"
 #include "host_card.h"
@@ -20,6 +23,8 @@
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/instrument.h"
 #include "model/instrument/midi_instrument.h"
+#include "model/model_stack.h"
+#include "processing/sound/sound_drum.h"
 #include "popup_text.h"
 #include "processing/engines/audio_engine.h"
 #include <algorithm>
@@ -41,6 +46,7 @@ constexpr char const* kJson = "SONGS/ZZHURTC.Json";
 constexpr char const* kSynth = "SYNTHS/ZZHURT.XML";
 constexpr char const* kSaved = "SONGS/ZZHURTS.XML";
 constexpr size_t kSector = 512;
+constexpr char const* kWarning = "FILE MAY BE DAMAGED";
 
 void put(char const* path, std::string const& text) {
 	writeCardFile(path, text.data(), text.size());
@@ -140,7 +146,7 @@ TEST_GROUP(DamagedInTheMiddle) {
 			host_audio::stop();
 			closeTheBrowser();
 			clearPopup();
-			for (char const* path : {kBase, kNext, kJson, kSynth, "SYNTHS/!HURT.XML", "SYNTHS/!WHOLE.XML"}) {
+			for (char const* path : {kBase, kNext, kJson, kSynth, "SYNTHS/!HURT.XML", "SYNTHS/!LOOKS.XML", "SYNTHS/ZZHURU.XML"}) {
 				f_unlink(path);
 			}
 		}
@@ -208,13 +214,15 @@ TEST_GROUP(DamagedInTheMiddle) {
 		else {
 			loadSong(path);
 		}
+		warned_ = popup() == kWarning;
 		std::string const name(path + 6, std::string(path).find('.') - 6);
 		if (name != currentSong->name.get()) {
 			return Came::refused;
 		}
 		return asSaved() == wholeSaved ? Came::same : Came::changed;
 	}
-	std::string tooFew_; ///< Where too few were refused
+	static inline bool warned_ = false; ///< The player was told as the last song was loaded
+	std::string tooFew_;                ///< Where too few were told
 	static std::pair<int, int> tracksAndClips() {
 		return {currentSong->getNumOutputs(), currentSong->sessionClips.getNumElements()};
 	}
@@ -230,10 +238,14 @@ TEST_GROUP(DamagedInTheMiddle) {
 		auto const has = tracksAndClips();
 		CHECK_TEXT(load(path, saved) == Came::same, title); // the same each time
 		for (Damage const& damage : damages(another)) {
-			std::array<int, 3> came{};
 			int places = 0;
-			int poorer = 0; // of the changed ones: with another number of tracks or clips
-			std::string changed;
+			int refused = 0;
+			int warnedChanged = 0;
+			int silentChanged = 0;
+			int warnedSame = 0;
+			int silentSame = 0;
+			int poorer = 0; // of the silent ones: with another number of tracks or clips
+			std::string silent;
 			for (size_t sector = 1; sector + 1 < sectors; sector += step) {
 				size_t const at = sector * kSector;
 				if (damage.make) {
@@ -245,34 +257,37 @@ TEST_GROUP(DamagedInTheMiddle) {
 				}
 				Came const what = load(path, saved);
 				host_card::setBadSectors(nullptr);
-				came[static_cast<int>(what)]++;
 				places++;
-				if (what == Came::changed) {
-					changed += " " + std::to_string(sector);
+				refused += what == Came::refused ? 1 : 0;
+				(warned_ ? warnedSame : silentSame) += what == Came::same ? 1 : 0;
+				(warned_ ? warnedChanged : silentChanged) += what == Came::changed ? 1 : 0;
+				if (what == Came::changed && !warned_) {
+					silent += " " + std::to_string(sector);
 					poorer += tracksAndClips() != has ? 1 : 0;
 				}
 			}
-			printf("%-22s %-15s refused %3d, the same %3d, changed %3d, of them with tracks or clips lost %d:%s\n", title,
-			       damage.what, came[0], came[1], came[2], poorer, changed.c_str());
+			printf("%-22s %-15s refused %3d | changed: warned %3d, silent %3d (%d with tracks or clips lost) | same: warned %3d, "
+			       "silent %3d |%s\n",
+			       title, damage.what, refused, warnedChanged, silentChanged, poorer, warnedSame, silentSame, silent.c_str());
 			fflush(stdout);
-			// What the card's own faults leave is told wherever it is
+			// What the card's own faults leave is certain, wherever it is
 			if (!damage.make || damage.what == std::string("zeros")) {
-				if (came[0] != places) {
+				if (refused != places) {
 					tooFew_ += std::string(title) + ", " + damage.what + "; ";
 				}
 				continue;
 			}
 			// Of text in the place of text, what still reads as a song can't be: digits for digits, whole elements, attributes
-			// gone. But most is: of every sector, by the look alone, which takes no time
+			// gone. But three in four are, and more: of every sector, by the look alone, which takes no time
 			int told = 0;
 			int all = 0;
 			for (size_t at = kSector; at + 2 * kSector <= whole.size(); at += kSector) {
 				hosted::DamagedText look;
 				look.feed(damage.make(whole, at));
-				told += look.fault() != hosted::DamagedText::Fault::none ? 1 : 0;
+				told += look.look() != hosted::Look::whole ? 1 : 0;
 				all++;
 			}
-			if (2 * told < all) {
+			if (4 * told < 3 * all) {
 				tooFew_ += std::string(title) + ", " + damage.what + " " + std::to_string(told) + " of " + std::to_string(all) + "; ";
 			}
 		}
@@ -339,28 +354,51 @@ TEST(DamagedInTheMiddle, ChosenInTheBrowserItIsRefusedAndNothingIsLost) {
 	}
 }
 
-// Without the closing tag of <instruments> no clip was loaded: the reader took all after it for more instruments.
-TEST(DamagedInTheMiddle, ASongWithoutOneOfItsClosingTagsIsRefused) {
+// Without the closing tag of <instruments> no clip is loaded: the reader takes all after it for more instruments. The song
+// loads as far as it goes, and the player is told; and not of the good one right after it.
+TEST(DamagedInTheMiddle, ASongWithoutOneOfItsClosingTagsLoadsWithAWarning) {
 	if (!card) {
 		return;
 	}
 	std::string const text = readCardFile("SONGS/HEADLESS.XML");
 	put(kBase, SongFile(97).synth("type=\"triangle\"", "", SongFile::row(50, {{0, 48}})).text());
+	put(kNext, text);
+	CHECK(load(kNext, "") == Came::changed);
+	CHECK_FALSE(warned_);
+	auto const has = tracksAndClips();
+	std::string const saved = asSaved();
 	for (std::string const tag : {"</instruments>", "</sessionClips>", "</sections>", "</sound>", "</instrumentClip>", "</noteRows>"}) {
 		size_t const at = text.find(tag);
 		CHECK_TEXT(at != std::string::npos, tag.c_str());
-		std::string damaged = text;
-		put(kNext, damaged.replace(at, tag.size(), tag.size(), ' '));
-		CHECK_TEXT(load(kNext, "") == Came::refused, tag.c_str());
-		STRCMP_EQUAL_TEXT("SONG FILE DAMAGED", popup().c_str(), tag.c_str());
+		put(kNext, std::string(text).replace(at, tag.size(), tag.size(), ' '));
+		CHECK_TEXT(load(kNext, saved) != Came::refused, tag.c_str());
+		CHECK_TEXT(warned_, tag.c_str());
+		CHECK_TEXT(tag != "</instruments>" || tracksAndClips() != has, tag.c_str());
 	}
-	// And right after a refused one, a good one loads as ever
 	put(kNext, text);
-	closeTheBrowser();
-	loadSong(kNext);
-	STRCMP_EQUAL("ZZHURTB", currentSong->name.get());
-	std::string const saved = asSaved();
 	CHECK(load(kNext, saved) == Came::same);
+	CHECK_FALSE(warned_);
+}
+
+// What other programs may add or do, and the firmware's reader passes over: the song has all its tracks and clips.
+TEST(DamagedInTheMiddle, SongsThatReadSoundlyLoadWhole) {
+	if (!card) {
+		return;
+	}
+	std::string const text = readCardFile("SONGS/HEADLESS.XML");
+	put(kBase, SongFile(97).synth("type=\"triangle\"", "", SongFile::row(50, {{0, 48}})).text());
+	put(kNext, text);
+	CHECK(load(kNext, "") == Came::changed);
+	auto const has = tracksAndClips();
+	size_t const at = text.find("<instruments>");
+	CHECK(at != std::string::npos);
+	for (std::string const more :
+	     {"<meta rootNote=\"C=60\"/>", "<meta><pan>0xG</pan></meta>", "<meta><a></b></c>", "<meta name='A\" y=\"=' />"}) {
+		put(kNext, std::string(text).insert(at, more));
+		CHECK_TEXT(load(kNext, "") != Came::refused, more.c_str());
+		CHECK_TEXT(tracksAndClips() == has, more.c_str());
+		printf("%s: %s\n", more.c_str(), warned_ ? "warned" : "no word");
+	}
 }
 
 namespace {
@@ -377,7 +415,7 @@ std::vector<std::string> oddNames() {
 		utf8 += "\xC3\xA9";
 	}
 	return {"12\" Delay", "\"a\" b", "7\"", "a\"b", "a\" = b", "a\"='b", "a\" x=", "Ex" + std::string(509, 'g'),
-	        "Ex" + std::string(510, 'g'), std::string(700, '-'), utf8, "a < b > c & d", "it's"};
+	        "Ex" + std::string(510, 'g'), std::string(700, '-'), utf8, "it's", "A\" y=\"=", "A\" pan=\"0xG", "A\" y=\"0\"z", "A\"b><c"};
 }
 } // namespace
 
@@ -402,14 +440,17 @@ TEST(DamagedInTheMiddle, WhateverNameIsInASongItsSaveLoads) {
 			CHECK_TEXT(saved.find(name) != std::string::npos, what.c_str());
 			put(kNext, saved);
 			closeTheBrowser();
+			clearPopup();
 			loadSong(kNext);
+			bool const warned = popup() == kWarning;
 			std::string const came = whatCameUp();
-			printf("%s: %s\n", what.c_str(), came.c_str());
+			printf("%s: %s%s\n", what.c_str(), came.c_str(), warned ? ", warned" : "");
 			CHECK_TEXT(came != "SONG FILE DAMAGED", what.c_str());
 			// With a quote in it the reader loses more than the name, and may not know the clip's track any more: as it did
 			// before there was a look (Dex b1j9sjrt)
 			if (name.find('"') == std::string::npos) {
 				STRCMP_EQUAL_TEXT("2 tracks, 2 clips, 3 notes", came.c_str(), what.c_str());
+				CHECK_FALSE_TEXT(warned, what.c_str());
 			}
 		}
 	}
@@ -443,7 +484,7 @@ TEST(DamagedInTheMiddle, NamesFromAnotherProgramsFileLoadAgainOnceSaved) {
 }
 
 // XML, by the other ways in: the next song by MIDI, and the start song.
-TEST(DamagedInTheMiddle, AsTheNextSongByMidiOrTheStartSongItIsRefused) {
+TEST(DamagedInTheMiddle, ByMidiAndAsTheStartSongToo) {
 	if (!card) {
 		return;
 	}
@@ -462,10 +503,22 @@ TEST(DamagedInTheMiddle, AsTheNextSongByMidiOrTheStartSongItIsRefused) {
 	STRCMP_EQUAL("SONG FILE DAMAGED", popup().c_str());
 	POINTERS_EQUAL(was, currentSong);
 	CHECK(getCurrentUI() != &loadSongUI);
-	put(kNext, text);
+	clearPopup();
+
+	size_t const at = text.find("</sound>");
+	put(kNext, std::string(text).replace(at, 8, 8, ' '));
 	loadSong(kBase);
-	nextSong();
+	clearPopup();
+	nextSong(); // until it is up, at the end of the other's loop
 	STRCMP_EQUAL("ZZHURTB", currentSong->name.get());
+	STRCMP_EQUAL(kWarning, popup().c_str());
+	clearPopup();
+	loadSong(kBase);
+	CHECK(deluq::loadCardSong(kNext));
+	STRCMP_EQUAL("ZZHURTB", currentSong->name.get());
+	STRCMP_EQUAL(kWarning, popup().c_str());
+	host_main::run(0.3); // nor does anything take its place
+	STRCMP_EQUAL(kWarning, popup().c_str());
 }
 
 // A card that takes 10 ms for each access, with a song playing: the look reads the file a piece at a time, and the audio
@@ -520,7 +573,7 @@ TEST(DamagedInTheMiddle, ACardThatFailsOnlyLaterIsToldToo) {
 	loadSongUI.performLoad();
 	host_card::setBadSectors(nullptr);
 	CHECK(std::string("ZZHURTB") != currentSong->name.get());
-	STRCMP_EQUAL("Error loading song", popup().c_str());
+	STRCMP_EQUAL("SD card error", popup().c_str());
 }
 
 TEST(DamagedInTheMiddle, AJsonSongIsRefusedToo) {
@@ -534,6 +587,10 @@ TEST(DamagedInTheMiddle, AJsonSongIsRefusedToo) {
 	put(kJson, text);
 	CHECK(load(kJson, "") == Came::changed); // it loads
 	CHECK_EQUAL(5, currentSong->key.rootNote);
+	CHECK_FALSE(warned_);
+	put(kJson, std::string(text).replace(text.find("}]"), 2, " ]"));
+	CHECK(load(kJson, "") == Came::changed);
+	CHECK(warned_);
 	put(kJson, withZerosAt(text, 1024));
 	CHECK(load(kJson, "") == Came::refused);
 	STRCMP_EQUAL("SONG FILE DAMAGED", popup().c_str());
@@ -616,20 +673,88 @@ TEST(DamagedInTheMiddle, MidiPresetsLoad) {
 	std::string const text = readCardFile(kSynth);
 	put(kSynth, withZerosAt(text, kSector));
 	CHECK(loadPreset(kSynth, OutputType::MIDI_OUT) == Error::PRESET_FILE_DAMAGED);
+	host_main::run(0.3);
+	clearPopup();
+	put(kSynth, header + "<midi presetName='A' channel='1'/>");
+	CHECK(loadPreset(kSynth, OutputType::MIDI_OUT) == Error::NONE);
+	host_main::run(0.3);
+	STRCMP_EQUAL("", popup().c_str());
 	size_t const at = text.find("</midiDevice>");
 	CHECK(at != std::string::npos);
 	put(kSynth, std::string(text).replace(at, 13, 13, ' '));
-	CHECK(loadPreset(kSynth, OutputType::MIDI_OUT) == Error::PRESET_FILE_DAMAGED);
+	CHECK(loadPreset(kSynth, OutputType::MIDI_OUT) == Error::NONE);
+	host_main::run(0.3);
+	STRCMP_EQUAL(kWarning, popup().c_str());
 }
 
-// Nobody chose the preset of a new track: it is the next free one on the card, and a damaged one is passed over.
+// A preset that looks damaged loads in every way, and the player is told once it has: in the browser as its cursor comes to
+// the file, with Master and no browser, for a new track, and for a kit's row.
+TEST(DamagedInTheMiddle, APresetThatLooksDamagedLoadsWithAWarning) {
+	if (!card) {
+		return;
+	}
+	std::string const text = readCardFile("SYNTHS/BELLS/B08 METAL HIT.XML");
+	size_t const at = text.find("</defaultParams>");
+	CHECK(at != std::string::npos);
+	put(kSynth, text);
+	put("SYNTHS/ZZHURU.XML", std::string(text).replace(at, 16, 16, ' '));
+	loadSong(SongFile(97).synth("type=\"triangle\"", "", "").synth("type=\"sine\"", "", ""));
+	CHECK(host_audio::start("null")); // so that the engine's time goes on
+	auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	auto const from = [clip](char const* name) {
+		clip->output->name.set(name);
+		static_cast<Instrument*>(clip->output)->dirPath.set("SYNTHS");
+		currentSong->setCurrentClip(clip);
+		changeRootUI(&instrumentClipView);
+		host_main::run(0.1);
+		clearPopup();
+	};
+	from("ZZHURT");
+	loadInstrumentPresetUI.setupLoadInstrument(OutputType::SYNTH, static_cast<Instrument*>(clip->output), clip);
+	CHECK(openUI(&loadInstrumentPresetUI));
+	host_main::run(0.3);
+	STRCMP_EQUAL("", popup().c_str());
+	getCurrentUI()->selectEncoderAction(1);
+	host_main::run(0.3);
+	STRCMP_EQUAL("ZZHURU", clip->output->name.get());
+	STRCMP_EQUAL(kWarning, popup().c_str());
+	getCurrentUI()->close();
+
+	from("ZZHURT");
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	view.navigateThroughPresetsForInstrumentClip(
+	    1, setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(clip));
+	host_main::run(0.3);
+	STRCMP_EQUAL("ZZHURU", clip->output->name.get());
+	STRCMP_EQUAL(kWarning, popup().c_str());
+	clearPopup();
+
+	FilePointer pointer{};
+	CHECK(StorageManager::fileExists("SYNTHS/ZZHURU.XML", &pointer));
+	String name;
+	String folder;
+	name.set("ZZHURU");
+	folder.set("SYNTHS");
+	SoundDrum* drum = nullptr;
+	CHECK(StorageManager::loadSynthToDrum(currentSong, clip, false, &drum, &pointer, &name, &folder) == Error::NONE);
+	currentSong->deleteBackedUpParamManagersForModControllable(drum);
+	drum->~SoundDrum();
+	delugeDealloc(drum);
+	host_main::run(0.3);
+	STRCMP_EQUAL(kWarning, popup().c_str());
+}
+
+// Nobody chose the preset of a new track: it is the next free one on the card. A damaged one is passed over, but not one that
+// only looks so.
 TEST(DamagedInTheMiddle, ANewTrackPassesOverADamagedPreset) {
 	if (!card) {
 		return;
 	}
 	std::string const text = readCardFile("SYNTHS/BELLS/B08 METAL HIT.XML");
 	put("SYNTHS/!HURT.XML", withZerosAt(text, 4 * kSector));
-	put("SYNTHS/!WHOLE.XML", text);
+	size_t const at = text.find("</defaultParams>");
+	CHECK(at != std::string::npos);
+	put("SYNTHS/!LOOKS.XML", std::string(text).replace(at, 16, 16, ' '));
 	loadSong(SongFile(97).synth("type=\"triangle\"", "", "").synth("type=\"sine\"", "", ""));
 	CHECK(host_audio::start("null")); // so that the engine's time goes on
 	playbackHandler.setupPlaybackUsingInternalClock();
@@ -647,9 +772,11 @@ TEST(DamagedInTheMiddle, ANewTrackPassesOverADamagedPreset) {
 	LONGS_EQUAL(3, currentSong->getNumOutputs());
 	bool found = false;
 	for (int i = 0; i < 3; i++) {
-		found |= std::string("!WHOLE") == currentSong->sessionClips.getClipAtIndex(i)->output->name.get();
+		found |= std::string("!LOOKS") == currentSong->sessionClips.getClipAtIndex(i)->output->name.get();
 	}
 	CHECK(found);
+	host_main::run(0.3);
+	STRCMP_EQUAL(kWarning, popup().c_str());
 }
 
 // What the look adds to the load of a song of some hundred kilobytes. Its samples, if it had any, would take longer yet.

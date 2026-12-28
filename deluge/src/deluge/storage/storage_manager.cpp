@@ -308,16 +308,15 @@ void StorageManager::openFilePointer(FilePointer* fp, FileReader& reader) {
 }
 
 // DeluQ patch 0092
-/// What the text of an open preset is worth, looked through from start to end.
-static Error lookThroughPreset(FIL& file) {
-	switch (hosted::lookThrough(file, [] { AudioEngine::routineWithClusterLoading(); })) {
-	case hosted::Look::whole:
-		return Error::NONE;
-	case hosted::Look::damaged:
-		return Error::PRESET_FILE_DAMAGED;
-	default:
-		return Error::SD_CARD;
+/// What the text of an open preset is worth, looked through from start to end. One that only looks damaged is fine.
+static Error lookThroughPreset(FIL& file, bool* suspect = nullptr) {
+	hosted::Look const look = hosted::lookThrough(file, [] { AudioEngine::routineWithClusterLoading(); });
+	if (suspect != nullptr) {
+		*suspect = look == hosted::Look::suspect;
 	}
+	return look == hosted::Look::damaged      ? Error::PRESET_FILE_DAMAGED
+	       : look == hosted::Look::unreadable ? Error::SD_CARD
+	                                          : Error::NONE;
 }
 
 Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* filePointer) {
@@ -348,9 +347,21 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
 	}
 	// DeluQ patch 0092: one damaged in the middle would load without what is there, and perhaps all after it
 	if (error == Error::NONE) {
-		error = lookThroughPreset(smDeserializer.readFIL);
+		bool suspect = false;
+		error = lookThroughPreset(smDeserializer.readFIL, &suspect);
 		if (error != Error::NONE) {
 			smDeserializer.closeWriter();
+		}
+		static bool toBeSaid = false;
+		if (suspect && !toBeSaid) {
+			// Once the preset has loaded: until then "Loading" would take its place
+			toBeSaid = addOnceTask(
+			               [] {
+				               toBeSaid = false;
+				               display->displayPopup(hosted::kMayBeDamaged);
+			               },
+			               100, 0.1, "suspect preset", RESOURCE_SD | RESOURCE_SD_ROUTINE)
+			           >= 0;
 		}
 	}
 	return error;
