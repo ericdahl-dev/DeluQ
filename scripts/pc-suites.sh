@@ -7,7 +7,8 @@
 #   RenderSpike    built, not run: its blank synth renders through Supersaw::render, whose source (supersaw.cpp) is
 #                  ARM-only and built only for the A9, so on x86 it stops at the unbuilt function.
 #   HeadlessTests  run in parts, at the same time as each other and as the other suites, and checked to have run every
-#                  test between them. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
+#                  test between them. The parts run shuffled (CppUTest's -s), all with one seed, new for each run (HEADLESS_SEED
+#                  sets it, to repeat a run), so that tests which only pass in their usual order show up. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
 #                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
 #                  Its timing tests want real-time rights: run the container with --cap-add SYS_NICE --ulimit rtprio=95.
 #   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
@@ -34,6 +35,8 @@
 #   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
 #   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
 #   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
+#   HEADLESS_SEED (the shuffle seed of HeadlessTests' parts, a number from 1 to 2147483647; default a new one for each run,
+#   printed in the summary with the command that repeats the run, and in a failed part's lines).
 #   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 480).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
@@ -49,6 +52,17 @@ SUITES=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && ($5 == "run" ||
 # VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
 TARGETS=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && $5 != "-" && !($5 == "run32" && arm != "") { print $2 }' suites.txt))
 failed=0
+# The shuffle seed of HeadlessTests' parts: HEADLESS_SEED, or a new one. REPEAT is the command that runs the same order again.
+if [ -n "${HEADLESS_SEED:-}" ]; then
+	case $HEADLESS_SEED in
+	0* | *[!0-9]* | ??????????*)
+		echo "HEADLESS_SEED must be a number from 1 to 2147483647 (a seed for CppUTest's -s), not '$HEADLESS_SEED'" >&2; exit 2 ;;
+	esac
+	SEED=$HEADLESS_SEED
+else
+	SEED=$(( $(od -An -N4 -tu4 /dev/urandom 2> /dev/null | tr -d ' ') % 2147483646 + 1 ))
+fi
+REPEAT="HEADLESS_SEED=$SEED${TOOLCHAIN:+ TOOLCHAIN=$TOOLCHAIN} sh scripts/pc-suites.sh"
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
 # tail_of <file>: the last lines of a failure's output, as a code block.
@@ -152,6 +166,7 @@ run() {
 	report $name "- $name: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
 	[ "$verdict" = PASS ] || {
 		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1)"
+		[ -z "${repeat:-}" ] || echo "    $repeat"
 		grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /'
 		echo '```'; grep -vE '^$' "$out" | tail -15 | cut -c1-200; echo '```'
 	} >> "$BUILD/result-$name.md"
@@ -185,7 +200,10 @@ headless() {
 	# With no group to run it would run them all: a build with no HeadlessTests, or whose list couldn't be read.
 	[ -n "$args" ] || args="-sg no-groups-found"
 	cp "$BUILD/card.img" "$BUILD/card-$1.img"
-	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args
+	# -s: shuffled, the same order of the whole program's tests in each part (each runs those of its groups).
+	repeat="Repeat: $REPEAT"
+	run HeadlessTests-$1 HeadlessTests "Shuffled, seed $SEED." -- HEADLESS_CARD="$BUILD/card-$1.img" -- -s $SEED $args
+	repeat=""
 }
 # The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
 # card of 512-byte clusters (noRealCard, sampled_song.h). From scripts/card32k-groups.sh, which suites-run.sh reads too. In
@@ -221,6 +239,8 @@ if [ "${RUN:-1}" = 0 ]; then
 	exit $failed
 fi
 
+say "HeadlessTests' parts run shuffled (CppUTest -s), seed $SEED. To run the same order again: $REPEAT"
+say ""
 rm -f "$BUILD"/result-*.md "$BUILD"/result-*.failed "$BUILD"/suite-*.txt
 # The card image, as headless-run.sh makes it. And one with a real card's 32 KiB clusters (FAT16, as the Deluge formats one
 # this size), where few clusters are loaded up front and each read is 64 sectors: the sample streaming tests run again on
