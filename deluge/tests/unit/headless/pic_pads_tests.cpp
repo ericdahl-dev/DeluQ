@@ -137,23 +137,44 @@ TEST(PicPads, APadAfterAButtonWaitsAsItDid) {
 	CHECK(until([] { return isDown(3); }) <= 15); // at once, or in the next run if the firmware's own task took the first
 }
 
-// Nothing overtakes a button: a pad on each side of it stays there.
+// Nothing overtakes a button: a pad on each side of it stays there. Watched a tenth of a millisecond at a time, each
+// is first seen down (or, Shift's release, up) at its own time, in the order the bytes were sent. The first pad and the
+// Shift may be seen in the same tenth: the firmware's own task, which takes the Shift, and the pad run, which takes the
+// pad, are two tasks whose turns are in a phase to each other that the tests before this one leave as they like (an
+// order of the tests that came to this with the two due at once failed it), and the pad was sent first. Between a
+// button and a pad that follows it there are five milliseconds, whatever the phase.
 TEST(PicPads, PadsAndButtonsKeepTheirOrder) {
 	if (!pic) {
 		return;
 	}
 	send({audition(1), shift(), audition(3), kNextIsRelease, shift(), audition(5)});
 	auto const shiftDown = [] { return Buttons::isButtonPressed(deluge::hid::button::SHIFT); };
-	CHECK(until([] { return isDown(1); }) != kNever);
-	CHECK_FALSE(shiftDown());
-	CHECK(until(shiftDown) != kNever);
-	CHECK_FALSE(isDown(3));
-	CHECK(until([] { return isDown(3); }) != kNever);
-	CHECK(shiftDown());
-	CHECK_FALSE(isDown(5));
-	CHECK(until([&] { return !shiftDown(); }) != kNever);
-	CHECK_FALSE(isDown(5));
-	CHECK(until([] { return isDown(5); }) != kNever);
+	int firstPad = kNever;
+	int shiftOn = kNever;
+	int secondPad = kNever;
+	int shiftOff = kNever;
+	int lastPad = kNever;
+	for (int tenths = 0; tenths < 1000; tenths++) {
+		auto const first = [&](int& when, bool seen) { when = when == kNever && seen ? tenths : when; };
+		first(firstPad, isDown(1));
+		first(shiftOn, shiftDown());
+		first(secondPad, isDown(3));
+		first(shiftOff, shiftOn != kNever && !shiftDown());
+		first(lastPad, isDown(5));
+		if (lastPad != kNever) {
+			break;
+		}
+		time->run(0.0001);
+	}
+	CHECK(firstPad != kNever);
+	CHECK(shiftOn != kNever);
+	CHECK(firstPad <= shiftOn);
+	CHECK(secondPad != kNever);
+	CHECK(secondPad > shiftOn);
+	CHECK(shiftOff != kNever);
+	CHECK(secondPad < shiftOff);
+	CHECK(lastPad != kNever);
+	CHECK(lastPad > shiftOff);
 }
 
 // What the firmware is to read next, and what it has read, a byte at a time, one put back too.

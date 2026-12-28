@@ -317,8 +317,6 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 // the pins (hid/encoders.cpp poll_encoder_pins(), which its encoder task runs every millisecond) turns the pin changes
 // into detents on its encoder objects. No card or sound card needed. Each test first takes what an earlier test left,
 // so it sees only its own turn.
-TEST_GROUP(HeadlessEncoders){};
-
 namespace {
 namespace encoders = deluge::hid::encoders;
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
@@ -335,6 +333,23 @@ void pollPins() {
 	}
 }
 } // namespace
+
+// What an earlier test left of turns is more than the count that take() clears: a turn it asked for and the firmware
+// hasn't read (a swipe on the touch strip, say, which turns the vertical encoder, as the surface runner plays it) waits
+// in the pins until the next poll, and would be counted as this test's. So each test starts with those dropped, the
+// pins read to rest, and the counts taken.
+TEST_GROUP(HeadlessEncoders) {
+	void setup() override {
+		host_encoder_pins::forget();
+		pollPins();
+		encoders::scrollX.take();
+		encoders::scrollY.take();
+		encoders::tempo.take();
+		encoders::select.take();
+		encoders::mod0.take();
+		encoders::mod1.take();
+	}
+};
 
 // Push 2 doc, MIDI Implementation Chart: CC 14 is the tempo encoder, which is detented: one step is one detent
 // (surface_mapping.cpp). Two steps clockwise are two detents clockwise of the Deluge's tempo encoder.

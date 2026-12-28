@@ -7,6 +7,7 @@
 #include "boot_once.h" // before the firmware's headers, whose printf.h it can't come after
 #include "gui/ui/browser/browser.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
+#include "headless_song.h"
 #include "preset_from_the_card.h"
 #include <memory>
 #include <string>
@@ -110,12 +111,16 @@ TEST(HostedCull, AmongOthersTheirVoicesAreEndedAndTheHostedSoundsPlayOn) {
 }
 
 // A card's own presets, straight in SYNTHS, come before any in a folder, whatever the folder's name: with the factory's
-// there, a new synth is the first of those the song doesn't have yet. Without one there, the first folder's.
+// there, a new synth is the first of those the song doesn't have yet. Without one there, the first folder's. The song is
+// the card's own, loaded here: a test before this one, by a shuffle, may have left tracks in the one that was on that use
+// the first presets, or a MIDI track in place of one.
 TEST(HostedCull, ANewSynthIsTheFirstPresetOutsideTheFoldersIfThereIsOne) {
 	if (noCard()) {
 		return;
 	}
 	mountTheCard();
+	host_main::run(0); // the scheduler's tasks, which a song being loaded waits on
+	loadHeadlessSong(); // the card's song, whatever the tests before this one made of the one that was on
 	auto const first = [] {
 		CHECK(Browser::currentDir.set("SYNTHS") == Error::NONE);
 		auto const found = loadInstrumentPresetUI.findAnUnlaunchedPresetIncludingWithinSubfolders(

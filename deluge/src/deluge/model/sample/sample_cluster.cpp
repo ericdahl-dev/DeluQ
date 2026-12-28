@@ -140,7 +140,11 @@ justEnqueue:
 			if (ALPHA_OR_BETA_VERSION && cluster->type != Cluster::Type::SAMPLE) {
 				FREEZE_WITH_ERROR("E234"); // Cos Chris F got an E205
 			}
-			bool result = audioFileManager.loadCluster(*cluster, 1);
+			// DeluQ patch 0093: while it waits for the card, a recording may get more clusters, and the sample's list of them
+			// move for them. This entry's old place may hold another's then, so nothing of it is read or written after
+			Cluster* const wanted = cluster;
+			bool result = audioFileManager.loadCluster(*wanted, 1);
+			SampleCluster* const entry = sample->clusters.getElement(clusterIndex);
 
 			// If that didn't work...
 			if (!result) {
@@ -148,19 +152,22 @@ justEnqueue:
 				// If also an acceptable option, then just enqueue it, and we'll keep the "reason" and return the
 				// pointer
 				if (loadInstruction == CLUSTER_LOAD_IMMEDIATELY_OR_ENQUEUE) {
-					goto justEnqueue;
+					// DeluQ patch 0093: here, as justEnqueue takes the cluster from this entry
+					CriticalSectionGuard guard;
+					audioFileManager.loadingQueue.enqueueCluster(*wanted, priorityRating, guard);
+					return wanted;
 				}
 
 				// Or if it was a must-load-now...
 				// loadCluster() yields while it waits for the card, and `cluster` was already published, so a voice,
 				// clip or prefetch may have got this Cluster meanwhile (adding its own reason). Then it mustn't be
 				// destroyed: queue it for loading for them and just give back our reason.
-				if (cluster->numReasonsToBeLoaded > 1) {
+				if (wanted->numReasonsToBeLoaded > 1) {
 					{
 						CriticalSectionGuard guard;
-						audioFileManager.loadingQueue.enqueueCluster(*cluster, priorityRating, guard);
+						audioFileManager.loadingQueue.enqueueCluster(*wanted, priorityRating, guard);
 					}
-					audioFileManager.removeReasonFromCluster(*cluster, "E462");
+					audioFileManager.removeReasonFromCluster(*wanted, "E462");
 					if (error != nullptr) {
 						*error = Error::UNSPECIFIED;
 					}
@@ -169,18 +176,20 @@ justEnqueue:
 
 				// Otherwise free and remove our link to the unloaded Cluster - otherwise the next time we try to load
 				// it, it'd still exist but never get enqueued for loading
-				cluster->destroy(); // This removes the 1 reason that it'd still have
+				wanted->destroy(); // This removes the 1 reason that it'd still have (`wanted`: DeluQ patch 0093)
 
 				if (error != nullptr) {
 					// TODO: get actual error. Although sometimes it'd just be a "can't do it now
 					// cos card's being accessed, and that's fine, thanks for checking."
 					*error = Error::UNSPECIFIED;
 				}
-				cluster = nullptr;
+				entry->cluster = nullptr;
+				return nullptr;
 			}
-			if (cluster && cluster->numReasonsToBeLoaded <= 0) {
+			if (wanted->numReasonsToBeLoaded <= 0) {
 				FREEZE_WITH_ERROR("i026"); // Michael B got - insane.
 			}
+			return wanted;
 		}
 	}
 
@@ -210,7 +219,8 @@ justEnqueue:
 		bool wantItNow = loadInstruction == CLUSTER_LOAD_IMMEDIATELY
 		                 || (loadInstruction == CLUSTER_LOAD_IMMEDIATELY_OR_ENQUEUE && !sdRoutineLock);
 		if (wantItNow && !cluster->loaded) {
-			bool loaded = audioFileManager.loadEnqueuedClusterNow(*cluster);
+			Cluster* const wanted = cluster; // DeluQ patch 0093: this entry may be elsewhere after it, as above
+			bool loaded = audioFileManager.loadEnqueuedClusterNow(*wanted);
 
 			// If it was a must-load-now...
 			if (!loaded && loadInstruction == CLUSTER_LOAD_IMMEDIATELY) {
@@ -218,9 +228,13 @@ justEnqueue:
 				if (error != nullptr) {
 					*error = Error::UNSPECIFIED; // TODO: get actual error
 				}
-				audioFileManager.removeReasonFromCluster(*cluster, "4462"); // May delete it
+				audioFileManager.removeReasonFromCluster(*wanted, "4462"); // May delete it. DeluQ patch 0093: `wanted`
 				return nullptr;
 			}
+			if (wanted->numReasonsToBeLoaded <= 0) {
+				FREEZE_WITH_ERROR("i025"); // Diversifying Ron R's i004, which was diversifying Qui's E341
+			}
+			return wanted;
 		}
 
 		if (cluster && cluster->numReasonsToBeLoaded <= 0) {
