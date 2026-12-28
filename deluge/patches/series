@@ -70,10 +70,10 @@
 0077-a-short-take-lets-go-of-its-tail.patch
 0078-takes-that-cannot-record.patch
 0079-delete-a-clip-that-records.patch
+0080-a-song-cut-off-is-not-loaded.patch
 0081-waiting-notes-follow-their-rows.patch
 0082-haze-a-send-of-every-track.patch
 0083-haze-in-the-songs-file.patch
-0080-a-song-cut-off-is-not-loaded.patch
 0084-a-fill-with-nothing-playing.patch
 0085-a-preset-cut-off-is-not-loaded.patch
 0086-the-wait-ends-as-the-songs-are-swapped.patch
@@ -82,4 +82,5 @@
 0089-a-damaged-song-costs-nothing.patch
 0090-once-color-is-read-as-once.patch
 0091-a-held-clips-pad-goes-with-its-clip.patch
+0093-the-cluster-asked-for.patch
 0094-the-live-position-stays-in-the-loop.patch
