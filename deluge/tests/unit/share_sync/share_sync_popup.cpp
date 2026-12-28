@@ -27,7 +27,12 @@ std::string popupText(Result const& r) {
 		bool const onlyInUse = n == r.skippedInUse;
 		bool const onlyBadName = n == r.skippedBadName;
 		bool const onlyCutOff = n == r.skippedCutOff;
-		std::string reason = onlyInUse ? "in use" : onlyBadName ? "bad name" : onlyCutOff ? "cut off" : "see log";
+		bool const onlyDamaged = n == r.skippedDamaged;
+		std::string reason = onlyInUse     ? "in use"
+		                     : onlyBadName ? "bad name"
+		                     : onlyCutOff  ? "cut off"
+		                     : onlyDamaged ? "damaged"
+		                                   : "see log";
 		if (onlyBadName && n > 9) {
 			reason = "see log"; // "10 skipped: bad name" would be a character too many
 		}

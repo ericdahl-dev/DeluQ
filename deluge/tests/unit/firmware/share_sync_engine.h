@@ -10,7 +10,8 @@
 //   Play pressed while it runs: it waits until the song stops.
 // - Each save the engine makes (a song, a preset, a recording moved into place) is copied into the share once the card
 //   has been quiet for a moment: the firmware's f_open, f_close and f_rename are wrapped at link time (ld --wrap, in the
-//   headless profile), which note the paths written in the synced folders. No popup unless it fails.
+//   headless profile), which note the paths written in the synced folders. No popup unless it doesn't get there: if a
+//   computer is writing the share's file it is tried again first.
 // What the engine has loaded is never written over: the audio file manager's samples, and the song open.
 #pragma once
 #include "share_sync.h"
@@ -19,6 +20,8 @@
 
 namespace share_sync_engine {
 
+constexpr unsigned kRetries = 3;
+
 struct Settings {
 	std::string shareRoot; ///< Empty: the share sync is off
 	std::function<void(std::string const&)> log;
@@ -26,6 +29,9 @@ struct Settings {
 	double quietSeconds = 1.0;
 	/// The most a step of a sync between two slices takes. The codec's ring is 2.9 ms.
 	double stepSeconds = 0.001;
+	/// An export that found the share's file being written, or just changed, is tried again after this long, then after twice
+	/// as long, and so on, kRetries times; then the player is told.
+	double retrySeconds = 10.0;
 };
 
 /// The firmware's thread, before atStart(). Settings with no share root turn it off.

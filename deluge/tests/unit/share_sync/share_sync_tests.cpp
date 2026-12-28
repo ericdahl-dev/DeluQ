@@ -15,10 +15,12 @@
 #include <filesystem>
 #include <functional>
 #include <set>
+#include <fcntl.h>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -30,6 +32,8 @@ std::atomic<bool> directorySyncFailed{false};
 thread_local fs::path replaceAtRename;
 thread_local fs::path clientFile;
 thread_local bool clientRenamed = false;
+thread_local fs::path openAtRename; ///< Opened for writing as beforeRename() is told of its name: clientWriter
+thread_local int clientWriter = -1;
 }
 
 extern "C" int __real_fsync(int fd);
@@ -51,6 +55,9 @@ void beforeRename(char const* name) {
 	if (!replaceAtRename.empty() && replaceAtRename.filename() == name) {
 		fs::path const to = std::exchange(replaceAtRename, fs::path{});
 		clientRenamed = __real_rename(clientFile.c_str(), to.c_str()) == 0;
+	}
+	if (!openAtRename.empty() && openAtRename.filename() == name) {
+		clientWriter = open(std::exchange(openAtRename, fs::path{}).c_str(), O_WRONLY | O_CLOEXEC);
 	}
 }
 } // namespace share_sync_test
@@ -112,6 +119,15 @@ public:
 private:
 	std::chrono::steady_clock::time_point const started_ = std::chrono::steady_clock::now();
 };
+
+/// The files of one of the share's folders, hidden ones too.
+std::set<std::string> namesIn(fs::path const& folder) {
+	std::set<std::string> names;
+	for (auto const& entry : fs::directory_iterator(folder)) {
+		names.insert(entry.path().filename().string());
+	}
+	return names;
+}
 
 // A temp share folder and a temp card image, made fresh for each test.
 struct Sides {
@@ -191,7 +207,7 @@ TEST(ShareSync, CopiesEachSidesNewFilesToTheOther) {
 	CHECK(readFile(sides.share / "SYNC-LOG.TXT").find("SONGS/FROMSHARE.XML") != std::string::npos);
 	// No temporary file left on either side.
 	CHECK(sides.cardDir("SONGS").find(".deluq-sync.tmp") == std::string::npos);
-	CHECK_FALSE(fs::exists(sides.share / "SYNTHS/.deluq-sync.tmp"));
+	CHECK((std::set<std::string>{"FROMCARD.XML"}) == namesIn(sides.share / "SYNTHS"));
 }
 
 TEST(ShareSync, ASecondSyncFindsNothingNew) {
@@ -702,7 +718,7 @@ TEST(ShareSync, ACardFileSavedWhileCopiedIntoTheShareIsLeftForTheNextSync) {
 	auto o = sides.options();
 	o.chunkBytes = 4096;
 	Sync s(o);
-	fs::path const temp = sides.share / "SAMPLES/.deluq-sync.tmp";
+	fs::path const temp = sides.share / "SAMPLES/.deluq-sync.new";
 	auto const r = stepWith(s, [&] { return fs::exists(temp) && fs::file_size(temp) > 0; },
 	                        [&] { engineWrites("SAMPLES/BIG.WAV", std::string(50000, 'b')); });
 	CHECK_EQUAL(0, r.copied);
@@ -980,8 +996,8 @@ TEST(ShareSync, ExportStagesAndParentFoldersDoNotFollowLinks) {
 	writeFile(original, "leave this alone");
 	fs::create_directories(sides.share / "SONGS");
 	fs::create_directories(sides.share / "KITS");
-	fs::path const stage = sides.share / "SONGS" / share_sync::kTempName;
-	fs::path const rootStage = sides.share / share_sync::kTempName;
+	fs::path const stage = sides.share / "SONGS" / share_sync::kStageName;
+	fs::path const rootStage = sides.share / share_sync::kStageName;
 	fs::create_symlink(original, stage);
 	fs::create_symlink(original, rootStage);
 	fs::create_directory_symlink(outside, sides.share / "KITS/LINK");
@@ -1053,7 +1069,7 @@ TEST(ShareSync, AClientReplacementAtTheExportRenameIsNotLost) {
 	CHECK_EQUAL(1, exported.result().baks);
 	STRCMP_EQUAL("a longer save", readFile(shared).c_str());
 	STRCMP_EQUAL("late", readFile(sides.share / "SONGS/A.XML.bak").c_str());
-	CHECK_FALSE(fs::exists(sides.share / "SONGS" / share_sync::kTempName));
+	CHECK((std::set<std::string>{"A.XML", "A.XML.bak"}) == namesIn(sides.share / "SONGS"));
 
 	// A client that takes a name listed as missing stays at that name, without the export replacing it.
 	engineWrites("SONGS/NEW.XML", "new save");
@@ -1319,4 +1335,360 @@ TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
 		best.seconds = std::min(best.seconds, bigLibrarySync().seconds);
 	}
 	CHECK_TEXT(shortEnough(best), ("worst piece " + std::to_string(best.seconds * 1e3) + " ms").c_str());
+}
+
+// ---- What the player made is never lost by a sync (Dex m753jqrj).
+
+namespace {
+/// The start-up's two halves, as the engine runs them (share_sync_engine.cpp), one after the other.
+struct Start {
+	share_sync::Result card, share;
+};
+Start startUp(share_sync::Options o) {
+	o.writeShare = false;
+	Sync card(o);
+	card.run();
+	o.writeShare = true;
+	o.writeCard = false;
+	Sync shared(o);
+	shared.run();
+	return {card.result(), shared.result()};
+}
+/// Options with which no manifest reaches the share's disk, as when that is full.
+share_sync::Options noManifest(Sides const& sides) {
+	auto o = sides.options();
+	o.flushCardHere = [] { return false; };
+	return o;
+}
+std::string songOf(std::string const& inside) {
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n\tfirmwareVersion=\"1.3.0\">\n" + inside + "</song>\n";
+}
+std::string const kNote = "\t<note\n\t\tname=\"KICK\" />\n";
+} // namespace
+
+// The start-up of a new card couldn't write its manifest, so the manifest still names the old card at the next start. What
+// was saved in between is no file of the deploy's.
+TEST(ShareSync, ASaveOnANewCardWhoseManifestWasNeverWrittenIsKept) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "mine");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/A.XML", "the repo's");
+	Start const first = startUp(noManifest(sides));
+	CHECK(first.card.failed);
+	CHECK(first.share.failed);
+	STRCMP_EQUAL("mine", sides.card("SONGS/A.XML").c_str());
+	engineWrites("SONGS/A.XML", "box save"); // and the power goes before its export
+	startUp(sides.options());
+	STRCMP_EQUAL("box save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(shared).c_str());
+	STRCMP_EQUAL("mine", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+	CHECK_EQUAL(0, sides.sync().copied);
+}
+
+// The same with the board's clock behind, so that the save looks older than the start: it isn't lost either.
+TEST(ShareSync, ASaveDatedBeforeTheNewCardsFirstStartIsKeptAsBak) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "mine");
+	sides.sync();
+	sides.newCard();
+	startUp(noManifest(sides));
+	test_card::holdTime(time(nullptr) - 86400);
+	engineWrites("SONGS/A.XML", "box save");
+	startUp(sides.options());
+	STRCMP_EQUAL("mine", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// Nor is it if that start has to leave the file, as a song that is open: both are still there after the next one.
+TEST(ShareSync, ASaveLeftByTheStartAfterAMissingManifestIsKept) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "mine");
+	sides.sync();
+	sides.newCard();
+	startUp(noManifest(sides));
+	test_card::holdTime(time(nullptr) - 86400);
+	engineWrites("SONGS/A.XML", "box save");
+	auto o = sides.options();
+	o.inUse = [] { return std::set<std::string>{"SONGS/A.XML"}; };
+	CHECK_EQUAL(1, startUp(o).card.skippedInUse);
+	sides.sync();
+	STRCMP_EQUAL("mine", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// The first start of a new card found no share folder at all (a disk that wasn't there yet, say).
+TEST(ShareSync, ASaveOnANewCardFirstStartedWithoutTheShareIsKept) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "mine");
+	sides.sync();
+	sides.newCard();
+	fs::rename(sides.share, sides.dir / "away");
+	CHECK(startUp(sides.options()).card.noShare);
+	fs::rename(sides.dir / "away", sides.share);
+	engineWrites("SONGS/A.XML", "box save");
+	startUp(sides.options());
+	STRCMP_EQUAL("box save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("mine", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// With the old card's manifest, an export can't tell that the share's file was never on this card.
+TEST(ShareSync, AnExportWithAnotherCardsManifestKeepsTheSharesFile) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "mine");
+	sides.sync();
+	sides.newCard();
+	test_card::holdTime(time(nullptr) - 600); // the deploy, before the board started
+	engineWrites("SONGS/A.XML", "the repo's");
+	test_card::holdTime(0);
+	auto o = noManifest(sides);
+	o.inUse = [] { return std::set<std::string>{"SONGS/A.XML"}; }; // left at the start
+	startUp(o);
+	engineWrites("SONGS/A.XML", "the repo's, saved again");
+	Sync(sides.options(), {"SONGS/A.XML"}).run();
+	STRCMP_EQUAL("the repo's, saved again", readFile(shared).c_str());
+	STRCMP_EQUAL("mine", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// A copy into the folder that broke off before its first byte, or before anything that tells what it is.
+TEST(ShareSync, AnEmptySongNeverReplacesTheCards) {
+	Sides sides;
+	std::string const good = songOf(kNote);
+	for (std::string const path : {"SONGS/A.XML", "KITS/A.XML", "SYNTHS/A.JSON", "MIDI/A.XML"}) {
+		f_mkdir("MIDI");
+		for (std::string const& broken : {std::string(), std::string("\r\n"), good.substr(0, 20), good.substr(0, 39)}) {
+			writeFile(sides.share / path, good, 120);
+			sides.sync();
+			writeFile(sides.share / path, broken);
+			auto const r = sides.sync();
+			CHECK(sides.card(path) == good);
+			CHECK_EQUAL(1, r.skippedCutOff);
+			CHECK_EQUAL(0, r.copied);
+			CHECK(readFile(sides.share / path) == broken);
+		}
+		fs::remove(sides.share / path);
+	}
+}
+
+// Zeros where text was: damaged for certain (damaged_text.h). It isn't put on the card, over a good one or as a new one.
+TEST(ShareSync, ADamagedSongNeverReplacesTheCards) {
+	Sides sides;
+	std::string const good = songOf(kNote + kNote + kNote);
+	std::string holed = good;
+	holed.replace(90, 20, 20, '\0');
+	for (std::string const& broken : {holed, std::string(5000, '\0')}) {
+		writeFile(sides.share / "SONGS/A.XML", good, 120);
+		sides.sync();
+		writeFile(sides.share / "SONGS/A.XML", broken);
+		auto const r = sides.sync();
+		CHECK(sides.card("SONGS/A.XML") == good);
+		CHECK_EQUAL(0, r.copied);
+		CHECK_EQUAL(1, r.skippedDamaged);
+		CHECK_EQUAL(1, r.skipped());
+		CHECK(r.log.back().find("skipped SONGS/A.XML: damaged") != std::string::npos);
+		CHECK(sides.cardDir("SONGS").find(".deluq-sync.tmp") == std::string::npos);
+	}
+	writeFile(sides.share / "SONGS/NEW.XML", holed);
+	CHECK_EQUAL(2, sides.sync().skippedDamaged);
+	CHECK(sides.cardDir("SONGS").find("NEW.XML") == std::string::npos);
+	writeFile(sides.share / "SONGS/A.XML", songOf(kNote), 30); // copied in again
+	CHECK_EQUAL(1, sides.sync().copied);
+	CHECK(sides.card("SONGS/A.XML") == songOf(kNote));
+}
+
+// What only looks wrong may be meant: it goes onto the card, and the good one it replaces is kept. One that looked no better
+// isn't: a song with a quote in a name looks wrong each time it is saved.
+TEST(ShareSync, AGoodSongReplacedByOneThatMayBeDamagedIsKeptAsBak) {
+	Sides sides;
+	std::string const good = songOf(kNote);
+	std::string const doubtful = songOf("\t<note\n\t\tname=\"12\" TOM\" />\n");
+	for (std::string const& broken : {doubtful, "q8#" + good, std::string(600, '\0') + good}) {
+		writeFile(sides.share / "SONGS/A.XML", good, 120);
+		sides.sync();
+		fs::remove(sides.share / "SONGS/A.XML.bak");
+		writeFile(sides.share / "SONGS/A.XML", broken);
+		auto r = sides.sync();
+		CHECK_EQUAL(1, r.copied);
+		CHECK_EQUAL(1, r.baks);
+		CHECK(sides.card("SONGS/A.XML") == broken);
+		CHECK(readFile(sides.share / "SONGS/A.XML") == broken);
+		CHECK(readFile(sides.share / "SONGS/A.XML.bak") == good);
+		writeFile(sides.share / "SONGS/A.XML", doubtful + "\n", 30);
+		r = sides.sync();
+		CHECK_EQUAL(1, r.copied);
+		CHECK_EQUAL(0, r.baks);
+	}
+	// The same way for a save, and only the first time.
+	writeFile(sides.share / "SONGS/B.XML", good, 120);
+	sides.sync();
+	for (unsigned const baks : {1u, 0u, 0u}) {
+		engineWrites("SONGS/B.XML", doubtful + std::string(baks, '\n'));
+		Sync saved(sides.options(), {"SONGS/B.XML"});
+		saved.run();
+		CHECK_EQUAL(baks, saved.result().baks);
+	}
+	CHECK(readFile(sides.share / "SONGS/B.XML") == doubtful);
+	CHECK(readFile(sides.share / "SONGS/B.XML.bak") == good);
+}
+
+// The other way: a file damaged on the card doesn't go over the folder's good one. It is kept beside it, as there may be a
+// newer song in it, and the folder's goes onto the card at the next sync.
+TEST(ShareSync, AFileDamagedOnTheCardNeverReplacesTheSharesGoodOne) {
+	Sides sides;
+	std::string const good = songOf(kNote + kNote + kNote);
+	std::string holed = good;
+	holed.replace(90, 20, 20, '\0');
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	for (std::string const& broken : {holed, good.substr(0, 90)}) {
+		fs::remove(sides.share / "SONGS/A.XML.bak");
+		writeFile(shared, good, 120);
+		sides.sync();
+		engineWrites("SONGS/A.XML", broken);
+		Start const r = startUp(sides.options());
+		CHECK_EQUAL(0, r.share.copied);
+		CHECK_EQUAL(1, r.share.skippedDamaged);
+		CHECK(readFile(shared) == good);
+		CHECK(readFile(sides.share / "SONGS/A.XML.bak") == broken);
+		CHECK_EQUAL(1, startUp(sides.options()).card.copied);
+		CHECK(sides.card("SONGS/A.XML") == good);
+		CHECK_EQUAL(0, sides.sync().copied);
+	}
+	// With none in the folder, a damaged one is better than nothing.
+	engineWrites("SONGS/ONLY.XML", holed);
+	CHECK_EQUAL(1, sides.sync().copied);
+	CHECK(readFile(sides.share / "SONGS/ONLY.XML") == holed);
+}
+
+// The power goes between an export's exchange of the two files and the old one's getting its .bak name.
+TEST(ShareSync, AnExchangeCutShortBringsTheSharesFileBackAsBak) {
+	Sides sides;
+	std::string const longName(240, 'L');
+	for (std::string const& name : {std::string("A.XML"), longName}) {
+		fs::path const shared = sides.share / "SONGS" / name;
+		std::string const path = "SONGS/" + name;
+		writeFile(shared, "base");
+		sides.sync();
+		writeFile(shared, "the share's edit", 600);
+		engineWrites(path, "the card's edit");
+		{
+			Sync cut(sides.options(), {path});
+			EndsInTime const inTime;
+			while (readFile(shared) != "the card's edit") {
+				CHECK_FALSE(cut.step([] { return true; }));
+				inTime.check();
+			}
+			CHECK_FALSE(fs::exists(shared.string() + ".bak"));
+		}
+		CHECK_EQUAL(1, sides.sync().baks);
+		STRCMP_EQUAL("the card's edit", readFile(shared).c_str());
+		fs::path const kept = name == longName ? sides.share / "SONGS/RECOVERED.bak" : fs::path(shared.string() + ".bak");
+		STRCMP_EQUAL("the share's edit", readFile(kept).c_str());
+		CHECK_EQUAL(0, sides.sync().baks);
+	}
+	for (auto const& name : namesIn(sides.share / "SONGS")) {
+		CHECK_FALSE(name.starts_with(".deluq"));
+	}
+}
+
+// What an earlier version left the same way, under a name that doesn't say what it was: nobody knows what is in it. A copy of
+// a card's file that was cut short is of no use.
+TEST(ShareSync, AnUnknownTemporaryFileIsBroughtBackAndACopyCutShortRemoved) {
+	Sides sides;
+	fs::path const songs = sides.share / "SONGS";
+	writeFile(songs / ".deluq-sync.tmp", "someone's edit");
+	writeFile(songs / ".deluq-sync.tmp.123.4", "another");
+	writeFile(songs / ".deluq-sync.new", "half of a card's fi");
+	writeFile(songs / "RECOVERED.bak", "an older one");
+	auto const r = sides.sync();
+	CHECK_EQUAL(2, r.baks);
+	CHECK((std::set<std::string>{"RECOVERED.bak", "RECOVERED.1.bak", "RECOVERED.2.bak"}) == namesIn(songs));
+	STRCMP_EQUAL("an older one", readFile(songs / "RECOVERED.bak").c_str());
+	std::set<std::string> const back{readFile(songs / "RECOVERED.1.bak"), readFile(songs / "RECOVERED.2.bak")};
+	CHECK((std::set<std::string>{"someone's edit", "another"}) == back);
+	CHECK(logOf(r).find("RECOVERED.1.bak") != std::string::npos);
+}
+
+// A computer has the folder's file open to write as the instrument saves the same song. What it writes later through that
+// handle went into a file with no name.
+TEST(ShareSync, AnExportLeavesAFileThatAComputerHasOpenForWriting) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "base");
+	sides.sync();
+	int const writer = open(shared.c_str(), O_WRONLY | O_CLOEXEC);
+	engineWrites("SONGS/A.XML", "box save");
+	Sync exported(sides.options(), {"SONGS/A.XML"});
+	exported.run();
+	CHECK_EQUAL(1, exported.result().skippedBusy);
+	CHECK_EQUAL(0, exported.result().copied);
+	CHECK(logOf(exported.result()).find("open for writing") != std::string::npos);
+	std::string const edit = "the computer's edit";
+	CHECK_EQUAL(ssize_t(edit.size()), write(writer, edit.data(), edit.size()));
+	close(writer);
+	fs::last_write_time(shared, fs::file_time_type::clock::now() - std::chrono::seconds(600));
+	CHECK_EQUAL(1, sides.sync().baks);
+	STRCMP_EQUAL("box save", readFile(shared).c_str());
+	STRCMP_EQUAL("the computer's edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// Opened at the last moment, as the two files change places: what is written goes into the .bak.
+TEST(ShareSync, AFileOpenedForWritingAsTheExportReplacesItIsKeptAsBak) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "box save");
+	clientWriter = -1;
+	openAtRename = shared;
+	Sync exported(sides.options(), {"SONGS/A.XML"});
+	exported.run();
+	openAtRename.clear();
+	CHECK(clientWriter >= 0);
+	CHECK_EQUAL(4, write(clientWriter, "edit", 4));
+	close(std::exchange(clientWriter, -1));
+	STRCMP_EQUAL("box save", readFile(shared).c_str());
+	STRCMP_EQUAL("edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
+// A card and a manifest as the versions before this one left them: the first start copies nothing, keeps nothing as .bak and
+// reads no file's content.
+TEST(ShareSync, AnEarlierVersionsManifestIsReadAsBefore) {
+	Sides sides;
+	constexpr unsigned kFiles = 20;
+	constexpr unsigned long kFileSectors = 200;
+	std::string manifest;
+	char line[200];
+	snprintf(line, sizeof(line), "deluq-sync 1 %08X\n", *share_sync::cardSerial());
+	manifest = line;
+	for (unsigned i = 0; i < kFiles; i++) {
+		std::string const path = "SONGS/S" + std::to_string(i) + ".XML";
+		std::string const text = songOf(std::string(kFileSectors * 512, '\n'));
+		writeFile(sides.share / path, text);
+		engineWrites(path, text);
+		CHECK_EQUAL(FR_OK, f_chmod(path.c_str(), 0, AM_ARC));
+		FILINFO info{};
+		CHECK_EQUAL(FR_OK, f_stat(path.c_str(), &info));
+		struct stat st{};
+		CHECK_EQUAL(0, stat((sides.share / path).c_str(), &st));
+		snprintf(line, sizeof(line), "%016llX\t%llu\t%lld\t%llu\t%04X%04X\t%s\n",
+		         (unsigned long long)share_sync::hashMore(share_sync::kHashStart, text.data(), text.size()),
+		         (unsigned long long)st.st_size, (long long)st.st_mtim.tv_sec * kSecond + st.st_mtim.tv_nsec,
+		         (unsigned long long)info.fsize, unsigned(info.fdate), unsigned(info.ftime), path.c_str());
+		manifest += line;
+	}
+	std::ofstream(sides.share / ".deluq-sync") << manifest;
+	unsigned long const before = test_card::sectors();
+	Start const r = startUp(sides.options());
+	CHECK(test_card::sectors() - before < kFileSectors);
+	for (auto const* half : {&r.card, &r.share}) {
+		CHECK_EQUAL(0, half->copied);
+		CHECK_EQUAL(0, half->toCopy);
+		CHECK_EQUAL(0, half->baks);
+		CHECK_EQUAL(0, half->skipped());
+		CHECK_FALSE(half->failed);
+	}
+	CHECK_EQUAL(kFiles, namesIn(sides.share / "SONGS").size());
+	STRCMP_EQUAL(manifest.c_str(), readFile(sides.share / ".deluq-sync").c_str());
 }
