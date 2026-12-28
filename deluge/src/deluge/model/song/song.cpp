@@ -5916,6 +5916,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
 		leaveCurrentClip(); // DeluQ patch 0087
 	}
 
+	// DeluQ patch 0091: nor is its pad held any more in the song view, and the gold knobs aren't its: those are on a clip there
+	// only while its pad is held. Now, while the clip is still there for what lets go of it
+	if (view.activeModControllableModelStack.getTimelineCounterAllowNull() == clip) {
+		sessionView.clipPressEnded();
+		// Nor is its menu open, or its new name being typed
+		UIType const open = getCurrentUI()->getUIType();
+		if (getRootUI() == &sessionView && (open == UIType::CONTEXT_MENU || open == UIType::RENAME)) {
+			changeRootUI(&sessionView);
+		}
+	}
+
 	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it
 	for (Action* action : actionLogger.firstAction) {
 		for (; action != nullptr; action = action->nextAction) {
