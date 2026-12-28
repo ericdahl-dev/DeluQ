@@ -1,8 +1,9 @@
 Subject: What is held as MIDI asks for the next song is held on if it is refused, and let go of if not
 Purpose: The MIDI command for the next song ended by setting the UI mode to none, whatever had come of it. With the next file cut off
   or damaged, so that nothing was loaded and the view stayed, a clip's pad held in the song view's rows was then no longer
-  known to be held: letting go of it did nothing, and the gold knobs stayed on that clip. So it was with a held note, audition
-  pad, key, section pad and a track held in the arranger, whose notes sounded on or whose pads stayed down. Now the mode is left
+  known to be held: letting go of it did nothing, and the gold knobs stayed on that clip. So it was with a track held in the
+  arranger. A clip held in the grid, a note, an audition pad, a key and a section pad could still be let go of, but until then
+  the firmware went on as if nothing was held. Now the mode is left
   alone: performLoad() ends the modes it begins itself. If the song is refused only as it is read, or loads, the view that knew
   of the press goes, by MIDI or the browser. Then nothing is held any more: a held note is let go of before the views go, and the
   audition pads, the keyboard's keys and the grid's pads are forgotten as a view opens again. Before, they stayed held for the
