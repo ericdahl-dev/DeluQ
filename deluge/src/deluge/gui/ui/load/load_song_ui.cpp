@@ -21,9 +21,11 @@
 #include "gui/colour/colour.h"
 #include "gui/l10n/l10n.h"
 #include "gui/ui/audio_recorder.h"
+#include "gui/ui/keyboard/keyboard_screen.h" // DeluQ patch 0095
 #include "gui/ui/ui.h"
 #include "gui/ui_timer_manager.h"
 #include "gui/views/instrument_clip_view.h" // DeluQ patch 0064
+#include "gui/views/performance_view.h" // DeluQ patch 0095
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "hid/buttons.h"
@@ -34,6 +36,7 @@
 #include "hid/led/pad_leds.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action_logger.h"
+#include "model/fx/stutterer.h" // DeluQ patch 0095
 #include "model/instrument/midi_instrument.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
@@ -346,7 +349,7 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
 		}
 	}
 
-	currentUIMode = UI_MODE_NONE;
+	// DeluQ patch 0095: the UI mode stays: performLoad() has ended what it began, and refused at once, a pad held is still held
 }
 
 // DeluQ patch 0086 begin
@@ -377,9 +380,20 @@ static bool songsAreSwapped() {
 }
 // DeluQ patch 0086 end
 
+// DeluQ patch 0095 begin
+/// The views know of no pad that was held in the song before, or as this one was refused: they never hear of its release,
+/// or take it for another's. What it sounded has been stopped.
+static void forgetHeldPads() {
+	instrumentClipView.forgetAuditionPads();
+	keyboardScreen.forgetPads();
+	sessionView.forgetPads();
+}
+// DeluQ patch 0095 end
+
 // DeluQ patch 0089 begin
 /// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
 static void makeRoomBesideTheSongThatPlays() {
+	loadSongUI.songStaysIfRefused = false; // DeluQ patch 0096: first, as recordings are ended below, after the undo steps go
 	actionLogger.deleteAllLogs();
 
 	if (arrangement.hasPlaybackActive()) {
@@ -452,12 +466,18 @@ void LoadSongUI::performLoad() {
 	bool bothFit = playbackHandler.isEitherClockActive()
 	               && hosted::roomForASong(f_size(&activeDeserializer->readFIL));
 
+	// DeluQ patch 0095: a note held in a clip is let go of now, while its clip is there. None can be pressed until the end
+	instrumentClipView.endAllEditPadPresses();
+	// And whether a stutter lasts as long as a gold knob is pressed. The performance view's may be there to stay
+	bool const stutterHeld = isUIModeActive(UI_MODE_STUTTERING) && getRootUI() != &performanceView;
+
 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
 	indicator_leds::setLedState(IndicatorLED::BACK, false);
 
 	display->displayLoadingAnimationText("Loading");
 	nullifyUIs();
+	songStaysIfRefused = bothFit; // DeluQ patch 0096
 
 	// If not currently playing, don't load both songs at once (this avoids any RAM overfilling, fragmentation etc.)
 	if (!playbackHandler.isEitherClockActive()) {
@@ -498,6 +518,7 @@ someError:
 		display->displayError(error);
 		activeDeserializer->closeWriter();
 fail:
+		songStaysIfRefused = false; // DeluQ patch 0096
 		// We couldn't load the requested song. Recover to a usable state and stop.
 		//
 		// The original code reconstructed a Song into `songMemory` here and loaded it (without ever swapping it in),
@@ -523,8 +544,21 @@ fail:
 		else {
 			currentUIMode = UI_MODE_NONE;
 			// DeluQ patch 0064: a pad held there is let go now, as the song view wouldn't know it
-			instrumentClipView.forgetAuditionPads();
 			currentSong->stopAllAuditioning();
+			// DeluQ patch 0095: and all else that is held, as well as a stutter: the gold knobs are the song's from here on, and
+			// its knob let go of may be another there. With clips deleted, what it stuttered isn't looked at
+			forgetHeldPads();
+			if (stutterHeld) {
+				auto* const stuttered =
+				    static_cast<ModControllableAudio*>(view.activeModControllableModelStack.modControllable);
+				if (!deletedPartsOfOldSong && stuttered != nullptr && stutterer.isStuttering(stuttered)) {
+					stuttered->endStutter(
+					    static_cast<ParamManagerForTimeline*>(view.activeModControllableModelStack.paramManager));
+				}
+				else {
+					stutterer.endStutter();
+				}
+			}
 			changeRootUI(&sessionView);
 		}
 
@@ -709,6 +743,9 @@ swapDone:
 
 	audioFileManager.thingFinishedLoading();
 
+	// DeluQ patch 0095: a stutter was of the old song, which is gone
+	forgetHeldPads();
+	stutterer.endStutter();
 	PadLEDs::doGreyoutInstantly(); // This will get faded out of just below
 	setUIForLoadedSong(currentSong);
 	currentUIMode = UI_MODE_NONE;

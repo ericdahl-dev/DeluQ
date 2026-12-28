@@ -39,6 +39,8 @@ public:
 	bool isLoadingSong();
 
 	bool deletedPartsOfOldSong;
+	/// DeluQ patch 0096: a song is being read, and the one that plays is whole and stays if it is refused
+	bool songStaysIfRefused = false;
 
 	// ui
 	UIType getUIType() override { return UIType::LOAD_SONG; }
