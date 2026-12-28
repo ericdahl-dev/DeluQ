@@ -53,6 +53,7 @@
 #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
+#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
 
 namespace deluge::gui {
 
@@ -401,6 +402,20 @@ void LoadSongUI::performLoad() {
 	if (hosted::cutOff(activeDeserializer->readFIL)) {
 		activeDeserializer->closeWriter();
 		display->displayPopup("SONG FILE CUT OFF");
+		performingLoad = false;
+		return;
+	}
+	// DeluQ patch 0092: nor one that is damaged in the middle, or that the card can't read to its end
+	hosted::Look const look =
+	    hosted::lookThrough(activeDeserializer->readFIL, [] { AudioEngine::routineWithClusterLoading(); });
+	if (look != hosted::Look::whole) {
+		activeDeserializer->closeWriter();
+		if (look == hosted::Look::damaged) {
+			display->displayPopup("SONG FILE DAMAGED");
+		}
+		else {
+			display->displayError(Error::SD_CARD);
+		}
 		performingLoad = false;
 		return;
 	}

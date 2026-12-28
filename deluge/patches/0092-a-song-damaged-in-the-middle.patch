@@ -1,0 +1,214 @@
+Subject: A song, kit or synth file damaged in the middle is refused, and so is one that the card can't read
+Purpose: A file with a sector of zeros or of another file in it loaded without a word: the reader skips what it can't make out,
+  with every track after it perhaps, and a save then made the loss final. A sector that the card can't read looked to the reader
+  like the end of the file, so that lost everything after it. Now the whole text is looked through once before anything is given
+  up or made (deluge/hosted/damaged_text.h), for what nobody who wrote it can have meant: a zero byte, an element closed by
+  another's name, an attribute without quotes, and so on. A song says SONG FILE DAMAGED and a preset PRESET FILE DAMAGED, and
+  the browser stays; if the card reports an error, SD card error. A preset takes the ways of one that was cut off (patch 0085),
+  and one that nobody chose is passed over. An error that the card reports only later, as the file is read, comes out as the
+  file is closed. What is odd but sound loads as before: the reader itself is unchanged.
+Why not host-side: most of it is. The files are opened, and the errors handed on, inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): a real Deluge loads such files too, by reading
+Files: none
+Ticket: ppcr1ba2
+Test: HeadlessTests, DamagedInTheMiddle (deluge/tests/unit/headless/damaged_in_the_middle_tests.cpp): songs damaged at many
+  places in five ways and held against the whole ones, a card that fails, presets, and the time it takes. ShareSyncTests,
+  DamagedText (share_sync/damaged_text_tests.cpp): the look itself, and what is odd but whole
+
+diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
+index ca45f2e5ea9b4c2d13694513c83e8c7d86a7a1a9..a1c31705e96a67382165dec130066e6de45613c6 100644
+--- a/deluge/src/definitions_cxx.hpp
++++ b/deluge/src/definitions_cxx.hpp
+@@ -500,6 +500,7 @@ enum class Error {
+ 	FILE_NOT_SAVED,
+ 	TOO_MANY_PATCH_CABLES,
+ 	PRESET_FILE_CUT_OFF, // DeluQ patch 0085
++	PRESET_FILE_DAMAGED, // DeluQ patch 0092
+ };
+ 
+ enum class SampleRepeatMode {
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index d6e5c7fbc2faee70d54fe98cd795204b1fd08dbb..f52788c296bf95aca230f0e3b6319e4cdab9bb4e 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -270,7 +270,7 @@ useDefaultFolder:
+ 	}
+ 
+ 	// DeluQ patch 0085: one that was cut off is still refused when it is chosen
+-	if (fileIndexSelected < 0 || currentInstrumentLoadError != Error::PRESET_FILE_CUT_OFF) {
++	if (fileIndexSelected < 0 || !StorageManager::presetRefused(currentInstrumentLoadError)) { // DeluQ patch 0092
+ 		currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
+ 	}
+ 
+@@ -310,7 +310,7 @@ void LoadInstrumentPresetUI::currentFileChanged(int32_t movementDirection) {
+ 	}
+ 	currentUIMode = UI_MODE_NONE;
+ 	// DeluQ patch 0085: said at once, as the track's sound is not the one the cursor is on
+-	if (currentInstrumentLoadError == Error::PRESET_FILE_CUT_OFF) {
++	if (StorageManager::presetRefused(currentInstrumentLoadError)) { // DeluQ patch 0092
+ 		display->displayError(currentInstrumentLoadError);
+ 	}
+ 	//}
+@@ -643,7 +643,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 				                                               &initialName, &initialDirPath);
+ 				if (error != Error::NONE) {
+ 					// DeluQ patch 0085
+-					if (error == Error::PRESET_FILE_CUT_OFF) {
++					if (StorageManager::presetRefused(error)) { // DeluQ patch 0092
+ 						display->displayError(error);
+ 					}
+ 					return;
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 7854b299d28c4e81b038bdf6a16417a348c6d687..eede5a3189276b20ee374d4125dff3ec1ce0f077 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -53,6 +53,7 @@
+ #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
++#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -404,6 +405,20 @@ void LoadSongUI::performLoad() {
+ 		performingLoad = false;
+ 		return;
+ 	}
++	// DeluQ patch 0092: nor one that is damaged in the middle, or that the card can't read to its end
++	hosted::Look const look =
++	    hosted::lookThrough(activeDeserializer->readFIL, [] { AudioEngine::routineWithClusterLoading(); });
++	if (look != hosted::Look::whole) {
++		activeDeserializer->closeWriter();
++		if (look == hosted::Look::damaged) {
++			display->displayPopup("SONG FILE DAMAGED");
++		}
++		else {
++			display->displayError(Error::SD_CARD);
++		}
++		performingLoad = false;
++		return;
++	}
+ 
+ 	actionLogger.deleteAllLogs();
+ 
+diff --git a/deluge/src/deluge/hid/display/display.cpp b/deluge/src/deluge/hid/display/display.cpp
+index 222ae1b592fd43ff03b51efd8699ec9fede2b6f4..ca867a2b8bf3feeb9abc2e087a749a66f2da1f6c 100644
+--- a/deluge/src/deluge/hid/display/display.cpp
++++ b/deluge/src/deluge/hid/display/display.cpp
+@@ -91,6 +91,9 @@ std::string_view getErrorMessage(Error error) {
+ 	case Error::PRESET_FILE_CUT_OFF: // DeluQ patch 0085
+ 		return "PRESET FILE CUT OFF";
+ 
++	case Error::PRESET_FILE_DAMAGED: // DeluQ patch 0092
++		return "PRESET FILE DAMAGED";
++
+ 	default:
+ 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
+ 	}
+diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
+index 54e842895093ec93853f721b6efd2890a96b50b8..f1f7a296fc74a85fb69618ff989be53def0fd19f 100644
+--- a/deluge/src/deluge/storage/storage_manager.cpp
++++ b/deluge/src/deluge/storage/storage_manager.cpp
+@@ -49,6 +49,7 @@
+ #include <string.h>
+ #include <utility> // DeluQ patch 0068
+ #include "cut_off.h" // DeluQ patch 0085: deluge/hosted
++#include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
+ 
+ extern "C" {
+ #include "RZA1/oled/oled_low_level.h"
+@@ -306,6 +307,19 @@ void StorageManager::openFilePointer(FilePointer* fp, FileReader& reader) {
+ 	reader.readFIL.fptr = 0;       /* Set file pointer top of the file */
+ }
+ 
++// DeluQ patch 0092
++/// What the text of an open preset is worth, looked through from start to end.
++static Error lookThroughPreset(FIL& file) {
++	switch (hosted::lookThrough(file, [] { AudioEngine::routineWithClusterLoading(); })) {
++	case hosted::Look::whole:
++		return Error::NONE;
++	case hosted::Look::damaged:
++		return Error::PRESET_FILE_DAMAGED;
++	default:
++		return Error::SD_CARD;
++	}
++}
++
+ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* filePointer) {
+ 
+ 	AudioEngine::logAction("openInstrumentFile");
+@@ -332,6 +346,13 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
+ 		smDeserializer.closeWriter();
+ 		return Error::PRESET_FILE_CUT_OFF;
+ 	}
++	// DeluQ patch 0092: one damaged in the middle would load without what is there, and perhaps all after it
++	if (error == Error::NONE) {
++		error = lookThroughPreset(smDeserializer.readFIL);
++		if (error != Error::NONE) {
++			smDeserializer.closeWriter();
++		}
++	}
+ 	return error;
+ }
+ 
+@@ -342,7 +363,8 @@ bool StorageManager::presetFileCutOff(FilePointer* filePointer) {
+ 	}
+ 	smDeserializer.reset();
+ 	openFilePointer(filePointer, smDeserializer);
+-	bool const cut = hosted::cutOff(smDeserializer.readFIL);
++	bool const cut = hosted::cutOff(smDeserializer.readFIL)
++	                 || lookThroughPreset(smDeserializer.readFIL) != Error::NONE; // DeluQ patch 0092
+ 	smDeserializer.closeWriter();
+ 	return cut;
+ }
+@@ -771,6 +793,10 @@ Error StorageManager::openXMLFile(FilePointer* filePointer, XMLDeserializer& rea
+ 	if (err == Error::NONE)
+ 		return Error::NONE;
+ 	reader.closeWriter();
++	// DeluQ patch 0092: the card's fault, if it couldn't be read
++	if (f_error(&reader.readFIL) != FR_OK) {
++		return Error::SD_CARD;
++	}
+ 
+ 	return Error::FILE_CORRUPTED;
+ }
+@@ -787,6 +813,10 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
+ 	if (err == Error::NONE)
+ 		return Error::NONE;
+ 	reader.closeWriter();
++	// DeluQ patch 0092: the card's fault, if it couldn't be read
++	if (f_error(&reader.readFIL) != FR_OK) {
++		return Error::SD_CARD;
++	}
+ 
+ 	return Error::FILE_CORRUPTED;
+ }
+@@ -972,6 +1002,12 @@ void FileReader::readDone() {
+ }
+ 
+ FRESULT FileReader::closeWriter() {
++	// DeluQ patch 0092: a read that failed looked like the file's end to the reader
++	if (!memoryBased && f_error(&readFIL) != FR_OK) {
++		FRESULT const error = static_cast<FRESULT>(f_error(&readFIL));
++		f_close(&readFIL);
++		return error;
++	}
+ 	if (!memoryBased)
+ 		return f_close(&readFIL);
+ 	else
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index 7453524b7781ed6ceb7e2e8b671b334d953713a1..ba75b8c871ac837dfcc156fe8f884726c7c39693 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -462,6 +462,11 @@ Error checkSpaceOnCard();
+ Error openInstrumentFile(OutputType outputType, FilePointer* filePointer);
+ /// DeluQ patch 0085: whether the end of this preset's file is missing. For before a load: it uses the same reader.
+ bool presetFileCutOff(FilePointer* filePointer);
++/// DeluQ patch 0092: whether this is what openInstrumentFile() says of a preset that is not to be loaded, for a word to the
++/// player: cut off, damaged, or on a bad spot of the card.
++inline bool presetRefused(Error error) {
++	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD;
++}
+ } // namespace StorageManager
+ 
+ extern FirmwareVersion song_firmware_version;

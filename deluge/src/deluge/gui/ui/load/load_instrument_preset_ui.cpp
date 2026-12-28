@@ -270,7 +270,7 @@ useDefaultFolder:
 	}
 
 	// DeluQ patch 0085: one that was cut off is still refused when it is chosen
-	if (fileIndexSelected < 0 || currentInstrumentLoadError != Error::PRESET_FILE_CUT_OFF) {
+	if (fileIndexSelected < 0 || !StorageManager::presetRefused(currentInstrumentLoadError)) { // DeluQ patch 0092
 		currentInstrumentLoadError = (fileIndexSelected >= 0) ? Error::NONE : Error::UNSPECIFIED;
 	}
 
@@ -310,7 +310,7 @@ void LoadInstrumentPresetUI::currentFileChanged(int32_t movementDirection) {
 	}
 	currentUIMode = UI_MODE_NONE;
 	// DeluQ patch 0085: said at once, as the track's sound is not the one the cursor is on
-	if (currentInstrumentLoadError == Error::PRESET_FILE_CUT_OFF) {
+	if (StorageManager::presetRefused(currentInstrumentLoadError)) { // DeluQ patch 0092
 		display->displayError(currentInstrumentLoadError);
 	}
 	//}
@@ -643,7 +643,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 				                                               &initialName, &initialDirPath);
 				if (error != Error::NONE) {
 					// DeluQ patch 0085
-					if (error == Error::PRESET_FILE_CUT_OFF) {
+					if (StorageManager::presetRefused(error)) { // DeluQ patch 0092
 						display->displayError(error);
 					}
 					return;
