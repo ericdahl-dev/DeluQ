@@ -22,6 +22,11 @@
 #include "util/misc.h"
 #include <array>
 #include <cstdint>
+#include <utility>
+
+extern "C" {
+#include "drivers/ssi/ssi.h"
+}
 
 extern Song* currentSong;
 void readButtonsAndPadsOnce(); // The buttons-and-pads task (deluge.cpp's registerTasks())
@@ -36,7 +41,9 @@ extern volatile int voices_started_this_render;
 class KnownStart final : public TestPlugin {
 public:
 	KnownStart() : TestPlugin("Known start") {}
-	void preTestAction(UtestShell& /*test*/, TestResult& /*result*/) override {
+	void preTestAction(UtestShell& /*test*/, TestResult& /*result*/) override { begin(); }
+	/// What a test starts from, put right.
+	static void begin() {
 		if (currentSong == nullptr) {
 			return; // not started yet (bootOnce())
 		}
@@ -54,6 +61,7 @@ public:
 		sendWaitingMidi();
 		openTheSongView();
 		ringOut();
+		haveTimeForVoices();
 	}
 
 private:
@@ -105,4 +113,25 @@ private:
 		}
 		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // to no codec
 	}
+	/// The engine reckons that it has the time to start a voice. It goes by how full the codec's ring is, which a card that
+	/// stopped may leave nearly empty, and by what the last renders took, which the machine may have held up. If it has no
+	/// time, a note waits for the audio routine's next render, and a test that renders by itself never hears it. (What
+	/// starting a voice takes, which it goes by too, is known_start.cpp's.)
+	static void haveTimeForVoices() {
+		uint32_t const full = reinterpret_cast<uint32_t>(getTxBufferCurrentPlace());
+		AudioEngine::i2sTXBufferPos = full;
+		bool const locked = std::exchange(AudioEngine::audioRoutineLocked, false);
+		for (int renders = 0; renders < 200 && AudioEngine::wouldRefuseVoiceStart(); renders++) {
+			// A render with nothing to play, of the period that the ring now lacks: it weighs a sixteenth in the average
+			uint32_t const start = reinterpret_cast<uint32_t>(getTxBufferStart());
+			uint32_t const period = 32 * NUM_MONO_OUTPUT_CHANNELS * sizeof(int32_t);
+			AudioEngine::i2sTXBufferPos = full >= start + period ? full - period : full + kRingBytes - period;
+			AudioEngine::routine();
+			AudioEngine::i2sTXBufferPos = full;
+			AudioEngine::voices_started_this_render = 0;
+		}
+		AudioEngine::audioRoutineLocked = locked;
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
+	}
+	static constexpr uint32_t kRingBytes = SSI_TX_BUFFER_NUM_SAMPLES * NUM_MONO_OUTPUT_CHANNELS * sizeof(int32_t);
 };
