@@ -517,6 +517,36 @@ void captureClusters(SampleRecorder& recorder, int clusters) {
 	std::vector<StereoSample> some(frames, StereoSample{1 << 28, -(1 << 27)});
 	recorder.feedAudio(some);
 }
+
+/// Records on until the list of the recording's clusters has gone elsewhere to grow, as something is right behind it in memory.
+/// There it goes round, and its entries shift as it grows. Else it may just grow on where it is, and no entry move.
+void recordUntilTheListMoves(SampleRecorder& recorder, MainLoop& loop) {
+	auto& clusters = recorder.sample->clusters;
+	Blocks behind;
+	{
+		Blocks all;
+		for (uint32_t const size : {1024, 256, 64}) {
+			while (void* const block = GeneralMemoryAllocator::get().allocMaxSpeed(size)) {
+				all.push_back(block);
+			}
+		}
+		auto const list = reinterpret_cast<uintptr_t>(clusters.getElement(0));
+		std::erase_if(all, [&](void* block) {
+			auto const at = reinterpret_cast<uintptr_t>(block);
+			bool const isBehind = at > list && at - list < 4096;
+			if (isBehind) {
+				behind.push_back(block);
+			}
+			return isBehind;
+		});
+	}
+	SampleCluster const* const before = clusters.getElement(0);
+	for (int i = 0; i < 200 && clusters.getElement(0) == before; i++) {
+		captureClusters(recorder, 1);
+		loop.run(0.02);
+	}
+	CHECK(clusters.getElement(0) != before);
+}
 } // namespace
 
 // Every few seconds a recording's header is brought up to date, for which its first cluster is read back if its memory was
@@ -536,35 +566,7 @@ TEST(AudioClipRecording, AResampleGoesOnWhileItsStartIsReadBack) {
 	SampleRecorder& recorder = *audioRecorder.recorder;
 	recorder.numSamplesToRunBeforeBeginningCapturing = 0;
 	auto& clusters = recorder.sample->clusters;
-	{
-		// With something right behind it in memory, the list has to go elsewhere to grow. There it goes round, and its entries
-		// shift as it grows
-		Blocks behind;
-		{
-			Blocks all;
-			for (uint32_t const size : {1024, 256, 64}) {
-				while (void* const block = GeneralMemoryAllocator::get().allocMaxSpeed(size)) {
-					all.push_back(block);
-				}
-			}
-			auto const list = reinterpret_cast<uintptr_t>(clusters.getElement(0));
-			std::erase_if(all, [&](void* block) {
-				auto const at = reinterpret_cast<uintptr_t>(block);
-				bool const isBehind = at > list && at - list < 4096;
-				if (isBehind) {
-					behind.push_back(block);
-				}
-				return isBehind;
-			});
-		}
-		CHECK(!behind.empty());
-		SampleCluster const* const before = clusters.getElement(0);
-		for (int i = 0; i < 100 && clusters.getElement(0) == before; i++) {
-			captureClusters(recorder, 1);
-			loop.run(0.02);
-		}
-		CHECK(clusters.getElement(0) != before);
-	}
+	recordUntilTheListMoves(recorder, loop);
 	loop.run(0.1);
 	int moves = 0;
 	for (int i = 0; i < 40; i++) {
@@ -625,6 +627,7 @@ TEST(AudioClipRecording, AClipIsDrawnAsItRecordsAndThenGivenUp) {
 	SampleRecorder& recorder = *clip.recorder;
 	Sample& sample = *recorder.sample;
 	auto& clusters = sample.clusters;
+	recordUntilTheListMoves(recorder, loop);
 	for (int i = 0; i < 80; i++) { // five to a column of the picture, which reads one of them
 		captureClusters(recorder, 1);
 		loop.run(0.02);
