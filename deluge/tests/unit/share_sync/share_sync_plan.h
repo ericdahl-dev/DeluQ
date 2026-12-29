@@ -18,6 +18,11 @@
 //   What such a sync leaves undone (no room, still being written) keeps this rule, though the manifest's card is the new one
 //   from then on: the manifest has the card's file as known and the share's as changed, or the start song's mark
 //   (kStartSongWaits).
+// - The same, but the engine has started on the card before (its mark is there), and the manifest missed it: the share's disk
+//   was full, or there was no share. The player's saves may be among its files, and nothing tells them for certain from the
+//   deploy's, nor does the manifest, which is another card's (Input::noLastSync). One dated after the mark is a save: the
+//   newer wins. Any other loses to the share's. The loser is kept as .bak. The start song is the card's all the same, also
+//   when it is the card before the last deploy that was put in place again.
 // - Skipped, and reported: names FAT can't hold or that clash with another but for case (bad name); share files changed
 //   in the last 5 s, or that someone has open for writing, which the executor finds (still being copied in); card files
 //   the engine has loaded, which a copy onto the card would leave it reading stale clusters of (in use).
@@ -107,6 +112,10 @@ struct Input {
 	std::vector<CardFile> const& card;
 	int64_t nowNs = 0;
 	uint32_t cardSerial = 0;
+	/// When the engine first started on this card, as FAT has it. None: never, or the sync doesn't say.
+	std::optional<uint32_t> cardStarted{};
+	/// The manifest is another card's, and says nothing of this one's files: as if there were none.
+	bool noLastSync = false;
 	/// Upper-case paths of the card files the engine has loaded.
 	std::set<std::string> const& inUse;
 };
