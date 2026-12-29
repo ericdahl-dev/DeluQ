@@ -1123,8 +1123,13 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	writer.writeAttribute("clipName", name.get());
 	writer.writeAttribute("trackName", output->name.get());
 
-	writer.writeAttribute("filePath", sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
-	                                                         : sampleHolder.filePath.get());
+	// DeluQ patch 0101: an empty clip's take, still being recorded, is its own only once it is over. A song saved before that
+	// named none, and was silent there when it was loaded again
+	bool const amidATake = sampleHolder.audioFile == nullptr && sampleHolder.filePath.isEmpty() && recorder != nullptr
+	                       && recorder->status != RecorderStatus::ABORTED && recorder->sample != nullptr;
+	writer.writeAttribute("filePath", amidATake                ? recorder->sample->filePath.get()
+	                                  : sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
+	                                                           : sampleHolder.filePath.get());
 	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
 	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
 	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);

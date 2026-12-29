@@ -212,6 +212,12 @@ gotError:
 			// media" or importing from such a folder. Crucial obscure combination - we could be doing a "collect media"
 			// *AND ALSO* have moved (or even failed to move!) a recorded file from its "temp" location above
 			if (collectingSamples || !audioFile->loadedFromAlternatePath.isEmpty()) {
+				// DeluQ patch 0101: a take still being recorded isn't whole yet: the song has it where it is, and the next
+				// collecting copies it
+				if (collectingSamples && audioFile->type == AudioFileType::SAMPLE
+				    && AudioEngine::isSampleBeingRecorded(static_cast<Sample*>(audioFile))) {
+					return true;
+				}
 
 				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
 				// need to do it again

@@ -369,6 +369,17 @@ void SampleRecorder::setRecordingThreshold(RecorderConfig config) {
 // status, then do the descrutcion and file deletion when we know we're out of the card routine. Also, this gets called
 // in audio routine! So don't do anything drastic.
 void SampleRecorder::abort() {
+	// DeluQ patch 0101: a saved song has this take: it ends here, and what there is of it is finished as any is. Not if there
+	// was no memory for more, nor while whoever holds this recorder has yet to be told
+	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && !pointerHeldElsewhere
+	    && autoDeleteWhenDone && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
+		totalSampleLengthNowKnown(numSamplesCaptured, numSamplesCaptured);
+		status = RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING;
+		if (outputRecordingFrom != nullptr) {
+			outputRecordingFrom->removeRecorder();
+		}
+		return;
+	}
 	status = RecorderStatus::ABORTED; // Note: it may already equal this!
 }
 
@@ -394,6 +405,7 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	FRESULT const result = f_rename(from, to);
 	if (result == FR_OK) {
 		recorder->filePathCreated.set(to);
+		recorder->inASavedSong = recorder->status != RecorderStatus::ABORTED; // DeluQ patch 0101
 	}
 	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
 	if (!opened || !opened->lseek(written)) {
@@ -443,7 +455,8 @@ aborted:
 		if (!filePathCreated.isEmpty()) {
 
 			file.reset(); // DeluQ patch 0027: closed first, or its directory entry has no clusters yet to free
-			FRESULT result = f_unlink(filePathCreated.get());
+			// DeluQ patch 0101: a saved song's stays, with what there is of it, and keeps its number
+			FRESULT result = inASavedSong ? FR_DENIED : f_unlink(filePathCreated.get());
 
 			// If this was the most recent recording in this category, tick the counter backwards - so long as
 			// the delete was successful

@@ -1199,7 +1199,7 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
   presses. `SAVED WITHOUT A RECORDING` means the song is saved, but one of its audio clip recordings couldn't be moved to
   its place in `SAMPLES/CLIPS`, because another file has its name, say. The recording is still in `SAMPLES/CLIPS/TEMP`:
-  copy it from there with a computer before you load another song. Not tried on the Push yet.
+  copy it from there with a computer; no later recording is written over it. Not tried on the Push yet.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.
@@ -1283,6 +1283,11 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
+- **A song saved while an audio clip still records** has that recording when you load it again, all of it: also what came
+  after the save. Load another song before the take is over, and the recording ends there and stays. Two things need
+  another save once the take is over: a clip that went on past the bars it had at the first save (loaded again, the whole recording
+  is fitted into those bars), and Collect Media, which copies a recording only when it is whole. Tested on a PC; not
+  yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode

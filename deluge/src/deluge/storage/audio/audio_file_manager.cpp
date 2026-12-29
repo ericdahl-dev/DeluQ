@@ -556,6 +556,13 @@ AudioFile* AudioFileManager::getAudioFileFromFilename(String& filePath, bool may
 successfullyFoundInMemory:
 		AudioFile* foundAudioFile = (AudioFile*)audioFiles.getElement(audioFileI);
 
+		// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it. Its song, loaded again
+		// meanwhile, asks once more when the old one has gone, and the take has ended
+		if (foundAudioFile->type == AudioFileType::SAMPLE
+		    && static_cast<Sample*>(foundAudioFile)->audioDataLengthBytes == 0x8FFFFFFFFFFFFFFF) {
+			return nullptr;
+		}
+
 		// If correct type...
 		if (foundAudioFile->type == type) {
 			return foundAudioFile;

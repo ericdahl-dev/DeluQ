@@ -203,6 +203,89 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 }
 
 namespace {
+/// A song of a synth playing a steady 441 Hz, and an audio clip that has recorded a second of its bar and is still at it. The
+/// clip.
+AudioClip& amidATake(MainLoop& loop) {
+	loadSong(SongFile(120)
+	             .synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                    "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
+	             .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(1);
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	return clip;
+}
+void saveAmidATake(char const* name, bool collecting = false) {
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set(name);
+	saveSongUI.collectingSamples = collecting;
+	CHECK(saveSongUI.performSave(true));
+}
+void stopRecording(MainLoop& loop) {
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(0.5);
+}
+} // namespace
+
+// The song saved in the middle of a take named no recording: loaded again, its clip was empty, the take on the card
+// (engine patch 0101).
+TEST(AudioClipRecording, ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const collecting : {false, true}) {
+		MainLoop loop;
+		AudioClip& clip = amidATake(loop);
+		saveAmidATake("AMIDTAKE", collecting);
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		session.toggleClipStatus(&clip, nullptr, false, 0); // Its pad: the recording ends with the bar
+		loop.run(2);
+		stopRecording(loop);
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		CHECK_EQUAL(2 * 44100, static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
+		soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+	}
+}
+
+// Such a take, given up by loading another song, is in a saved song: its file stays, and plays as far as it was written.
+TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const another : {true, false}) { // or by loading the saved song itself
+		MainLoop loop;
+		amidATake(loop);
+		saveAmidATake("AMIDTAKE");
+		stopRecording(loop);
+		if (another) {
+			loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+			loop.run(0.2);
+		}
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		uint32_t const samples = static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples;
+		CHECK(samples > 44100 / 2);
+		CHECK(samples < 2 * 44100);
+		std::string const wav = readCardFile(again.sampleHolder.filePath.get());
+		CHECK_EQUAL(44 + samples * 6, wav.size());
+		uint32_t inItsHeader = 0;
+		std::memcpy(&inItsHeader, wav.data() + 40, 4);
+		CHECK_EQUAL(samples * 6, inItsHeader);
+		soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+	}
+}
+
+namespace {
 int roomOnTheCard() {
 	DWORD clusters = 0;
 	FATFS* card = nullptr;
