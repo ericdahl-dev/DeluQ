@@ -456,9 +456,34 @@ TEST(SongReadBeside, ItsOwnTakeUnderWayIsLoadedOnceItHasEnded) {
 	saveSongUI.enteredText.set("ZZBESB"); // kNext
 	CHECK(saveSongUI.performSave(true));
 	clearPopup();
+	// What the audio track adds to the mix, in each render since the new song came
+	static Song const* old;
+	static int64_t loudest;
+	static uint32_t heardFrom, since;
+	old = was;
+	loudest = 0;
+	heardFrom = since = 0;
+	deluq::outputRenderedTap = [](int32_t, Output const& output, std::span<StereoSample const> before,
+	                              std::span<StereoSample const> after) {
+		if (currentSong == old || output.type != OutputType::AUDIO) {
+			return;
+		}
+		if (since == 0) {
+			since = AudioEngine::audioSampleTimer;
+		}
+		for (size_t i = 0; i < before.size() && heardFrom == 0; i++) {
+			loudest = std::max<int64_t>(loudest, std::abs((int64_t)after[i].l - before[i].l));
+			if (loudest > 1 << 20) {
+				heardFrom = AudioEngine::audioSampleTimer;
+			}
+		}
+	};
 	choose();
 	CHECK(was != currentSong);
 	host_main::run(0.5);
+	deluq::outputRenderedTap = nullptr;
+	CHECK_TEXT(heardFrom != 0, "the take is silent for its first loop");
+	printf("the take is heard %u ms after its song's start\n", (heardFrom - since) * 10 / 441);
 	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
 	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
 	CHECK_FALSE(again.isEmpty());

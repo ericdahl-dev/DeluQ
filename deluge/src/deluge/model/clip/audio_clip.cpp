@@ -216,8 +216,14 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
 
 	recorder->pointerHeldElsewhere = false;
 
-	recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
-	                                                               // important stuff like the sample length
+	// DeluQ patch 0101: it has ended already if a saved song has it and the track it recorded was deleted
+	if (recorder->status == RecorderStatus::COMPLETE) {
+		recorder->status = RecorderStatus::AWAITING_DELETION;
+	}
+	else if (recorder->status != RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+		recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
+		                                                               // important stuff like the sample length
+	}
 
 	// SampleRecorder will also call sampleNeedsReRendering() when "capturing" is finished, but in plenty of cases, that
 	// will have happened in the above call to endSyncedRecording(), and our sample hasn't been set yet, so that won't
@@ -1130,8 +1136,10 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	writer.writeAttribute("filePath", amidATake                ? recorder->sample->filePath.get()
 	                                  : sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
 	                                                           : sampleHolder.filePath.get());
-	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
-	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
+	// DeluQ patch 0101: the holder's are of what the clip had before. The take's are known once it is over: none, for
+	// loadSample() to get from its file
+	writer.writeAttribute("startSamplePos", amidATake ? 0 : sampleHolder.startPos);
+	writer.writeAttribute("endSamplePos", amidATake ? 0 : sampleHolder.endPos);
 	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
 	if (sampleControls.interpolationMode == InterpolationMode::LINEAR) {
 		writer.writeAttribute("linearInterpolation", 1);
@@ -1139,7 +1147,8 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	if (sampleControls.isCurrentlyReversed()) {
 		writer.writeAttribute("reversed", 1);
 	}
-	writer.writeAttribute("attack", attack);
+	// DeluQ patch 0101: as finishLinearRecording() sets it
+	writer.writeAttribute("attack", amidATake && recorder->recordingExtraMargins ? kAudioClipDefaultAttackIfPreMargin : attack);
 	writer.writeAttribute("priority", util::to_underlying(voicePriority));
 
 	if (sampleHolder.transpose) {
@@ -1313,10 +1322,25 @@ void AudioClip::loadSample(bool mayActuallyReadFile) {
 	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
 		if (going->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && going->sample != nullptr
 		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
+			waitsForItsTake = true;
 			return;
 		}
 	}
+	bool const positionsFromFile = sampleHolder.audioFile == nullptr && sampleHolder.startPos == 0 && sampleHolder.endPos == 0;
 	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
+	// is over: not with the margins. No other clip with a file has its end at 0
+	if (positionsFromFile && sampleHolder.audioFile != nullptr) {
+		sampleHolder.setAudioFile(sampleHolder.audioFile, sampleControls.isCurrentlyReversed(), true, CLUSTER_ENQUEUE);
+	}
+	// DeluQ patch 0101: its song has started without it: it comes in where it would be by now, not at its next loop
+	if (waitsForItsTake && sampleHolder.audioFile != nullptr) {
+		waitsForItsTake = false;
+		if (preLoadedSong == nullptr && playbackHandler.isEitherClockActive() && currentSong->isClipActive(this)) {
+			char modelStackMemory[MODEL_STACK_MAX_SIZE];
+			resumePlayback(setupModelStackWithTimelineCounter(modelStackMemory, currentSong, this));
+		}
+	}
 
 	// if we have an audio clip name, don't replace it with the sample file path
 	if (name.isEmpty()) {

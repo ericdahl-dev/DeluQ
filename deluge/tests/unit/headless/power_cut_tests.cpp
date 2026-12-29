@@ -985,8 +985,10 @@ TEST(PowerCut, AResampleCutAsItIsMadeMonoIsWhole) {
 	std::string const mono = soundOf(wav, "at the end");
 	CHECK(mono.size() > 6 * 44100 * 3);
 	playsFromItsFile(made);
-	int cuts = 0, monos = 0;
+	int cuts = 0, monos = 0, under_way = 0;
 	std::string last;
+	size_t const slash = made.path.rfind('/');
+	std::string const beside = made.path.substr(0, slash + 1) + kSaving;
 	recording->eachCut([&](std::string const& when) {
 		cuts++;
 		std::string const cut = recording->read(made.path).text;
@@ -998,6 +1000,10 @@ TEST(PowerCut, AResampleCutAsItIsMadeMonoIsWhole) {
 		else {
 			std::string const left = leftOf(sound);
 			CHECK_TEXT(left.size() + 5 * 44100 * 3 + 2 * Cluster::size >= mono.size(), ("more than 5 s lost " + when).c_str());
+			if (recording->read(beside).ok) { // the mono one is begun: from then on nothing at all is lost
+				under_way++;
+				CHECK_EQUAL_TEXT(mono.size(), left.size(), ("the stereo one isn't whole " + when).c_str());
+			}
 			// It may be a little longer: what is taken off its end for the button is there still
 			size_t const both = std::min(left.size(), mono.size());
 			CHECK_TEXT(left.compare(0, both, mono, 0, both) == 0, ("not what was recorded " + when).c_str());
@@ -1006,23 +1012,37 @@ TEST(PowerCut, AResampleCutAsItIsMadeMonoIsWhole) {
 		last = channelsOf(cut) == 1 ? "mono" : "stereo";
 	});
 	STRCMP_EQUAL("mono", last.c_str());
-	printf("\npower cut: a resample made mono, cut %d ways: mono %d times\n", cuts, monos);
+	CHECK(under_way > 0); // or this shows less than it says
+	printf("\npower cut: a resample made mono, cut %d ways: mono %d times, under way %d times\n", cuts, monos, under_way);
 	FILINFO info{};
-	CHECK_EQUAL(FR_NO_FILE, f_stat("SAMPLES/RESAMPLE/.deluq-saving.tmp", &info));
+	CHECK_EQUAL(FR_NO_FILE, f_stat(beside.c_str(), &info));
 }
 
-// With no room for the mono one beside it, it stays as it was recorded.
+// With no room for the mono one beside it, it stays as it was recorded, all of it. Nor may the card's own count of its room be
+// trusted: a FAT16 card, as DeluQ's is, has none until somebody has it counted, and FatFs then says 0xFFFFFFFF.
 TEST(PowerCut, AResampleIsNotMadeMonoOnACardWithNoRoomForIt) {
 	if (!canTest() || sampled_song::noRealCard()) {
 		return;
 	}
-	loadACenteredSong();
-	NearlyFull const full(3 * kASecond / Cluster::size + 7); // the recording, and not half of it again
-	Resample const made = resample(3, [] {});
-	std::string const wav = Recording::finished(made.path);
-	CHECK_EQUAL(2, channelsOf(wav));
-	CHECK(soundOf(wav, "at the end").size() > 5 * kASecond / 2);
-	playsFromItsFile(made);
+	for (bool const counted : {true, false}) {
+		loadACenteredSong();
+		NearlyFull const full(8 * kASecond / Cluster::size + 7); // the recording, and not half of it again
+		if (!counted) {
+			CHECK(fileSystem.mount(1).has_value()); // as at a start
+			CHECK_EQUAL(0xFFFFFFFF, fileSystem.free_clst);
+		}
+		Resample const made = resample(8, [] {});
+		std::string const wav = Recording::finished(made.path);
+		CHECK_EQUAL(2, channelsOf(wav));
+		std::string const sound = soundOf(wav, "at the end");
+		CHECK(sound.size() > 79 * kASecond / 10); // the button's latency is taken off its end
+		CHECK_EQUAL(sound.size(), made.sample->lengthInSamples * 6);
+		CHECK_FALSE(made.sample->unloadable);
+		playsFromItsFile(made);
+		size_t const slash = made.path.rfind('/');
+		FILINFO info{};
+		CHECK_EQUAL(FR_NO_FILE, f_stat((made.path.substr(0, slash + 1) + kSaving).c_str(), &info));
+	}
 }
 
 // The card fills up as it records: what was saved until then plays.

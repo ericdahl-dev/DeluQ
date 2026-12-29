@@ -370,9 +370,9 @@ void SampleRecorder::setRecordingThreshold(RecorderConfig config) {
 // in audio routine! So don't do anything drastic.
 void SampleRecorder::abort() {
 	// DeluQ patch 0101: a saved song has this take: it ends here, and what there is of it is finished as any is. Not if there
-	// was no memory for more, nor while whoever holds this recorder has yet to be told
-	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && !pointerHeldElsewhere
-	    && autoDeleteWhenDone && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
+	// was no memory for more
+	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && autoDeleteWhenDone
+	    && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
 		totalSampleLengthNowKnown(numSamplesCaptured, numSamplesCaptured);
 		status = RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING;
 		if (outputRecordingFrom != nullptr) {
@@ -414,6 +414,28 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	}
 	recorder->file = opened.value();
 	return result;
+}
+
+// DeluQ patch 0101
+void SampleRecorder::giveFilesToAll() {
+	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
+		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status < RecorderStatus::COMPLETE
+		    && recorder->filePathCreated.isEmpty() && !recorder->hadCardError) {
+			recorder->cardRoutine(); // an error is told by whoever finds the take without a file: hasTakeOutsideItsPlace()
+		}
+	}
+}
+
+// DeluQ patch 0101
+bool SampleRecorder::hasTakeOutsideItsPlace() {
+	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
+		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status != RecorderStatus::ABORTED
+		    && recorder->sample != nullptr
+		    && (recorder->sample->filePath.isEmpty() || !recorder->sample->tempFilePathForRecording.isEmpty())) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // Returns error if one occurred just now - not if one was already noted before
@@ -617,7 +639,9 @@ gotError:
 			error = Error::MAX_FILE_SIZE_REACHED;
 		}
 		else {
-			status = autoDeleteWhenDone ? RecorderStatus::AWAITING_DELETION : RecorderStatus::COMPLETE;
+			// DeluQ patch 0101: abort() can have ended it while its clip still holds it, which lets it go when it notices
+			status = autoDeleteWhenDone && !(inASavedSong && pointerHeldElsewhere) ? RecorderStatus::AWAITING_DELETION
+			                                                                       : RecorderStatus::COMPLETE;
 		}
 	}
 
@@ -818,35 +842,80 @@ Error SampleRecorder::finalizeRecordedFile() {
 			for (lshiftAmount = 0; ((uint32_t)2147483648 >> (lshiftAmount + 1)) > maxPeak; lshiftAmount++) {}
 		}
 	}
-	// DeluQ patch 0100: what is altered is written beside the recording, so it needs room there (and one cluster more: the
-	// folder may grow). With too little the recording stays as it was made
-	uint32_t const alteredSize = sample->audioDataStartPosBytes
-	                             + (action != MonitoringAction::NONE ? dataLengthBeforeAction >> 1 : dataLengthBeforeAction);
-	if (fileSystem.free_clst <= ((alteredSize - 1) >> Cluster::size_magnitude) + 1) {
-		action = MonitoringAction::NONE;
-		lshiftAmount = 0;
+	// DeluQ patch 0100: first the recording as it was made is finished, whatever becomes of the altered one below: a power cut
+	// or a full card in the middle of that left its header up to 5 seconds behind
+	bool headerIsRight = true;
+	// If we made the file too long, because we then compensated for button latency and are throwing away the last
+	// little bit, then truncate it
+	if (capturedTooMuch) {
+		D_PRINTLN("truncating");
+		uint32_t correctLength =
+		    sample->audioDataStartPosBytes
+		    + sample->audioDataLengthBytes; // These were written to in totalSampleLengthNowKnown().
+		Error error = truncateFileDownToSize(correctLength);
 	}
-	uint32_t dataLengthAfterAction =
-	    action != MonitoringAction::NONE ? (dataLengthBeforeAction >> 1) : dataLengthBeforeAction;
+
+	auto closed = this->file->close();
+	if (!closed) {
+		return Error::SD_CARD;
+	}
+
+	// If the actual audio data length we ended up with is not the same as was written in the headers in the first
+	// cluster (very likely; various reasons)
+	if (sample->audioDataLengthBytes != audioDataLengthBytesAsWrittenToFile
+	    || (recordingExtraMargins && sample->fileLoopEndSamples != loopEndSampleAsWrittenToFile)) {
+
+		// Update data length as written in first cluster
+		SampleCluster* firstSampleCluster = sample->clusters.getElement(0);
+		Cluster* cluster =
+		    firstSampleCluster->getCluster(sample, 0, CLUSTER_LOAD_IMMEDIATELY); // Remember, this adds a "reason"
+		headerIsRight = cluster != nullptr; // DeluQ patch 0100
+		if (cluster) {
+
+			// Bug hunting - newly gotten Cluster
+			cluster->numReasonsHeldBySampleRecorder++;
+
+			// Do a last-ditch check that the SD address doesn't look invalid
+			if (firstSampleCluster->sdAddress == 0) {
+				FREEZE_WITH_ERROR("E268");
+			}
+			if ((firstSampleCluster->sdAddress - fileSystem.database) & (fileSystem.csize - 1)) {
+				FREEZE_WITH_ERROR("E269");
+			}
+
+			audioDataLengthBytesAsWrittenToFile = sample->audioDataLengthBytes;
+			loopEndSampleAsWrittenToFile = sample->fileLoopEndSamples;
+			updateDataLengthInFirstCluster(cluster);
+
+			// Write just that one first sector back to the card
+			// DeluQ patch 0100: if that failed the recording isn't altered
+			headerIsRight = disk_write(0, (BYTE*)cluster->data, firstSampleCluster->sdAddress, 1) == RES_OK;
+
+			// Some bug-hunting
+			if (!cluster->numReasonsHeldBySampleRecorder) {
+				FREEZE_WITH_ERROR("E349");
+			}
+			cluster->numReasonsHeldBySampleRecorder--;
+
+			audioFileManager.removeReasonFromCluster(*cluster, "E026");
+		}
+	}
 
 	// TODO: in a perfect world, where we're not deleting a channel, we'd go backwards from the last Cluster, because
 	// that's the most likely to still be in memory
 
 	// If some processing of the recorded audio data needs to happen...
-	if (lshiftAmount || action != MonitoringAction::NONE) {
-		auto closed = this->file->close();
-		if (!closed) {
-			return Error::SD_CARD;
-		}
-
-		// DeluQ patch 0100: as a file of its own, put in the recording's place once it is whole. Written over the recording
-		// itself, from its start on, a power cut left the two mixed
-		std::string const altered = hosted::savingPath(sample->filePath.get());
-		auto created = StorageManager::createFile(altered.c_str(), true);
-		if (!created) {
-			return Error::SD_CARD;
-		}
-		this->file = created.value();
+	// DeluQ patch 0100: it is written to a file of its own, put in the recording's place once it is whole. Written over the
+	// recording itself, from its start on, a power cut left the two mixed. With no room for it the recording stays as it was made
+	bool altering = (lshiftAmount || action != MonitoringAction::NONE) && headerIsRight
+	                && disk_ioctl(0, CTRL_SYNC, nullptr) == RES_OK;
+	uint32_t dataLengthAfterAction =
+	    action != MonitoringAction::NONE ? (dataLengthBeforeAction >> 1) : dataLengthBeforeAction;
+	std::string const altered = hosted::savingPath(sample->filePath.get());
+	if (altering) {
+		altering = openWithRoomFor(altered.c_str(), sample->audioDataStartPosBytes + dataLengthAfterAction);
+	}
+	if (altering) {
 		Error error = alterFile(action, lshiftAmount, idealFileSizeBeforeAction, dataLengthAfterAction);
 		if (error == Error::NONE && hosted::replaceFile(altered.c_str(), sample->filePath.get()) != FR_OK) {
 			error = Error::SD_CARD;
@@ -859,65 +928,9 @@ Error SampleRecorder::finalizeRecordedFile() {
 			return error;
 		}
 	}
-
-	// Or if no action or shifting was required...
-	else {
-
-		// If we made the file too long, because we then compensated for button latency and are throwing away the last
-		// little bit, then truncate it
-		if (capturedTooMuch) {
-			D_PRINTLN("truncating");
-			uint32_t correctLength =
-			    sample->audioDataStartPosBytes
-			    + sample->audioDataLengthBytes; // These were written to in totalSampleLengthNowKnown().
-			Error error = truncateFileDownToSize(correctLength);
-		}
-
-		auto closed = this->file->close();
-		if (!closed) {
-			return Error::SD_CARD;
-		}
-
-		// If the actual audio data length we ended up with is not the same as was written in the headers in the first
-		// cluster (very likely; various reasons)
-		if (sample->audioDataLengthBytes != audioDataLengthBytesAsWrittenToFile
-		    || (recordingExtraMargins && sample->fileLoopEndSamples != loopEndSampleAsWrittenToFile)) {
-
-			// Update data length as written in first cluster
-			SampleCluster* firstSampleCluster = sample->clusters.getElement(0);
-			Cluster* cluster =
-			    firstSampleCluster->getCluster(sample, 0, CLUSTER_LOAD_IMMEDIATELY); // Remember, this adds a "reason"
-			if (cluster) {
-
-				// Bug hunting - newly gotten Cluster
-				cluster->numReasonsHeldBySampleRecorder++;
-
-				// Do a last-ditch check that the SD address doesn't look invalid
-				if (firstSampleCluster->sdAddress == 0) {
-					FREEZE_WITH_ERROR("E268");
-				}
-				if ((firstSampleCluster->sdAddress - fileSystem.database) & (fileSystem.csize - 1)) {
-					FREEZE_WITH_ERROR("E269");
-				}
-
-				audioDataLengthBytesAsWrittenToFile = sample->audioDataLengthBytes;
-				loopEndSampleAsWrittenToFile = sample->fileLoopEndSamples;
-				updateDataLengthInFirstCluster(cluster);
-
-				// Write just that one first sector back to the card
-				disk_write(0, (BYTE*)cluster->data, firstSampleCluster->sdAddress, 1);
-
-				// If that failed, well, that's a shame, but we don't need to do anything
-
-				// Some bug-hunting
-				if (!cluster->numReasonsHeldBySampleRecorder) {
-					FREEZE_WITH_ERROR("E349");
-				}
-				cluster->numReasonsHeldBySampleRecorder--;
-
-				audioFileManager.removeReasonFromCluster(*cluster, "E026");
-			}
-		}
+	else { // DeluQ patch 0100
+		action = MonitoringAction::NONE;
+		dataLengthAfterAction = dataLengthBeforeAction;
 	}
 
 	sample->numChannels = (action != MonitoringAction::NONE || recordingNumChannels == 1) ? 1 : 2;
@@ -935,6 +948,23 @@ Error SampleRecorder::finalizeRecordedFile() {
 	disk_ioctl(0, CTRL_SYNC, nullptr);
 
 	return Error::NONE;
+}
+
+// DeluQ patch 0100: a new file, open, with this many bytes of the card its own already; or none, and false. The card's count of
+// free clusters won't do: FatFs has none (0xFFFFFFFF) for a FAT16 card until all of its FAT is read. The clusters are only
+// looked for sooner than they would be as each is written, a sector of the FAT at a time, with the audio served in between.
+bool SampleRecorder::openWithRoomFor(char const* path, uint32_t size) {
+	auto created = StorageManager::createFile(path, true);
+	if (!created) {
+		return false;
+	}
+	this->file = created.value();
+	if (this->file->lseek(size) && this->file->size() == size && this->file->lseek(0)) {
+		return true;
+	}
+	static_cast<void>(this->file->close());
+	f_unlink(path);
+	return false;
 }
 
 void SampleRecorder::updateDataLengthInFirstCluster(Cluster* cluster) {

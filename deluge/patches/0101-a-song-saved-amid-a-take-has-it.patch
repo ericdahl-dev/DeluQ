@@ -1,22 +1,35 @@
 Subject: A song saved during a take has the take when it is loaded again
 Purpose: An empty audio clip gets its recording once it is over. A song saved before that had its file moved to its place, but named no
-  recording: loaded again, its clip was empty, with the take on the card. Now the clip names the take that is being made.
-  Three things follow from a saved song having it. A take given up after that, as by loading another song, ends there and is
-  finished, not deleted. The same song loaded again meanwhile gets the take once it has ended: it has no length before.
-  And Collect Media leaves a take that isn't whole yet where it is, and copies it the next time.
+  recording: loaded again, its clip was empty, with the take on the card. Now the clip names the take that is being made, one
+  that has only just begun too: it gets its file first. If a take can't be had in the song, the player is told, as when a
+  recording can't be moved. The song says 0 for the take's start and end, which are known once it is over: the clip gets
+  them from its file (a recording with margins has them in its header), not from what the clip had before.
+  More follows from a saved song having it. A take given up after that, as by loading another song, or whose source track is
+  deleted, ends there and is finished, not deleted or cut short. The same song loaded again meanwhile gets the take once
+  it has ended, as it has no length before, and plays it from where the song is by then. And Collect Media leaves a take that
+  isn't whole yet where it is, and copies it the next time.
 Why not host-side: the clip is written, and the recording given up, inside the firmware's own functions.
 Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main names no recording there either, by reading
 Files: none
 Ticket: lrypnnc5
 Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
-  ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain and ATakeGivenUpStaysOnTheCardIfASavedSongHasIt; SongReadBeside
-  (song_read_beside_tests.cpp): ItsOwnTakeUnderWayIsLoadedOnceItHasEnded
+  ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt, ASongSavedAsATakeStartsHasItToo,
+  ASongSavedWithoutItsTakeSaysSo, ATakeWhoseSourceIsDeletedIsWholeUpToThere and ATakeSavedOnItsWayHasItsOwnStartAndEnd;
+  SongReadBeside (song_read_beside_tests.cpp): ItsOwnTakeUnderWayIsLoadedOnceItHasEnded
 
 diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
-index 6458519bcc9bb8cad4faee758ec73c18fad179f8..e05b83f58ea1ad0d12dcd4109864b6bf28c05a4a 100644
+index 6458519bcc9bb8cad4faee758ec73c18fad179f8..7a6302606b9fd6dff99e54d02d5ba2ea4cd2550a 100644
 --- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
-@@ -212,6 +212,12 @@ gotError:
+@@ -181,6 +181,7 @@ gotError:
+ 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
+ 
+ 	bool anyErrorMovingTempFiles = false;
++	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
+ 
+ 	// Go through each AudioFile we have a record of in RAM.
+ 	auto saveAudioFile = [&](AudioFile* audioFile) {
+@@ -212,6 +213,12 @@ gotError:
  			// media" or importing from such a folder. Crucial obscure combination - we could be doing a "collect media"
  			// *AND ALSO* have moved (or even failed to move!) a recorded file from its "temp" location above
  			if (collectingSamples || !audioFile->loadedFromAlternatePath.isEmpty()) {
@@ -29,16 +42,44 @@ index 6458519bcc9bb8cad4faee758ec73c18fad179f8..e05b83f58ea1ad0d12dcd4109864b6bf
  
  				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
  				// need to do it again
+@@ -542,6 +549,8 @@ gotError:
+ 	}
+ 
+ 	display->removeWorkingAnimation();
++	// DeluQ patch 0101: nor with a take that couldn't get a file, or began as the song was being written
++	anyErrorMovingTempFiles = anyErrorMovingTempFiles || SampleRecorder::hasTakeOutsideItsPlace();
+ 	// DeluQ patch 0070: said, and below the song isn't called saved
+ 	if (anyErrorMovingTempFiles) {
+ 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..b2b94c8fb1fe8a31a4f037d100b0a2fc5d744b87 100644
+index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..57bc4e8637a9f6973f64af3d5137a3611b9037a2 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
-@@ -1123,8 +1123,13 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -216,8 +216,14 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
+ 
+ 	recorder->pointerHeldElsewhere = false;
+ 
+-	recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
+-	                                                               // important stuff like the sample length
++	// DeluQ patch 0101: it has ended already if a saved song has it and the track it recorded was deleted
++	if (recorder->status == RecorderStatus::COMPLETE) {
++		recorder->status = RecorderStatus::AWAITING_DELETION;
++	}
++	else if (recorder->status != RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
++		recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
++		                                                               // important stuff like the sample length
++	}
+ 
+ 	// SampleRecorder will also call sampleNeedsReRendering() when "capturing" is finished, but in plenty of cases, that
+ 	// will have happened in the above call to endSyncedRecording(), and our sample hasn't been set yet, so that won't
+@@ -1123,10 +1129,17 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
  	writer.writeAttribute("clipName", name.get());
  	writer.writeAttribute("trackName", output->name.get());
  
 -	writer.writeAttribute("filePath", sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
 -	                                                         : sampleHolder.filePath.get());
+-	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
+-	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
 +	// DeluQ patch 0101: an empty clip's take, still being recorded, is its own only once it is over. A song saved before that
 +	// named none, and was silent there when it was loaded again
 +	bool const amidATake = sampleHolder.audioFile == nullptr && sampleHolder.filePath.isEmpty() && recorder != nullptr
@@ -46,10 +87,24 @@ index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..b2b94c8fb1fe8a31a4f037d100b0a2fc
 +	writer.writeAttribute("filePath", amidATake                ? recorder->sample->filePath.get()
 +	                                  : sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
 +	                                                           : sampleHolder.filePath.get());
- 	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
- 	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
++	// DeluQ patch 0101: the holder's are of what the clip had before. The take's are known once it is over: none, for
++	// loadSample() to get from its file
++	writer.writeAttribute("startSamplePos", amidATake ? 0 : sampleHolder.startPos);
++	writer.writeAttribute("endSamplePos", amidATake ? 0 : sampleHolder.endPos);
  	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
-@@ -1303,6 +1308,14 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+ 	if (sampleControls.interpolationMode == InterpolationMode::LINEAR) {
+ 		writer.writeAttribute("linearInterpolation", 1);
+@@ -1134,7 +1147,8 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
+ 	if (sampleControls.isCurrentlyReversed()) {
+ 		writer.writeAttribute("reversed", 1);
+ 	}
+-	writer.writeAttribute("attack", attack);
++	// DeluQ patch 0101: as finishLinearRecording() sets it
++	writer.writeAttribute("attack", amidATake && recorder->recordingExtraMargins ? kAudioClipDefaultAttackIfPreMargin : attack);
+ 	writer.writeAttribute("priority", util::to_underlying(voicePriority));
+ 
+ 	if (sampleHolder.transpose) {
+@@ -1303,7 +1317,30 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
  }
  
  void AudioClip::loadSample(bool mayActuallyReadFile) {
@@ -58,14 +113,42 @@ index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..b2b94c8fb1fe8a31a4f037d100b0a2fc
 +	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
 +		if (going->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && going->sample != nullptr
 +		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
++			waitsForItsTake = true;
 +			return;
 +		}
 +	}
++	bool const positionsFromFile = sampleHolder.audioFile == nullptr && sampleHolder.startPos == 0 && sampleHolder.endPos == 0;
  	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
++	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
++	// is over: not with the margins. No other clip with a file has its end at 0
++	if (positionsFromFile && sampleHolder.audioFile != nullptr) {
++		sampleHolder.setAudioFile(sampleHolder.audioFile, sampleControls.isCurrentlyReversed(), true, CLUSTER_ENQUEUE);
++	}
++	// DeluQ patch 0101: its song has started without it: it comes in where it would be by now, not at its next loop
++	if (waitsForItsTake && sampleHolder.audioFile != nullptr) {
++		waitsForItsTake = false;
++		if (preLoadedSong == nullptr && playbackHandler.isEitherClockActive() && currentSong->isClipActive(this)) {
++			char modelStackMemory[MODEL_STACK_MAX_SIZE];
++			resumePlayback(setupModelStackWithTimelineCounter(modelStackMemory, currentSong, this));
++		}
++	}
  
  	// if we have an audio clip name, don't replace it with the sample file path
+ 	if (name.isEmpty()) {
+diff --git a/deluge/src/deluge/model/clip/audio_clip.h b/deluge/src/deluge/model/clip/audio_clip.h
+index 1960684a873e7c6cbe10ef9fa1d5525fe8950a7f..4417fcc3c2914f4e1430f82b397f2a37fa1f075e 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.h
++++ b/deluge/src/deluge/model/clip/audio_clip.h
+@@ -103,6 +103,7 @@ public:
+ 	SamplePlaybackGuide guide;
+ 
+ 	String outputNameWhileLoading; // Only valid while loading
++	bool waitsForItsTake = false;  // DeluQ patch 0101: only while loading, too: its recording goes on in the song that plays
+ 
+ 	WaveformRenderData renderData;
+ 	// TODO: For looping without monitoring we'll need a second recorder plus maybe a second sample player?
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
-index c87161b7199870ddbefe1ea22aa23fd616e42ed9..472b41556cedbddf4064ac6519b279d4ff605d4d 100644
+index ac78b855e0e5b155d040db984e7ac00ad1199732..52f2ba1e85cccfde7e1b101426959cf66577b453 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
 +++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
 @@ -369,6 +369,17 @@ void SampleRecorder::setRecordingThreshold(RecorderConfig config) {
@@ -73,9 +156,9 @@ index c87161b7199870ddbefe1ea22aa23fd616e42ed9..472b41556cedbddf4064ac6519b279d4
  // in audio routine! So don't do anything drastic.
  void SampleRecorder::abort() {
 +	// DeluQ patch 0101: a saved song has this take: it ends here, and what there is of it is finished as any is. Not if there
-+	// was no memory for more, nor while whoever holds this recorder has yet to be told
-+	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && !pointerHeldElsewhere
-+	    && autoDeleteWhenDone && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
++	// was no memory for more
++	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && autoDeleteWhenDone
++	    && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
 +		totalSampleLengthNowKnown(numSamplesCaptured, numSamplesCaptured);
 +		status = RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING;
 +		if (outputRecordingFrom != nullptr) {
@@ -94,7 +177,36 @@ index c87161b7199870ddbefe1ea22aa23fd616e42ed9..472b41556cedbddf4064ac6519b279d4
  	}
  	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
  	if (!opened || !opened->lseek(written)) {
-@@ -443,7 +455,8 @@ aborted:
+@@ -404,6 +416,28 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char
+ 	return result;
+ }
+ 
++// DeluQ patch 0101
++void SampleRecorder::giveFilesToAll() {
++	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
++		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status < RecorderStatus::COMPLETE
++		    && recorder->filePathCreated.isEmpty() && !recorder->hadCardError) {
++			recorder->cardRoutine(); // an error is told by whoever finds the take without a file: hasTakeOutsideItsPlace()
++		}
++	}
++}
++
++// DeluQ patch 0101
++bool SampleRecorder::hasTakeOutsideItsPlace() {
++	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
++		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status != RecorderStatus::ABORTED
++		    && recorder->sample != nullptr
++		    && (recorder->sample->filePath.isEmpty() || !recorder->sample->tempFilePathForRecording.isEmpty())) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ // Returns error if one occurred just now - not if one was already noted before
+ Error SampleRecorder::cardRoutine() {
+ 
+@@ -443,7 +477,8 @@ aborted:
  		if (!filePathCreated.isEmpty()) {
  
  			file.reset(); // DeluQ patch 0027: closed first, or its directory entry has no clusters yet to free
@@ -104,11 +216,34 @@ index c87161b7199870ddbefe1ea22aa23fd616e42ed9..472b41556cedbddf4064ac6519b279d4
  
  			// If this was the most recent recording in this category, tick the counter backwards - so long as
  			// the delete was successful
+@@ -604,7 +639,9 @@ gotError:
+ 			error = Error::MAX_FILE_SIZE_REACHED;
+ 		}
+ 		else {
+-			status = autoDeleteWhenDone ? RecorderStatus::AWAITING_DELETION : RecorderStatus::COMPLETE;
++			// DeluQ patch 0101: abort() can have ended it while its clip still holds it, which lets it go when it notices
++			status = autoDeleteWhenDone && !(inASavedSong && pointerHeldElsewhere) ? RecorderStatus::AWAITING_DELETION
++			                                                                       : RecorderStatus::COMPLETE;
+ 		}
+ 	}
+ 
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
-index 0667a2a42067d05106b24c2a58b030af5858c4ad..46ed3c934259b7cc8e1a3a941a9b0230d0ff52b1 100644
+index b775f71080a3d3ab254311e3b9d47fa423601bc4..4a48cbdf7f8f9bb65e36b0c44e43350b9f32cf10 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.h
 +++ b/deluge/src/deluge/model/sample/sample_recorder.h
-@@ -124,6 +124,8 @@ public:
+@@ -72,6 +72,11 @@ public:
+ 	void abort();
+ 	// DeluQ patch 0027: f_rename() for a recording's file, which its recorder may still have open
+ 	static FRESULT moveFileOf(Sample const& sample, char const* from, char const* to);
++	// DeluQ patch 0101: gives each recording that has yet to get one its file, and so its name, which a song saved now needs.
++	// Not from inside the card routine
++	static void giveFilesToAll();
++	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP: a song just saved lacks it
++	static bool hasTakeOutsideItsPlace();
+ 
+ 	SampleRecorder* next;
+ 
+@@ -124,6 +129,8 @@ public:
  	bool pointerHeldElsewhere = false;
  	bool capturedTooMuch = false;
  	bool thresholdRecording = false;

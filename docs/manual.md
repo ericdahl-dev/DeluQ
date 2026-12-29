@@ -1294,7 +1294,9 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
 - **A song saved while an audio clip still records** has that recording when you load it again, all of it: also what came
-  after the save. Load another song before the take is over, and the recording ends there and stays. Two things need
+  after the save. Load another song before the take is over, or delete the track it records, and the recording ends there
+  and stays. If the take couldn't be put in the song, the save says so (`Song saved, but error moving temp files`, or
+  `SAVED WITHOUT A RECORDING` in the question before a load): save once more when it is over. Two things need
   another save once the take is over: a clip that went on past the bars it had at the first save (loaded again, the whole recording
   is fitted into those bars), and Collect Media, which copies a recording only when it is whole. Tested on a PC; not
   yet tried on the board.

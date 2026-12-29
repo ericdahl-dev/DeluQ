@@ -103,6 +103,7 @@ public:
 	SamplePlaybackGuide guide;
 
 	String outputNameWhileLoading; // Only valid while loading
+	bool waitsForItsTake = false;  // DeluQ patch 0101: only while loading, too: its recording goes on in the song that plays
 
 	WaveformRenderData renderData;
 	// TODO: For looping without monitoring we'll need a second recorder plus maybe a second sample player?

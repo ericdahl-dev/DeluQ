@@ -72,6 +72,11 @@ public:
 	void abort();
 	// DeluQ patch 0027: f_rename() for a recording's file, which its recorder may still have open
 	static FRESULT moveFileOf(Sample const& sample, char const* from, char const* to);
+	// DeluQ patch 0101: gives each recording that has yet to get one its file, and so its name, which a song saved now needs.
+	// Not from inside the card routine
+	static void giveFilesToAll();
+	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP: a song just saved lacks it
+	static bool hasTakeOutsideItsPlace();
 
 	SampleRecorder* next;
 
@@ -169,6 +174,7 @@ private:
 
 	                uint64_t dataLengthAfterAction);
 	Error finalizeRecordedFile();
+	bool openWithRoomFor(char const* path, uint32_t size); // DeluQ patch 0100
 	Error createNextCluster();
 	Error writeAnyCompletedClusters();
 	void finishCapturing();
