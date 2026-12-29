@@ -169,6 +169,7 @@ void StemExport::abortStemExportProcess(deluge::l10n::String reason) {
 void StemExport::startOutputRecordingUntilLoopEndAndSilence() {
 	timePlaybackStopped = 0xFFFFFFFF;
 	timeThereWasLastSomeActivity = 0xFFFFFFFF;
+	audioRecorder.lastOneFailed = true; // DeluQ patch 0109: until it is recorded, which it may have no memory to begin
 	playbackHandler.playButtonPressed(kInternalButtonPressLatency);
 	if (playbackHandler.isEitherClockActive()) {
 		// default - record the MIX (before SongFX)
@@ -422,7 +423,7 @@ int32_t StemExport::exportMixdownStem(StemExportType stemExportType) {
 		});
 
 		// update number of stems exported
-		numStemsExported++;
+		numStemsExported += audioRecorder.lastOneFailed ? 0 : 1; // DeluQ patch 0109
 	}
 
 	return totalNumOutputs;
@@ -837,7 +838,7 @@ void StemExport::finishCurrentStemExport(StemExportType stemExportType, bool& mu
 	}
 
 	// update number of stems exported
-	numStemsExported++;
+	numStemsExported += audioRecorder.lastOneFailed ? 0 : 1; // DeluQ patch 0109: one the card had no room for isn't
 }
 
 // if we know how many stems to export, we can check if we've already exported all the

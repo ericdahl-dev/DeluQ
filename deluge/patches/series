@@ -93,3 +93,7 @@
 0100-a-resample-is-made-mono-beside-itself.patch
 0101-a-song-saved-amid-a-take-has-it.patch
 0102-a-look-is-no-save.patch
+0106-a-tempoless-stop-needs-no-action.patch
+0107-what-the-card-did-not-take-is-silent.patch
+0108-a-held-resample-stays-as-it-is.patch
+0109-stems-that-failed-are-told-of.patch

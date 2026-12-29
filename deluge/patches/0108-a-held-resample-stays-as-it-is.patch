@@ -1,0 +1,28 @@
+Subject: A resample somebody has by the time it is finished stays as it was made
+Purpose: A resample is made mono, or turned up, once it is over. The sample browser's preview, or a kit, can have it by then, with a
+  hold on its first two clusters. If it became so short that it needs only one, the second was destroyed all the same: freeze
+  E036, or a holder left with memory that was given back. And its sound changed under whoever played it. Now one that anybody
+  else has is not altered: it stays as it was recorded, which is how it sounded in the preview.
+Why not host-side: it is altered inside the firmware's recorder.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: be0iijzd
+Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
+  AResampleThatIsHeldAsItIsFinishedStaysAsItWasMade
+
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index 17b3ec8257ae223b45c0521fa5243b524d37a362..f0a48f3ba3f6f549d47fba68c0ef91652618f732 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -948,7 +948,10 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 	// If some processing of the recorded audio data needs to happen...
+ 	// DeluQ patch 0100: it is written to a file of its own, put in the recording's place once it is whole. Written over the
+ 	// recording itself, from its start on, a power cut left the two mixed. With no room for it the recording stays as it was made
+-	bool altering = (lshiftAmount || action != MonitoringAction::NONE) && headerIsRight
++	// DeluQ patch 0108: nor is it altered if somebody else has the Sample by now, as the sample browser's preview or a kit can:
++	// they hold clusters that would go, or change as they are played
++	bool const isHeld = sample->numReasonsToBeLoaded > 1; // the recorder's own is one
++	bool altering = (lshiftAmount || action != MonitoringAction::NONE) && headerIsRight && !isHeld
+ 	                && disk_ioctl(0, CTRL_SYNC, nullptr) == RES_OK;
+ 	uint32_t dataLengthAfterAction =
+ 	    action != MonitoringAction::NONE ? (dataLengthBeforeAction >> 1) : dataLengthBeforeAction;

@@ -2,6 +2,7 @@
 // alone, offline, to a WAV on the card. scripts/hardware-compare.sh uses it to export the songs a real Deluge exported,
 // and compares the two (docs/benchmarks/hardware-compare.md).
 #include "sampled_song.h"
+#include "nearly_full.h"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "gui/context_menu/stem_export/done_stem_export.h"
 #include "model/voice/voice.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/stem_export/stem_export.h"
@@ -99,6 +101,39 @@ TEST(ClipExport, IsTheSameWithRendersOfEitherLength) {
 	size_t const both = std::min(upstreams.size(), whole.size());
 	CHECK(both > from + 44100 * 3); // the clip's second, at 24 bits
 	CHECK(upstreams.compare(from, both - from, whole, from, both - from) == 0);
+}
+
+// The card fills up in the second of three stems. The menu at the end said "Export Done!" all the same (engine patch 0109).
+TEST(ClipExport, SaysHowManyStemsTheCardHadNoRoomFor) {
+	if (noRealCard()) {
+		return;
+	}
+	SongFile song(120);
+	for (int const note : {57, 64, 69}) {
+		song.synth("type=\"square\" retrigPhase=\"0\"", "", SongFile::row(note, {{0, 96}}), 192);
+	}
+	std::string const text = song.text();
+	mountTheCard();
+	writeCardFile("SONGS/FULLCARD.XML", text.data(), text.size());
+	bool const was = std::exchange(stemExport.exportToSilence, false);
+	auto const saysAtTheEnd = [] {
+		auto const wavs = exportClips("FULLCARD", false);
+		POINTERS_EQUAL(&deluge::gui::context_menu::doneStemExport, getCurrentUI());
+		std::string const title = deluge::gui::context_menu::doneStemExport.getTitle();
+		getCurrentUI()->close();
+		for (auto const& path : wavs) {
+			f_unlink(path.c_str());
+		}
+		return title;
+	};
+	STRCMP_EQUAL("Export Done!", saysAtTheEnd().c_str());
+	{
+		// A stem is a second: 9 clusters. Its folder takes one more
+		NearlyFull const full(14);
+		STRCMP_EQUAL("2 of 3 failed", saysAtTheEnd().c_str());
+	}
+	STRCMP_EQUAL("Export Done!", saysAtTheEnd().c_str()); // with room again
+	stemExport.exportToSilence = was;
 }
 
 // For scripts/hardware-compare.sh. HEADLESS_EXPORT_SONGS: the names of songs on the card, one a line, each with a + in

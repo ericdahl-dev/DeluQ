@@ -1133,6 +1133,12 @@ void AudioFileManager::finishLoadingCluster(Cluster& cluster) {
 	Sample* sample = cluster.sample;
 	int32_t clusterIndex = cluster.clusterIndex;
 
+	// DeluQ patch 0107: a recording's cluster that the card had no room for, or failed, is nowhere on it: what was read is the
+	// card's first sectors. It is silent
+	if (sample->clusters.getElement(clusterIndex)->sdAddress == 0) {
+		memset(cluster.data, 0, Cluster::size);
+	}
+
 	cluster.convertDataIfNecessary();
 
 	int32_t misalignment = sample->audioDataStartPosBytes & 0b11;

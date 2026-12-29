@@ -12,6 +12,7 @@
 #include "hid/buttons.h"
 #include "hid/display/display.h"
 #include "host_card.h"
+#include "nearly_full.h"
 #include "model/clip/audio_clip.h"
 #include "model/model_stack.h"
 #include "model/sample/sample.h"
@@ -27,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -960,12 +962,15 @@ void recordUntilTheListMoves(SampleRecorder& recorder, MainLoop& loop) {
 			return isBehind;
 		});
 	}
-	SampleCluster const* const before = clusters.getElement(0);
-	for (int i = 0; i < 200 && clusters.getElement(0) == before; i++) {
+	// Twice running: where it went it may first have room to grow on, too
+	int moves = 0;
+	for (int i = 0; i < 200 && moves < 2; i++) {
+		SampleCluster const* const before = clusters.getElement(0);
 		captureClusters(recorder, 1);
 		loop.run(0.02);
+		moves = clusters.getElement(0) != before ? moves + 1 : 0;
 	}
-	CHECK(clusters.getElement(0) != before);
+	CHECK_EQUAL(2, moves);
 }
 } // namespace
 
@@ -1047,11 +1052,11 @@ TEST(AudioClipRecording, AClipIsDrawnAsItRecordsAndThenGivenUp) {
 	SampleRecorder& recorder = *clip.recorder;
 	Sample& sample = *recorder.sample;
 	auto& clusters = sample.clusters;
-	recordUntilTheListMoves(recorder, loop);
 	for (int i = 0; i < 80; i++) { // five to a column of the picture, which reads one of them
 		captureClusters(recorder, 1);
 		loop.run(0.02);
 	}
+	recordUntilTheListMoves(recorder, loop); // last: where it goes then, it moves for some while only
 	{
 		Blocks all;
 		takeAllMemory(all); // all but the first two and the one being recorded
@@ -1071,6 +1076,126 @@ TEST(AudioClipRecording, AClipIsDrawnAsItRecordsAndThenGivenUp) {
 	clip.abortRecording();
 	loop.run(0.5);
 	CHECK(AudioEngine::firstRecorder == nullptr);
+	playbackHandler.endPlayback();
+	loop.run(0.1);
+}
+
+// With no clock yet, a take's length sets the tempo and the clip's own length, which goes into the action that Back undoes.
+// There is no such action while the Save Song screen is open: stopped then, the engine crashed (engine patch 0106).
+TEST(AudioClipRecording, OneWithNoClockYetIsStoppedWithTheSaveScreenOpen) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadSong(SongFile(120).audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                                 "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	changeRootUI(&sessionView);
+	currentUIMode = UI_MODE_NONE;
+	loop.run(0.1);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.7);
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	CHECK(openUI(&saveSongUI));
+	playbackHandler.playButtonPressed(0);
+	CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
+	CHECK_FALSE(clip.isEmpty());
+	LONGS_EQUAL(96, clip.loopLength); // 0.7 s: a beat, at 86 BPM
+	CHECK_FALSE(playbackHandler.playbackState);
+	getCurrentUI()->close();
+	loop.run(0.5);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+}
+
+// The card fills up during a take. The clip has all of it only in memory: once that was needed for something else, its rest
+// was read from the card's first sectors, which its clusters without a place there named, and played as sound. It is silent
+// from there on, and what was written plays in time (engine patch 0107).
+TEST(AudioClipRecording, WhatAFullCardDidNotTakeIsSilent) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SampleRecorder::millisecondsBetweenSaves = 100;
+	AudioClip& clip = amidATake(loop, 0.3);
+	std::optional<NearlyFull> full(4);
+	session.toggleClipStatus(&clip, nullptr, false, 0); // Its pad: the recording ends with the bar
+	loop.run(2);
+	stopRecording(loop);
+	CHECK_FALSE(clip.isEmpty());
+	auto& sample = static_cast<Sample&>(*clip.sampleHolder.audioFile);
+	int written = 0;
+	while (written < sample.clusters.getNumElements() && sample.clusters.getElement(written)->sdAddress != 0) {
+		written++;
+	}
+	CHECK(written < sample.clusters.getNumElements()); // or this shows nothing
+	double const seconds = (double)written * Cluster::size / (44100 * 2 * 3);
+	CHECK(seconds > 0.6 && seconds < 1.5);
+	{
+		Blocks all;
+		takeAllMemory(all);
+	}
+	POINTERS_EQUAL(nullptr, sample.clusters.getElement(written)->cluster);
+	Heard const heard = playedAlone(loop);
+	SOUNDS_AS(441, heard, 0.1, seconds - 0.1);
+	IS_SILENT(heard, seconds + 0.05, 1.95);
+	SOUNDS_AS(441, heard, 2.1, 2.4);
+
+	// Saved once there is room, and loaded with the take read from its file, which is as short as that: still in time
+	full.reset();
+	saveAmidATake("FULLTAKE");
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	loop.run(0.2);
+	LONGS_EQUAL(0, sample.numReasonsToBeLoaded);
+	audioFileManager.deleteUnusedAudioFileFromMemoryIndexUnknown(sample); // as after a restart
+	loadSong("SONGS/FULLTAKE.XML");
+	loop.run(0.2);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	double const inItsFile = (double)static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples / 44100;
+	DOUBLES_EQUAL(seconds, inItsFile, 0.15); // as of its last save
+	Heard const later = playedAlone(loop);
+	SOUNDS_AS(441, later, 0.1, inItsFile - 0.1);
+	IS_SILENT(later, inItsFile + 0.05, 1.95);
+}
+
+// Made mono, a resample had fewer clusters, and the last were destroyed also if the sample browser's preview or a kit had it by
+// then: freeze E036. Its sound changed under whoever held it too. Such a one stays as it was made (engine patch 0108).
+TEST(AudioClipRecording, AResampleThatIsHeldAsItIsFinishedStaysAsItWasMade) {
+	if (noRealCard()) {
+		return;
+	}
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}})));
+	MainLoop loop;
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.2);
+	for (bool const held : {true, false}) {
+		CHECK(audioRecorder.beginOutputRecording());
+		SampleRecorder& recorder = *audioRecorder.recorder;
+		loop.run(0.2);
+		audioRecorder.endRecordingSoon(kInternalButtonPressLatency);
+		CHECK(recorder.status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING);
+		Sample& sample = *recorder.sample;
+		LONGS_EQUAL(2, sample.clusters.getNumElements()); // which would be one once it is mono
+		SampleHolder holder; // as the preview and a kit's drum have one
+		if (held) {
+			holder.filePath.set(&sample.filePath);
+			CHECK(holder.loadFile(false, true, true) == Error::NONE);
+			POINTERS_EQUAL(&sample, holder.audioFile);
+			CHECK(holder.clustersForStart[1] != nullptr);
+		}
+		loop.run(1);
+		CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE); // it has ended
+		int const channels = held ? 2 : 1;
+		LONGS_EQUAL(channels, sample.numChannels);
+		LONGS_EQUAL(channels, sample.clusters.getNumElements());
+		POINTERS_EQUAL(held ? sample.clusters.getElement(1)->cluster : nullptr, holder.clustersForStart[1]);
+		std::string const wav = readCardFile(sample.filePath.get());
+		LONGS_EQUAL(channels, wav.at(22));
+		LONGS_EQUAL(44 + sample.lengthInSamples * 3 * channels, wav.size());
+	}
 	playbackHandler.endPlayback();
 	loop.run(0.1);
 }

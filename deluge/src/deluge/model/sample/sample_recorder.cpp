@@ -948,7 +948,10 @@ Error SampleRecorder::finalizeRecordedFile() {
 	// If some processing of the recorded audio data needs to happen...
 	// DeluQ patch 0100: it is written to a file of its own, put in the recording's place once it is whole. Written over the
 	// recording itself, from its start on, a power cut left the two mixed. With no room for it the recording stays as it was made
-	bool altering = (lshiftAmount || action != MonitoringAction::NONE) && headerIsRight
+	// DeluQ patch 0108: nor is it altered if somebody else has the Sample by now, as the sample browser's preview or a kit can:
+	// they hold clusters that would go, or change as they are played
+	bool const isHeld = sample->numReasonsToBeLoaded > 1; // the recorder's own is one
+	bool altering = (lshiftAmount || action != MonitoringAction::NONE) && headerIsRight && !isHeld
 	                && disk_ioctl(0, CTRL_SYNC, nullptr) == RES_OK;
 	uint32_t dataLengthAfterAction =
 	    action != MonitoringAction::NONE ? (dataLengthBeforeAction >> 1) : dataLengthBeforeAction;

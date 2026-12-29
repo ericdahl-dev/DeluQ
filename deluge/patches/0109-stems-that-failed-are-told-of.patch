@@ -1,0 +1,106 @@
+Subject: A stem export says how many stems failed
+Purpose: The recorder's errors stayed with the recorder: a stem that the card had no room for, or that memory ran out for, was counted
+  as exported, and the menu at the end said "Export Done!". Now only a stem that was recorded and written whole counts, and if any
+  weren't the menu says how many, "2 of 3 failed", with the same OK below it.
+Why not host-side: the stems are counted, and the menu drawn, inside the firmware's own functions.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: be0iijzd
+Test: HeadlessTests, ClipExport (deluge/tests/unit/headless/clip_export_tests.cpp): SaysHowManyStemsTheCardHadNoRoomFor
+
+diff --git a/deluge/src/deluge/gui/context_menu/stem_export/done_stem_export.cpp b/deluge/src/deluge/gui/context_menu/stem_export/done_stem_export.cpp
+index 8768fd8ea3303563ad199f4a8bf5f4ca4e54f060..f53bfc7a7f23f3fea523f249ed65024c35cf1003 100644
+--- a/deluge/src/deluge/gui/context_menu/stem_export/done_stem_export.cpp
++++ b/deluge/src/deluge/gui/context_menu/stem_export/done_stem_export.cpp
+@@ -19,6 +19,8 @@
+ #include "definitions_cxx.hpp"
+ #include "gui/l10n/l10n.h"
+ #include "hid/display/display.h"
++#include "processing/stem_export/stem_export.h" // DeluQ patch 0109
++#include "util/d_string.h"
+ 
+ extern "C" {
+ #include "fatfs/ff.h"
+@@ -30,6 +32,17 @@ DoneStemExport doneStemExport{};
+ 
+ char const* DoneStemExport::getTitle() {
+ 	using enum l10n::String;
++	// DeluQ patch 0109: not done, if some stem isn't on the card, or not all of it
++	int32_t const failed = stemExport.totalNumStemsToExport - stemExport.numStemsExported;
++	if (failed > 0) {
++		static char text[32];
++		StringBuf title{text, sizeof(text)};
++		title.appendInt(failed);
++		title.append(" of ");
++		title.appendInt(stemExport.totalNumStemsToExport);
++		title.append(" failed");
++		return text;
++	}
+ 	return l10n::get(STRING_FOR_DONE_EXPORT_STEMS);
+ }
+ 
+@@ -41,7 +54,9 @@ std::span<char const*> DoneStemExport::getOptions() {
+ 		return {options, 1};
+ 	}
+ 	else {
+-		static char const* options[] = {l10n::get(STRING_FOR_DONE_EXPORT_STEMS)};
++		static char const* options[1];
++		bool const failed = stemExport.numStemsExported < stemExport.totalNumStemsToExport; // DeluQ patch 0109
++		options[0] = l10n::get(failed ? STRING_FOR_ERROR_WRITE_FAIL : STRING_FOR_DONE_EXPORT_STEMS);
+ 		return {options, 1};
+ 	}
+ }
+diff --git a/deluge/src/deluge/gui/ui/audio_recorder.cpp b/deluge/src/deluge/gui/ui/audio_recorder.cpp
+index 681aa32cce8b2f503f4d3ef0d7a71ba1b42439d1..fbe221a9312d632206f86673173e6318040157fb 100644
+--- a/deluge/src/deluge/gui/ui/audio_recorder.cpp
++++ b/deluge/src/deluge/gui/ui/audio_recorder.cpp
+@@ -404,6 +404,7 @@ void AudioRecorder::process() {
+ // Returns error code
+ void AudioRecorder::finishRecording() {
+ 	recorder->pointerHeldElsewhere = false;
++	lastOneFailed = recorder->hadCardError || recorder->status == RecorderStatus::ABORTED; // DeluQ patch 0109
+ 
+ 	AudioEngine::discardRecorder(recorder);
+ 
+diff --git a/deluge/src/deluge/gui/ui/audio_recorder.h b/deluge/src/deluge/gui/ui/audio_recorder.h
+index 67e56d776cf294ae70fd65277f0a7765e86cadab..d3bcf0e586a9d620894856522acede8f47bff5ba 100644
+--- a/deluge/src/deluge/gui/ui/audio_recorder.h
++++ b/deluge/src/deluge/gui/ui/audio_recorder.h
+@@ -55,6 +55,7 @@ public:
+ 	void graphicsRoutine() override;
+ 
+ 	bool updatedRecordingStatus = false;
++	bool lastOneFailed = false; // DeluQ patch 0109: the last recording ended with an error of the card's, or for lack of memory
+ 
+ 	// ui
+ 	UIType getUIType() override { return UIType::AUDIO_RECORDER; }
+diff --git a/deluge/src/deluge/processing/stem_export/stem_export.cpp b/deluge/src/deluge/processing/stem_export/stem_export.cpp
+index de802d129be81ee56757393092b26e8678d10922..b1f061196fa28f73878ea856a9bb5334649785be 100644
+--- a/deluge/src/deluge/processing/stem_export/stem_export.cpp
++++ b/deluge/src/deluge/processing/stem_export/stem_export.cpp
+@@ -169,6 +169,7 @@ void StemExport::abortStemExportProcess(deluge::l10n::String reason) {
+ void StemExport::startOutputRecordingUntilLoopEndAndSilence() {
+ 	timePlaybackStopped = 0xFFFFFFFF;
+ 	timeThereWasLastSomeActivity = 0xFFFFFFFF;
++	audioRecorder.lastOneFailed = true; // DeluQ patch 0109: until it is recorded, which it may have no memory to begin
+ 	playbackHandler.playButtonPressed(kInternalButtonPressLatency);
+ 	if (playbackHandler.isEitherClockActive()) {
+ 		// default - record the MIX (before SongFX)
+@@ -422,7 +423,7 @@ int32_t StemExport::exportMixdownStem(StemExportType stemExportType) {
+ 		});
+ 
+ 		// update number of stems exported
+-		numStemsExported++;
++		numStemsExported += audioRecorder.lastOneFailed ? 0 : 1; // DeluQ patch 0109
+ 	}
+ 
+ 	return totalNumOutputs;
+@@ -837,7 +838,7 @@ void StemExport::finishCurrentStemExport(StemExportType stemExportType, bool& mu
+ 	}
+ 
+ 	// update number of stems exported
+-	numStemsExported++;
++	numStemsExported += audioRecorder.lastOneFailed ? 0 : 1; // DeluQ patch 0109: one the card had no room for isn't
+ }
+ 
+ // if we know how many stems to export, we can check if we've already exported all the
