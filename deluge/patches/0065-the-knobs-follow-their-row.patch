@@ -56,7 +56,7 @@ index 9c43a0bfab87ee37577053dda886e1081872f44b..c43a239743e3288d4622dc0ec3a52be0
  void forgetClip(InstrumentClip const* clip);
  
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..996ebfff03ad622ff0e717b175b96e7a7507f116 100644
+index 270f489b45bd2130505dffd271395656478cecaa..c43ad41d3600369b96e0bfb489c7981ca9200071 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
 @@ -20,6 +20,8 @@

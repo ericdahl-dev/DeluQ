@@ -14,10 +14,10 @@ Test: HeadlessTests, PresetKeeps (deluge/tests/unit/headless/preset_keeps_tests.
   BackLeavesEachClipItsOtherArpeggiatorSettings; ASongsClipsKeepTheirOwnPatterns guards what songs have
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
-index f52788c296bf95aca230f0e3b6319e4cdab9bb4e..cafe8f3a59eeefedf2dedfe73b977f66b66e8f3e 100644
+index 5808eea73ffa638f9240885968f5ea67bf3f13db..a997760b38535b52651e190d7d9330e7282e21a0 100644
 --- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
-@@ -563,6 +563,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+@@ -625,6 +625,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
  
  		// DeluQ patch 0060: the one there now, chosen again: nothing to go back to
  		if (initialInstrument == instrumentToReplace) {
@@ -25,7 +25,7 @@ index f52788c296bf95aca230f0e3b6319e4cdab9bb4e..cafe8f3a59eeefedf2dedfe73b977f66
  			return;
  		}
  
-@@ -689,6 +690,18 @@ gotAnInstrument:
+@@ -751,6 +752,18 @@ gotAnInstrument:
  
  		changedInstrumentForClip = true;
  	}
@@ -44,7 +44,7 @@ index f52788c296bf95aca230f0e3b6319e4cdab9bb4e..cafe8f3a59eeefedf2dedfe73b977f66
  }
  
  bool LoadInstrumentPresetUI::isInstrumentInList(Instrument* searchInstrument, Output* list) {
-@@ -990,6 +1003,17 @@ giveUsedError:
+@@ -1052,6 +1065,17 @@ giveUsedError:
  	ModelStackWithTimelineCounter* modelStack =
  	    setupModelStackWithTimelineCounter(modelStackMemory, currentSong, instrumentClipToLoadFor);
  
@@ -63,7 +63,7 @@ index f52788c296bf95aca230f0e3b6319e4cdab9bb4e..cafe8f3a59eeefedf2dedfe73b977f66
  	if (shouldReplaceWholeInstrument) {
  
 diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
-index 2a5b98ca801b62b18840de988a5f293cb05741d1..e0e66c0cacf500dcb65121ae66bcb69a1efdb9f3 100644
+index 00156e68867df8ec35bb307f5825d23672bf7ea4..7bdb1f21b36130a6110582fa1ff475a495836e1f 100644
 --- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
 +++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
 @@ -23,6 +23,7 @@
@@ -74,7 +74,7 @@ index 2a5b98ca801b62b18840de988a5f293cb05741d1..e0e66c0cacf500dcb65121ae66bcb69a
  
  class Instrument;
  class InstrumentClip;
-@@ -115,6 +116,9 @@ private:
+@@ -122,6 +123,9 @@ private:
  
  	String initialName;
  	String initialDirPath;

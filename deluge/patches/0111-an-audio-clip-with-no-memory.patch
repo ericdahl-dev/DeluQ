@@ -47,10 +47,10 @@ index 645fb934b89618a9f2c59efe3762c6e0e6c071c0..8cda447d69d8d9492b8481ead3f5293e
  				}
  			}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index cab9e4ede5ab5e26ca158252f6fcf30b6d83ceb3..e1c1c2e12581e8c46b238843943648e07d335778 100644
+index 5deb9bbad32479ef2b2f1dc2c33f25f1acfb09e0..85bb8342690420100bd8257638a7d82f8597f53a 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2412,7 +2412,11 @@ loadOutput:
+@@ -2413,7 +2413,11 @@ loadOutput:
  				// things will go wrong later.
  				ParamManagerForTimeline paramManager{};
  
@@ -63,7 +63,7 @@ index cab9e4ede5ab5e26ca158252f6fcf30b6d83ceb3..e1c1c2e12581e8c46b238843943648e0
  				GlobalEffectable::initParams(&paramManager);
  
  				this->backUpParamManager(modControllable, nullptr, &paramManager);
-@@ -5722,6 +5726,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
+@@ -5811,6 +5815,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
  	GlobalEffectableForClip::initParamsForAudioClip(&newParamManager);
  
  	backUpParamManager((ModControllableAudio*)newOutput->toModControllable(), nullptr, &newParamManager, true);
