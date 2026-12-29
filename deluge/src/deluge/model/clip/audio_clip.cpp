@@ -1308,6 +1308,14 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 }
 
 void AudioClip::loadSample(bool mayActuallyReadFile) {
+	// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it. Its song, loaded again meanwhile,
+	// asks once more when the old one has gone, and the take has ended
+	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
+		if (going->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && going->sample != nullptr
+		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
+			return;
+		}
+	}
 	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
 
 	// if we have an audio clip name, don't replace it with the sample file path

@@ -11,6 +11,7 @@
 #include "hid/display/display.h"
 #include "host_audio.h"
 #include "host_card.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/instrument_clip.h"
@@ -439,6 +440,32 @@ TEST(SongReadBeside, ARecordingGoesOnAsRoomIsMade) {
 		host_audio::stop();
 		clearPopup();
 	}
+}
+
+// The song saved in the middle of a take names the take. Loaded again while that goes on, it finds a recording with no
+// length yet: its clip got an end beyond all, for good. It waits until the old song has gone, and the take ended with it
+// (engine patch 0101).
+TEST(SongReadBeside, ItsOwnTakeUnderWayIsLoadedOnceItHasEnded) {
+	if (noRealCard()) {
+		return;
+	}
+	recordATake();
+	Song const* const was = currentSong;
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ZZBESB"); // kNext
+	CHECK(saveSongUI.performSave(true));
+	clearPopup();
+	choose();
+	CHECK(was != currentSong);
+	host_main::run(0.5);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	auto const& sample = static_cast<Sample const&>(*again.sampleHolder.audioFile);
+	CHECK(sample.lengthInSamples > 44100 / 2);
+	CHECK(sample.lengthInSamples < 10 * 44100);
+	CHECK_EQUAL((uint32_t)sample.lengthInSamples, (uint32_t)again.sampleHolder.endPos);
 }
 
 // A song in JSON that memory runs short for as it is read is read once more, by the same reader.

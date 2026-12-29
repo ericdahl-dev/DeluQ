@@ -9,7 +9,8 @@ Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's m
 Files: none
 Ticket: lrypnnc5
 Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
-  ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain and ATakeGivenUpStaysOnTheCardIfASavedSongHasIt
+  ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain and ATakeGivenUpStaysOnTheCardIfASavedSongHasIt; SongReadBeside
+  (song_read_beside_tests.cpp): ItsOwnTakeUnderWayIsLoadedOnceItHasEnded
 
 diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
 index 6458519bcc9bb8cad4faee758ec73c18fad179f8..e05b83f58ea1ad0d12dcd4109864b6bf28c05a4a 100644
@@ -29,7 +30,7 @@ index 6458519bcc9bb8cad4faee758ec73c18fad179f8..e05b83f58ea1ad0d12dcd4109864b6bf
  				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
  				// need to do it again
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..e59dfb8c774f4e8695e318a65e9575c673e3cdd3 100644
+index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..b2b94c8fb1fe8a31a4f037d100b0a2fc5d744b87 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
 @@ -1123,8 +1123,13 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
@@ -48,6 +49,21 @@ index 99d4fd7e46e587381147bec12999c2e6d0f1f35b..e59dfb8c774f4e8695e318a65e9575c6
  	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
  	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
  	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
+@@ -1303,6 +1308,14 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+ }
+ 
+ void AudioClip::loadSample(bool mayActuallyReadFile) {
++	// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it. Its song, loaded again meanwhile,
++	// asks once more when the old one has gone, and the take has ended
++	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
++		if (going->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && going->sample != nullptr
++		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
++			return;
++		}
++	}
+ 	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+ 
+ 	// if we have an audio clip name, don't replace it with the sample file path
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
 index c87161b7199870ddbefe1ea22aa23fd616e42ed9..472b41556cedbddf4064ac6519b279d4ff605d4d 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
@@ -101,21 +117,3 @@ index 0667a2a42067d05106b24c2a58b030af5858c4ad..46ed3c934259b7cc8e1a3a941a9b0230
  	// The standalone OLED recorder opts in to level updates after the threshold triggers.
  	bool monitorInputLevels = false;
  	uint32_t minThresholdMargin = 0;
-diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
-index d65637d1990eade027119305de9a7c8348248b43..cafe874b731661744bc167535c5aad31987300c4 100644
---- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
-+++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
-@@ -556,6 +556,13 @@ AudioFile* AudioFileManager::getAudioFileFromFilename(String& filePath, bool may
- successfullyFoundInMemory:
- 		AudioFile* foundAudioFile = (AudioFile*)audioFiles.getElement(audioFileI);
- 
-+		// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it. Its song, loaded again
-+		// meanwhile, asks once more when the old one has gone, and the take has ended
-+		if (foundAudioFile->type == AudioFileType::SAMPLE
-+		    && static_cast<Sample*>(foundAudioFile)->audioDataLengthBytes == 0x8FFFFFFFFFFFFFFF) {
-+			return nullptr;
-+		}
-+
- 		// If correct type...
- 		if (foundAudioFile->type == type) {
- 			return foundAudioFile;

@@ -276,6 +276,7 @@ TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
 		uint32_t const samples = static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples;
 		CHECK(samples > 44100 / 2);
 		CHECK(samples < 2 * 44100);
+		CHECK_EQUAL(samples, (uint32_t)again.sampleHolder.endPos); // not of a take without a length yet
 		std::string const wav = readCardFile(again.sampleHolder.filePath.get());
 		CHECK_EQUAL(44 + samples * 6, wav.size());
 		uint32_t inItsHeader = 0;
