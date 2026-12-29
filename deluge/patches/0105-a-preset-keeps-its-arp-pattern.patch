@@ -1,0 +1,23 @@
+Subject: A preset, and a duplicated clip, keep the arpeggiator's note pattern
+Purpose: With PATTERN as its note mode the arpeggiator plays the notes in an order drawn at random when the mode is chosen, and saved
+  with the clip or preset. ArpeggiatorSettings::cloneFrom() copied the mode and not the order: a preset loaded onto a clip played in
+  the clip's order, or a random one, and a duplicated clip in one of its own. Now the order goes with the other settings.
+Why not host-side: the function copies the settings inside the firmware's loads and copies of clips
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: wqgxhzyh
+Test: HeadlessTests, PresetKeeps (deluge/tests/unit/headless/preset_keeps_tests.cpp): ASynthsPresetPlaysThePatternItWasSavedWith and
+  ADuplicatedClipPlaysItsPattern; ASongsClipsKeepTheirOwnPatterns guards what songs have
+
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index 68f5af0d3917a88e6c3e12a5be1601c8048c7209..c8239458ff03449fcf3ba5c61849c789de5bc8e1 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -1657,6 +1657,7 @@ void ArpeggiatorSettings::cloneFrom(ArpeggiatorSettings const* other) {
+ 	syncType = other->syncType;
+ 	syncLevel = other->syncLevel;
+ 	mpeVelocity = other->mpeVelocity;
++	notePattern = other->notePattern; // DeluQ patch 0105
+ 	// Automatable params
+ 	rate = other->rate;
+ 	gate = other->gate;
