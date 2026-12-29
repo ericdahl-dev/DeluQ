@@ -13,11 +13,14 @@ add_executable(InstrumentTests
   instrument_input_tests.cpp
   knob_value_tests.cpp
   note_recording_tests.cpp
+  patcher_tests.cpp
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+  sound_render_tests.cpp
   voice_note_off_tests.cpp
   warper_controls_tests.cpp
+<<<<<<< harness
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The real host clock's arithmetic: counter counts to ticks without a division, and which counter it reads.
@@ -36,6 +39,10 @@ add_executable(InstrumentTests
   odd_meter_grid_tests.cpp
   # Each output's level in the song's mix (engine patch 0007).
   output_meters_tests.cpp)
+=======
+  warble_load_tests.cpp
+  odd_meter_grid_tests.cpp)
+>>>>>>> upstream 41978b6663cb9b823d2163a1473d879494f1f342
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by

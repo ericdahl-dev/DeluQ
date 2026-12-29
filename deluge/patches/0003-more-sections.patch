@@ -111,7 +111,7 @@ index 6c177749b8a0db3f81195a702c1cc347ae0ee9a2..d47daa5e0c80a4e2470a630d074b3a0a
  	/// into the arrangement, which has no section.
  	std::optional<TimeSignature> timeSignatureOverride;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 7d8ecbb403a1138e07dfe1c3030f43d4a29602ab..049d99846e75b9f71e832e683e5d660fdb85b2da 100644
+index 95dddef70ab557012399613c05111afb911e214a..e529fd14d65db9598d66a7b2d145e4164d3d2207 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -148,7 +148,8 @@ using deluge::accidentals::AccidentalHandling;
@@ -325,7 +325,7 @@ index 7d8ecbb403a1138e07dfe1c3030f43d4a29602ab..049d99846e75b9f71e832e683e5d660f
  	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
  		// Basically, like all other "sync" type parameters, the file value and internal value are different for
  		// swingInterval. But unlike other ones, which get converted as we go, we do this one at the end once we
-@@ -4487,6 +4589,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
+@@ -4571,6 +4673,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
  
  // Returns 0 if they're all full
  int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {

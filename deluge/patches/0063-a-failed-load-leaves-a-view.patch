@@ -57,10 +57,10 @@ index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b
  		display->removeWorkingAnimation();
  		currentUIMode = UI_MODE_NONE;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index d40cb2bfeb1ef0542a945f1db8aa042bfc62bae3..1021411e26f2b1437622d78966cfe1c58ebff1bb 100644
+index 439bdd14886b2c5d635ecba73288a442a6ed4e4f..99355b0466e4094a167597aa41c39a3cffd35cf8 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3483,9 +3483,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
+@@ -3484,9 +3484,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
  	setBPM(newBPM, shouldLogAction);
  }
  
@@ -80,7 +80,7 @@ index d40cb2bfeb1ef0542a945f1db8aa042bfc62bae3..1021411e26f2b1437622d78966cfe1c5
  		// Callers must remove any ClipInstances referencing this Clip first, or the arrangement is left pointing at
  		// freed memory - and pickAnActiveClipIfPossible() would pick this Clip back up mid-destruction (E411/E412).
  		if (clip->output && clip->output->clipHasInstance(clip)) {
-@@ -5947,12 +5957,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+@@ -6031,12 +6041,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
  		clip->activeIfNoSolo = false;
  	}
  

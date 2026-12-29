@@ -36,10 +36,10 @@ index a9e560674893bb8832e5929734456a7b7a8125ae..f1acdb271b45b59e7981f51fa0b44b9e
  				}
  
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 2199315ee1ff32966e9b483f01585de4a4708ec7..6d50e7a1fb25509454ff6989d1cce6f0a2126039 100644
+index 10536977691f656869501d9ad381bfc97eec8d05..348fc334095a30303449af704fcde64b2fe22248 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -5963,6 +5963,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+@@ -6047,6 +6047,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
  	sessionClips.deleteAtIndex(clipIndex);
  }
  
@@ -64,7 +64,7 @@ index 2199315ee1ff32966e9b483f01585de4a4708ec7..6d50e7a1fb25509454ff6989d1cce6f0
  // originalClipIndex is optional
  bool Song::deletePendingOverdubs(Output* onlyWithOutput, int32_t* originalClipIndex,
                                   bool createConsequencesForOtherLinearlyRecordingClips) {
-@@ -6056,6 +6074,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+@@ -6140,6 +6158,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
  			return nullptr;
  		}
  	}
@@ -77,10 +77,10 @@ index 2199315ee1ff32966e9b483f01585de4a4708ec7..6d50e7a1fb25509454ff6989d1cce6f0
  	if (clip->shouldCloneForOverdubs()) {
  		char modelStackMemory[MODEL_STACK_MAX_SIZE];
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index b0483a08d47de1d658f96a0a8a3f13f2e14dd1fc..f6300da2c44a96a9ed3399d2fb89326aec2ee876 100644
+index 41a8e8e9957af0492ced8875cab7590de0f69656..a8c320e74854366f55d8ae18d11c4244c117907c 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -398,6 +398,7 @@ public:
+@@ -401,6 +401,7 @@ public:
  	                       bool clarifyPerColumn = false) const;
  	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
  	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);

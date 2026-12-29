@@ -53,7 +53,7 @@ index ca0ed821690ad45584f94411235136920e2c83d5..ac7a1117190ee375a84a388cf8740e54
  	// ui
  	UIType getUIType() override { return UIType::LOAD_SONG; }
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index b0bc7151e85cd2cffa41888937031c9c9350de1b..23c10f175e7489fb4f9cd036211324bbe30c6fd7 100644
+index fe1f49dc8da887fca5529278a65964683d2a6b34..30053410391466d2db49d728cb433ade489b0242 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
 +++ b/deluge/src/deluge/model/action/action_logger.cpp
 @@ -19,6 +19,7 @@

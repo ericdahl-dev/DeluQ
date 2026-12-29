@@ -16,10 +16,10 @@ Test: HeadlessTests, SampledSynth (deluge/tests/unit/headless/sampled_synth_test
   Both fail without the patch
 
 diff --git a/deluge/src/deluge/model/voice/voice_sample.cpp b/deluge/src/deluge/model/voice/voice_sample.cpp
-index f862b07dd137fe4ebf9005d5a4052e93d2ddb5e1..5fdfcd1588347726b9b039122a3b173e94592463 100644
+index 442ca5c95f86cca61723aa0d9fe669f8072cf5f7..45d51ac325618b60fe3a89538e221c5e6b5a95e7 100644
 --- a/deluge/src/deluge/model/voice/voice_sample.cpp
 +++ b/deluge/src/deluge/model/voice/voice_sample.cpp
-@@ -100,7 +100,9 @@ void VoiceSample::considerStartingLoopCrossfade(SamplePlaybackGuide* guide, Samp
+@@ -101,7 +101,9 @@ void VoiceSample::considerStartingLoopCrossfade(SamplePlaybackGuide* guide, Samp
  	int32_t loopLength = (loopEndByte - loopStartByte) * guide->playDirection / bytesPerSample;
  	int32_t length = std::min(wantedLength, loopLength >> 1);
  	int32_t samplesLeft = bytesLeft / bytesPerSample;

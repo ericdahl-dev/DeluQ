@@ -15,7 +15,7 @@ Test: HeadlessTests, SongChanges (deluge/tests/unit/headless/song_changes_tests.
   AKitsClipDeletedComesBackAfterTheSongBrowserWasOpen fail without the patch
 
 diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
-index 96416ea9f02a7ddcb967e66a69b018fb382df7b9..eaf80b673d6564141adf3ff4569ed2ce92f882ed 100644
+index e4e1942493f7ebbfe07f87cd6db194ac8cd4fd55..235d2afe724ee2723774f67a1cfb88b04e49ee9f 100644
 --- a/deluge/src/deluge/model/instrument/kit.cpp
 +++ b/deluge/src/deluge/model/instrument/kit.cpp
 @@ -45,6 +45,7 @@

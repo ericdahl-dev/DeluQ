@@ -11,7 +11,7 @@ Test: HeadlessTests, Haze.IsSavedWithTheSongAndLoaded, ASongWithoutItHasNoneOfIt
   AnOddFileIsReadAsWellAsItCanBe (deluge/tests/unit/headless/haze_song_tests.cpp)
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 6d50e7a1fb25509454ff6989d1cce6f0a2126039..d72db509f1f802d1c811343024621efae8daa4a0 100644
+index 348fc334095a30303449af704fcde64b2fe22248..9f688230240bf2c4abd854a648c06ffa6c95a5b0 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -30,6 +30,7 @@
@@ -41,7 +41,7 @@ index 6d50e7a1fb25509454ff6989d1cce6f0a2126039..d72db509f1f802d1c811343024621efa
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -2562,6 +2568,8 @@ skipInstance:
+@@ -2563,6 +2569,8 @@ skipInstance:
  	if (!globalEffectable.bindPresetValues(&paramManager)) {
  		return Error::INSUFFICIENT_RAM;
  	}
