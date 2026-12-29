@@ -19,6 +19,7 @@
 #include "definitions_cxx.hpp"
 #include "gui/ui/keyboard/keyboard_screen.h"
 #include "gui/ui/load/load_pattern_ui.h"
+#include "gui/ui/load/load_song_ui.h" // DeluQ patch 0096
 #include "gui/ui/ui.h"
 #include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
@@ -108,11 +109,18 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
 		deleteLog(AFTER);
 	}
 
+	// DeluQ patch 0096: while a song is read, with no view open. What is recorded in the one that plays can be undone if that
+	// one stays, and the song view opens then
+	bool const besideARead =
+	    newActionType == ActionType::RECORD && loadSongUI.songStaysIfRefused && getRootUI() == nullptr;
+	RootUI* const viewOfAction = besideARead ? &sessionView : getRootUI();
+
 	// If not on a View, not allowed!
 	// Exception for sound editor note editor UI which can edit notes on the grid
 	// Exception for sound editor note row editor UI which can edit note rows on the grid
 	// Exception for loadPatternUI which does edit note rows on the grid
-	if (!actionAllowedFromUI(getCurrentUI() == getRootUI(), getCurrentUI() == &soundEditor,
+	if (!actionAllowedFromUI(besideARead || getCurrentUI() == getRootUI(), // DeluQ patch 0096
+	                         getCurrentUI() == &soundEditor,
 	                         soundEditor.inNoteEditor() || soundEditor.inNoteRowEditor(),
 	                         getCurrentUI() == &loadPatternUI, origin,
 	                         Output::SongWrite::replaying() || Output::SongWrite::recordingInput())) {
@@ -144,7 +152,7 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
 	// See if we can add to an existing action...
 	else if (addToExistingIfPossible != ActionAddition::NOT_ALLOWED && firstAction[BEFORE]
 	         && firstAction[BEFORE]->openForAdditions && firstAction[BEFORE]->type == newActionType
-	         && firstAction[BEFORE]->view == getRootUI()
+	         && firstAction[BEFORE]->view == viewOfAction // DeluQ patch 0096
 	         && (addToExistingIfPossible == ActionAddition::ALLOWED
 	             || firstAction[BEFORE]->creationTime == AudioEngine::audioSampleTimer)) {
 		newAction = firstAction[BEFORE];
@@ -217,7 +225,7 @@ Action* ActionLogger::getNewAction(ActionType newActionType, ActionAddition addT
 		// newAction->modKnobModeSongView = currentSong->modKnobMode;
 		newAction->affectEntireSongView = currentSong->affectEntire;
 
-		newAction->view = getRootUI();
+		newAction->view = viewOfAction; // DeluQ patch 0096
 		newAction->viewIsArrangersAutomation = arrangersAutomationViewIsRoot();
 		newAction->currentClip = getCurrentClip();
 	}

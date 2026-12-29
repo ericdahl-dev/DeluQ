@@ -128,6 +128,11 @@ public:
 
 	Clip* getClipForLayout();
 	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
+	/// DeluQ patch 0095: no pad is held any more, and what holding one began is over
+	void forgetPads() {
+		gridResetPresses();
+		section_move_start_ = -1;
+	}
 	void endRecordArming(); // DeluQ patch 0040
 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
 	Clip* getClipForSelection();

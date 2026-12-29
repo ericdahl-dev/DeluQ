@@ -55,6 +55,17 @@ bool beingRead() {
 	return preLoadedSong != nullptr && !preLoadedSongIsComplete;
 }
 
+/// So much that a song can't be read beside the one that plays, which takes it, say.
+void takeTheMemory(Blocks& taken) {
+	while (hosted::memoryLeftIn(MEMORY_REGION_EXTERNAL) > 200 << 10) {
+		void* const block = GeneralMemoryAllocator::get().allocExternal(16 << 10);
+		if (block == nullptr) {
+			break;
+		}
+		taken.push_back(block);
+	}
+}
+
 /// Holds the reads of the next song until this is so, 20 s at most (an emulator is slow), and looks on at each render.
 class HeldRead {
 public:
@@ -174,6 +185,23 @@ TEST_GROUP(SongReadBeside) {
 		std::string text = twoClips();
 		replace(text, "<sound ", "<sound clipInstances=\"0x000000000000018000000000\" ");
 		return text;
+	}
+	/// A song with a take going on its audio track, which its pad ends with the bar.
+	AudioClip* recordATake() {
+		put(kPlays, SongFile(120)
+		                .synth("type=\"sine\"", "", SongFile::row(60, {{0, 384}}))
+		                .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+		                           "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"")
+		                .text());
+		loadSong(kPlays);
+		clearPopup();
+		CHECK(host_audio::start("null"));
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		host_main::run(0.5);
+		auto* const take = static_cast<AudioClip*>(currentSong->sessionClips.getClipAtIndex(1));
+		CHECK(take->getCurrentlyRecordingLinearly());
+		return take;
 	}
 	static bool secondsPassed(double seconds, uint32_t since) {
 		return AudioEngine::audioSampleTimer - since > static_cast<uint32_t>(seconds * kRate);
@@ -324,26 +352,14 @@ TEST(SongReadBeside, TheLastSectionEndsAndRecordGoesOff) {
 }
 
 // A take that ends in the read is whole if the new song is refused, and if not, gone with its song and nothing left going.
-// (Its undo step is another matter.)
+// Its undo step is there as usual if the song stays, and gone with it if not (engine patch 0096).
 TEST(SongReadBeside, ARecordingFinishes) {
 	if (noRealCard()) {
 		return;
 	}
 	for (bool const damaged : {true, false}) {
 		put(kNext, nextSongsText(damaged));
-		put(kPlays, SongFile(120)
-		                .synth("type=\"sine\"", "", SongFile::row(60, {{0, 384}}))
-		                .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
-		                           "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"")
-		                .text());
-		loadSong(kPlays);
-		clearPopup();
-		CHECK(host_audio::start("null"));
-		playbackHandler.recordButtonPressed();
-		playbackHandler.playButtonPressed(0);
-		host_main::run(0.5);
-		auto* const take = static_cast<AudioClip*>(currentSong->sessionClips.getClipAtIndex(1));
-		CHECK(take->getCurrentlyRecordingLinearly());
+		AudioClip* const take = recordATake();
 		session.toggleClipStatus(take, nullptr, false, 0); // its pad: it ends with the bar
 		Song const* const was = currentSong;
 		{
@@ -358,13 +374,70 @@ TEST(SongReadBeside, ARecordingFinishes) {
 			POINTERS_EQUAL(was, currentSong);
 			CHECK_FALSE(take->isEmpty());
 			CHECK_EQUAL(2 * 44100, static_cast<Sample*>(take->sampleHolder.audioFile)->lengthInSamples);
+			AudioFile const* const recorded = take->sampleHolder.audioFile;
+			for (int times = 0; times < 2; times++) {
+				actionLogger.undo();
+				host_main::run(0.1);
+				CHECK(take->isEmpty());
+				POINTERS_EQUAL(&sessionView, getRootUI());
+				actionLogger.redo();
+				host_main::run(0.1);
+				POINTERS_EQUAL(recorded, take->sampleHolder.audioFile);
+			}
 		}
 		else {
 			STRCMP_EQUAL("ZZBESB", currentSong->name.get());
+			POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
+			POINTERS_EQUAL(nullptr, actionLogger.firstAction[AFTER]);
 		}
 		playbackHandler.endPlayback();
 		playbackHandler.recording = RecordingMode::OFF;
 		host_audio::stop();
+	}
+}
+
+// A take still going as room is made for the new song. If its song goes, nothing of it is left to undo. If it stays after all,
+// with clips deleted, the undo steps from before are gone, but the take ends with its bar and has its own.
+TEST(SongReadBeside, ARecordingGoesOnAsRoomIsMade) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const refused : {false, true}) {
+		put(kNext, nextSongsText(refused));
+		AudioClip* const take = recordATake();
+		Song const* const was = currentSong;
+		{
+			static Blocks* taken;
+			Blocks blocks;
+			taken = refused ? &blocks : nullptr;
+			HeldRead held([] {
+				if (taken != nullptr) { // short of memory first, for which room is made, and then refused
+					takeTheMemory(*taken);
+				}
+				return true;
+			});
+			choose();
+			CHECK(HeldRead::happened());
+		}
+		CHECK_EQUAL(refused, was == currentSong);
+		POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
+		POINTERS_EQUAL(nullptr, actionLogger.firstAction[AFTER]);
+		CHECK(playbackHandler.isEitherClockActive());
+		if (refused) {
+			for (int i = 0; i < 500 && take->getCurrentlyRecordingLinearly(); i++) {
+				host_main::run(0.01);
+			}
+			CHECK_FALSE(take->isEmpty());
+			actionLogger.undo();
+			host_main::run(0.1);
+			CHECK(take->isEmpty());
+		}
+		host_main::run(0.5);
+		POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		host_audio::stop();
+		clearPopup();
 	}
 }
 
@@ -385,13 +458,7 @@ TEST(SongReadBeside, AJsonSongIsReadAgain) {
 			Blocks blocks;
 			taken = &blocks;
 			HeldRead held([] {
-				while (hosted::memoryLeftIn(MEMORY_REGION_EXTERNAL) > 200 << 10) { // the playing song takes it, say
-					void* const block = GeneralMemoryAllocator::get().allocExternal(16 << 10);
-					if (block == nullptr) {
-						break;
-					}
-					taken->push_back(block);
-				}
+				takeTheMemory(*taken);
 				return true;
 			});
 			nextSong();

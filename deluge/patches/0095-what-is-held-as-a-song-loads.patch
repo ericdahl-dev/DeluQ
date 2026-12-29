@@ -1,0 +1,169 @@
+Subject: What is held as MIDI asks for the next song is held on if it is refused, and let go of if not
+Purpose: The MIDI command for the next song ended by setting the UI mode to none, whatever had come of it. With the next file cut off
+  or damaged, so that nothing was loaded and the view stayed, a clip's pad held in the song view's rows was then no longer
+  known to be held: letting go of it did nothing, and the gold knobs stayed on that clip. So it was with a track held in the
+  arranger. A clip held in the grid, a note, an audition pad, a key and a section pad could still be let go of, but until then
+  the firmware went on as if nothing was held. Now the mode is left
+  alone: performLoad() ends the modes it begins itself. If the song is refused only as it is read, or loads, the view that knew
+  of the press goes, by MIDI or the browser. Then nothing is held any more: a held note is let go of before the views go, and the
+  audition pads, the keyboard's keys and the grid's pads are forgotten as a view opens again. Before, they stayed held for the
+  next clip or grid opened. A stutter that lasts as long as its knob is pressed ends then too, as the knob let go of may be
+  another by then; one of the performance view's stays, if the song does.
+Why not host-side: which pads are held is the firmware's, in its views.
+Upstream: not proposed (for Eric to raise): a real Deluge sets the mode to none in the same place, by reading
+Files: none
+Ticket: xol5wens
+Test: HeadlessTests, HeldIntoALoad (deluge/tests/unit/headless/held_into_a_load_tests.cpp): each thing held into a next song that is
+  cut off, damaged or good, by MIDI, and an audition pad with nothing playing. All fail without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp
+index f38c268d3f968806858fe7f3aaff08cd1ef7674f..98570eaa9fc1897e637d9fc51c4bb3669de55b1a 100644
+--- a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp
++++ b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.cpp
+@@ -793,6 +793,13 @@ void KeyboardScreen::exitAuditionMode() {
+ 	}
+ }
+ 
++// DeluQ patch 0095: no key is held any more, what they sounded is stopped by the caller
++void KeyboardScreen::forgetPads() {
++	memset(&pressedPads, 0, sizeof(pressedPads));
++	currentNotesState = {0};
++	lastNotesState = {0};
++}
++
+ bool KeyboardScreen::opened() {
+ 	focusRegained();
+ 	openedInBackground();
+diff --git a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
+index d359c7876a51dd8956c3ffddfc4b4bb169e4ed24..e4a3ce29405b2507d383e77604e2196785295a6a 100644
+--- a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
++++ b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
+@@ -51,6 +51,7 @@ public:
+ 	void flashDefaultRootNote();
+ 	void openedInBackground();
+ 	void exitAuditionMode();
++	void forgetPads(); // DeluQ patch 0095
+ 
+ 	uint8_t highlightedNotes[kHighestKeyboardNote] = {0};
+ 	uint8_t nornsNotes[kHighestKeyboardNote] = {0};
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 24271a5b444767c167bd8deaf2b44ef4a1572010..1480fc3ff2ac502e08965f0d2303c28b9121abef 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -21,9 +21,11 @@
+ #include "gui/colour/colour.h"
+ #include "gui/l10n/l10n.h"
+ #include "gui/ui/audio_recorder.h"
++#include "gui/ui/keyboard/keyboard_screen.h" // DeluQ patch 0095
+ #include "gui/ui/ui.h"
+ #include "gui/ui_timer_manager.h"
+ #include "gui/views/instrument_clip_view.h" // DeluQ patch 0064
++#include "gui/views/performance_view.h" // DeluQ patch 0095
+ #include "gui/views/session_view.h"
+ #include "gui/views/view.h"
+ #include "hid/buttons.h"
+@@ -34,6 +36,7 @@
+ #include "hid/led/pad_leds.h"
+ #include "memory/general_memory_allocator.h"
+ #include "model/action/action_logger.h"
++#include "model/fx/stutterer.h" // DeluQ patch 0095
+ #include "model/instrument/midi_instrument.h"
+ #include "model/settings/runtime_feature_settings.h"
+ #include "model/song/song.h"
+@@ -346,7 +349,7 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
+ 		}
+ 	}
+ 
+-	currentUIMode = UI_MODE_NONE;
++	// DeluQ patch 0095: the UI mode stays: performLoad() has ended what it began, and refused at once, a pad held is still held
+ }
+ 
+ // DeluQ patch 0086 begin
+@@ -377,6 +380,16 @@ static bool songsAreSwapped() {
+ }
+ // DeluQ patch 0086 end
+ 
++// DeluQ patch 0095 begin
++/// The views know of no pad that was held in the song before, or as this one was refused: they never hear of its release,
++/// or take it for another's. What it sounded has been stopped.
++static void forgetHeldPads() {
++	instrumentClipView.forgetAuditionPads();
++	keyboardScreen.forgetPads();
++	sessionView.forgetPads();
++}
++// DeluQ patch 0095 end
++
+ // DeluQ patch 0089 begin
+ /// Gives up what won't sound any more of the song that plays, to make room for the new one, and its undo steps.
+ static void makeRoomBesideTheSongThatPlays() {
+@@ -452,6 +465,11 @@ void LoadSongUI::performLoad() {
+ 	bool bothFit = playbackHandler.isEitherClockActive()
+ 	               && hosted::roomForASong(f_size(&activeDeserializer->readFIL));
+ 
++	// DeluQ patch 0095: a note held in a clip is let go of now, while its clip is there. None can be pressed until the end
++	instrumentClipView.endAllEditPadPresses();
++	// And whether a stutter lasts as long as a gold knob is pressed. The performance view's may be there to stay
++	bool const stutterHeld = isUIModeActive(UI_MODE_STUTTERING) && getRootUI() != &performanceView;
++
+ 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
+ 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
+ 	indicator_leds::setLedState(IndicatorLED::BACK, false);
+@@ -515,6 +533,9 @@ fail:
+ 
+ 		// If we already deleted the old song, make a new blank one. This will take us back to InstrumentClipView.
+ 		if (!currentSong) {
++			// DeluQ patch 0095: nothing is held in it, nor stutters
++			forgetHeldPads();
++			stutterer.endStutter();
+ 			setupBlankSong();
+ 			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
+ 		}
+@@ -523,8 +544,21 @@ fail:
+ 		else {
+ 			currentUIMode = UI_MODE_NONE;
+ 			// DeluQ patch 0064: a pad held there is let go now, as the song view wouldn't know it
+-			instrumentClipView.forgetAuditionPads();
+ 			currentSong->stopAllAuditioning();
++			// DeluQ patch 0095: and all else that is held, as well as a stutter: the gold knobs are the song's from here on, and
++			// its knob let go of may be another there. With clips deleted, what it stuttered isn't looked at
++			forgetHeldPads();
++			if (stutterHeld) {
++				auto* const stuttered =
++				    static_cast<ModControllableAudio*>(view.activeModControllableModelStack.modControllable);
++				if (!deletedPartsOfOldSong && stuttered != nullptr && stutterer.isStuttering(stuttered)) {
++					stuttered->endStutter(
++					    static_cast<ParamManagerForTimeline*>(view.activeModControllableModelStack.paramManager));
++				}
++				else {
++					stutterer.endStutter();
++				}
++			}
+ 			changeRootUI(&sessionView);
+ 		}
+ 
+@@ -709,6 +743,9 @@ swapDone:
+ 
+ 	audioFileManager.thingFinishedLoading();
+ 
++	// DeluQ patch 0095: a stutter was of the old song, which is gone
++	forgetHeldPads();
++	stutterer.endStutter();
+ 	PadLEDs::doGreyoutInstantly(); // This will get faded out of just below
+ 	setUIForLoadedSong(currentSong);
+ 	currentUIMode = UI_MODE_NONE;
+diff --git a/deluge/src/deluge/gui/views/session_view.h b/deluge/src/deluge/gui/views/session_view.h
+index 0dbaf97841eae1124cb3f02081a9366d746dab42..a68908f04000e324deba7c57002bff3939b793d0 100644
+--- a/deluge/src/deluge/gui/views/session_view.h
++++ b/deluge/src/deluge/gui/views/session_view.h
+@@ -128,6 +128,11 @@ public:
+ 
+ 	Clip* getClipForLayout();
+ 	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
++	/// DeluQ patch 0095: no pad is held any more, and what holding one began is over
++	void forgetPads() {
++		gridResetPresses();
++		section_move_start_ = -1;
++	}
+ 	void endRecordArming(); // DeluQ patch 0040
+ 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
+ 	Clip* getClipForSelection();

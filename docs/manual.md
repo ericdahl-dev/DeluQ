@@ -1206,17 +1206,17 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   browser, asked about or not.
 - **If the new song can't be loaded** while another plays, that one plays on. A file that isn't a song at all changes
   nothing, and the browser stays open. After a damaged song you are in song view, and the song that plays is whole, with
-  the work you haven't saved and your undo steps. Only when memory is too short for both songs, as with two very big ones,
-  do its undo steps go, and clips that weren't playing, along with their launch macros, and unused drums: load it again
-  to have those back as last saved. Not tried on the Push or the board yet.
+  the work you haven't saved and your undo steps, also that of a recording that ended meanwhile. Only when memory is too
+  short for both songs, as with two very big ones, do its undo steps go, and clips that weren't playing, along with their
+  launch macros, and unused drums: load it again to have those back as last saved. Not tried on the Push or the board yet.
 - **`SONG FILE CUT OFF`** means that the end of the song's file is missing: a copy that broke off, say. It isn't loaded, so
   that you can't save a song with tracks or notes missing over the real one. The song you had is as it was, and the file is
-  left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, and for the start song, where
-  DeluQ then starts with an empty song. Not yet tried on the board.
+  left as it is: copy it onto the card again. The same goes for the next song chosen by MIDI, where a pad you hold stays held,
+  and for the start song, where DeluQ then starts with an empty song. Not yet tried on the board.
 - **`SONG FILE DAMAGED`** means that there are zeros in the middle of the file, as a failing card or a copy that went wrong
-  leaves. It used to load without a word, with tracks missing. Now it is refused as one cut off is, and the file is left as
-  it is: use another copy of the song. `SD card error` means that the card itself couldn't read the file: try again, and copy
-  what is on the card while you can. Not yet tried on the board.
+  leaves. It is refused as one cut off is, and the file is left as it is: use another copy of the song. `SD card error`
+  means that the card itself couldn't read the file: try again, and copy what is on the card while you can. Not yet tried on
+  the board.
 - **`FILE MAY BE DAMAGED`** comes once a song or preset has loaded, if something in its file looks wrong: a piece of another
   file in it, say. Tracks, clips or notes may be missing. Look and listen before you save: saving over the file makes the
   loss final, so save under a new name, or load another copy. It can also be a false alarm: a name with a double quote in it,
