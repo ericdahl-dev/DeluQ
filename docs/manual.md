@@ -110,7 +110,9 @@ any more:
   row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
   the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
-  resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
+  the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
+  one first, so on a card with no room for both it stays stereo. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
   is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
   over it, after a restart or in another song either; so the takes of songs you never saved add up there, on the card's
   room, until you delete them with a computer. If the power goes just as

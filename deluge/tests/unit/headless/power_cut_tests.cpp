@@ -13,6 +13,7 @@
 #include <fstream>
 #include <functional>
 #include <cmath>
+#include <optional>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -33,6 +34,7 @@
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "model/sample/sample.h"
+#include "model/sample/sample_cluster.h"
 #include "model/sample/sample_recorder.h"
 #include "playback/mode/session.h"
 #include "processing/sound/sound_drum.h"
@@ -914,6 +916,113 @@ TEST(PowerCut, ARecordingCollectedForASongThatWasNotSavedIsCollectedForTheNextTo
 	}
 	CHECK(saveCollected("CUT"));
 	hasItsTake("CUT", whole);
+}
+
+namespace {
+/// A WAV's channels, by its header.
+int channelsOf(std::string const& wav) {
+	return (uint8_t)wav.at(22);
+}
+/// Of a stereo recording's sound, the left side.
+std::string leftOf(std::string const& sound) {
+	std::string left;
+	for (size_t at = 0; at + 6 <= sound.size(); at += 6) {
+		left.append(sound, at, 3);
+	}
+	return left;
+}
+/// A song of a sound that is the same on both sides, whose recording is made mono once it is over.
+void loadACenteredSong() {
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}})));
+}
+/// Resamples the song now loaded for so long; as it ends, calls this. Where it is on the card, and in memory.
+struct Resample {
+	std::string path;
+	Sample* sample;
+};
+Resample resample(double seconds, std::function<void()> const& atItsEnd) {
+	sampled_song::MainLoop loop;
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.2);
+	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
+	loop.run(seconds);
+	Resample const made{.path = audioRecorder.recorder->filePathCreated.get(), .sample = audioRecorder.recorder->sample};
+	atItsEnd();
+	audioRecorder.endRecordingSoon();
+	loop.run(2);
+	CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE); // it has ended
+	playbackHandler.endPlayback();
+	loop.run(0.2);
+	return made;
+}
+/// Fails unless the clusters the firmware plays this sample from are its file's.
+void playsFromItsFile(Resample const& made) {
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, made.path.c_str(), FA_READ));
+	int const clusters = (int)((f_size(&file) - 1) / Cluster::size) + 1;
+	CHECK_EQUAL(clusters, made.sample->clusters.getNumElements());
+	for (int i = 0; i < clusters; i++) {
+		CHECK_EQUAL(FR_OK, f_lseek(&file, (FSIZE_t)i * Cluster::size + 1));
+		CHECK_EQUAL((uint32_t)(fileSystem.database + (file.clust - 2) * fileSystem.csize), made.sample->clusters.getElement(i)->sdAddress);
+	}
+	f_close(&file);
+}
+} // namespace
+
+// A resample that is the same on both sides is made mono once it is over. That was done in its own file, from the start of it
+// on: cut in the middle of that, the file said mono, and was so only up to there (engine patch 0100).
+TEST(PowerCut, AResampleCutAsItIsMadeMonoIsWhole) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadACenteredSong();
+	std::optional<Recording> recording;
+	Resample const made = resample(7, [&] { recording.emplace(); });
+	recording->stop();
+	std::string const wav = Recording::finished(made.path);
+	CHECK_EQUAL(1, channelsOf(wav));
+	std::string const mono = soundOf(wav, "at the end");
+	CHECK(mono.size() > 6 * 44100 * 3);
+	playsFromItsFile(made);
+	int cuts = 0, monos = 0;
+	std::string last;
+	recording->eachCut([&](std::string const& when) {
+		cuts++;
+		std::string const cut = recording->read(made.path).text;
+		std::string const sound = soundOf(cut, when);
+		if (channelsOf(cut) == 1) {
+			monos++;
+			CHECK_TEXT(sound == mono, ("mono, and not whole, " + when).c_str());
+		}
+		else {
+			std::string const left = leftOf(sound);
+			CHECK_TEXT(left.size() + 5 * 44100 * 3 + 2 * Cluster::size >= mono.size(), ("more than 5 s lost " + when).c_str());
+			// It may be a little longer: what is taken off its end for the button is there still
+			size_t const both = std::min(left.size(), mono.size());
+			CHECK_TEXT(left.compare(0, both, mono, 0, both) == 0, ("not what was recorded " + when).c_str());
+		}
+		CHECK_TEXT(recording->harm("").find("share clusters") == std::string::npos, ("two files in one place " + when).c_str());
+		last = channelsOf(cut) == 1 ? "mono" : "stereo";
+	});
+	STRCMP_EQUAL("mono", last.c_str());
+	printf("\npower cut: a resample made mono, cut %d ways: mono %d times\n", cuts, monos);
+	FILINFO info{};
+	CHECK_EQUAL(FR_NO_FILE, f_stat("SAMPLES/RESAMPLE/.deluq-saving.tmp", &info));
+}
+
+// With no room for the mono one beside it, it stays as it was recorded.
+TEST(PowerCut, AResampleIsNotMadeMonoOnACardWithNoRoomForIt) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadACenteredSong();
+	NearlyFull const full(3 * kASecond / Cluster::size + 7); // the recording, and not half of it again
+	Resample const made = resample(3, [] {});
+	std::string const wav = Recording::finished(made.path);
+	CHECK_EQUAL(2, channelsOf(wav));
+	CHECK(soundOf(wav, "at the end").size() > 5 * kASecond / 2);
+	playsFromItsFile(made);
 }
 
 // The card fills up as it records: what was saved until then plays.

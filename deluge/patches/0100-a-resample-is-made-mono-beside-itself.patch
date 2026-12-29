@@ -1,0 +1,158 @@
+Subject: A resample is made mono, or louder, in a file of its own
+Purpose: A recording that is the same on both sides, or quiet, is altered once it is over: made mono, or turned up. That was done in its
+  own file, from its first cluster on, the header first. With the power gone in the middle of that, the file said it was
+  mono, with the altered sound up to there and the stereo one after it. Now the altered one is written beside it, and put in its
+  place in one step once it is whole (deluge/hosted/replace_file.h, as saves do): a cut leaves the one or the other. As much
+  sound is written as before. With no room on the card for the second file, the recording stays as it was made.
+Why not host-side: the sound is altered, and its clusters written, inside the firmware's recorder.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: lrypnnc5
+Test: HeadlessTests, PowerCut (deluge/tests/unit/headless/power_cut_tests.cpp): AResampleCutAsItIsMadeMonoIsWhole and
+  AResampleIsNotMadeMonoOnACardWithNoRoomForIt
+
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index 76e09577760398c090b3e9c7b757bfe11e54fb5d..c87161b7199870ddbefe1ea22aa23fd616e42ed9 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -28,6 +28,7 @@
+ #include "model/song/song.h"
+ #include "processing/engines/audio_engine.h"
+ #include "processing/stem_export/stem_export.h"
++#include "replace_file.h" // DeluQ patch 0100
+ #include "storage/audio/audio_file_manager.h"
+ #include "storage/cluster/cluster.h"
+ #include "util/exceptions.h"
+@@ -804,6 +805,14 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 			for (lshiftAmount = 0; ((uint32_t)2147483648 >> (lshiftAmount + 1)) > maxPeak; lshiftAmount++) {}
+ 		}
+ 	}
++	// DeluQ patch 0100: what is altered is written beside the recording, so it needs room there (and one cluster more: the
++	// folder may grow). With too little the recording stays as it was made
++	uint32_t const alteredSize = sample->audioDataStartPosBytes
++	                             + (action != MonitoringAction::NONE ? dataLengthBeforeAction >> 1 : dataLengthBeforeAction);
++	if (fileSystem.free_clst <= ((alteredSize - 1) >> Cluster::size_magnitude) + 1) {
++		action = MonitoringAction::NONE;
++		lshiftAmount = 0;
++	}
+ 	uint32_t dataLengthAfterAction =
+ 	    action != MonitoringAction::NONE ? (dataLengthBeforeAction >> 1) : dataLengthBeforeAction;
+ 
+@@ -817,8 +826,23 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 			return Error::SD_CARD;
+ 		}
+ 
++		// DeluQ patch 0100: as a file of its own, put in the recording's place once it is whole. Written over the recording
++		// itself, from its start on, a power cut left the two mixed
++		std::string const altered = hosted::savingPath(sample->filePath.get());
++		auto created = StorageManager::createFile(altered.c_str(), true);
++		if (!created) {
++			return Error::SD_CARD;
++		}
++		this->file = created.value();
+ 		Error error = alterFile(action, lshiftAmount, idealFileSizeBeforeAction, dataLengthAfterAction);
++		if (error == Error::NONE && hosted::replaceFile(altered.c_str(), sample->filePath.get()) != FR_OK) {
++			error = Error::SD_CARD;
++		}
+ 		if (error != Error::NONE) {
++			// The recording is on the card as it was, but the Sample no longer knows where
++			static_cast<void>(this->file->close());
++			f_unlink(altered.c_str());
++			sample->markAsUnloadable();
+ 			return error;
+ 		}
+ 	}
+@@ -1477,18 +1501,9 @@ Error SampleRecorder::alterFile(MonitoringAction action, int32_t lshiftAmount, u
+ 
+ 			currentWriteCluster->loaded = true; // I don't think this is necessary anymore
+ 
+-			uint32_t sdAddress = sample->clusters.getElement(currentWriteClusterIndex)->sdAddress;
+-
+-			// Do a last-ditch check that the SD address doesn't look invalid
+-			if (sdAddress == 0) {
+-				FREEZE_WITH_ERROR("E268");
+-			}
+-			if ((sdAddress - fileSystem.database) & (fileSystem.csize - 1)) {
+-				FREEZE_WITH_ERROR("E275");
+-			}
+-
+ 			// Write the Cluster we just finished processing to card
+-			DRESULT result = disk_write(0, (BYTE*)currentWriteCluster->data, sdAddress, Cluster::size >> 9);
++			// DeluQ patch 0100: to the new file, which the Sample's cluster is in from here on; it has been read
++			Error const result = writeCluster(currentWriteClusterIndex, Cluster::size);
+ 
+ 			// Grab any overshot / extra bytes from the end of the Cluster we just finished...
+ 			uint8_t extraBytes[5]; // 5 is the max number of bytes we could have overshot
+@@ -1511,7 +1526,7 @@ Error SampleRecorder::alterFile(MonitoringAction action, int32_t lshiftAmount, u
+ 			currentWriteCluster = nullptr;
+ 
+ 			// If write operation failed, now's the time to get out
+-			if (result) {
++			if (result != Error::NONE) { // DeluQ patch 0100
+ writeFailed:
+ 				// Before we get out, remove "reasons" from the clusters we've been reading from
+ 
+@@ -1651,17 +1666,7 @@ writeFailed:
+ 			FREEZE_WITH_ERROR("E239");
+ 		}
+ 
+-		uint32_t sdAddress = sample->clusters.getElement(currentWriteClusterIndex)->sdAddress;
+-
+-		// Do a last-ditch check that the SD address doesn't look invalid
+-		if (sdAddress == 0) {
+-			FREEZE_WITH_ERROR("E268");
+-		}
+-		if ((sdAddress - fileSystem.database) & (fileSystem.csize - 1)) {
+-			FREEZE_WITH_ERROR("E276");
+-		}
+-
+-		DRESULT result = disk_write(0, (BYTE*)currentWriteCluster->data, sdAddress, numSectorsToWrite);
++		Error const result = writeCluster(currentWriteClusterIndex, bytesToWriteFinalCluster); // DeluQ patch 0100
+ 
+ 		// Some bug-hunting
+ 		if (!currentWriteCluster->numReasonsHeldBySampleRecorder) {
+@@ -1673,29 +1678,9 @@ writeFailed:
+ 		currentWriteCluster = nullptr;
+ 
+ 		// If writing disk failed, above, we've now removed that "reason", so we can get out
+-		if (result) {
++		if (result != Error::NONE) { // DeluQ patch 0100
+ 			return Error::SD_CARD;
+ 		}
+-
+-		if (action != MonitoringAction::NONE || capturedTooMuch) {
+-
+-			auto opened = this->file->open(sample->filePath.get(), FA_WRITE);
+-
+-			if (!opened) {
+-				return Error::SD_CARD;
+-			}
+-			this->file = opened.value();
+-
+-			Error error = truncateFileDownToSize(dataLengthAfterAction + sample->audioDataStartPosBytes);
+-			if (error != Error::NONE) {
+-				return error;
+-			}
+-
+-			auto closed = this->file->close();
+-			if (!closed) {
+-				return Error::SD_CARD;
+-			}
+-		}
+ 	}
+ 	else { // Or if there was nothing further to write (very rare)...
+ 
+@@ -1709,7 +1694,12 @@ writeFailed:
+ 		currentWriteCluster = nullptr;
+ 	}
+ 
+-	return Error::NONE;
++	// DeluQ patch 0100: the new file is open, and as long as this already; the Sample lets go of the clusters it has no more
++	Error error = truncateFileDownToSize(dataLengthAfterAction + sample->audioDataStartPosBytes);
++	if (error != Error::NONE) {
++		return error;
++	}
++	return this->file->close() ? Error::NONE : Error::SD_CARD;
+ }
+ 
+ // You must still have the file open when you call this
