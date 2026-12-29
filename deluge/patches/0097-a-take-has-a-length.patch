@@ -1,0 +1,71 @@
+Subject: A take made before its clip's first tick has a length
+Purpose: As the song view is recorded into the arranger, the first thing recorded into a clip (a knob turned, a note, a bend)
+  makes the arranger a clip of its own, a take, as long as the loops played so far and the one going on. Before a clip's first
+  tick its count of loops can be negative: for up to one tick, 5 ms at 120 BPM, after its pad was pressed a little late, which
+  starts it at once from where it would be by then, and until the next pass of the audio routine as recording starts, if it
+  plays backwards. A synth's, kit's, MIDI or CV track's take made then was 0 ticks long, and a knob's turn wasn't kept. Where it
+  plays was a division by zero, too (patch 0094): the board plays on after one, as a Deluge does, but a PC's tests stop. Now
+  such a take is one loop long, and stands where the clip does, before its start or, backwards, at it, so that it comes round
+  and grows as any other. An audio clip's take was always one loop long. And a clip with no length, wherever one came from, has
+  no position but its start. The two numbers are 0 in a new clip, too: they were whatever the memory held until it first played,
+  which only a test has been seen to read.
+Why not host-side: the take is made, and its place worked out, inside the clip's own functions.
+Upstream: not proposed (for Eric to raise): a real Deluge makes the same take of no length, by reading
+Files: none
+Ticket: none (found by HeadlessTests in a shuffled order, seed 1336648785, 2026-12-28)
+Test: HeadlessTests, ArrangementTake (deluge/tests/unit/headless/arrangement_take_tests.cpp): AKnobTurnedAsAClipStartsLate,
+  AKnobTurnedAsRecordingStartsOnAClipThatPlaysBackwards and NoLengthHasNoPositionButTheStart stop the PC's tests without the patch
+
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92..645fb934b89618a9f2c59efe3762c6e0e6c071c0 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -202,6 +202,10 @@ int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed) {
+ 	if (pos >= 0 && (pos < loopLength || (pos == loopLength && !reversed && currentlyActioningSwungTickOrResettingPlayPos))) {
+ 		return pos;
+ 	}
++	// DeluQ patch 0097: whatever has no length has no position but its start
++	if (loopLength <= 0) {
++		return 0;
++	}
+ 	int32_t const wrapped = pos % loopLength;
+ 	return wrapped < 0 ? wrapped + loopLength : wrapped;
+ }
+@@ -1246,7 +1250,8 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
+ 			int32_t newLength = loopLength;
+ 
+ 			if (type == ClipType::INSTRUMENT) {
+-				newLength *= (repeatCount + 1);
++				// DeluQ patch 0097: before the Clip's first tick the count is negative (setPos()), and the first loop is to come
++				newLength *= std::max<int32_t>(repeatCount, 0) + 1;
+ 				// Yes, call this even if length is staying the same,  because there might be shorter NoteRows.
+ 				newClip->increaseLengthWithRepeats(modelStack, newLength, IndependentNoteRowLengthIncrease::ROUND_UP,
+ 				                                   true);
+@@ -1273,6 +1278,11 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
+ 			}
+ 			if (type == ClipType::INSTRUMENT) {
+ 				newPlayPos += repeatCount * loopLength;
++				// DeluQ patch 0097: at 0, backwards, setPos() has taken one off a count that is negative now, for the first tick
++				// to put back. The clone plays forwards, where none is
++				if (repeatCount < 0 && currentlyPlayingReversed && lastProcessedPos == 0) {
++					newPlayPos += loopLength;
++				}
+ 			}
+ 			newClip->setPos(modelStack, newPlayPos, true);
+ 			newClip->resumePlayback(modelStack, false); // Don't sound
+diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
+index d33db66a4426a2404790b53585b29953a12fc4a8..d680900dd2b1940a8d5614e4fd9d86314d708c2e 100644
+--- a/deluge/src/deluge/model/clip/clip.h
++++ b/deluge/src/deluge/model/clip/clip.h
+@@ -208,9 +208,9 @@ public:
+ 	// Before linear recording of this Clip began, and this Clip started getting extended to multiples of this
+ 	int32_t originalLength;
+ 
+-	int32_t lastProcessedPos;
++	int32_t lastProcessedPos = 0; // DeluQ patch 0097: these two are read before the Clip has ever played
+ 
+-	int32_t repeatCount;
++	int32_t repeatCount = 0; // DeluQ patch 0097
+ 
+ 	uint32_t indexForSaving; // For use only while saving song
+ 

@@ -5,6 +5,8 @@
 // time, then writes the manifest and a line a file to the share's log. No firmware: what the engine has loaded comes
 // in through Options::inUse.
 //
+// A song or preset is looked at as it is copied (damaged_text.h): one that is damaged for certain never replaces another, and a
+// good one replaced by one that may be is kept as .bak.
 // On the card a file is written whole under a temporary name, then put in place (the old one unlinked, the new one
 // renamed), so a card that fills up, or a failure, leaves no partial file. The same in the share (rename(2)). A file
 // is opened again for each chunk on the card, never held open between steps: the firmware may mount the card again
@@ -34,8 +36,16 @@ namespace share_sync {
 /// The share's own files, in its root.
 constexpr char const* kManifestName = ".deluq-sync";
 constexpr char const* kLogName = "SYNC-LOG.TXT";
-/// The temporary name a copy is written under, in the folder it goes to, on either side.
+/// The temporary name a copy is written under, in the folder it goes to, on the card. In the share too, before 2026-12-28,
+/// where one that is left may hold the only copy of a file: it is brought back as RECOVERED.bak.
 constexpr char const* kTempName = ".deluq-sync.tmp";
+/// The same in the share. One that is left is a copy of a card's file that was cut short: it is removed.
+constexpr char const* kStageName = ".deluq-sync.new";
+/// What a share file that an export replaces is called, before its own name, until it is a .bak or removed. One that is left
+/// is brought back as a .bak, but for one that the share or the card still has.
+constexpr char const* kOldPrefix = ".deluq-sync.old.";
+/// On the card, in its root: the engine has started on this card. Its date is that of the first start.
+constexpr char const* kStartedName = ".deluq-started";
 /// The folders synced, on both sides.
 constexpr char const* kFolders[] = {"SONGS",    "SAMPLES", "KITS",         "SYNTHS",
                                     "PATTERNS", "MIDI",    "MIDI_DEVICES", "DX7"};
@@ -82,8 +92,11 @@ struct Result {
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
 	unsigned skippedCutOff = 0;  ///< Files in the share whose end is missing: a copy that broke off (songs, kits, synths, samples)
+	unsigned gone = 0;           ///< An export: saves that are no longer on the card
+	unsigned leftOnCard = 0;     ///< An export: saves whose file in the share is the newer, which only a whole sync settles
+	unsigned skippedDamaged = 0; ///< Songs and presets that are damaged for certain (damaged_text.h), on either side
 	unsigned skipped() const {
-		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff;
+		return skippedInUse + skippedBadName + skippedBusy + skippedChanged + skippedCutOff + skippedDamaged;
 	}
 	std::vector<std::string> log; ///< One line a file copied, kept or skipped, and each failure
 };

@@ -4,6 +4,7 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "command_path_engine.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
@@ -14,6 +15,7 @@
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_follow.h"
+#include "load_question.h"
 #include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -630,6 +632,51 @@ TEST(ClipCommands, AKitsClipDeletedThenTheSongSavedComesBackWithNoFreedDrum) {
 	}
 	f_unlink("SONGS/DELUQKIT.XML");
 	f_unlink("SONGS/DELUQKI2.XML");
+}
+
+// The song browser asks whether there is unsaved work, by what a save would write (song_changes.h). That is no save: with the
+// browser closed again, undo brings back the clip that alone had one of its kit's drums, and that drum with it.
+TEST(ClipCommands, AKitsClipDeletedComesBackAfterTheSongBrowserWasOpen) {
+	if (!ready) {
+		return;
+	}
+	mountTheCard();
+	std::string const text = kitSong();
+	writeCardFile("SONGS/DELUQKIT.XML", text.data(), text.size());
+	loadSong("SONGS/DELUQKIT.XML");
+	PadLEDs::skipGreyoutFade();
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	currentSong->songViewYScroll = 0;
+	changeRootUI(&sessionView);
+	runFirmware(10);
+	auto const before = clips();
+	CHECK_EQUAL(2, before.size());
+	size_t const own = static_cast<InstrumentClip*>(before[0])->noteRows.getNumElements() == 2 ? 0 : 1;
+	auto* const kit = static_cast<Kit*>(before[own]->output);
+	Drum* const drum = kit->getDrumFromName("OWN");
+	actionLogger.deleteAllLogs();
+	deleteRow(int(own));
+	CHECK_EQUAL(1, clips().size());
+	runFirmware(10);
+
+	CHECK(openUI(&loadSongUI));
+	for (int i = 0; i < 100 && currentUIMode != UI_MODE_NONE; i++) {
+		runFirmware(5); // the browser scrolls in
+	}
+	runFirmware(10); // and its look at the song
+	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+	CHECK(load_question::changed().work);
+	loadSongUI.close();
+	runFirmware(10);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+	CHECK(kit->getDrumIndex(drum) != -1);
+	CHECK(actionLogger.firstAction[BEFORE] != nullptr);
+	undo();
+	runFirmware(10);
+	CHECK((clips() == before));
+	CHECK(static_cast<InstrumentClip*>(before[own])->getNoteRowForDrum(drum) != nullptr);
+	CHECK_FALSE(load_question::changed().work); // the song is as its file again
+	f_unlink("SONGS/DELUQKIT.XML");
 }
 
 // The kit's only clip deleted, the kit stays with no clip, and a save keeps its drums: undo still works after it.

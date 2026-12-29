@@ -12,12 +12,14 @@
 #include "storage/audio/audio_file.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 extern "C" {
 #include "ff.h"
@@ -42,6 +44,10 @@ bool afterLoadWaiting = false;   ///< The start-up sync's share side, to run fro
 /// Paths the engine wrote and closed, or renamed into place, not yet exported; and when the last came.
 std::set<std::string> saved;
 double lastSaveAt = 0;
+/// The paths of the export under way, how many times in a row one was left for a next try, and when that is due.
+std::vector<std::string> exporting;
+unsigned retries = 0;
+double retryAt = 0;
 /// The sync's own card writes, which aren't saves to export.
 bool syncWriting = false;
 /// The files open for writing, by where their directory entry is (FatFs' dir_sect and dir_ptr: the same in every copy
@@ -165,8 +171,32 @@ share_sync::Result both(share_sync::Result first, share_sync::Result const& seco
 	first.skippedBadName += second.skippedBadName;
 	first.skippedBusy += second.skippedBusy;
 	first.skippedCutOff += second.skippedCutOff;
+	first.skippedDamaged += second.skippedDamaged;
 	first.log.insert(first.log.end(), second.log.begin(), second.log.end());
 	return first;
+}
+
+void beginExport() {
+	exporting.assign(saved.begin(), saved.end());
+	saved.clear();
+	running = std::make_unique<share_sync::Sync>(options(), exporting);
+	runningKind = Kind::exported;
+}
+
+/// What an export didn't copy because a computer is writing it, or just has, is tried again a few times. When the tries end
+/// with a save not in the share, for whatever reason, the player hears of it: the next whole sync takes it, if it is still
+/// on the card.
+void finishExport() {
+	bool const later = last.skippedBusy + last.skippedChanged > 0;
+	bool const again = later && retries < kRetries;
+	if (!again && (last.failed || last.noShare || last.skipped() + last.leftOnCard + last.gone > 0)) {
+		popup(share_sync::kNotExported);
+	}
+	if (again) {
+		saved.insert(exporting.begin(), exporting.end());
+		retryAt = nowSeconds() + settings.retrySeconds * double(1u << retries);
+	}
+	retries = again ? retries + 1 : 0;
 }
 
 void finishRunning() {
@@ -189,7 +219,8 @@ void finishRunning() {
 	case Kind::afterLoad:
 		// The start-up sync whole: a popup only if something happened (the display is up by now). Skips are counted
 		// once: the second half plans them again.
-		last.skippedInUse = last.skippedBadName = last.skippedBusy = 0;
+		last.skippedInUse = last.skippedBadName = 0;
+		last.skippedBusy -= std::min(last.skippedBusy, startResult.skippedBusy);
 		last = both(startResult, last);
 		log(last.noShare ? "no share folder at " + settings.shareRoot : share_sync::popupText(last));
 		if (share_sync::popupAtStart(last)) {
@@ -197,9 +228,7 @@ void finishRunning() {
 		}
 		break;
 	case Kind::exported:
-		if (last.failed || last.cardFull > 0) {
-			popup(share_sync::kNotExported);
-		}
+		finishExport();
 		break;
 	}
 }
@@ -209,6 +238,8 @@ void configure(Settings s) {
 	settings = std::move(s);
 	running.reset();
 	saved.clear();
+	retries = 0;
+	retryAt = 0;
 	openForWriting.clear();
 	afterLoadWaiting = false;
 	share_sync_request::asked.store(false);
@@ -284,11 +315,9 @@ void tick() {
 			}
 		}
 	}
-	if (!running && !saved.empty() && nowSeconds() - lastSaveAt >= settings.quietSeconds
+	if (!running && !saved.empty() && nowSeconds() - lastSaveAt >= settings.quietSeconds && nowSeconds() >= retryAt
 	    && AudioEngine::firstRecorder == nullptr && !sdRoutineLock) {
-		running = std::make_unique<share_sync::Sync>(options(), std::vector<std::string>(saved.begin(), saved.end()));
-		runningKind = Kind::exported;
-		saved.clear();
+		beginExport();
 	}
 	// A sync asked for writes the card: it waits while the song plays (Play pressed while it ran), and goes on after.
 	bool const waits = running && runningKind == Kind::asked && busyPlaying();
@@ -319,9 +348,7 @@ void finishWaiting() {
 	}
 	running.reset();
 	if (!saved.empty()) {
-		running = std::make_unique<share_sync::Sync>(options(), std::vector<std::string>(saved.begin(), saved.end()));
-		runningKind = Kind::exported;
-		saved.clear();
+		beginExport();
 		syncWriting = true;
 		running->run();
 		syncWriting = false;
@@ -339,6 +366,7 @@ void noteSaved(std::string const& path) {
 	saved.insert(path);
 	writes[share_sync::key(path)]++;
 	lastSaveAt = nowSeconds();
+	retryAt = 0; // but one try fewer is left, or a save now and then would put off for ever what the player is told
 }
 } // namespace
 } // namespace share_sync_engine
@@ -390,6 +418,7 @@ FRESULT __wrap_f_rename(const TCHAR* path_old, const TCHAR* path_new) {
 	FRESULT const result = __real_f_rename(path_old, path_new);
 	if (result == FR_OK && configured() && !syncWriting) {
 		saved.erase(syncedPath(path_old));
+		std::erase(exporting, syncedPath(path_old)); // not tried again by that name
 		if (std::string const p = syncedPath(path_new); !p.empty()) {
 			noteSaved(p);
 		}

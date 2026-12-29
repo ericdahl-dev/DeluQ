@@ -4,7 +4,8 @@
 //
 // By what a save would write, not by watching edits: Song::writeToFile() is run with a serializer that writes nothing and
 // adds up each value (song_changes.cpp). So no way of editing can be missed, one yet to be made neither, as long as a save
-// keeps it; and an edit undone is no change. What a save writes of the view (scroll, zoom, the clip selected) is left out.
+// keeps it; and an edit undone is no change. It is a look and no save: the song's drums and its undo history stay as they
+// are, which a save changes (hosted::song_file::drumsForALook). What a save writes of the view (scroll, zoom, the clip selected) is left out.
 #pragma once
 #include <cstdint>
 #include <functional>

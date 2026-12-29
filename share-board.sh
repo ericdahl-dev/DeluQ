@@ -120,7 +120,10 @@ install)
 		fi
 	done
 	mkdir -p "$SHARE"
-	for d in SONGS SAMPLES KITS SYNTHS PATTERNS MIDI MIDI_DEVICES DX7 RECORDINGS; do mkdir -p "$SHARE/$d"; done
+	for d in SONGS SAMPLES KITS SYNTHS PATTERNS MIDI MIDI_DEVICES DX7 RECORDINGS; do
+		# One there in another case, Songs say, is the same folder to a computer. The sync leaves both alone if there are two.
+		[ -n "$(find "$SHARE/" -mindepth 1 -maxdepth 1 -iname "$d")" ] || mkdir -p "$SHARE/$d"
+	done
 	if [ "$GUEST" != 1 ] && ! getent passwd $SMBUSER > /dev/null; then
 		$SUDO useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin $SMBUSER
 		note "made user $SMBUSER"
