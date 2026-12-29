@@ -93,9 +93,9 @@ TEST(VoiceStarts, ARingLeftNearlyEmptyKeepsNoNoteOfTheNextTestWaiting) {
 	CHECK_EQUAL(1, synth.voices());
 }
 
-// Renders that the machine held up, of different lengths, which the engine takes for what every render costs.
-TEST(VoiceStarts, SlowRendersKeepNoNoteOfTheNextTestWaiting) {
-	bootOnce();
+namespace {
+/// Renders that the machine held up, of different lengths, which the engine takes for what every render costs.
+void renderHeldUp() {
 	AudioEngine::audioRoutineLocked = false;
 	host_os_timers::setClock(&heldOffClock);
 	for (uint32_t const samples : {32, 64, 32, 64}) {
@@ -104,8 +104,47 @@ TEST(VoiceStarts, SlowRendersKeepNoNoteOfTheNextTestWaiting) {
 		AudioEngine::routine();
 	}
 	host_os_timers::setClock(nullptr);
+}
+/// A clock that takes no time.
+uint64_t stillClock() {
+	return 0;
+}
+} // namespace
+
+TEST(VoiceStarts, SlowRendersKeepNoNoteOfTheNextTestWaiting) {
+	bootOnce();
+	renderHeldUp();
 	KnownStart::begin();
 	SilentSynth synth;
 	synth.play(60);
 	CHECK_EQUAL(1, synth.voices());
+}
+
+// Nor do they cost the next test its held notes, or give it the cheaper sound of an engine out of time, once a card plays:
+// the engine then finds room for a period at each render. (Dex nmcyc9g8: the ring tests of idle_tests.cpp found none of
+// their 8 notes held, in the orders that put them after the test above.)
+TEST(VoiceStarts, SlowRendersCullNoNoteOfTheNextTest) {
+	bootOnce();
+	renderHeldUp();
+	CHECK(AudioEngine::cpuDireness > 0);
+	KnownStart::begin();
+	CHECK_EQUAL(0, AudioEngine::cpuDireness);
+	SilentSynth synth;
+	for (int note = 60; note < 68; note++) {
+		synth.play(note);
+	}
+	CHECK_EQUAL(8, synth.voices());
+	auto const culls = [] {
+		auto const& counts = AudioEngine::cullCounts;
+		return counts.hard + counts.soft + counts.underMin;
+	};
+	auto const before = culls();
+	host_os_timers::setClock(&stillClock);
+	AudioEngine::audioRoutineLocked = false;
+	for (int period = 0; period < 100; period++) {
+		leaveTheEngineBehind(32);
+		AudioEngine::routine();
+	}
+	CHECK_EQUAL(before, culls());
+	CHECK_EQUAL(0, AudioEngine::cpuDireness);
 }

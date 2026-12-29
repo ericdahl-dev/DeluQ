@@ -1,0 +1,44 @@
+Subject: A recording that Collect Media couldn't copy is copied at the next try
+Purpose: As a song's samples are collected, a recording (RECnnnnn.WAV) gets a new name, and is noted as collected, before it is
+  copied. On a full card the copy failed, and both stayed. The next try took it for collected and left it out: the song was
+  saved, naming a file that wasn't there, and the recording lay on the card under its old name, in no song. Now a recording
+  whose copy failed has its name and place back. And one that a failed save did copy, but to the folder of another song name,
+  is no longer taken for collected in this song's.
+Why not host-side: the names are changed inside the firmware's save-song screen.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: lrypnnc5
+Test: HeadlessTests, PowerCut (deluge/tests/unit/headless/power_cut_tests.cpp): ARecordingWhoseCollectingFailedIsCollectedAtTheNextTry and
+  ARecordingCollectedForASongThatWasNotSavedIsCollectedForTheNextToo
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index 347af2d84649b1713bff55612e69fe27d9d641e6..6458519bcc9bb8cad4faee758ec73c18fad179f8 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -215,7 +215,10 @@ gotError:
+ 
+ 				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
+ 				// need to do it again
+-				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()) {
++				// DeluQ patch 0099: if that is this song's: a save that failed can have collected it for another
++				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()
++				    && !strncasecmp(audioFile->loadedFromAlternatePath.get(), newSongAlternatePath.get(),
++				                    dirPathLengthNew)) {
+ 					if (currentDir.equalsCaseIrrespective(&currentSong->dirPath)) {
+ 						if (enteredText.equalsCaseIrrespective(&currentSong->name)) {
+ 							return true;
+@@ -441,7 +444,14 @@ gotError:
+ 	bool savedAllAudioFiles = true;
+ 	for (int32_t i = 0; i < audioFileManager.audioFiles.getNumElements(); i++) {
+ 		AudioFile* audioFile = (AudioFile*)audioFileManager.audioFiles.getElement(i);
++		// DeluQ patch 0099: a recording gets its collected name before it is copied. If the copy fails it has the one it had
++		// back, or the next try takes it for collected, and the song names a file that isn't there
++		String filePathBefore, alternatePathBefore;
++		filePathBefore.set(&audioFile->filePath);
++		alternatePathBefore.set(&audioFile->loadedFromAlternatePath);
+ 		if (!saveAudioFile(audioFile)) {
++			audioFile->filePath.set(&filePathBefore);
++			audioFile->loadedFromAlternatePath.set(&alternatePathBefore);
+ 			savedAllAudioFiles = false;
+ 			break;
+ 		}

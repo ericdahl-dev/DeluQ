@@ -778,6 +778,30 @@ TEST(ShareSync, AShareFileChangedWhileCopiedOntoTheCardIsLeftForTheNextSync) {
 	CHECK(sides.card("SAMPLES/BIG.WAV") == std::string(50000, 'b'));
 }
 
+// Written over in place as it is copied, at the same size and with its time put back, as a copy that keeps times does (Play
+// pauses a copy for as long as the song plays): the card never gets the start of one version and the end of the other.
+TEST(ShareSync, AShareFileWrittenOverAsItIsCopiedNeverMixesTwoVersions) {
+	Sides sides;
+	fs::path const shared = sides.share / "SAMPLES/BIG.WAV";
+	std::string const first(64 * 1024, 'a');
+	std::string const second(64 * 1024, 'b');
+	writeFile(shared, first);
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	Sync s(o);
+	auto const r = stepWith(s, [] { return copyingOntoTheCard("SAMPLES"); },
+	                        [&] {
+		                        auto const time = fs::last_write_time(shared);
+		                        std::fstream(shared, std::ios::binary | std::ios::in | std::ios::out) << second;
+		                        fs::last_write_time(shared, time);
+	                        });
+	CHECK_EQUAL(0, r.copied);
+	CHECK_EQUAL(1, r.skippedChanged);
+	STRCMP_EQUAL("", sides.card("SAMPLES/BIG.WAV").c_str());
+	CHECK_EQUAL(1, sides.sync().copied);
+	CHECK(sides.card("SAMPLES/BIG.WAV") == second);
+}
+
 // A card file the engine saves again while it is copied into the share: the share keeps no torn copy marked the same
 // (B2).
 TEST(ShareSync, ACardFileSavedWhileCopiedIntoTheShareIsLeftForTheNextSync) {

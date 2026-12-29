@@ -1,0 +1,80 @@
+Subject: A take that no song was saved with is not written over
+Purpose: An unnamed song's takes are SAMPLES/CLIPS/TEMP/RECnnnnn.WAV until the song is saved. The next free number was looked for in
+  SAMPLES/CLIPS only, and a file in TEMP could be written over. So after a power cut, or another song loaded, the next unnamed
+  song's first take got the number of the one that had survived, and wrote over it. The numbers in TEMP count too now, read
+  with the others and as seldom: at the first take after a start, or after a song with takes went. And no take is made over a
+  file there is, whatever its number. A named song's takes were safe: each path is looked for before it is used.
+Why not host-side: the numbers are found, and the file made, inside the firmware's own functions.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: lrypnnc5
+Test: HeadlessTests, PowerCut (deluge/tests/unit/headless/power_cut_tests.cpp): ATakeNotYetSavedIsNotWrittenOverByTheNext
+
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index 87814c855f78f079d27ccd787921c3ed24299b99..76e09577760398c090b3e9c7b757bfe11e54fb5d 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -445,9 +445,9 @@ aborted:
+ 			FRESULT result = f_unlink(filePathCreated.get());
+ 
+ 			// If this was the most recent recording in this category, tick the counter backwards - so long as
+-			// either the delete was successful or it was for an AudioClip, which means the file is in the TEMP folder
+-			// and can be overwritten anyway
+-			if (result == FR_OK || folderID == AudioRecordingFolder::CLIPS) {
++			// the delete was successful
++			// DeluQ patch 0098: no longer for an AudioClip's whatever came of it: no file in TEMP is overwritten
++			if (result == FR_OK) {
+ 				if (audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(folderID)]
+ 				    == audioFileNumber) {
+ 					audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(folderID)]--;
+@@ -525,19 +525,17 @@ aborted:
+ 				goto gotError;
+ 			}
+ 
+-			bool mayOverwrite = true;
+-
+ 			// Now store our own copy of the actually (possibly temp) filename
+ 			if (!tempFilePathForRecording.isEmpty()) {
+ 				filePathCreated.set(&tempFilePathForRecording); // Can't fail!
+ 			}
+ 			else {
+ 				filePathCreated.set(&filePath); // Can't fail!
+-				mayOverwrite = false;
+ 			}
+ 
+ 			// Recording could finish or abort during this!
+-			auto created = StorageManager::createFile(filePathCreated.get(), mayOverwrite);
++			// DeluQ patch 0098: never over a file there is, in TEMP either: it may be a take that is nowhere else
++			auto created = StorageManager::createFile(filePathCreated.get(), false);
+ 			if (!created) {
+ 				filePathCreated.clear();
+ 				goto gotError;
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index 7bac800400561cf2796ab78c3239dc5fadd586ad..d65637d1990eade027119305de9a7c8348248b43 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -281,7 +281,11 @@ Error AudioFileManager::getUnusedAudioRecordingFilePath(String& filePath, String
+ 	// recordings will be much smaller
+ 	if (highestUsedAudioRecordingNumberNeedsReChecking[folderID]) {
+ 
+-		auto maybeDIR = staticDIR.open(audioRecordingFolderNames[folderID]);
++		// DeluQ patch 0098: the clips' takes no song was saved with are in TEMP, as a power cut or another song left them.
++		// Their numbers are taken too: a new take with one of them was written over it
++		char const* scanning = audioRecordingFolderNames[folderID];
++scanFolder:
++		auto maybeDIR = staticDIR.open(scanning);
+ 		if (maybeDIR) {
+ 			staticDIR = *maybeDIR;
+ 
+@@ -311,6 +315,11 @@ Error AudioFileManager::getUnusedAudioRecordingFilePath(String& filePath, String
+ 			}
+ 			// f_closedir(&staticDIR);
+ 		}
++		// DeluQ patch 0098
++		if (folder == AudioRecordingFolder::CLIPS && scanning == audioRecordingFolderNames[folderID]) {
++			scanning = "SAMPLES/CLIPS/TEMP";
++			goto scanFolder;
++		}
+ 
+ 		highestUsedAudioRecordingNumberNeedsReChecking[folderID] = false;
+ 	}

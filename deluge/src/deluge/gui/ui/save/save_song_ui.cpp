@@ -181,6 +181,7 @@ gotError:
 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
 
 	bool anyErrorMovingTempFiles = false;
+	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
 
 	// Go through each AudioFile we have a record of in RAM.
 	auto saveAudioFile = [&](AudioFile* audioFile) {
@@ -212,10 +213,19 @@ gotError:
 			// media" or importing from such a folder. Crucial obscure combination - we could be doing a "collect media"
 			// *AND ALSO* have moved (or even failed to move!) a recorded file from its "temp" location above
 			if (collectingSamples || !audioFile->loadedFromAlternatePath.isEmpty()) {
+				// DeluQ patch 0101: a take still being recorded isn't whole yet: the song has it where it is, and the next
+				// collecting copies it
+				if (collectingSamples && audioFile->type == AudioFileType::SAMPLE
+				    && AudioEngine::isSampleBeingRecorded(static_cast<Sample*>(audioFile))) {
+					return true;
+				}
 
 				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
 				// need to do it again
-				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()) {
+				// DeluQ patch 0099: if that is this song's: a save that failed can have collected it for another
+				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()
+				    && !strncasecmp(audioFile->loadedFromAlternatePath.get(), newSongAlternatePath.get(),
+				                    dirPathLengthNew)) {
 					if (currentDir.equalsCaseIrrespective(&currentSong->dirPath)) {
 						if (enteredText.equalsCaseIrrespective(&currentSong->name)) {
 							return true;
@@ -441,7 +451,14 @@ gotError:
 	bool savedAllAudioFiles = true;
 	for (int32_t i = 0; i < audioFileManager.audioFiles.getNumElements(); i++) {
 		AudioFile* audioFile = (AudioFile*)audioFileManager.audioFiles.getElement(i);
+		// DeluQ patch 0099: a recording gets its collected name before it is copied. If the copy fails it has the one it had
+		// back, or the next try takes it for collected, and the song names a file that isn't there
+		String filePathBefore, alternatePathBefore;
+		filePathBefore.set(&audioFile->filePath);
+		alternatePathBefore.set(&audioFile->loadedFromAlternatePath);
 		if (!saveAudioFile(audioFile)) {
+			audioFile->filePath.set(&filePathBefore);
+			audioFile->loadedFromAlternatePath.set(&alternatePathBefore);
 			savedAllAudioFiles = false;
 			break;
 		}
@@ -532,6 +549,8 @@ gotError:
 	}
 
 	display->removeWorkingAnimation();
+	// DeluQ patch 0101: nor with a take that couldn't get a file, or began as the song was being written
+	anyErrorMovingTempFiles = anyErrorMovingTempFiles || SampleRecorder::isATakeMissing();
 	// DeluQ patch 0070: said, and below the song isn't called saved
 	if (anyErrorMovingTempFiles) {
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));

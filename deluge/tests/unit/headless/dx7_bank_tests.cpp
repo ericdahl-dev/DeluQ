@@ -270,12 +270,13 @@ std::string dx7Preset(DxParams const& voice) {
 	return presetXml("type=\"dx7\" transpose=\"0\" cents=\"0\" retrigPhase=\"0\" dx7patch=\"" + hex + "\"", "0x00000000");
 }
 /// How far the pitch of what's heard swings, lowest to highest, in cents. The pitch of each fortieth of a second by its
-/// rising zero crossings.
+/// rising zero crossings. Those that begin in these frames, the last ones going on past them: so over one period of an LFO
+/// there are some at every part of its wave, the highest and the lowest among them, wherever in the wave it begins.
 double swing(std::vector<double> const& heard, size_t start, size_t frames) {
 	constexpr size_t kWindow = 1102;
 	double lowest = 1e9;
 	double highest = 0;
-	for (size_t from = start; from + kWindow <= start + frames; from += kWindow / 2) {
+	for (size_t from = start; from < start + frames && from + kWindow <= heard.size(); from += kWindow / 2) {
 		double first = -1;
 		double last = -1;
 		int periods = -1;
@@ -541,26 +542,31 @@ TEST(Dx7Vibrato, ABanksVibratoFollowsItsDepth) {
 }
 
 // With an LFO delay the vibrato fades in: about half a second of none, then two thirds of a second of more and more. At
-// depth 99 the product passes 2^31 halfway up the fade: the swing goes on growing there.
+// depth 99 the product passes 2^31 halfway up the fade: the swing goes on growing there. A DX7's LFO runs on from note to
+// note, so a note may come anywhere in its wave (the engine starts a new patch's wherever its memory's old content says):
+// the vibrato is the same from each.
 TEST(Dx7Vibrato, AVibratoFadesInAllTheWay) {
 	if (noCard()) {
 		return;
 	}
 	mountTheCard();
-	PresetFromTheCard preset("DXFADE", dx7Preset(vibratoVoice(99, 60)));
 	constexpr size_t kLfoPeriod = 44100 * 10 / 58;
-	std::vector<double> const heard = preset.play(81, 9 * kLfoPeriod);
-	double last = 0;
-	printf("\nfading in:");
-	for (size_t period = 0; period < 8; period++) {
-		double const cents = swing(heard, period * kLfoPeriod, kLfoPeriod);
-		printf(" %.0f", cents);
-		CHECK(cents > last * 0.95);
-		last = std::max(last, cents);
-		if (period == 0) {
-			CHECK(cents < 3);
+	for (uint32_t eighth = 0; eighth < 8; eighth++) {
+		PresetFromTheCard preset("DXFADE", dx7Preset(vibratoVoice(99, 60)));
+		preset.synth->sources[0].dxPatch->lfo_phase = eighth << 29;
+		std::vector<double> const heard = preset.play(81, 9 * kLfoPeriod);
+		double last = 0;
+		printf("\nfading in from %u/8 of the LFO's wave:", (unsigned)eighth);
+		for (size_t period = 0; period < 8; period++) {
+			double const cents = swing(heard, period * kLfoPeriod, kLfoPeriod);
+			printf(" %.0f", cents);
+			CHECK(cents > last * 0.95);
+			last = std::max(last, cents);
+			if (period == 0) {
+				CHECK(cents < 3);
+			}
 		}
+		printf(" cents\n");
+		checkSwing(99, last);
 	}
-	printf(" cents\n");
-	checkSwing(99, last);
 }
