@@ -23,6 +23,7 @@
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "processing/sound/sound_drum.h"
+#include <vector> // DeluQ patch 0105
 
 class Instrument;
 class InstrumentClip;
@@ -94,6 +95,7 @@ private:
 	void revertToInitialPreset();
 	void exitAction() override;
 	bool isInstrumentInList(Instrument* searchInstrument, Output* list);
+	void revertArpSettings(); // DeluQ patch 0105
 	bool findUnusedSlotVariation(String* oldName, String* newName);
 
 	InstrumentClip* instrumentClipToLoadFor; // Can be NULL - if called from Arranger.
@@ -115,6 +117,8 @@ private:
 
 	String initialName;
 	String initialDirPath;
+	// DeluQ patch 0105: of each Clip the first preview moved, for Back: an Instrument keeps only its active Clip's
+	std::vector<std::pair<InstrumentClip*, ArpeggiatorSettings>> initialArpSettings;
 };
 
 extern LoadInstrumentPresetUI loadInstrumentPresetUI;

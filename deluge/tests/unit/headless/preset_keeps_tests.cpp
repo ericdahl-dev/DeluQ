@@ -18,6 +18,7 @@
 #include "processing/sound/sound_instrument.h"
 #include <algorithm>
 #include <array>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,15 @@ std::string twoPatterns() {
 		text.insert(at, arp);
 		at += arp.size() + 1;
 	}
+	return text;
+}
+/// The same, both clips of the first synth, the second off.
+std::string twoClipsOfOneSynth() {
+	std::string text = twoPatterns();
+	size_t const second = text.find("instrumentPresetName=\"1\"");
+	text.replace(second, std::string("instrumentPresetName=\"1\"").size(), "instrumentPresetName=\"0\"");
+	size_t const playing = text.find("isPlaying=\"1\"", second);
+	text.replace(playing, std::string("isPlaying=\"1\"").size(), "isPlaying=\"0\"");
 	return text;
 }
 } // namespace
@@ -106,6 +116,52 @@ TEST_GROUP(PresetKeeps) {
 		CHECK(clip(0)->output->type == OutputType::KIT);
 		up(clip(0));
 		return clip(0);
+	}
+	/// See BackLeavesEachClipItsPattern. check: what must be so after each Back.
+	template <typename Check>
+	void backFromPresets(Check check) {
+		std::string const text = twoClipsOfOneSynth();
+		size_t const second = text.rfind("<arpeggiator");
+		std::string const changed = std::regex_replace(text.substr(second), std::regex("octaveMode=\"up\" numOctaves=\"1\""),
+		                                               "octaveMode=\"alt\" numOctaves=\"3\"");
+		put("SONGS/ZZPATT.XML", text.substr(0, second) + changed);
+		for (char const* name : {"ZZP1", "ZZP2"}) {
+			put(std::string("SYNTHS/") + name + ".XML",
+			    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
+			    "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+			    "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n"
+			    "<defaultParams volume=\"0x4CCCCCA8\">\n</defaultParams>\n"
+			        + arpeggiator(kPresetsPattern) + "</sound>\n");
+		}
+		for (bool fromTheArranger : {false, true}) {
+			for (std::vector<int> const& turns : {std::vector<int>{1}, {1, 1}, {1, -1}}) {
+				loadSong("SONGS/ZZPATT.XML");
+				std::string const where = std::string(fromTheArranger ? "arranger" : "clip") + ", " + std::to_string(turns.size())
+				                          + " turns, the last by " + std::to_string(turns.back());
+				InstrumentClip* const first = clip(0);
+				InstrumentClip* const second = clip(1);
+				Output* const synth = first->output;
+				POINTERS_EQUAL(synth, second->output);
+				CHECK(!currentSong->isClipActive(second));
+				check(first, second, "loaded");
+				synth->name.set("ZZP0");
+				static_cast<Instrument*>(synth)->dirPath.set("SYNTHS");
+				static_cast<Instrument*>(synth)->editedByUser = true;
+				up(second);
+				loadInstrumentPresetUI.setupLoadInstrument(OutputType::SYNTH, static_cast<Instrument*>(synth),
+				                                           fromTheArranger ? nullptr : second);
+				CHECK(openUI(&loadInstrumentPresetUI));
+				for (int by : turns) {
+					getCurrentUI()->selectEncoderAction(by);
+				}
+				STRCMP_EQUAL_TEXT(turns.back() < 0 ? "ZZP0" : turns.size() == 2 ? "ZZP2" : "ZZP1", second->output->name.get(),
+				                  where.c_str());
+				press(deluge::hid::button::BACK);
+				POINTERS_EQUAL_TEXT(synth, first->output, where.c_str());
+				POINTERS_EQUAL_TEXT(synth, second->output, where.c_str());
+				check(first, second, where.c_str());
+			}
+		}
 	}
 	static SoundDrum* drumOf(InstrumentClip * of, int row) { return static_cast<SoundDrum*>(of->noteRows.getElement(row)->drum); }
 	/// The row's drum saved as a preset, as its audition pad held and SAVE does. The file.
@@ -239,17 +295,36 @@ TEST(PresetKeeps, ADuplicatedClipPlaysItsPattern) {
 	currentSong->sessionClips.insertClipAtIndex(copy, 2); // the song's now, to be deleted with it
 }
 
+// Two clips of one synth, the second off, each with an arpeggiator of its own. The browser is left with Back: from the clip that
+// is off, after one preset, after two, and with the synth's own come to again; and from the arranger, where a preset goes to
+// every clip of the track.
+TEST(PresetKeeps, BackLeavesEachClipItsPattern) {
+	if (!card) {
+		return;
+	}
+	backFromPresets([](InstrumentClip* first, InstrumentClip* second, char const* where) {
+		STRCMP_EQUAL_TEXT(kFirstPattern, patternOf(first->arpSettings).c_str(), where);
+		STRCMP_EQUAL_TEXT(kOtherPattern, patternOf(second->arpSettings).c_str(), where);
+	});
+}
+TEST(PresetKeeps, BackLeavesEachClipItsOtherArpeggiatorSettings) {
+	if (!card) {
+		return;
+	}
+	backFromPresets([](InstrumentClip* first, InstrumentClip* second, char const* where) {
+		LONGS_EQUAL_TEXT(1, first->arpSettings.numOctaves, where);
+		CHECK_TEXT(first->arpSettings.octaveMode == ArpOctaveMode::UP, where);
+		LONGS_EQUAL_TEXT(3, second->arpSettings.numOctaves, where);
+		CHECK_TEXT(second->arpSettings.octaveMode == ArpOctaveMode::ALTERNATE, where);
+	});
+}
+
 // A song's clips have their patterns in its file, each its own, also two of one synth: loaded and saved again they stay.
 TEST(PresetKeeps, ASongsClipsKeepTheirOwnPatterns) {
 	if (!card) {
 		return;
 	}
-	std::string text = twoPatterns();
-	size_t const second = text.find("instrumentPresetName=\"1\"");
-	text.replace(second, std::string("instrumentPresetName=\"1\"").size(), "instrumentPresetName=\"0\"");
-	size_t const playing = text.find("isPlaying=\"1\"", second);
-	text.replace(playing, std::string("isPlaying=\"1\"").size(), "isPlaying=\"0\"");
-	put("SONGS/ZZPATT.XML", text);
+	put("SONGS/ZZPATT.XML", twoClipsOfOneSynth());
 	loadSong("SONGS/ZZPATT.XML");
 	POINTERS_EQUAL(clip(0)->output, clip(1)->output);
 	for (int times = 0; times < 2; times++) {

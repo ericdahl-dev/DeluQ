@@ -563,6 +563,7 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 
 		// DeluQ patch 0060: the one there now, chosen again: nothing to go back to
 		if (initialInstrument == instrumentToReplace) {
+			revertArpSettings(); // DeluQ patch 0105
 			return;
 		}
 
@@ -688,6 +689,18 @@ gotAnInstrument:
 		}
 
 		changedInstrumentForClip = true;
+	}
+	revertArpSettings(); // DeluQ patch 0105
+}
+
+// DeluQ patch 0105
+void LoadInstrumentPresetUI::revertArpSettings() {
+	for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+		for (auto const& [movedClip, settings] : initialArpSettings) {
+			if (clip == movedClip) {
+				clip->arpSettings = settings;
+			}
+		}
 	}
 }
 
@@ -989,6 +1002,17 @@ giveUsedError:
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithTimelineCounter* modelStack =
 	    setupModelStackWithTimelineCounter(modelStackMemory, currentSong, instrumentClipToLoadFor);
+
+	// DeluQ patch 0105: the arp settings that the first preview is about to replace
+	if (!changedInstrumentForClip && !replacedWholeInstrument) {
+		initialArpSettings.clear();
+		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+			if (clip == instrumentClipToLoadFor
+			    || (shouldReplaceWholeInstrument && clip->output == instrumentToReplace)) {
+				initialArpSettings.emplace_back(clip, clip->arpSettings);
+			}
+		}
+	}
 
 	// If swapping whole Instrument...
 	if (shouldReplaceWholeInstrument) {

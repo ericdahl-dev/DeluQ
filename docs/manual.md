@@ -1173,7 +1173,8 @@ song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from 
 two clips.
 
 A preset whose arpeggiator has PATTERN as its note mode brings the order it plays the notes in, and a clip you duplicate keeps its
-order. Not yet tried on the Push or the board.
+order. Undo out of the preset browser gives each clip its own arpeggiator settings back, also where clips share a sound. Not yet
+tried on the Push or the board.
 
 You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
