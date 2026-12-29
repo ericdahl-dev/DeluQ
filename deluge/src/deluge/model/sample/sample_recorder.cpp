@@ -369,18 +369,48 @@ void SampleRecorder::setRecordingThreshold(RecorderConfig config) {
 // status, then do the descrutcion and file deletion when we know we're out of the card routine. Also, this gets called
 // in audio routine! So don't do anything drastic.
 void SampleRecorder::abort() {
-	// DeluQ patch 0101: a saved song has this take: it ends here, and what there is of it is finished as any is. Not if there
-	// was no memory for more
-	if (inASavedSong && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING && autoDeleteWhenDone
-	    && numSamplesCaptured != 0 && currentRecordCluster != nullptr) {
-		totalSampleLengthNowKnown(numSamplesCaptured, numSamplesCaptured);
-		status = RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING;
-		if (outputRecordingFrom != nullptr) {
-			outputRecordingFrom->removeRecorder();
+	// DeluQ patch 0101: once a saved song has the take, whoever gives it up only lets go of it, and it is finished as any is.
+	// It may be told so twice: by the track it records as that goes, then by its clip. What has yet to end ends here; what has
+	// ended is written out; and what is written out is done with, once no clip holds it
+	if (inASavedSong) {
+		if (status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+			endHere();
+		}
+		else if (status == RecorderStatus::COMPLETE && !pointerHeldElsewhere) {
+			status = RecorderStatus::AWAITING_DELETION;
 		}
 		return;
 	}
 	status = RecorderStatus::ABORTED; // Note: it may already equal this!
+}
+
+// DeluQ patch 0101: only for a take a saved song has, which is still being captured. As abort(), called in the audio routine
+void SampleRecorder::endHere() {
+	// Nothing to keep; or the card has failed, and nothing can be added to what was last saved there, which stays
+	if (numSamplesCaptured == 0 || hadCardError) {
+		status = RecorderStatus::ABORTED;
+		return;
+	}
+	if (currentRecordCluster == nullptr) { // no memory for the next cluster, which the last frame may reach into
+		if (writePos > clusterEndPos) {
+			numSamplesCaptured--;
+			writePos -= recordingNumChannels * 3;
+			capturedTooMuch = true;
+		}
+		int32_t const unused = sample->clusters.getNumElements() - currentRecordClusterIndex;
+		if (unused > 0) {
+			sample->clusters.deleteAtIndex(currentRecordClusterIndex, unused, false);
+		}
+	}
+	// One that waits for the margin behind it has its loop's end already
+	uint32_t const loopEnd = status == RecorderStatus::CAPTURING_DATA_WAITING_TO_STOP
+	                             ? std::min<uint32_t>(sample->fileLoopEndSamples, numSamplesCaptured)
+	                             : numSamplesCaptured;
+	totalSampleLengthNowKnown(numSamplesCaptured, loopEnd);
+	status = RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING;
+	if (outputRecordingFrom != nullptr) {
+		outputRecordingFrom->removeRecorder();
+	}
 }
 
 // DeluQ patch 0027: a file still being written is closed first, and opened again where it is then. Its directory entry
@@ -397,6 +427,9 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	    || recorder->file->inner().obj.fs == nullptr) {
 		return f_rename(from, to);
 	}
+	// DeluQ patch 0101: from here on, as the audio routine runs while the card is waited for, and may give the take up
+	bool const was = recorder->inASavedSong;
+	recorder->inASavedSong = recorder->status != RecorderStatus::ABORTED;
 	FSIZE_t const written = f_tell(&recorder->file->inner());
 	if (!recorder->file->close()) {
 		recorder->hadCardError = true;
@@ -405,7 +438,9 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	FRESULT const result = f_rename(from, to);
 	if (result == FR_OK) {
 		recorder->filePathCreated.set(to);
-		recorder->inASavedSong = recorder->status != RecorderStatus::ABORTED; // DeluQ patch 0101
+	}
+	else {
+		recorder->inASavedSong = was; // DeluQ patch 0101
 	}
 	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
 	if (!opened || !opened->lseek(written)) {
@@ -421,17 +456,18 @@ void SampleRecorder::giveFilesToAll() {
 	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
 		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status < RecorderStatus::COMPLETE
 		    && recorder->filePathCreated.isEmpty() && !recorder->hadCardError) {
-			recorder->cardRoutine(); // an error is told by whoever finds the take without a file: hasTakeOutsideItsPlace()
+			recorder->cardRoutine(); // an error is told by whoever finds the take without a file: isATakeMissing()
 		}
 	}
 }
 
 // DeluQ patch 0101
-bool SampleRecorder::hasTakeOutsideItsPlace() {
+bool SampleRecorder::isATakeMissing() {
 	for (SampleRecorder* recorder = AudioEngine::firstRecorder; recorder != nullptr; recorder = recorder->next) {
 		if (recorder->folderID == AudioRecordingFolder::CLIPS && recorder->status != RecorderStatus::ABORTED
 		    && recorder->sample != nullptr
-		    && (recorder->sample->filePath.isEmpty() || !recorder->sample->tempFilePathForRecording.isEmpty())) {
+		    && (recorder->hadCardError || recorder->sample->filePath.isEmpty()
+		        || !recorder->sample->tempFilePathForRecording.isEmpty())) {
 			return true;
 		}
 	}
@@ -630,23 +666,28 @@ gotError:
 		}
 
 		if (reachedMaxFileSize) {
-			if (autoDeleteWhenDone) {
+			// DeluQ patch 0101: a saved song's stays, whole up to there
+			if (autoDeleteWhenDone && !inASavedSong) {
 				abort();
 			}
 			else {
-				status = RecorderStatus::COMPLETE;
+				status = whenWritten();
 			}
 			error = Error::MAX_FILE_SIZE_REACHED;
 		}
 		else {
-			// DeluQ patch 0101: abort() can have ended it while its clip still holds it, which lets it go when it notices
-			status = autoDeleteWhenDone && !(inASavedSong && pointerHeldElsewhere) ? RecorderStatus::AWAITING_DELETION
-			                                                                       : RecorderStatus::COMPLETE;
+			status = whenWritten(); // DeluQ patch 0101
 		}
 	}
 
 allDoneForNow:
 	return error;
+}
+
+// DeluQ patch 0101: abort() can have ended a saved song's take while its clip still holds it, which lets it go later
+RecorderStatus SampleRecorder::whenWritten() const {
+	return autoDeleteWhenDone && !(inASavedSong && pointerHeldElsewhere) ? RecorderStatus::AWAITING_DELETION
+	                                                                     : RecorderStatus::COMPLETE;
 }
 
 Error SampleRecorder::writeAnyCompletedClusters() {

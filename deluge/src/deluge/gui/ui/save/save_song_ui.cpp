@@ -550,7 +550,7 @@ gotError:
 
 	display->removeWorkingAnimation();
 	// DeluQ patch 0101: nor with a take that couldn't get a file, or began as the song was being written
-	anyErrorMovingTempFiles = anyErrorMovingTempFiles || SampleRecorder::hasTakeOutsideItsPlace();
+	anyErrorMovingTempFiles = anyErrorMovingTempFiles || SampleRecorder::isATakeMissing();
 	// DeluQ patch 0070: said, and below the song isn't called saved
 	if (anyErrorMovingTempFiles) {
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));

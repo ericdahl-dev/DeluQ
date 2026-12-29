@@ -75,8 +75,9 @@ public:
 	// DeluQ patch 0101: gives each recording that has yet to get one its file, and so its name, which a song saved now needs.
 	// Not from inside the card routine
 	static void giveFilesToAll();
-	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP: a song just saved lacks it
-	static bool hasTakeOutsideItsPlace();
+	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP, or one the card has failed: a song just
+	// saved lacks it, or its rest
+	static bool isATakeMissing();
 
 	SampleRecorder* next;
 
@@ -168,6 +169,8 @@ public:
 	static inline uint32_t millisecondsBetweenSaves = 5000;
 
 private:
+	void endHere();                    // DeluQ patch 0101
+	RecorderStatus whenWritten() const; // DeluQ patch 0101
 	void setExtraBytesOnPreviousCluster(Cluster* currentCluster, int32_t currentClusterIndex);
 	Error writeCluster(int32_t clusterIndex, size_t numBytes);
 	Error alterFile(MonitoringAction action, int32_t lshiftAmount, uint32_t idealFileSizeBeforeAction,

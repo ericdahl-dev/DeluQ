@@ -493,6 +493,47 @@ TEST(SongReadBeside, ItsOwnTakeUnderWayIsLoadedOnceItHasEnded) {
 	CHECK_EQUAL((uint32_t)sample.lengthInSamples, (uint32_t)again.sampleHolder.endPos);
 }
 
+// The take ended as the track it recorded was deleted, and is whole on the card, while its clip still counts on it. The saved
+// song loaded then has the take in use before the old song gives it up. That froze the engine (E282).
+TEST(SongReadBeside, ItsOwnTakeWhoseSourceIsGoneIsLoaded) {
+	if (noRealCard()) {
+		return;
+	}
+	put(kPlays, SongFile(120)
+	                .audioClip(putWav("SINE441L", 2, sine(441)), 0, 88200, 384)
+	                .audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
+	                           "mode=\"Sampler\" inputChannel=\"specificTrack\" outputRecordingIndex=\"0\"")
+	                .synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}))
+	                .text());
+	loadSong(kPlays);
+	clearPopup();
+	CHECK(host_audio::start("null"));
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	host_main::run(0.5);
+	auto& take = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(take.getCurrentlyRecordingLinearly());
+	Song const* const was = currentSong;
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ZZBESB"); // kNext
+	CHECK(saveSongUI.performSave(true));
+	clearPopup();
+	changeRootUI(&sessionView);
+	currentSong->setInputTickScaleClip(nullptr);
+	sessionView.removeClip(currentSong->sessionClips.getClipAtIndex(0));
+	auto const captured = (uint32_t)take.recorder->numSamplesCaptured;
+	host_main::run(0.5);
+	CHECK(take.recorder->status == RecorderStatus::COMPLETE);
+	choose();
+	CHECK(was != currentSong);
+	host_main::run(0.5);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	CHECK_EQUAL(captured, (uint32_t)static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
+}
+
 // A song in JSON that memory runs short for as it is read is read once more, by the same reader.
 TEST(SongReadBeside, AJsonSongIsReadAgain) {
 	if (!card) {

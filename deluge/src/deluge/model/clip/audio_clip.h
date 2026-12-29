@@ -103,6 +103,7 @@ public:
 	SamplePlaybackGuide guide;
 
 	String outputNameWhileLoading; // Only valid while loading
+	bool endsAreInTheFile = false; // DeluQ patch 0101: until its sample is loaded: saved amid the take it has
 	bool waitsForItsTake = false;  // DeluQ patch 0101: only while loading, too: its recording goes on in the song that plays
 
 	WaveformRenderData renderData;
