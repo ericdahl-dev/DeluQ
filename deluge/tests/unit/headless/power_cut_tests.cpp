@@ -821,6 +821,32 @@ TEST(PowerCut, ARecordingCutAsItIsMovedHasOneNameAfterTheNextStart) {
 	}
 }
 
+// An unnamed song's take was still in TEMP as the power went, or as another song was loaded. The next unnamed song's first
+// take got its number, since only the takes in SAMPLES/CLIPS counted, and wrote over it (engine patch 0098).
+TEST(PowerCut, ATakeNotYetSavedIsNotWrittenOverByTheNext) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	for (char const* const songName : {"CUTKEPT", ""}) { // a named song's are in a folder of its own, and never were
+		std::vector<std::string> takes, wholes;
+		for (int i = 0; i < 3; i++) {
+			// As at a start: the firmware knows of no take, only the card has them
+			mountTheCard();
+			audioFileManager.highestUsedAudioRecordingNumber.fill(-1);
+			audioFileManager.highestUsedAudioRecordingNumberNeedsReChecking.set();
+			ClipTake const take = recordAClip(songName);
+			CHECK_TEXT(take.temporary.starts_with("SAMPLES/CLIPS/TEMP/"), take.temporary.c_str());
+			for (size_t old = 0; old < takes.size(); old++) {
+				CHECK_TEXT(take.temporary != takes[old], ("the same file again: " + takes[old]).c_str());
+				CHECK_TEXT(sampled_song::readCardFile(takes[old]) == wholes[old], ("written over: " + takes[old]).c_str());
+			}
+			takes.push_back(take.temporary);
+			wholes.push_back(sampled_song::readCardFile(take.temporary));
+			CHECK(wholes.back().size() > kASecond);
+		}
+	}
+}
+
 // The card fills up as it records: what was saved until then plays.
 TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	if (!canTest() || sampled_song::noRealCard()) {

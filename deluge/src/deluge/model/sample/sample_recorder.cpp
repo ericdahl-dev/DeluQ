@@ -445,9 +445,9 @@ aborted:
 			FRESULT result = f_unlink(filePathCreated.get());
 
 			// If this was the most recent recording in this category, tick the counter backwards - so long as
-			// either the delete was successful or it was for an AudioClip, which means the file is in the TEMP folder
-			// and can be overwritten anyway
-			if (result == FR_OK || folderID == AudioRecordingFolder::CLIPS) {
+			// the delete was successful
+			// DeluQ patch 0098: no longer for an AudioClip's whatever came of it: no file in TEMP is overwritten
+			if (result == FR_OK) {
 				if (audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(folderID)]
 				    == audioFileNumber) {
 					audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(folderID)]--;
@@ -525,19 +525,17 @@ aborted:
 				goto gotError;
 			}
 
-			bool mayOverwrite = true;
-
 			// Now store our own copy of the actually (possibly temp) filename
 			if (!tempFilePathForRecording.isEmpty()) {
 				filePathCreated.set(&tempFilePathForRecording); // Can't fail!
 			}
 			else {
 				filePathCreated.set(&filePath); // Can't fail!
-				mayOverwrite = false;
 			}
 
 			// Recording could finish or abort during this!
-			auto created = StorageManager::createFile(filePathCreated.get(), mayOverwrite);
+			// DeluQ patch 0098: never over a file there is, in TEMP either: it may be a take that is nowhere else
+			auto created = StorageManager::createFile(filePathCreated.get(), false);
 			if (!created) {
 				filePathCreated.clear();
 				goto gotError;
