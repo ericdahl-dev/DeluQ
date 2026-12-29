@@ -183,6 +183,16 @@ queued, near misses and voices culled run from the engine's start. All of them s
 above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
 cull.
 
+The first time since its start that the engine plays a late period, the log has one more line, after the next status
+line (or at the stop): `first late moment: 0.912 s after the start, 0.840 s after the sound card opened, 0.733 s after the
+song started: an audio call of 3426 us, 180 us after the one before it, 410 us of the two on the CPU; the sound card took
+160 frames meanwhile; 5 late periods; in the 9.8 ms up to its end 12 page faults (1 from storage), preempted 2 times; song
+playing, 7 voices, share sync running` (made-up figures; not yet seen on the board). The audio call is the longest one of
+the last few milliseconds, the likely cause. Nearly all its time on the CPU means the engine had too much to do; little of
+it, that the board held the engine up. The sound card takes about 44 frames a millisecond; many more, and it asked for
+them in a bunch. The end of the line says what was going on: the share sync, a song loading, the card in use. Later late
+moments aren't described, only counted in the status lines.
+
 ### If the engine freezes with an error
 
 Not yet tried on the board. When the Deluge's firmware finds something wrong inside itself, it freezes and shows an
@@ -2505,6 +2515,8 @@ What to look for:
   longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means your audio interface isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
+- `first late moment: ...`: when the engine first played a glitch, and what it was doing. Explained in the same place. No
+  such line: none so far.
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`:
   [your audio interface](#your-audio-interface). The reason is in brackets. `host_audio: hw:EVO4 at 44100 Hz ...`
   names the one that plays, and `passed over: ...` one that couldn't.
