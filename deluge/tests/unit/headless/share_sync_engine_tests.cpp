@@ -6,9 +6,11 @@
 #include "boot_once.h"
 #include "deluq_instance.h"
 #include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
 #include "host_main.h"
+#include "model/sample/sample.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -16,6 +18,7 @@
 #include "sampled_song.h"
 #include "share_sync.h"
 #include "storage/audio/audio_file.h"
+#include "storage/audio/sample_folder_index.h"
 #include "share_sync_engine.h"
 #include "share_sync_popup.h"
 #include "share_sync_request.h"
@@ -378,6 +381,90 @@ TEST(ShareSyncEngine, ACollectedSampleTheOpenSongPlaysIsNotCopiedOver) {
 	f_unlink("SONGS/DELUQTST");
 	CHECK(kept);
 	CHECK_EQUAL(1, inUse);
+}
+
+// The song saved as usual, which puts the collected sample in SAMPLES too and has it by that name from then on: until the
+// song is loaded again it still streams from the collected file.
+TEST(ShareSyncEngine, ACollectedSampleStillStreamedAfterASaveIsNotCopiedOver) {
+	if (!cardIn()) {
+		return;
+	}
+	using namespace sampled_song;
+	constexpr char const* kCollected = "SONGS/DELUQTST/DELUQTST_COLSAVED.WAV"; // DELUQTST.XML's folder
+	std::string const sample = putWav("COLSAVED", 0.5, sine(441));
+	std::string const ours = readCard(sample.c_str());
+	f_unlink(sample.c_str());
+	f_mkdir("SONGS/DELUQTST");
+	writeCard(kCollected, ours);
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + sample + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"22050\" />\n", SongFile::row(60, {{0, 96}})));
+	auto* const synth = static_cast<SoundInstrument*>(currentSong->sessionClips.getClipAtIndex(0)->output);
+	auto* const loaded = synth->sources[0].ranges.getElement(0)->getAudioFileHolder()->audioFile;
+	CHECK(loaded != nullptr);
+	STRCMP_EQUAL(kCollected, loaded->loadedFromAlternatePath.get());
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("SHARE-SAVE");
+	saveSongUI.collectingSamples = false;
+	CHECK(saveSongUI.performSave(true));
+	CHECK(readCard(sample.c_str()) == ours);
+	configure();
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); })); // the first sync: both sides known
+	writeFile(share / kCollected, "another sound"); // by its time a minute old
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	bool const kept = readCard(kCollected) == ours;
+	unsigned const inUse = share_sync_engine::lastResult().skippedInUse;
+	CHECK(deluq::loadCardSong());
+	f_unlink(kCollected);
+	f_unlink("SONGS/DELUQTST");
+	f_unlink(sample.c_str());
+	CHECK(kept);
+	CHECK_EQUAL(1, inUse);
+}
+
+// A song with many samples of one folder has the engine remember where that folder's files are (sample_folder_index.h). One
+// that no song has loaded yet is replaced through the share: the next song that has it plays the new one.
+TEST(ShareSyncEngine, ASampleReplacedThroughTheShareIsTheOneTheNextSongLoads) {
+	if (!cardIn()) {
+		return;
+	}
+	using namespace sampled_song;
+	auto const songOf = [](std::vector<std::string> const& samples) {
+		SongFile song(120);
+		for (std::string const& sample : samples) {
+			song.synth("type=\"sample\" loopMode=\"2\" fileName=\"" + sample + "\"",
+			           "<zone startSamplePos=\"0\" endSamplePos=\"4410\" />\n", SongFile::row(60, {{0, 96}}));
+		}
+		return song;
+	};
+	std::vector<std::string> folder;
+	for (char const* name : {"INDEXA", "INDEXB", "INDEXC", "INDEXD"}) {
+		folder.push_back(putWav(name, 0.1, sine(441)));
+	}
+	std::string const replaced = putWav("INDEXNEW", 0.1, sine(441));
+	std::vector<uint8_t> const theirs = wavFile(0.3, sine(882));
+	configure();
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); })); // the first sync: both sides known
+	sampleFolderIndex.clear();
+	loadSong(songOf(folder));
+	writeFile(share / replaced, std::string(theirs.begin(), theirs.end()));
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	CHECK_EQUAL(theirs.size(), readCard(replaced.c_str()).size());
+	loadSong(songOf({replaced}));
+	auto* const synth = static_cast<SoundInstrument*>(currentSong->sessionClips.getClipAtIndex(0)->output);
+	auto* const loaded = static_cast<Sample*>(synth->sources[0].ranges.getElement(0)->getAudioFileHolder()->audioFile);
+	CHECK(loaded != nullptr);
+	auto const length = loaded->lengthInSamples;
+	CHECK(deluq::loadCardSong());
+	for (std::string const& path : folder) {
+		f_unlink(path.c_str());
+	}
+	f_unlink(replaced.c_str());
+	CHECK_EQUAL(13230, length);
 }
 
 // A preset saved while the share's is being copied over it, at the same size and in FAT's same two seconds, so that only

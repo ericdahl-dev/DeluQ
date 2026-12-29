@@ -319,6 +319,41 @@ public:
 		display->cancelPopup();
 	}
 };
+/// Old data in the free clusters that FatFs takes next, more than a test needs, which reads as files with clusters.
+void leaveOldDataInTheFreeClusters() {
+	constexpr DWORD kClusters = 2000;
+	DWORD free = 0;
+	FATFS* fs = nullptr;
+	CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
+	CHECK(free > kClusters);
+	DWORD const lastTaken = fs->last_clst;
+	FIL filler{};
+	CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
+	std::string entries;
+	while (entries.size() < Cluster::size) {
+		entries += "OLDDATA TXT" + std::string(1, ' ') + std::string(14, 'x') + std::string("\x05\x00\x00\x40\x00\x00", 6);
+	}
+	CHECK_EQUAL(0, entries.size() % Cluster::size);
+	for (DWORD i = 0; i < kClusters; i++) {
+		UINT written = 0;
+		CHECK_EQUAL(FR_OK, f_write(&filler, entries.data(), entries.size(), &written));
+	}
+	CHECK_EQUAL(FR_OK, f_close(&filler));
+	fs->last_clst = lastTaken; // where it looks for a free one first
+	f_unlink("FILLER.BIN");
+}
+/// A sync with this share folder, asked for on the Push, until it is done.
+void syncWith(fs::path const& share) {
+	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0});
+	share_sync_request::ask();
+	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	do {
+		share_sync_engine::tick();
+		host_main::run(0.01);
+	} while (share_sync_engine::busy() && std::chrono::steady_clock::now() < giveUp);
+	share_sync_engine::configure({});
+	display->cancelPopup();
+}
 char const* const kSaving = ".deluq-saving.tmp"; ///< hosted::kSavingName (replace_file.h)
 /// Whether the engine can save: not without a card, nor on one mtools isn't there to read.
 bool canTest() {
@@ -401,24 +436,7 @@ TEST(PowerCut, AFolderThatGrowsNeverHasOldDataInIt) {
 	if (!canTest()) {
 		return;
 	}
-	{ // Old data in all the free clusters, which reads as files with clusters
-		DWORD free = 0;
-		FATFS* fs = nullptr;
-		CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
-		FIL filler{};
-		CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
-		std::string entries;
-		while (entries.size() < Cluster::size) {
-			entries += "OLDDATA TXT" + std::string(1, ' ') + std::string(14, 'x') + std::string("\x05\x00\x00\x40\x00\x00", 6);
-		}
-		CHECK_EQUAL(0, entries.size() % Cluster::size);
-		for (DWORD i = 0; i < free; i++) {
-			UINT written = 0;
-			CHECK_EQUAL(FR_OK, f_write(&filler, entries.data(), entries.size(), &written));
-		}
-		CHECK_EQUAL(FR_OK, f_close(&filler));
-		f_unlink("FILLER.BIN");
-	}
+	leaveOldDataInTheFreeClusters();
 	f_mkdir("CUTFULL");
 	auto const save = [](char const* what) {
 		CHECK(StorageManager::createXMLFile("CUTFULL/CUT.XML", smSerializer, true, false) == Error::NONE);
@@ -539,18 +557,10 @@ TEST(PowerCut, AFileFromTheShareIsTheOldOneOrTheNewOneWhole) {
 	fs::create_directories(share / "SYNTHS");
 	std::ofstream(share / "SYNTHS/CUTSHARE.XML", std::ios::binary) << theirs;
 	fs::last_write_time(share / "SYNTHS/CUTSHARE.XML", fs::file_time_type::clock::now() + std::chrono::hours(1)); // the newer
-	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0});
 	Recording recording;
-	share_sync_request::ask();
-	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-	do {
-		share_sync_engine::tick();
-		host_main::run(0.01);
-	} while (share_sync_engine::busy() && std::chrono::steady_clock::now() < giveUp);
+	syncWith(share);
 	recording.stop();
 	std::string const now = Recording::finished("SYNTHS/CUTSHARE.XML");
-	share_sync_engine::configure({});
-	display->cancelPopup();
 	fillAPageOf("SYNTHS", false);
 	f_unlink("SYNTHS/CUTSHARE.XML");
 	fs::remove_all(share);
@@ -558,6 +568,73 @@ TEST(PowerCut, AFileFromTheShareIsTheOldOneOrTheNewOneWhole) {
 	// Its temporary file is written with the flushes held, so half written it may lead to clusters still free: the next start
 	// deletes it before anything else is written (share_sync::removeCardLeftovers()), and frees nothing then
 	oldOrNewAtEachCut(recording, "SYNTHS/CUTSHARE.XML", "SYNTHS/.deluq-sync.tmp", old, now, true);
+}
+
+// New folders come with the file, on a card with old data in its free clusters: a cut never leaves a folder that leads to a
+// cluster still free, or not yet cleared, whose old data would be read as its files.
+TEST(PowerCut, AFolderFromTheShareNeverHasOldDataInIt) {
+	if (!canTest()) {
+		return;
+	}
+	char name[] = "/tmp/power-cut-share-XXXXXX";
+	fs::path const share = mkdtemp(name);
+	syncWith(share); // what the card has goes into the share first
+	leaveOldDataInTheFreeClusters();
+	std::string const theirs(3000, 'n');
+	fs::create_directories(share / "SYNTHS/CUTNEW/INNER");
+	std::ofstream(share / "SYNTHS/CUTNEW/INNER/A.XML", std::ios::binary) << theirs;
+	fs::last_write_time(share / "SYNTHS/CUTNEW/INNER/A.XML", fs::file_time_type::clock::now() - std::chrono::minutes(1));
+	Recording recording;
+	syncWith(share);
+	recording.stop();
+	std::string const now = Recording::finished("SYNTHS/CUTNEW/INNER/A.XML");
+	f_unlink("SYNTHS/CUTNEW/INNER/A.XML");
+	f_unlink("SYNTHS/CUTNEW/INNER");
+	f_unlink("SYNTHS/CUTNEW");
+	fs::remove_all(share);
+	CHECK(now == theirs);
+	recording.eachCut([&](std::string const& when) {
+		STRCMP_EQUAL_TEXT("", recording.harm("SYNTHS/CUTNEW/INNER/.deluq-sync.tmp").c_str(), when.c_str());
+	});
+}
+
+// The same for a folder that is full, which the file's temporary name makes a cluster longer.
+TEST(PowerCut, AFolderThatGrowsForAFileFromTheShareNeverHasOldDataInIt) {
+	if (!canTest()) {
+		return;
+	}
+	char name[] = "/tmp/power-cut-share-XXXXXX";
+	fs::path const share = mkdtemp(name);
+	f_mkdir("SYNTHS");
+	f_mkdir("SYNTHS/CUTFULL");
+	int const others = Cluster::size / 32 - 2; // the entries it has room for, but for . and ..
+	auto const other = [](int i) {
+		char path[40];
+		snprintf(path, sizeof(path), "SYNTHS/CUTFULL/F%07d.XML", i);
+		return std::string(path);
+	};
+	for (int i = 0; i < others; i++) {
+		writeCardFile(other(i), "<sound/>", 8);
+	}
+	syncWith(share);
+	leaveOldDataInTheFreeClusters();
+	std::string const theirs(3000, 'n');
+	std::ofstream(share / "SYNTHS/CUTFULL/A.XML", std::ios::binary) << theirs;
+	fs::last_write_time(share / "SYNTHS/CUTFULL/A.XML", fs::file_time_type::clock::now() - std::chrono::minutes(1));
+	Recording recording;
+	syncWith(share);
+	recording.stop();
+	std::string const now = Recording::finished("SYNTHS/CUTFULL/A.XML");
+	for (int i = 0; i < others; i++) {
+		f_unlink(other(i).c_str());
+	}
+	f_unlink("SYNTHS/CUTFULL/A.XML");
+	f_unlink("SYNTHS/CUTFULL");
+	fs::remove_all(share);
+	CHECK(now == theirs);
+	recording.eachCut([&](std::string const& when) {
+		STRCMP_EQUAL_TEXT("", recording.harm("SYNTHS/CUTFULL/.deluq-sync.tmp").c_str(), when.c_str());
+	});
 }
 
 // A song's samples collected on a card that fills up: the save fails. With room again it is saved, with the samples whole:

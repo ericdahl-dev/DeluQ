@@ -58,6 +58,10 @@ struct Options {
 	std::function<int64_t()> nowNs;
 	/// Upper-case card paths of the files the engine has loaded (share_sync_plan.h, Input::inUse). None: nothing.
 	std::function<std::set<std::string>()> inUse;
+	/// Whether something loaded plays from this card file's clusters, whatever path it knows the file by. None: no.
+	std::function<bool(std::string const&)> streams;
+	/// A file has been put in place on the card, over another or as a new one: where the card's files start has changed.
+	std::function<void()> cardPlaced;
 	/// How many times the engine has written this card path (its key()) since it started: a copy of it into the share,
 	/// or over it onto the card, that sees the count change stops (a save the same size in FAT's same two seconds). None:
 	/// by time and size only.

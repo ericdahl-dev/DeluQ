@@ -1511,7 +1511,9 @@ board.
   tried on the board.)
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
-    long it pauses), or changed while it syncs: the next sync takes it;
+    long it pauses), or changed while it syncs, even with the same size and time as before (you pressed Play during a sync,
+    say, and copied another version in while the song played): the next sync takes it (the same size and time: tested on a
+    PC, not yet tried on the board);
   - a song, synth, kit, note pattern, MIDI preset, device definition or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
     went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
     takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
@@ -1523,10 +1525,15 @@ board.
     sync brings the folder's good one back onto the card. A song or preset that only may be damaged is copied, and if the
     one it replaces looks good, that is kept as a `.bak` (tested on a PC, not yet tried on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
-    under the song;
+    under the song. That holds after you save the song too, until you load it again (this last tested on a PC, not yet tried
+    on the board);
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
     differ from another only in upper and lower case, at any folder level, on both a full sync and an export after a save;
   - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
+- **A sample you replace in the folder** is the one the next song or kit you load plays, once it is on the card. No restart
+  is needed (tested on a PC, not yet tried on the board).
+- **The power may go at any moment of a sync:** the card's other files and folders stay whole, also while new folders are made
+  on it (tested on a PC with the moments the power could go, not yet tried on the board).
 - **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
   the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
 - Folder names match in any case: `Songs` in the folder is the card's `SONGS`. Installing the share again keeps the names that
