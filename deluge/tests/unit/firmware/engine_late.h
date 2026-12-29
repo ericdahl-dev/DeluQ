@@ -76,6 +76,8 @@ uint32_t marks();
 
 /// The codec's player, on its thread: one more period played before the engine had rendered all of it.
 void periodPlayedLate();
+/// Any thread: how many it has played late so far, modulo 2^32. One relaxed load.
+uint32_t periodsPlayedLate();
 
 /// The firmware's thread, after each audio routine call: reads the engine's own figures and publishes them
 /// (engine_late_engine.cpp; the headless and bounce profiles, which run the audio engine).

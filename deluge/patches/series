@@ -87,6 +87,7 @@
 0094-the-live-position-stays-in-the-loop.patch
 0095-what-is-held-as-a-song-loads.patch
 0096-a-take-that-ends-as-a-song-is-read.patch
+0097-a-take-has-a-length.patch
 0098-a-take-that-was-not-saved-is-kept.patch
 0099-a-failed-collecting-is-taken-back.patch
 0100-a-resample-is-made-mono-beside-itself.patch

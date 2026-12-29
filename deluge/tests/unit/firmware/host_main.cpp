@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "codec_ring.h"
 #include "engine_late.h"
 #include "freeze_wait.h"
 #include "host_realtime.h"
@@ -46,7 +47,9 @@
 #include <limits>
 #include <malloc.h>
 #include <string_view>
+#include <sys/resource.h>
 #include <ctime>
+#include <utility>
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
 }
@@ -72,6 +75,16 @@ double threadCpuSeconds() {
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
 	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
 }
+// The first late moment (late_moment.h): what the kernel has counted for the calling thread, and the watch.
+late_moment::Usage threadUsage() {
+	rusage now{};
+	getrusage(RUSAGE_THREAD, &now);
+	return {.pageFaults = uint32_t(now.ru_minflt + now.ru_majflt),
+	        .fromStorage = uint32_t(now.ru_majflt),
+	        .preempted = uint32_t(now.ru_nivcsw)};
+}
+late_moment::Watch lateWatch{&threadUsage};
+std::function<void()> lateNoticed;
 double audioRoutineEndedAt = 0; // its last call's end by the scheduler's clock, which a test may simulate
 bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
@@ -143,8 +156,19 @@ void timedAudioRoutineTask() {
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
 	// The CPU time is read at each call's end (one system call: a thread's CPU clock has no vDSO), the gap's only
 	// when it is the period's longest so far.
+	const double cpu = threadCpuSeconds();
+	const double sinceLastCall = lastCallEnd > 0 ? std::max(gap, 0.0) : 0.0;
+	const bool lateNow = lateWatch.called({.end = end,
+	                                       .gap = sinceLastCall,
+	                                       .took = took,
+	                                       .onCpu = std::min(cpu - lastCallEndCpu, sinceLastCall + took),
+	                                       .framesTaken = host_audio::framesTaken(),
+	                                       .latePeriods = engine_late::periodsPlayedLate()});
+	if (lateNow && lateNoticed) {
+		lateNoticed();
+	}
 	lastCallEnd = end;
-	lastCallEndCpu = threadCpuSeconds();
+	lastCallEndCpu = cpu;
 	audioRoutineEndedAt = getSystemTime();
 	depth--;
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
@@ -421,6 +445,18 @@ AudioRoutineTiming audioRoutineTiming() {
 }
 void resetAudioRoutineTiming() {
 	timing = {};
+}
+void watchForLate(std::function<void()> noticed) {
+	lateNoticed = std::move(noticed);
+	if (lateNoticed) {
+		lateWatch.start(engine_late::periodsPlayedLate(), host_audio::framesTaken());
+	}
+	else {
+		lateWatch.stop();
+	}
+}
+std::optional<late_moment::Moment> const& firstLate() {
+	return lateWatch.first();
 }
 void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds)) {
 	hookBefore = before;

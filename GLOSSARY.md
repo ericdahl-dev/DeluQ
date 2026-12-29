@@ -322,6 +322,12 @@ a little high: on armhf a sample the engine wrote just before the player's copy 
 as it was before marks).
 _Avoid_: underrun (that's the card running dry), engine late (that's the engine's own count).
 
+**First late moment**
+The audio routine call that most likely caused the first late period since the engine's start (`late_moment::Watch`,
+`unit/firmware/late_moment.h`): the longest of the last 10 to 20 ms with the gap before it, how much of both the thread
+was on the CPU, and what was going on. Kept in fixed memory by the firmware's thread, and logged once, with the next status line.
+_Avoid_: late period (it may have several), worst audio call (that's the status line's, of its 300 s, late or not).
+
 **Bunched periods**
 Periods the sound card takes together after a stall (on the UNO Q three or four within about 15 us, after 2 to 3 ms with
 none), its own buffer having covered the gap. The ring position (`host_audio::RingPosition`,

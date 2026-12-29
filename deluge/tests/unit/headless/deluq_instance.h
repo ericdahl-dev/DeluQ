@@ -154,6 +154,22 @@ struct Report {
 	int exitStatus() const;
 };
 
+/// The first late moment since the start: the audio call to blame, and what was going on as it was noticed.
+struct FirstLate {
+	late_moment::Moment moment{};
+	double upSeconds = 0;               ///< From the main loop's start to the call's
+	std::optional<double> cardSeconds{}; ///< And from the sound card's opening, the last one
+	std::optional<double> songSeconds{}; ///< And from the song's start
+	bool songPlaying = false;
+	int voices = 0;
+	bool syncing = false;     ///< The share sync has work (share_sync_engine.h)
+	bool songLoading = false; ///< A song's samples are loaded, chosen on the Push
+	bool cardInUse = false;   ///< The firmware reads or writes the card
+	uint32_t timesSpun = 0;   ///< Times the guard has made the engine's thread ordinary (host_realtime.h)
+};
+/// Its line in the log.
+std::string lateLine(FirstLate const& late);
+
 class Instance {
 public:
 	/// Boots the firmware (once in the process) with the settings its file holds, starts the surface runner, loads the card's song and tries the sound
@@ -216,6 +232,12 @@ private:
 	} latency_;
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;
+	void sayFirstLate();
+	/// The first late moment since the start (host_main::watchForLate()), as it was noticed inside the audio routine: said
+	/// with the next status line, or at the stop.
+	std::optional<FirstLate> firstLate_;
+	bool saidFirstLate_ = false;
+	double cardOpenedAt_ = 0;    ///< When the ring was first filled for the sound card; 0: not yet
 	std::array<uint32_t, 9> rendersAtPeriodStart_{}; ///< AudioEngine::renderLengths when the status line's period started
 };
 

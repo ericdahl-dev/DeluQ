@@ -26,6 +26,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -413,6 +414,115 @@ TEST(ShareSyncEngine, APresetSavedWhileTheSharesIsCopiedOverItStays) {
 	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
 	CHECK(readCard(kPreset) == saved);
 	f_unlink(kPreset);
+}
+
+// A computer writes the share's file as the engine saves the same song: the export is tried again until it is done.
+TEST(ShareSyncEngine, AnExportThatFindsTheSharesFileBeingWrittenIsTriedAgain) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPath = "SONGS/SHARE-SAVE.XML";
+	writeFile(share / kPath, "<song a=\"0\"/>");
+	std::ofstream computer(share / kPath, std::ios::binary | std::ios::app);
+	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0, .retrySeconds = 0.2});
+	writeCard(kPath, "<song a=\"1\"/>");
+	CHECK(ticksUntil([] { return share_sync_engine::lastResult().skippedBusy == 1 && !share_sync_engine::busy(); }));
+	CHECK(share_sync_engine::savesWaiting());
+	CHECK(popupShown().find("share") == std::string::npos);
+	computer.close();
+	CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+	STRCMP_EQUAL("<song a=\"1\"/>", readFile(share / kPath).c_str());
+	CHECK(popupShown().find("share") == std::string::npos);
+}
+
+// If it never is, the player is told, once, and the save waits for the next whole sync.
+TEST(ShareSyncEngine, ASaveThatNeverReachesTheShareSaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPath = "SONGS/SHARE-SAVE.XML";
+	writeFile(share / kPath, "<song a=\"0\"/>");
+	std::ofstream const computer(share / kPath, std::ios::binary | std::ios::app);
+	std::vector<std::string> lines;
+	share_sync_engine::configure({.shareRoot = share.string(), .log = [&](std::string const& line) { lines.push_back(line); },
+	                              .quietSeconds = 0, .retrySeconds = 0.01});
+	writeCard(kPath, "<song a=\"1\"/>");
+	CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+	STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
+	CHECK_EQUAL(share_sync_engine::kRetries + 1, lines.size());
+}
+
+// The reason changes between two tries: what never can be copied, or is the computer's newer version by then, is told too.
+TEST(ShareSyncEngine, ATryThatFailsForAnotherReasonSaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPath = "SONGS/SHARE-SAVE.XML";
+	for (bool const clash : {true, false}) {
+		display->cancelPopup();
+		writeFile(share / kPath, "<song a=\"0\"/>");
+		std::ofstream computer(share / kPath, std::ios::binary | std::ios::app);
+		share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0, .retrySeconds = 0.2});
+		writeCard(kPath, "<song a=\"1\"/>");
+		CHECK(ticksUntil([] { return share_sync_engine::lastResult().skippedBusy == 1 && !share_sync_engine::busy(); }));
+		CHECK(popupShown().find("share") == std::string::npos);
+		computer.close();
+		if (clash) {
+			fs::create_directories(share / "Songs");
+		}
+		else {
+			writeFile(share / kPath, "<song a=\"2\"/>");
+			fs::last_write_time(share / kPath, fs::file_time_type::clock::now() + std::chrono::hours(1));
+		}
+		CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+		STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
+		fs::remove(share / "Songs");
+		fs::remove_all(share / ".deluq-sync");
+	}
+}
+
+// A save that waits for its next try, and is deleted from the card meanwhile: the share's older one is what will come back.
+TEST(ShareSyncEngine, ASaveDeletedBeforeItsNextTrySaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPath = "SONGS/SHARE-SAVE.XML";
+	constexpr char const* kRenamed = "SONGS/FROM-SHARE.XML";
+	for (bool const renamed : {false, true}) {
+		display->cancelPopup();
+		std::vector<std::string> lines;
+		writeFile(share / kPath, "<song a=\"0\"/>");
+		std::ofstream computer(share / kPath, std::ios::binary | std::ios::app);
+		share_sync_engine::configure({.shareRoot = share.string(), .log = [&](std::string const& line) { lines.push_back(line); },
+		                              .quietSeconds = 0, .retrySeconds = 0.2});
+		writeCard(kPath, "<song a=\"1\"/>");
+		CHECK(ticksUntil([] { return share_sync_engine::lastResult().skippedBusy == 1 && !share_sync_engine::busy(); }));
+		computer.close();
+		CHECK_EQUAL(FR_OK, renamed ? f_rename(kPath, kRenamed) : f_unlink(kPath));
+		CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+		std::string const all = std::accumulate(lines.begin(), lines.end(), std::string());
+		if (renamed) { // it is there under its new name
+			CHECK(popupShown().find("share") == std::string::npos);
+			STRCMP_EQUAL("<song a=\"1\"/>", readFile(share / kRenamed).c_str());
+		}
+		else {
+			STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
+			CHECK(all.find("SONGS/SHARE-SAVE.XML: no longer on the card") != std::string::npos);
+		}
+	}
+}
+
+// Two folders of one name but for its case: nothing can be copied into either, and the player hears of it with the save.
+TEST(ShareSyncEngine, ASaveWithTwoSongsFoldersInTheShareSaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	fs::create_directories(share / "SONGS");
+	fs::create_directories(share / "Songs");
+	configure();
+	writeCard("SONGS/SHARE-SAVE.XML", "<song a=\"1\"/>");
+	CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+	STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
 }
 
 // Nothing in a share configured with no folder there: it says so.

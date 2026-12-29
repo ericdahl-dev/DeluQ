@@ -357,6 +357,21 @@ Instance::Instance(Config config)
 	startedAt_ = periodStartedAt_ = nowSeconds();
 	engine_late::read(lateAtPeriodStart_);
 	engine_late::mark(); // the status line's direness max is its period's
+	host_main::watchForLate([this] { // inside the audio routine: only what is there to be read
+		double const began = nowSeconds() - host_main::firstLate()->ago;
+		firstLate_ = FirstLate{
+		    .upSeconds = began - startedAt_,
+		    .cardSeconds = cardOpenedAt_ > 0 ? std::optional(began - cardOpenedAt_) : std::nullopt,
+		    .songSeconds = playStarted_ ? std::optional(began - playStartedAt_) : std::nullopt,
+		    .songPlaying = playbackHandler.isEitherClockActive(),
+		    .voices = AudioEngine::getNumVoices(),
+		    .syncing = share_sync_engine::busy(),
+		    .songLoading = isUIModeActive(UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES)
+		                   || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+		                   || isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED),
+		    .cardInUse = currentlyAccessingCard != 0,
+		    .timesSpun = host_realtime::stats().timesGivenUp};
+	});
 	host_main::hurry(true); // the sound card is looked for after the main loop's first slice, a short one
 }
 
@@ -371,6 +386,14 @@ void Instance::log(std::string const& line) const {
 	}
 	else {
 		std::printf("%s\n", line.c_str());
+	}
+}
+
+void Instance::sayFirstLate() {
+	if (firstLate_ && !saidFirstLate_) {
+		saidFirstLate_ = true;
+		firstLate_->moment = *host_main::firstLate(); // with the late periods that followed
+		log(lateLine(*firstLate_));
 	}
 }
 
@@ -439,6 +462,7 @@ void Instance::housekeeping(When when) {
 	track_outputs::follow(host_audio::trackPairs()); // before the first render for a card just opened
 	cardFilled_ = cardFilled_ && cardPlaying && keeper_.opens() == filledAtOpen_; // a card opened again starts empty too
 	if (cardPlaying && !cardFilled_) {
+		cardOpenedAt_ = nowSeconds(); // after the opening, which takes its time
 		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
 		// the ring again before anything else is done, or the song would start with its first periods late (Dex
 		// ea1nswib). It sees the room a period at a time (ring_position.h), so it takes a few goes. The song starts after
@@ -524,6 +548,7 @@ void Instance::housekeeping(When when) {
 		                .cardWatch = host_audio::takeCardWatch(),
 		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
+		sayFirstLate();
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		rendersAtPeriodStart_ = AudioEngine::renderLengths;
@@ -560,6 +585,8 @@ Report const& Instance::stop() {
 		report_.playing = playbackHandler.isEitherClockActive();
 		engine_late::read(report_.late);
 	}
+	sayFirstLate(); // unless a status line had it
+	host_main::watchForLate(nullptr);
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
 		command_path::uninstall();
@@ -736,6 +763,42 @@ int Report::exitStatus() const {
 		return 1;
 	}
 	return 0;
+}
+
+std::string lateLine(FirstLate const& late) {
+	late_moment::Moment const& moment = late.moment;
+	std::string line;
+	add(line, "first late moment: %.3f s after the start, ", late.upSeconds);
+	if (late.cardSeconds) {
+		add(line, "%.3f s after the sound card opened, ", *late.cardSeconds);
+	}
+	if (late.songSeconds) {
+		add(line, "%.3f s after the song started", *late.songSeconds);
+	}
+	else {
+		add(line, "before the song started");
+	}
+	add(line,
+	    ": an audio call of %.0f us, %.0f us after the one before it, %.0f us of the two on the CPU; the sound card took "
+	    "%u frames meanwhile; %llu late periods; in the %.1f ms up to its end %u page faults (%u from storage), preempted "
+	    "%u times; song %s, %d voices",
+	    moment.took * 1e6, moment.gap * 1e6, moment.onCpu * 1e6, (unsigned)moment.framesTaken,
+	    (unsigned long long)moment.latePeriods, moment.usedOver * 1e3, (unsigned)moment.used.pageFaults,
+	    (unsigned)moment.used.fromStorage, (unsigned)moment.used.preempted, late.songPlaying ? "playing" : "stopped",
+	    late.voices);
+	if (late.syncing) {
+		line += ", share sync running";
+	}
+	if (late.songLoading) {
+		line += ", a song loading";
+	}
+	if (late.cardInUse) {
+		line += ", the card in use";
+	}
+	if (late.timesSpun > 0) {
+		add(line, ", the engine's thread made ordinary %u times (spinning)", (unsigned)late.timesSpun);
+	}
+	return line;
 }
 
 std::string statusLine(Figures const& figures) {
