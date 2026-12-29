@@ -45,6 +45,7 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/stem_export/stem_export.h"
+#include "song_file_hooks.h" // DeluQ patch 0102: deluge/hosted
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include <cstring>
@@ -142,6 +143,28 @@ bool Kit::writeDataToFile(Serializer& writer, Clip* clipForSavingOutputOnly, Son
 	if (!clipToTakeDrumOrderFrom) {
 		clipToTakeDrumOrderFrom = song->getClipWithOutput(this, false, NULL);
 	}
+
+	// DeluQ patch 0102 begin: the host only looks at what a save would write. The same Drums in the same order, but none is
+	// moved in this Kit's list or deleted, and the undo history stays.
+	if (!clipForSavingOutputOnly && hosted::song_file::drumsForALook != nullptr) {
+		for (Drum* drum :
+		     hosted::song_file::drumsForALook(*this, (InstrumentClip*)clipToTakeDrumOrderFrom, *song)) {
+			ParamManager* paramManagerForDrum = nullptr;
+			if (!activeClip && drum->type == DrumType::SOUND) {
+				paramManagerForDrum = song->getBackedUpParamManagerPreferablyWithClip((SoundDrum*)drum, nullptr);
+				if (!paramManagerForDrum) {
+					continue;
+				}
+			}
+			writeDrumToFile(writer, drum, paramManagerForDrum, true, &selectedDrumIndex, &drumIndex, song);
+		}
+		writer.writeArrayEnding("soundSources");
+		if (selectedDrumIndex != -1) {
+			writer.writeTag((char*)"selectedDrumIndex", selectedDrumIndex);
+		}
+		return true;
+	}
+	// DeluQ patch 0102 end
 
 	// If we have a Clip to take the Drum order from...
 	if (clipToTakeDrumOrderFrom) {
