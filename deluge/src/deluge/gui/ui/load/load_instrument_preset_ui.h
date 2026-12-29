@@ -23,6 +23,7 @@
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "processing/sound/sound_drum.h"
+#include <vector> // DeluQ patch 0105
 
 class Instrument;
 class InstrumentClip;
@@ -122,6 +123,9 @@ private:
 
 	String initialName;
 	String initialDirPath;
+	// DeluQ patch 0105: of each Clip the first preview moved, for Back: an Instrument keeps only its active Clip's
+	std::vector<std::pair<InstrumentClip*, ArpeggiatorSettings>> initialArpSettings;
+	void revertArpSettings();
 };
 
 extern LoadInstrumentPresetUI loadInstrumentPresetUI;

@@ -1177,6 +1177,10 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
+A preset whose arpeggiator has PATTERN as its note mode brings the order it plays the notes in, and a clip you duplicate keeps its
+order. Undo out of the preset browser gives each clip its own arpeggiator settings back, also where clips share a sound. Not yet
+tried on the Push or the board.
+
 You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 Undo (Back) out of a clip's preset browser restores its original preset even after trying several presets on a clip that
@@ -1937,6 +1941,8 @@ song below load and play in the tests on a PC. The DRUM clip on the project's we
    the page is on the drum, not on the whole kit; a kit clip you make yourself starts with it on (Shift + Device).
 3. To save a drum as a preset of its own, hold its scene button and press **New** (the Deluge's SAVE): it is saved as
    a synth preset, in `SYNTHS/DRUM`, with the eight controls as you left them.
+   A hat in choke mode keeps its choke group, so loaded into a kit again it cuts, and is cut by, the drums of that group.
+   (Passes the engine's tests; not yet tried on the Push or the board.)
 4. To put another sound on a row, with the Device page closed hold the row's scene button and press lower-row
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.

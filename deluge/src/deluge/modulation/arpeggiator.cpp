@@ -1657,6 +1657,7 @@ void ArpeggiatorSettings::cloneFrom(ArpeggiatorSettings const* other) {
 	syncType = other->syncType;
 	syncLevel = other->syncLevel;
 	mpeVelocity = other->mpeVelocity;
+	notePattern = other->notePattern; // DeluQ patch 0105
 	// Automatable params
 	rate = other->rate;
 	gate = other->gate;
