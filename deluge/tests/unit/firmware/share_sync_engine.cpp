@@ -4,6 +4,7 @@
 #include "hid/display/display.h"
 #include "host_card.h"
 #include "host_main.h"
+#include "model/sample/sample.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
@@ -11,6 +12,7 @@
 #include "share_sync_request.h"
 #include "storage/audio/audio_file.h"
 #include "storage/audio/audio_file_manager.h"
+#include "storage/audio/sample_folder_index.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
 #include <chrono>
@@ -23,6 +25,7 @@
 
 extern "C" {
 #include "ff.h"
+LBA_t clst2sect(FATFS* fs, DWORD clst); // ff.c's, in no header
 }
 
 extern Song* currentSong;
@@ -106,9 +109,34 @@ std::set<std::string> inUse(bool withSong) {
 	return files;
 }
 
+/// Whether a loaded sample plays from this card file: it reads the clusters the file had as it was loaded, whatever path it
+/// has by now. A song saved as usual after it was loaded with its collected samples has them by their paths in SAMPLES, and
+/// one saved with them collected has its recordings by their new names.
+bool streams(std::string const& path) {
+	FIL file{};
+	if (f_open(&file, path.c_str(), FA_READ) != FR_OK) {
+		return false;
+	}
+	uint32_t const start = clst2sect(&fileSystem, file.obj.sclust); // 0: an empty file
+	f_close(&file);
+	for (int32_t i = 0; start != 0 && i < audioFileManager.audioFiles.getNumElements(); i++) {
+		auto* const loaded = static_cast<AudioFile*>(audioFileManager.audioFiles.getElement(i));
+		if (loaded->type != AudioFileType::SAMPLE) {
+			continue;
+		}
+		auto& clusters = static_cast<Sample*>(loaded)->clusters;
+		if (clusters.getNumElements() > 0 && clusters.getElement(0)->sdAddress == start) {
+			return true;
+		}
+	}
+	return false;
+}
+
 share_sync::Options options(bool songLoaded = true) {
 	return {.shareRoot = settings.shareRoot,
 	        .inUse = [songLoaded] { return inUse(songLoaded); },
+	        .streams = &streams,
+	        .cardPlaced = [] { sampleFolderIndex.clear(); }, // it remembers where the files of a folder start
 	        .cardWrites =
 	            [](std::string const& k) {
 		            auto const at = writes.find(k);
