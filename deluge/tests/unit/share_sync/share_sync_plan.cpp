@@ -248,7 +248,7 @@ std::vector<Action> plan(Input const& input) {
 				bool const startSong = k == kStartSong;
 				op = startSong ? Op::toShare : Op::toCard;
 				keepBak = startSong;
-				if (newCard && input.cardStarted) { // perhaps the player's
+				if (newCard && input.cardStarted && !startSong) { // perhaps the player's
 					keepBak = true;
 					if (c->fatTime >= *input.cardStarted) {
 						op = s->mtimeNs >= c->mtimeNs ? Op::toCard : Op::toShare;

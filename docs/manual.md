@@ -1465,8 +1465,9 @@ board.
   moment after it is saved. Saves waiting when the engine stops are copied first. If a computer has the folder's copy open
   for writing, or changed it in the last few seconds, the save is tried again after 10, 20 and 40 seconds. If it still
   isn't there then, or can't go for another reason (two folders whose names differ only in case, a newer version from the
-  computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it (tested on a PC, not
-  yet tried on the board).
+  computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it. If you delete the
+  song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
+  if any (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -1494,12 +1495,14 @@ board.
   is full or it is still being copied in, keeps this rule at the next one. It holds only until the engine has started on the
   card once. If that start couldn't write the sync's record (the folder's disk was full, or the folder wasn't there), the next
   one takes what differs on the card for something you may have saved: what is dated after the first start wins if it is
-  the newer, the folder's copy wins over the rest, and the other is kept as a `.bak` either way. (Tested on a PC, not yet
+  the newer, the folder's copy wins over the rest, and the other is kept as a `.bak` either way. The card's start song
+  still wins, also after `./hdmi-kiosk.sh back`: the card that is back starts with its own, and the folder's is kept as a
+  `.bak`. (Tested on a PC, not yet
   tried on the board.)
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
     long it pauses), or changed while it syncs: the next sync takes it;
-  - a song, synth, kit or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
+  - a song, synth, kit, note pattern, MIDI preset, device definition or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
     went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
     takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
     A sample that has its full size, but silence where the rest should be, isn't noticed (tested on a PC, not yet tried
@@ -1538,7 +1541,7 @@ board.
 | Stop to sync share | Asked while the song plays. |
 | No share folder | The engine has no shared folder (not installed). |
 | Share: sync failed, see log | A read or write failed. |
-| Not copied to share | A save stayed on the card only; it is copied at the next full sync, once nothing is in its way (`SYNC-LOG.TXT` says what was). |
+| Not copied to share | A save stayed on the card only, or was deleted there before it was copied; what is on the card is copied at the next full sync, once nothing is in its way (`SYNC-LOG.TXT` says what was). |
 
 At start-up a popup shows only if something was copied, kept or left. Saves going into the folder show no popup
 (the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.

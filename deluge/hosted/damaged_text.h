@@ -65,8 +65,11 @@ public:
 	/// For the share sync, which asks more than the loaders: whether there is a zero between two characters that are more than
 	/// a blank, up to the end of the outermost element if that is one of ours, and in no comment.
 	[[nodiscard]] bool holed() const { return holed_; }
-	/// Whether the outermost element is one of ours: a song, a preset or JSON.
-	[[nodiscard]] bool ours() const { return root_ != 0; }
+	/// Whether an XML text ends inside its outermost element, whatever that is called. Not told of one whose elements don't
+	/// match before that: it is suspect.
+	[[nodiscard]] bool unfinished() const {
+		return !json_ && !suspect_ && !closed_ && (depth_ > 0 || state_ != State::text);
+	}
 
 private:
 	static bool blank(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }

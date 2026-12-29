@@ -92,6 +92,7 @@ struct Result {
 	unsigned skippedBusy = 0;
 	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
 	unsigned skippedCutOff = 0;  ///< Files in the share whose end is missing: a copy that broke off (songs, kits, synths, samples)
+	unsigned gone = 0;           ///< An export: saves that are no longer on the card
 	unsigned leftOnCard = 0;     ///< An export: saves whose file in the share is the newer, which only a whole sync settles
 	unsigned skippedDamaged = 0; ///< Songs and presets that are damaged for certain (damaged_text.h), on either side
 	unsigned skipped() const {

@@ -184,11 +184,12 @@ void beginExport() {
 }
 
 /// What an export didn't copy because a computer is writing it, or just has, is tried again a few times. When the tries end
-/// with a save not in the share, for whatever reason, the player hears of it: the next whole sync takes it.
+/// with a save not in the share, for whatever reason, the player hears of it: the next whole sync takes it, if it is still
+/// on the card.
 void finishExport() {
 	bool const later = last.skippedBusy + last.skippedChanged > 0;
 	bool const again = later && retries < kRetries;
-	if (!again && (last.failed || last.noShare || last.skipped() + last.leftOnCard > 0)) {
+	if (!again && (last.failed || last.noShare || last.skipped() + last.leftOnCard + last.gone > 0)) {
 		popup(share_sync::kNotExported);
 	}
 	if (again) {
@@ -417,6 +418,7 @@ FRESULT __wrap_f_rename(const TCHAR* path_old, const TCHAR* path_new) {
 	FRESULT const result = __real_f_rename(path_old, path_new);
 	if (result == FR_OK && configured() && !syncWriting) {
 		saved.erase(syncedPath(path_old));
+		std::erase(exporting, syncedPath(path_old)); // not tried again by that name
 		if (std::string const p = syncedPath(path_new); !p.empty()) {
 			noteSaved(p);
 		}

@@ -26,6 +26,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -477,6 +478,37 @@ TEST(ShareSyncEngine, ATryThatFailsForAnotherReasonSaysSo) {
 		STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
 		fs::remove(share / "Songs");
 		fs::remove_all(share / ".deluq-sync");
+	}
+}
+
+// A save that waits for its next try, and is deleted from the card meanwhile: the share's older one is what will come back.
+TEST(ShareSyncEngine, ASaveDeletedBeforeItsNextTrySaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPath = "SONGS/SHARE-SAVE.XML";
+	constexpr char const* kRenamed = "SONGS/FROM-SHARE.XML";
+	for (bool const renamed : {false, true}) {
+		display->cancelPopup();
+		std::vector<std::string> lines;
+		writeFile(share / kPath, "<song a=\"0\"/>");
+		std::ofstream computer(share / kPath, std::ios::binary | std::ios::app);
+		share_sync_engine::configure({.shareRoot = share.string(), .log = [&](std::string const& line) { lines.push_back(line); },
+		                              .quietSeconds = 0, .retrySeconds = 0.2});
+		writeCard(kPath, "<song a=\"1\"/>");
+		CHECK(ticksUntil([] { return share_sync_engine::lastResult().skippedBusy == 1 && !share_sync_engine::busy(); }));
+		computer.close();
+		CHECK_EQUAL(FR_OK, renamed ? f_rename(kPath, kRenamed) : f_unlink(kPath));
+		CHECK(ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+		std::string const all = std::accumulate(lines.begin(), lines.end(), std::string());
+		if (renamed) { // it is there under its new name
+			CHECK(popupShown().find("share") == std::string::npos);
+			STRCMP_EQUAL("<song a=\"1\"/>", readFile(share / kRenamed).c_str());
+		}
+		else {
+			STRCMP_EQUAL(share_sync::kNotExported, popupShown().c_str());
+			CHECK(all.find("SONGS/SHARE-SAVE.XML: no longer on the card") != std::string::npos);
+		}
 	}
 }
 

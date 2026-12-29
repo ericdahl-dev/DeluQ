@@ -153,8 +153,9 @@ public:
 		bool const ends = first_ == '<' ? element_ && last_ == '>' : first_ == '{' && last_ == '}';
 		return ends && !zerosFirst_ && !text_.holed() && text_.look() == hosted::Look::whole;
 	}
-	/// read(offset, to, size) reads the file that was fed, for its two ends: three times 1 KiB at most, as what follows the
-	/// text, however long, is known to be nothing.
+	/// read(offset, to, size) reads the file that was fed, for its two ends: twice 1 KiB at most, as what follows the text,
+	/// however long, is known to be nothing. Patterns and device definitions, which cut_off.h doesn't know, are told by their
+	/// elements.
 	template <typename Read>
 	[[nodiscard]] Worth worth(Read&& read) const {
 		bool const markup = first_ == '<';
@@ -164,18 +165,8 @@ public:
 		if (first_ == 0) {
 			return zerosFirst_ ? Worth::damaged : Worth::cut;
 		}
-		if ((markup && !element_) || hosted::cutOff(end_, read)) {
+		if ((markup && (!element_ || text_.unfinished())) || hosted::cutOff(end_, read)) {
 			return Worth::cut;
-		}
-		if (markup && !text_.ours()) { // an element that cut_off.h doesn't know: closed by the end, or in doubt
-			char tail[1024];
-			size_t const size = size_t(std::min<uint64_t>(end_, sizeof(tail)));
-			bool const closed = read(end_ - size, tail, size)
-			                    && (std::string_view(tail, size).ends_with("/>")
-			                        || std::string_view(tail, size).substr(size - std::min<size_t>(size, 64)).contains("</"));
-			if (!closed) {
-				return Worth::doubtful;
-			}
 		}
 		return good() ? Worth::good : Worth::doubtful;
 	}
@@ -1114,7 +1105,11 @@ void Sync::State::listPiece() {
 	if (exporting < exportPaths.size()) {
 		auto const& path = exportPaths[exporting++];
 		FILINFO info{};
-		if (f_stat(path.c_str(), &info) == FR_OK && (info.fattrib & AM_DIR) == 0 && !cardOf(key(path))) {
+		if (f_stat(path.c_str(), &info) != FR_OK) { // a save that waited for this try, deleted since
+			result.gone++;
+			log("skipped " + path + ": no longer on the card");
+		}
+		else if ((info.fattrib & AM_DIR) == 0 && !cardOf(key(path))) {
 			addCard(cardFile(path, info));
 			if (fatName(path)) {
 				for (std::string folder = parentOf(key(path)); !folder.empty(); folder = parentOf(folder)) {
@@ -1546,6 +1541,18 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		if (options.inUse && options.inUse().contains(key(t.to))) { // loaded since the copy began: it may stream from there
 			return Outcome::inUse;
 		}
+		// The share's too: the card's may have been backed up since it was copied, which takes a while.
+		int const source = openShareFile(shareRootFd, t.from);
+		struct stat now{};
+		bool const same = source >= 0 && fstat(source, &now) == 0 && now.st_ino == t.shareIno
+		                  && sameShare(now, t.size, t.fromMtimeNs);
+		bool const busy = same && beingWritten(source);
+		if (source >= 0) {
+			close(source);
+		}
+		if (!same || busy) {
+			return busy ? Outcome::busy : Outcome::changed;
+		}
 		// In its place in one step (replace_file.h): the file it replaces was there until now, and is the temporary one now.
 		FRESULT const placed = hosted::takePlace(t.card, t.to.c_str(), !t.targetThere);
 		if (placed != FR_OK) {
@@ -1886,7 +1893,7 @@ void Sync::State::stillNew(Action const& action) {
 		left.hash = 0;
 		left.cardFatTime = kStartSongWaits;
 	}
-	if (cardStarted) { // perhaps a save: both as changed, so that the next sync keeps both
+	else if (cardStarted) { // perhaps a save: both as changed, so that the next sync keeps both
 		left.hash = 0;
 		left.cardFatTime = 0;
 	}

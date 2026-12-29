@@ -1899,6 +1899,128 @@ TEST(ShareSync, NoPieceReadsManyTimesOrTriesManyNames) {
 	CHECK_TEXT(mostNames <= 2, ("names tried in a piece: " + std::to_string(mostNames)).c_str());
 }
 
+// A text whose outermost element the loaders' looks don't know, cut off right behind something that closes: the outermost
+// element's end tells. As the firmware writes note patterns, device definitions and MIDI presets.
+TEST(ShareSync, APatternOrDefinitionThatBrokeOffNeverReplacesTheCards) {
+	Sides sides;
+	std::string const header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+	std::string const rows = "\t<attributes\n\t\tpatternVersion=\"0.0.1\" />\n\t<noteRows>\n\t\t<noteRow\n\t\t\ty=\"1\" />\n"
+	                         "\t\t<noteRow\n\t\t\ty=\"2\" />\n\t</noteRows>\n\t<name>A</name>\n";
+	for (auto const& [path, root] : {std::pair<std::string, std::string>{"PATTERNS/A.XML", "pattern"},
+	                                 {"MIDI_DEVICES/A.XML", "midiDevice"}, {"MIDI/A.XML", "midi"}, {"KITS/A.XML", "kit"}}) {
+		f_mkdir(path.substr(0, path.find('/')).c_str());
+		std::string const good = header + "<" + root + ">\n" + rows + "</" + root + ">\n";
+		for (std::string const after : {"0.0.1\" />\n", "y=\"1\" />", "y=\"1", "y=\"2\" />\n", "</noteRows>", "</name>\n", "<name>A"}) {
+			writeFile(sides.share / path, good, 120);
+			sides.sync();
+			writeFile(sides.share / path, good.substr(0, good.find(after) + after.size()));
+			auto const r = sides.sync();
+			std::string const what = path + " cut after " + after;
+			CHECK_TEXT(sides.card(path) == good, what.c_str());
+			CHECK_TEXT(r.skippedCutOff == 1 && r.copied == 0 && r.baks == 0, what.c_str());
+		}
+		// Whole ones, however their outermost element is closed
+		for (std::string const& whole : {header + "<" + root + " name=\"A\" />\n", header + "<" + root + "/>", good + "<!-- by hand -->"}) {
+			writeFile(sides.share / path, good, 120);
+			sides.sync();
+			writeFile(sides.share / path, whole);
+			auto const r = sides.sync();
+			CHECK_TEXT(sides.card(path) == whole, whole.c_str());
+			CHECK_EQUAL(0, r.baks);
+		}
+	}
+}
+
+// The computer puts another version there while the card's is being backed up: the one copied before that isn't put in place.
+TEST(ShareSync, AShareFileChangedWhileTheCardsIsBackedUpIsLeftForTheNextSync) {
+	for (bool const stillWriting : {false, true}) {
+		Sides sides;
+		fs::path const shared = sides.share / "SAMPLES/A.WAV";
+		std::string const saved(300000, 's');
+		writeFile(shared, "base");
+		sides.sync();
+		engineWrites("SAMPLES/A.WAV", saved);
+		writeFile(shared, std::string(300000, 'e'), -60);
+		std::string const corrected(200000, 'c');
+		std::ofstream computer;
+		auto o = sides.options();
+		o.chunkBytes = 4096;
+		Sync s(o);
+		fs::path const stage = sides.share / "SAMPLES" / share_sync::kStageName;
+		auto const r = stepWith(s, [&] { return fs::exists(stage) && fs::file_size(stage) > 0; },
+		                        [&] {
+			                        if (stillWriting) { // opened, and nothing written yet
+				                        computer.open(shared, std::ios::binary | std::ios::app);
+			                        }
+			                        else {
+				                        writeFile(shared, corrected, -90);
+			                        }
+		                        });
+		CHECK_EQUAL(0, r.copied);
+		CHECK_EQUAL(1, r.skippedChanged + r.skippedBusy);
+		CHECK(sides.card("SAMPLES/A.WAV") == saved);
+		if (stillWriting) {
+			computer.close();
+			writeFile(shared, corrected, -90);
+		}
+		CHECK_EQUAL(1, sides.sync().copied);
+		CHECK(sides.card("SAMPLES/A.WAV") == corrected);
+		CHECK((std::set<std::string>{"A.WAV", "A.WAV.bak"}) == namesIn(sides.share / "SAMPLES"));
+		CHECK(readFile(sides.share / "SAMPLES/A.WAV.bak") == saved);
+	}
+}
+
+// The card before the last deploy put in place again (hdmi-kiosk.sh back), and then today's once more: each comes with its
+// own start song. The share's is kept.
+TEST(ShareSync, ACardPutBackStartsWithItsOwnStartSong) {
+	for (bool const left : {false, true}) { // whether the first start has to leave it, as a computer writes it
+		Sides sides;
+		char const* const path = "SONGS/HEADLESS.XML";
+		fs::path const shared = sides.share / path;
+		std::string const before = (sides.dir / "before.img").string();
+		std::string const after = (sides.dir / "after.img").string();
+		auto const swap = [&](std::string const& away, std::string const& in) {
+			test_card::unmount();
+			fs::rename(sides.image, away);
+			if (!in.empty()) {
+				fs::rename(in, sides.image);
+				CHECK(test_card::mount(sides.image));
+			}
+		};
+		sides.onCard(path, "the first deploy's");
+		startUp(sides.options());
+		engineWrites(path, "saved on the first card");
+		Sync(sides.options(), {path}).run();
+		swap(before, "");
+		sides.newCard();
+		test_card::holdTime(time(nullptr) + 600);
+		engineWrites(path, "the second deploy's");
+		startUp(sides.options());
+		STRCMP_EQUAL("the second deploy's", readFile(shared).c_str());
+		swap(after, before);
+		auto later = sides.options(); // the share's isn't one that a computer has just written
+		later.nowNs = [] { return realNow() + 3600 * kSecond; };
+		if (left) {
+			std::ofstream const computer(shared, std::ios::binary | std::ios::app);
+			CHECK(startUp(later).card.skippedBusy > 0);
+			STRCMP_EQUAL("saved on the first card", sides.card(path).c_str());
+		}
+		startUp(later);
+		STRCMP_EQUAL("saved on the first card", sides.card(path).c_str());
+		STRCMP_EQUAL("saved on the first card", readFile(shared).c_str());
+		bool kept = false;
+		for (auto const& name : namesIn(sides.share / "SONGS")) {
+			kept = kept || (name != "HEADLESS.XML" && readFile(sides.share / "SONGS" / name) == "the second deploy's");
+		}
+		CHECK(kept);
+		swap(before, after);
+		startUp(later);
+		STRCMP_EQUAL("the second deploy's", sides.card(path).c_str());
+		STRCMP_EQUAL("the second deploy's", readFile(shared).c_str());
+		CHECK_EQUAL(0, sides.sync().copied);
+	}
+}
+
 // A conflict whose newer side is damaged stays one until it is copied in again. It costs no .bak a start, however big.
 TEST(ShareSync, ADamagedSongInAConflictMakesNoBakAtEachStart) {
 	Sides sides;
