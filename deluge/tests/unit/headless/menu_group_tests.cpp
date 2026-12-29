@@ -20,7 +20,13 @@ extern menu_item::HorizontalMenuGroup envMenuGroup;
 } // namespace deluge::gui
 
 TEST_GROUP(MenuGroup) {
-	uint32_t const horizontal = runtimeFeatureSettings.get(RuntimeFeatureSettingType::HorizontalMenus);
+	uint32_t horizontal = 0;
+	void setup() override {
+		// Read once the engine has started, which gives the settings their defaults. Before that it is 0, off: put back after
+		// the test, that stayed for all the later ones, and the settings menu saved it to the card (Dex nmcyc9g8).
+		bootOnce();
+		horizontal = runtimeFeatureSettings.get(RuntimeFeatureSettingType::HorizontalMenus);
+	}
 	void teardown() override {
 		runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus, horizontal);
 		if (currentSong != nullptr) {
