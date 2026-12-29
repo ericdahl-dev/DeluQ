@@ -1,0 +1,39 @@
+Subject: A sound whose hosted engine gets no memory is not loaded
+Purpose: With no memory for a hosted engine (FM1-8P, 303, MINI, DRUM, RXL, M24) a song or preset loaded with a plain FM synth in its
+  place, without a word, and the next save lost the engine and its sound for good. With no memory for the text of its record
+  the engine played its first sound, which was saved then. Now the song, synth, kit or drum is refused with "Insufficient RAM", as one
+  that doesn't fit is anywhere else, and its file is as it was. The song that plays, or the sound the track has, stays as after
+  any such error. With memory enough nothing changes.
+Why not host-side: the slot (deluge/hosted) says that memory was short; only the firmware's reader can give up the file.
+Upstream: local-only (hosted engines are DeluQ's)
+Files: none
+Ticket: j8eayz23
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp):
+  ASongWithAHostedSynthThatMemoryIsShortForIsRefused and AHostedSoundIsLoadedWholeOrNotAtAll. HeadlessTests, CutPreset
+  (deluge/tests/unit/headless/cut_preset_tests.cpp): OneWhoseEngineGetsNoMemoryIsRefusedByEachWayAndLoadsLater. Each fails
+  without the patch
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index a397ddcfb10c64b6e6d38a93aa38968725051399..477a649c31b2786cb91414a383105b068311bd93 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -508,10 +508,18 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+ 		strncpy(hostedName, tagName, sizeof hostedName - 1);
+ 		hostedName[sizeof hostedName - 1] = 0;
+ 		String hostedText;
+-		reader.readTagOrAttributeValueString(&hostedText);
++		// DeluQ patch 0112: with no memory for the text, or for the engine, the file isn't loaded: a plain FM synth or the
++		// engine's first sound would be there in its place, and be saved
++		Error const hostedError = reader.readTagOrAttributeValueString(&hostedText);
++		if (hostedError != Error::NONE) {
++			return hostedError;
++		}
+ 		if (hosted_.readTag(hostedName, hostedText.get())) {
+ 			writeSynthMode(SynthMode::FM);
+ 		}
++		if (hosted_.outOfMemory()) { // DeluQ patch 0112
++			return Error::INSUFFICIENT_RAM;
++		}
+ 		reader.exitTag();
+ 	}
+ 

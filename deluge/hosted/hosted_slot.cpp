@@ -32,19 +32,22 @@ const EngineInfo* infoOf(Kind kind) {
 
 namespace {
 constexpr size_t kMaxKeptText = 64 * 1024; // more than that is not a record: dropped
+} // namespace
 
-char* copyOf(const char* text) {
-	if (text == nullptr) {
+char* Slot::copyOf(const char* text) {
+	const size_t length = std::strlen(text);
+	if (length > kMaxKeptText) {
 		return nullptr;
 	}
-	const size_t length = std::strlen(text);
-	char* copy = length <= kMaxKeptText ? new (std::nothrow) char[length + 1] : nullptr;
+	char* copy = lack_ != Lack::TEXTS ? new (std::nothrow) char[length + 1] : nullptr;
 	if (copy != nullptr) {
 		std::memcpy(copy, text, length + 1);
 	}
+	else {
+		outOfMemory_ = true;
+	}
 	return copy;
 }
-} // namespace
 
 Slot::~Slot() {
 	set(Kind::NONE);
@@ -60,6 +63,7 @@ void Slot::dropKept() {
 	keptSoundRevision_ = -1;
 	keptVoices_ = -1;
 	keptStale_ = false;
+	outOfMemory_ = false;
 }
 
 const char* Slot::savedName() const {
@@ -144,7 +148,10 @@ bool Slot::readTag(const char* name, const char* value) {
 		}
 		else {
 			keptRecord_ = record;
-			if (kind == Kind::NONE && value[0] != 0) {
+			if (kind != Kind::NONE) {
+				outOfMemory_ = true;
+			}
+			else if (value[0] != 0) {
 				keptName_ = copyOf(value);
 			}
 		}
@@ -183,7 +190,7 @@ void Slot::set(Kind kind) {
 	delete engine_;
 	engine_ = nullptr;
 	kind_ = kind;
-	switch (kind) {
+	switch (lack_ == Lack::ENGINES ? Kind::NONE : kind) {
 	case Kind::NONE:
 		break;
 	case Kind::FM1_8P:

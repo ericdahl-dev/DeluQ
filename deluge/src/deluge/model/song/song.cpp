@@ -2412,7 +2412,11 @@ loadOutput:
 				// things will go wrong later.
 				ParamManagerForTimeline paramManager{};
 
-				paramManager.setupUnpatched();
+				// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
+				Error error = paramManager.setupUnpatched();
+				if (error != Error::NONE) {
+					return error;
+				}
 				GlobalEffectable::initParams(&paramManager);
 
 				this->backUpParamManager(modControllable, nullptr, &paramManager);
@@ -5722,6 +5726,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
 	GlobalEffectableForClip::initParamsForAudioClip(&newParamManager);
 
 	backUpParamManager((ModControllableAudio*)newOutput->toModControllable(), nullptr, &newParamManager, true);
+	// DeluQ patch 0111: with no memory to keep them they are gone, and its first clip would find none (E051)
+	if (getBackedUpParamManagerPreferablyWithClip((ModControllableAudio*)newOutput->toModControllable(), nullptr)
+	    == nullptr) {
+		deleteOutput(newOutput);
+		return nullptr;
+	}
 
 	if (replaceOutput) {
 		replaceOutputLowLevel(newOutput, replaceOutput);

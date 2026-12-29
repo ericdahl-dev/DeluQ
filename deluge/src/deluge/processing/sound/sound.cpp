@@ -508,9 +508,17 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		strncpy(hostedName, tagName, sizeof hostedName - 1);
 		hostedName[sizeof hostedName - 1] = 0;
 		String hostedText;
-		reader.readTagOrAttributeValueString(&hostedText);
+		// DeluQ patch 0112: with no memory for the text, or for the engine, the file isn't loaded: a plain FM synth or the
+		// engine's first sound would be there in its place, and be saved
+		Error const hostedError = reader.readTagOrAttributeValueString(&hostedText);
+		if (hostedError != Error::NONE) {
+			return hostedError;
+		}
 		if (hosted_.readTag(hostedName, hostedText.get())) {
 			writeSynthMode(SynthMode::FM);
+		}
+		if (hosted_.outOfMemory()) { // DeluQ patch 0112
+			return Error::INSUFFICIENT_RAM;
 		}
 		reader.exitTag();
 	}

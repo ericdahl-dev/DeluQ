@@ -93,3 +93,5 @@
 0100-a-resample-is-made-mono-beside-itself.patch
 0101-a-song-saved-amid-a-take-has-it.patch
 0102-a-look-is-no-save.patch
+0111-an-audio-clip-with-no-memory.patch
+0112-a-hosted-engine-with-no-memory.patch

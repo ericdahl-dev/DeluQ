@@ -268,11 +268,24 @@ public:
 	/// build's. An unknown engine's name makes none, and the four tags are kept (saved()). True when the slot holds an
 	/// engine afterwards. It allocates, as set() does.
 	bool readTag(const char* name, const char* value);
+	/// Whether there was no memory for what a file's tags asked for: the engine, or a text to keep. The sound isn't the file's
+	/// then, and a save would lose it, so whoever reads the file gives it up. To be asked after each readTag().
+	[[nodiscard]] bool outOfMemory() const { return outOfMemory_; }
 
 	/// For tests of what a host does with an engine no build has yet (more pages of settings than DRUM's): the slot
 	/// takes this engine as its own, in place of any it had, and frees it as its own. Its kind is NONE, so no file
 	/// names it. Never from the audio routine.
 	void adoptForTest(Engine* made);
+
+	/// For tests: while one lives there is no memory for an engine, or for the texts a slot keeps.
+	enum class Lack : uint8_t { NOTHING, ENGINES, TEXTS };
+	class NoMemoryForTest {
+	public:
+		explicit NoMemoryForTest(Lack lack) { lack_ = lack; }
+		~NoMemoryForTest() { lack_ = Lack::NOTHING; }
+		NoMemoryForTest(const NoMemoryForTest&) = delete;
+		NoMemoryForTest& operator=(const NoMemoryForTest&) = delete;
+	};
 
 	[[nodiscard]] Engine* get() const { return engine_; }
 	Engine* operator->() const { return engine_; }
@@ -293,6 +306,8 @@ private:
 		return paramValue == kUnset && engine_ != nullptr ? engine_->patchPosition(control) : paramValue;
 	}
 	void dropKept();
+	/// Memory of its own; nullptr for a text far too long to be a record, or without memory (outOfMemory()).
+	char* copyOf(const char* text);
 	void forgetApplied();
 	/// The settings as they are now are the loaded sound's.
 	void settingsLoaded();
@@ -311,7 +326,9 @@ private:
 	int16_t loaded_[Engine::kSettingPages][Engine::kSettingsAPage] = {};
 	int32_t keptSoundRevision_ = -1;
 	int32_t keptVoices_ = -1;
+	bool outOfMemory_ = false;
 	volatile bool rendering_ = false;
+	static inline Lack lack_ = Lack::NOTHING; ///< NoMemoryForTest
 	static inline uint32_t refused_ = 0;
 	static inline uint32_t unread_ = 0;
 

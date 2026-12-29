@@ -1057,7 +1057,10 @@ trimFoundParamManager:
 				Error error = paramManager.cloneParamCollectionsFrom(&otherClip->paramManager, false, true);
 
 				if (error != Error::NONE) {
-					FREEZE_WITH_ERROR("E050");
+					// DeluQ patch 0111: whoever makes an audio clip says there is no memory for it, and goes on
+					if (type != ClipType::AUDIO) {
+						FREEZE_WITH_ERROR("E050");
+					}
 					return error;
 				}
 			}
