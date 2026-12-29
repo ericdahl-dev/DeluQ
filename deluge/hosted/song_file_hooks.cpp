@@ -4,4 +4,5 @@
 namespace hosted::song_file {
 bool (*asksBeforeLoad)() = nullptr;
 void (*saved)() = nullptr;
+std::span<Drum* const> (*drumsForALook)(Kit& kit, InstrumentClip* orderFrom, Song& song) = nullptr;
 } // namespace hosted::song_file

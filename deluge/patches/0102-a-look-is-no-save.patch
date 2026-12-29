@@ -1,0 +1,57 @@
+Subject: A look at what a save would write leaves a kit's drums and the undo history alone
+Purpose: DeluQ tells whether a song has unsaved work by running Song::writeToFile() with a serializer that writes nothing. For a
+  song, Kit::writeDataToFile() also changes the kit: it moves the drums into the order of a clip's rows, and deletes each drum
+  that no clip has a row for, for which it drops the whole undo history (a deleted clip there may still have the drum). So
+  opening the song browser and backing out was enough to lose the undo of a deleted clip. While the host looks
+  (hosted::song_file::drumsForALook is set), the kit asks it which drums a save would write, in which order, writes those, and
+  changes nothing. A save is as before.
+Why not host-side: the drums are moved and deleted in the middle of the kit's own function. The host works out the drums and the
+  places that the clips' rows refer to; the patch is only the question.
+Upstream: not proposed: upstream only runs this function to save
+Files: none
+Ticket: k946hmoi
+Test: HeadlessTests, SongChanges (deluge/tests/unit/headless/song_changes_tests.cpp) and ClipCommands
+  (deluge/tests/unit/headless/clip_command_tests.cpp): ALookLeavesAKitsDrumsAndTheUndoHistoryAlone and
+  AKitsClipDeletedComesBackAfterTheSongBrowserWasOpen fail without the patch
+
+diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
+index 96416ea9f02a7ddcb967e66a69b018fb382df7b9..eaf80b673d6564141adf3ff4569ed2ce92f882ed 100644
+--- a/deluge/src/deluge/model/instrument/kit.cpp
++++ b/deluge/src/deluge/model/instrument/kit.cpp
+@@ -45,6 +45,7 @@
+ #include "processing/engines/audio_engine.h"
+ #include "processing/sound/sound_drum.h"
+ #include "processing/stem_export/stem_export.h"
++#include "song_file_hooks.h" // DeluQ patch 0102: deluge/hosted
+ #include "storage/audio/audio_file_manager.h"
+ #include "storage/storage_manager.h"
+ #include <cstring>
+@@ -143,6 +144,28 @@ bool Kit::writeDataToFile(Serializer& writer, Clip* clipForSavingOutputOnly, Son
+ 		clipToTakeDrumOrderFrom = song->getClipWithOutput(this, false, NULL);
+ 	}
+ 
++	// DeluQ patch 0102 begin: the host only looks at what a save would write. The same Drums in the same order, but none is
++	// moved in this Kit's list or deleted, and the undo history stays.
++	if (!clipForSavingOutputOnly && hosted::song_file::drumsForALook != nullptr) {
++		for (Drum* drum :
++		     hosted::song_file::drumsForALook(*this, (InstrumentClip*)clipToTakeDrumOrderFrom, *song)) {
++			ParamManager* paramManagerForDrum = nullptr;
++			if (!activeClip && drum->type == DrumType::SOUND) {
++				paramManagerForDrum = song->getBackedUpParamManagerPreferablyWithClip((SoundDrum*)drum, nullptr);
++				if (!paramManagerForDrum) {
++					continue;
++				}
++			}
++			writeDrumToFile(writer, drum, paramManagerForDrum, true, &selectedDrumIndex, &drumIndex, song);
++		}
++		writer.writeArrayEnding("soundSources");
++		if (selectedDrumIndex != -1) {
++			writer.writeTag((char*)"selectedDrumIndex", selectedDrumIndex);
++		}
++		return true;
++	}
++	// DeluQ patch 0102 end
++
+ 	// If we have a Clip to take the Drum order from...
+ 	if (clipToTakeDrumOrderFrom) {
+ 		// First, write Drums in the order of their NoteRows. Remove these drums from our list - we'll re-add them in a
