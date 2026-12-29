@@ -63,7 +63,7 @@ index f52788c296bf95aca230f0e3b6319e4cdab9bb4e..cafe8f3a59eeefedf2dedfe73b977f66
  	if (shouldReplaceWholeInstrument) {
  
 diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
-index 2a5b98ca801b62b18840de988a5f293cb05741d1..ef0d8e7e2fdb59b135778717111e15f14edcfabe 100644
+index 2a5b98ca801b62b18840de988a5f293cb05741d1..e0e66c0cacf500dcb65121ae66bcb69a1efdb9f3 100644
 --- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
 +++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.h
 @@ -23,6 +23,7 @@
@@ -74,20 +74,13 @@ index 2a5b98ca801b62b18840de988a5f293cb05741d1..ef0d8e7e2fdb59b135778717111e15f1
  
  class Instrument;
  class InstrumentClip;
-@@ -94,6 +95,7 @@ private:
- 	void revertToInitialPreset();
- 	void exitAction() override;
- 	bool isInstrumentInList(Instrument* searchInstrument, Output* list);
-+	void revertArpSettings(); // DeluQ patch 0105
- 	bool findUnusedSlotVariation(String* oldName, String* newName);
- 
- 	InstrumentClip* instrumentClipToLoadFor; // Can be NULL - if called from Arranger.
-@@ -115,6 +117,8 @@ private:
+@@ -115,6 +116,9 @@ private:
  
  	String initialName;
  	String initialDirPath;
 +	// DeluQ patch 0105: of each Clip the first preview moved, for Back: an Instrument keeps only its active Clip's
 +	std::vector<std::pair<InstrumentClip*, ArpeggiatorSettings>> initialArpSettings;
++	void revertArpSettings();
  };
  
  extern LoadInstrumentPresetUI loadInstrumentPresetUI;

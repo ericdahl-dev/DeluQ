@@ -95,7 +95,6 @@ private:
 	void revertToInitialPreset();
 	void exitAction() override;
 	bool isInstrumentInList(Instrument* searchInstrument, Output* list);
-	void revertArpSettings(); // DeluQ patch 0105
 	bool findUnusedSlotVariation(String* oldName, String* newName);
 
 	InstrumentClip* instrumentClipToLoadFor; // Can be NULL - if called from Arranger.
@@ -119,6 +118,7 @@ private:
 	String initialDirPath;
 	// DeluQ patch 0105: of each Clip the first preview moved, for Back: an Instrument keeps only its active Clip's
 	std::vector<std::pair<InstrumentClip*, ArpeggiatorSettings>> initialArpSettings;
+	void revertArpSettings();
 };
 
 extern LoadInstrumentPresetUI loadInstrumentPresetUI;
