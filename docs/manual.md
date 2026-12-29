@@ -112,7 +112,9 @@ any more:
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
   resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
   the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
-  one first, so on a card with no room for both it stays stereo. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  one first, so on a card with no room for both it stays stereo. It also stays as it was recorded if the sample browser or a
+  kit has it before it is finished. If the card fills up during a recording, the screen shows a card error: an audio clip plays what was
+  written, in time, and is silent for the rest of it. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
   is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
   over it, after a restart or in another song either; so the takes of songs you never saved add up there, on the card's
   room, until you delete them with a computer. If the power goes just as
@@ -409,6 +411,9 @@ starts again at the next boot, or with `sudo systemctl start deluq-engine`. A st
 colors back and goes back to Live mode.
 A stop doesn't wait for a loaded song to start, nor for a stem export to finish: the export is canceled, as with Back.
 (Passes the engine's tests; not yet tried on the board.)
+
+When a stem export is over, the menu says "Export Done!". If the card had no room for some stems, or failed them, it says how many,
+"2 of 3 failed": those are missing from the folder in `SAMPLES/EXPORTS`, or cut short. (Tested on a PC; not yet tried on the board.)
 
 ## The Push 2
 
@@ -1172,10 +1177,19 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
+A preset whose arpeggiator has PATTERN as its note mode brings the order it plays the notes in, and a clip you duplicate keeps its
+order. Undo out of the preset browser gives each clip its own arpeggiator settings back, also where clips share a sound. Not yet
+tried on the Push or the board.
+
 You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 Undo (Back) out of a clip's preset browser restores its original preset even after trying several presets on a clip that
 shares its original sound with another clip. Not yet tried on the Push or the board.
+
+In the browser that puts a preset on a kit's row (the row's scene button held, and SYNTH), Undo brings back the drum the row had,
+in every clip of that kit, each clip with its own sound for it, its automation, and the drum's part of the HAZE send. The browser
+loads each preset as you come to it. Only choosing one (a press of the Master button) keeps it, and it then replaces the drum in
+every clip of the kit. Not yet tried on the Push or the board.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
@@ -1930,6 +1944,8 @@ song below load and play in the tests on a PC. The DRUM clip on the project's we
    the page is on the drum, not on the whole kit; a kit clip you make yourself starts with it on (Shift + Device).
 3. To save a drum as a preset of its own, hold its scene button and press **New** (the Deluge's SAVE): it is saved as
    a synth preset, in `SYNTHS/DRUM`, with the eight controls as you left them.
+   A hat in choke mode keeps its choke group, so loaded into a kit again it cuts, and is cut by, the drums of that group.
+   (Passes the engine's tests; not yet tried on the Push or the board.)
 4. To put another sound on a row, with the Device page closed hold the row's scene button and press lower-row
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.

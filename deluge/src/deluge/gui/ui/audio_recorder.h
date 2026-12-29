@@ -55,6 +55,7 @@ public:
 	void graphicsRoutine() override;
 
 	bool updatedRecordingStatus = false;
+	bool lastOneFailed = false; // DeluQ patch 0109: the last recording ended with an error of the card's, or for lack of memory
 
 	// ui
 	UIType getUIType() override { return UIType::AUDIO_RECORDER; }

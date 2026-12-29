@@ -1,0 +1,28 @@
+Subject: What the card had no room for is silent
+Purpose: Once the card is full, or fails, the rest of a take is only in memory, and its clusters have no place on the card: address 0.
+  Once their memory was needed for something else they were read back from there, the card's first sectors, and played as sound.
+  Now such a cluster is silent once it is read. What was written plays in time, before and after a restart. It costs a playing
+  sample one comparison for each cluster read, on the thread that finishes the reads and not in the audio routine.
+Why not host-side: the clusters are filled inside the firmware's own function, and only the Sample knows which of them have no place.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: be0iijzd
+Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp): WhatAFullCardDidNotTakeIsSilent
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index d65637d1990eade027119305de9a7c8348248b43..56e98fefa170e7ec9871bbfead25746d3a1a5d9b 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -1133,6 +1133,12 @@ void AudioFileManager::finishLoadingCluster(Cluster& cluster) {
+ 	Sample* sample = cluster.sample;
+ 	int32_t clusterIndex = cluster.clusterIndex;
+ 
++	// DeluQ patch 0107: a recording's cluster that the card had no room for, or failed, is nowhere on it: what was read is the
++	// card's first sectors. It is silent
++	if (sample->clusters.getElement(clusterIndex)->sdAddress == 0) {
++		memset(cluster.data, 0, Cluster::size);
++	}
++
+ 	cluster.convertDataIfNecessary();
+ 
+ 	int32_t misalignment = sample->audioDataStartPosBytes & 0b11;

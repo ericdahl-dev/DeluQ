@@ -20,6 +20,7 @@
 #include <vector>
 #include "host_card.h"
 #include "deluq_instance.h"
+#include "nearly_full.h"
 #include "sampled_song.h"
 #include "simulated_main_loop.h"
 #include "gui/ui/audio_recorder.h"
@@ -305,23 +306,6 @@ bool savePreset(char const* name) {
 	}
 	return saved;
 }
-/// The card with so many clusters free, while one lives.
-class NearlyFull {
-public:
-	explicit NearlyFull(DWORD left) {
-		DWORD free = 0;
-		FATFS* fs = nullptr;
-		CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
-		FIL filler{};
-		CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
-		CHECK_EQUAL(FR_OK, f_lseek(&filler, (FSIZE_t)(free - left) * Cluster::size));
-		CHECK_EQUAL(FR_OK, f_close(&filler));
-	}
-	~NearlyFull() {
-		f_unlink("FILLER.BIN");
-		display->cancelPopup();
-	}
-};
 /// Old data in the free clusters that FatFs takes next, more than a test needs, which reads as files with clusters.
 void leaveOldDataInTheFreeClusters() {
 	constexpr DWORD kClusters = 2000;

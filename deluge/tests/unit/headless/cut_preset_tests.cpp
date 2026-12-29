@@ -305,8 +305,10 @@ TEST(CutPreset, ASynthForAKitsRowIsRefusedAndTheRowKeepsItsDrum) {
 		refused(cut.where, clip(0), kit, "ZZKA");
 		POINTERS_EQUAL_TEXT(before, static_cast<SoundDrum*>(row->drum), cut.where);
 		STRCMP_EQUAL_TEXT("ZZPA", before->drumName.c_str(), cut.where);
+		LONGS_EQUAL_TEXT(3, drumsOf(kit), cut.where); // with the row's from before the browser, for Back (engine patch 0103)
+		press(deluge::hid::button::BACK);
+		POINTERS_EQUAL_TEXT(was, static_cast<SoundDrum*>(row->drum), cut.where);
 		LONGS_EQUAL_TEXT(2, drumsOf(kit), cut.where);
-		closeAll();
 		clearPopup();
 	}
 	loadInstrumentPresetUI.setupLoadSynthToKit(kit, clip(0), static_cast<SoundDrum*>(row->drum), row, index);

@@ -1,0 +1,279 @@
+// The browser that loads a synth preset into a kit's row (its scene button held, and SYNTH), left with Back: the row has the
+// drum it had, in every clip of the kit, each clip with its own sound for it and its automation. The browser loads each
+// preset as its cursor comes to it, the one it opens on too. And left with a preset chosen, the drum from before is gone.
+// Engine patch 0103. Needs the card image (HEADLESS_CARD).
+#include "sampled_song.h"
+#include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "host_audio.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/drum/midi_drum.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
+#include "modulation/params/param_set.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_drum.h"
+#include <algorithm>
+#include <climits>
+#include <string>
+#include <vector>
+
+using namespace sampled_song;
+
+namespace {
+namespace params = deluge::modulation::params;
+
+/// A synth's preset whose filter is this far open.
+std::string synthPreset(char const* cutoff) {
+	return std::string("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
+	                   "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" "
+	                   "mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"saw\" />\n<osc2 type=\"sine\" />\n"
+	                   "<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" lpfFrequency=\"")
+	       + cutoff + "\">\n</defaultParams>\n</sound>\n";
+}
+
+/// A kit's clip: two drums, the first with this cutoff, which a clip's automation may follow, and a MIDI drum's row.
+std::string kitClip(char const* cutoff, bool playing) {
+	auto const row = [](int drum, std::string const& frequency) {
+		return "<noteRow drumIndex=\"" + std::to_string(drum)
+		       + "\" noteData=\"0x00000000000000306414\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" "
+		         "volume=\"0x4CCCCCA8\" lpfFrequency=\""
+		       + frequency + "\">\n</soundParams>\n</noteRow>\n";
+	};
+	return "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"ZZDK\" instrumentPresetFolder=\"KITS\" "
+	       "isPlaying=\"" + std::to_string(playing) + "\" isSoloing=\"0\" length=\"192\" section=\"0\" affectEntire=\"0\">\n"
+	       "<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+	       + row(0, cutoff) + row(1, "0x7FFFFFFF")
+	       + "<noteRow drumIndex=\"2\" noteData=\"0x00000000000000306414\">\n</noteRow>\n</noteRows>\n</instrumentClip>\n";
+}
+
+/// The kit in two clips, with another sound for the first drum in each: the first plays, and has automation.
+std::string kitInTwoClips() {
+	std::string text = SongFile(120).synth("type=\"sine\"", "", "").text();
+	std::string drums;
+	for (char const* name : {"KICK", "SNARE"}) {
+		drums += std::string("<sound name=\"") + name
+		         + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n"
+		           "<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+	}
+	drums += "<midiOutput channel=\"3\" note=\"60\" />\n";
+	text.insert(text.find("</instruments>"), "<kit presetName=\"ZZDK\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	                                             + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n");
+	text.insert(text.find("</sessionClips>"),
+	            kitClip("0x1000000010000000000000002000000080000060", true) + kitClip("0xE0000000", false));
+	return text;
+}
+} // namespace
+
+TEST_GROUP(DrumPresetBack) {
+	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
+	Kit* kit = nullptr;
+
+	void setup() override {
+		if (!card) {
+			return;
+		}
+		mountTheCard();
+		FRESULT const made = f_mkdir("SYNTHS");
+		CHECK(made == FR_OK || made == FR_EXIST);
+		for (auto const& [name, cutoff] : {std::pair{"SYNTHS/ZZDA.XML", "0x20000000"}, {"SYNTHS/ZZDB.XML", "0x30000000"},
+		                                   {"SYNTHS/ZZDC.XML", "0x40000000"}}) {
+			std::string const text = synthPreset(cutoff);
+			writeCardFile(name, text.data(), text.size());
+		}
+		std::string const song = kitInTwoClips();
+		writeCardFile("SONGS/ZZDRUM.XML", song.data(), song.size());
+		loadSong("SONGS/ZZDRUM.XML");
+		kit = static_cast<Kit*>(clip(1)->output);
+		CHECK(kit->type == OutputType::KIT);
+		POINTERS_EQUAL(kit, clip(2)->output);
+		auto* const kick = static_cast<SoundDrum*>(kit->firstDrum);
+		kick->path.set("SYNTHS");
+		kick->drumName = "ZZDA";
+		kick->hazeShare.percent = 40;
+		CHECK(host_audio::start("null"));
+		playbackHandler.setupPlaybackUsingInternalClock();
+		currentSong->setCurrentClip(clip(1));
+		changeRootUI(&instrumentClipView);
+		host_main::run(0.1);
+	}
+	void teardown() override {
+		if (!card) {
+			return;
+		}
+		while (getCurrentUI() != nullptr && getCurrentUI() != getRootUI()) {
+			getCurrentUI()->close();
+		}
+		if (playbackHandler.isEitherClockActive()) {
+			playbackHandler.endPlayback();
+		}
+		host_audio::stop();
+		changeRootUI(&sessionView);
+		for (char const* path : {"SYNTHS/ZZDA.XML", "SYNTHS/ZZDB.XML", "SYNTHS/ZZDC.XML", "SONGS/ZZDRUM.XML", "SONGS/ZZDSAVED.XML"}) {
+			f_unlink(path);
+		}
+	}
+
+	static InstrumentClip* clip(int index) {
+		return static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(index));
+	}
+	/// As an audition pad held, and SYNTH, in the clip that is up.
+	void browseFor(int row) {
+		NoteRow* const noteRow = clip(1)->noteRows.getElement(row);
+		Drum* const drum = noteRow->drum;
+		loadInstrumentPresetUI.setupLoadSynthToKit(
+		    kit, clip(1), drum != nullptr && drum->type == DrumType::SOUND ? static_cast<SoundDrum*>(drum) : nullptr, noteRow, row);
+		CHECK(openUI(&loadInstrumentPresetUI));
+	}
+	static void turn(int by) {
+		getCurrentUI()->selectEncoderAction(by);
+		host_main::run(0.05);
+	}
+	/// On from the folders the browser opens among, for a row with no preset yet, to one that loads.
+	void toAPreset(int row) {
+		Drum* const was = clip(1)->noteRows.getElement(row)->drum;
+		for (int i = 0; i < 40 && clip(1)->noteRows.getElement(row)->drum == was; i++) {
+			turn(1);
+		}
+		CHECK(clip(1)->noteRows.getElement(row)->drum != was);
+	}
+	static void press(deluge::hid::Button button) {
+		getCurrentUI()->buttonAction(button, true, false);
+		getCurrentUI()->buttonAction(button, false, false);
+		POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+		host_main::run(0.05);
+	}
+	std::vector<Drum*> drums() const {
+		std::vector<Drum*> all;
+		for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
+			all.push_back(drum);
+		}
+		return all;
+	}
+	/// The file a save of the song writes now.
+	static std::string saved() {
+		char const* const path = "SONGS/ZZDSAVED.XML";
+		f_unlink(path);
+		CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+		currentSong->writeToFile();
+		CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n")
+		      == Error::NONE);
+		return readCardFile(path);
+	}
+	static int32_t cutoff(InstrumentClip * of, int row = 0) {
+		return of->noteRows.getElement(row)->paramManager.getPatchedParamSet()->getClipValue(params::LOCAL_LPF_FREQ);
+	}
+	/// Whether the first drum's cutoff moves between the two values of its automation, over two loops of a second.
+	static bool swings(InstrumentClip * of) {
+		int32_t low = INT32_MAX;
+		int32_t high = INT32_MIN;
+		for (int i = 0; i < 200; i++) {
+			host_main::run(0.01);
+			int32_t const now =
+			    of->noteRows.getElement(0)->paramManager.getPatchedParamSet()->params[params::LOCAL_LPF_FREQ].getCurrentValue();
+			low = std::min(low, now);
+			high = std::max(high, now);
+		}
+		return low < 0x14000000 && high > 0x1C000000;
+	}
+	/// Where two texts part, for a failing test's message.
+	static void same(std::string const& expected, std::string const& actual) {
+		size_t at = 0;
+		while (at < expected.size() && at < actual.size() && expected[at] == actual[at]) {
+			at++;
+		}
+		size_t const from = at < 80 ? 0 : at - 80;
+		STRCMP_EQUAL(expected.substr(from, 200).c_str(), actual.substr(from, 200).c_str());
+	}
+};
+
+TEST(DrumPresetBack, TheDrumIsAsItWasInEveryClip) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback(); // so that no parameter moves with its automation meanwhile
+	std::string const before = saved();
+	std::vector<Drum*> const had = drums();
+	for (int turns = 0; turns < 3; turns++) { // the browser loads the one it opens on
+		browseFor(0);
+		for (int i = 0; i < turns; i++) {
+			turn(1);
+			CHECK(clip(2)->noteRows.getElement(0)->drum != had[0]);
+		}
+		press(deluge::hid::button::BACK);
+		CHECK(drums() == had);
+		for (int i : {1, 2}) {
+			POINTERS_EQUAL(had[0], clip(i)->noteRows.getElement(0)->drum);
+		}
+		POINTERS_EQUAL(had[0], kit->selectedDrum);
+		LONGS_EQUAL(40, static_cast<SoundDrum*>(had[0])->hazeShare.percent);
+		CHECK(clip(1)->noteRows.getElement(0)->paramManager.getPatchedParamSet()->params[params::LOCAL_LPF_FREQ].isAutomated());
+		same(before, saved());
+	}
+}
+
+TEST(DrumPresetBack, WhileTheSongPlaysTheAutomationGoesOn) {
+	if (!card) {
+		return;
+	}
+	CHECK(swings(clip(1)));
+	browseFor(0);
+	turn(1);
+	host_main::run(0.3);
+	press(deluge::hid::button::BACK);
+	CHECK(playbackHandler.isEitherClockActive());
+	CHECK(swings(clip(1)));
+	LONGS_EQUAL(int32_t(0xE0000000), cutoff(clip(2)));
+}
+
+TEST(DrumPresetBack, AMidiDrumOrNoneComesBackToo) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	std::vector<Drum*> const had = drums();
+	LONGS_EQUAL(int(DrumType::MIDI), int(had[2]->type));
+	browseFor(2);
+	toAPreset(2);
+	press(deluge::hid::button::BACK);
+	POINTERS_EQUAL(had[2], clip(1)->noteRows.getElement(2)->drum);
+	CHECK(drums() == had);
+
+	clip(1)->noteRows.getElement(2)->drum = nullptr;
+	browseFor(2);
+	toAPreset(2);
+	press(deluge::hid::button::BACK);
+	POINTERS_EQUAL(nullptr, clip(1)->noteRows.getElement(2)->drum);
+	CHECK(drums() == had);
+}
+
+// What choosing did stays: one new drum in every clip, with the preset's sound, and the one from before is gone.
+TEST(DrumPresetBack, AChosenPresetReplacesTheDrumInEveryClip) {
+	if (!card) {
+		return;
+	}
+	std::vector<Drum*> const had = drums();
+	browseFor(0);
+	turn(1);
+	turn(1);
+	press(deluge::hid::button::SELECT_ENC);
+	std::vector<Drum*> const has = drums();
+	LONGS_EQUAL(had.size(), has.size());
+	POINTERS_EQUAL(had[1], has[0]);
+	POINTERS_EQUAL(had[2], has[1]);
+	STRCMP_EQUAL("ZZDC", static_cast<SoundDrum*>(has[2])->drumName.c_str());
+	for (int i : {1, 2}) {
+		POINTERS_EQUAL(has[2], clip(i)->noteRows.getElement(0)->drum);
+		LONGS_EQUAL(0x40000000, cutoff(clip(i)));
+	}
+	POINTERS_EQUAL(has[2], kit->selectedDrum);
+	// and the next Back goes no further than that
+	browseFor(0);
+	turn(-1);
+	press(deluge::hid::button::BACK);
+	CHECK(drums() == has);
+	LONGS_EQUAL(0x40000000, cutoff(clip(2)));
+}

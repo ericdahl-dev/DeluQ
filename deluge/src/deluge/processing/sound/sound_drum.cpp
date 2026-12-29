@@ -126,6 +126,7 @@ void SoundDrum::writeToFileAsInstrument(bool savingSong, ParamManager* paramMana
 	writer.writeOpeningTagBeginning("sound", true);
 	writer.writeFirmwareVersion();
 	writer.writeEarliestCompatibleFirmwareVersion("4.1.0-alpha");
+	deluge::drum::writeChokeGroupToFile(writer, chokeGroup); // DeluQ patch 0104: read back by readTagFromFile()
 	Sound::writeToFile(writer, savingSong, paramManager, &arpSettings, NULL);
 
 	if (savingSong) {}
