@@ -51,8 +51,8 @@ inline std::string savingPath(char const* path) {
 }
 
 /// Steps 1 to 3: the file `source`, open for writing with all of it written and synced, in the place of `to`, or if isNew as
-/// `to`, which must not be there (FR_EXIST). `source` stays open, with the old contents, or none: to be closed and deleted. With an error before the
-/// moment itself, `to` is as it was, and `source` too.
+/// `to`, which must not be there (FR_EXIST). `source` stays open, with the old contents, or none: to be closed and deleted.
+/// With an error `to` is as it was, and stays so; `source` too, or if the card failed at that as well it is empty.
 inline FRESULT takePlace(FIL& source, char const* to, bool isNew) {
 	constexpr BYTE kModified = 0x40; // FatFs's FA_MODIFIED, which only ff.c knows: f_sync() writes the entry
 	struct Contents {
@@ -88,11 +88,24 @@ inline FRESULT takePlace(FIL& source, char const* to, bool isNew) {
 		return result;
 	}
 	result = give(target, now);
-	if (result == FR_OK) {
-		give(source, old);
+	if (result != FR_OK) {
+		// FatFs still has the new entry: marked in `target`, whose f_close() would write it after all, or in its window, which
+		// goes to the card with whatever is read next. So the old one is put back in both. Only once that is on the card do
+		// the new clusters go back to `source`: else both names might lead to them.
+		bool const putBack = give(target, old) == FR_OK;
+		f_close(&target);
+		if (isNew) {
+			f_unlink(to);
+		}
+		if (putBack) {
+			give(source, now);
+		}
+		return result;
 	}
-	FRESULT const closed = f_close(&target);
-	return result != FR_OK ? result : closed;
+	// From here on `to` is the new file, whatever fails
+	give(source, old);
+	f_close(&target);
+	return FR_OK;
 }
 
 /// All four: puts the file `from`, written and closed, in the place of `to`. `from` is gone then.

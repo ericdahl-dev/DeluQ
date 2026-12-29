@@ -188,6 +188,7 @@ WriteOrder order;
 bool flushesHeld = false; ///< holdFlushes()
 std::function<void(Done const&)> recorder;
 std::function<bool(uint64_t)> badSectors; ///< setBadSectors()
+std::function<bool()> failsNow; ///< setFails()
 /// Whether a test has made one of these unreadable.
 bool cannotRead(LBA_t sector, UINT count) {
 	for (UINT i = 0; badSectors && i < count; i++) {
@@ -202,6 +203,9 @@ bool cannotRead(LBA_t sector, UINT count) {
 // a hundred, so the card isn't taken: sample clusters go on being read, by the card reader, and handed over, and the audio
 // routine and the MIDI and gate output timer's interrupt run, as they do on the Deluge while it writes its card.
 bool flushWaiting() {
+	if (failsNow && failsNow()) {
+		return false;
+	}
 	ownTransfers().start({.kind = Transfer::Kind::flush, .at = 0, .bytes = nullptr, .size = 0});
 	while (!ownTransfers().ended()) {
 		cardReader().kick(); // hands over what was read, and reads what else is asked for
@@ -233,6 +237,9 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	if (currentlyAccessingCard != 0) {
 		FREEZE_WITH_ERROR(write ? "E258" : "E259");
 		return RES_ERROR; // one inside another would mix the two up
+	}
+	if (failsNow && failsNow()) {
+		return RES_ERROR;
 	}
 	if (write && !flushesHeld && order.flushBefore(sector, count) && !flushWaiting()) {
 		return RES_ERROR;
@@ -388,6 +395,9 @@ void setRecorder(std::function<void(Done const&)> to) {
 }
 void setBadSectors(std::function<bool(uint64_t)> bad) {
 	badSectors = std::move(bad);
+}
+void setFails(std::function<bool()> fails) {
+	failsNow = std::move(fails);
 }
 void setBeforeOwnTransfer(std::function<void()> before) {
 	ownTransfers().setBefore(std::move(before));
