@@ -10,16 +10,24 @@
 #include "gui/waveform/waveform_renderer.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "hid/display/display.h"
 #include "host_card.h"
 #include "model/clip/audio_clip.h"
+#include "model/model_stack.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_cluster.h"
 #include "playback/mode/session.h"
+#include "popup_text.h"
+#include "storage/audio/audio_file_manager.h"
 #include "storage/cluster/cluster.h"
+#include "storage/storage_manager.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
+#include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace sampled_song;
@@ -200,6 +208,418 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 	CHECK(wav.size() > 2 * 44100 * 3 * 2); // a bar of 2 s, 24 bits, stereo
 	CHECK(wav.starts_with("RIFF"));
 	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
+
+namespace {
+/// A song of a synth playing a steady 441 Hz, and an audio clip that has recorded so much of its bar and is still at it. The
+/// clip.
+AudioClip& amidATake(MainLoop& loop, double seconds = 1, std::string const& input = "mix") {
+	loadSong(SongFile(120)
+	             .synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                    "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
+	             .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                        "mode=\"Sampler\" inputChannel=\"" + input + "\" outputRecordingIndex=\"0\""));
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	if (seconds > 0) {
+		loop.run(seconds);
+	}
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	return clip;
+}
+void saveAmidATake(char const* name, bool collecting = false) {
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set(name);
+	saveSongUI.collectingSamples = collecting;
+	CHECK(saveSongUI.performSave(true));
+}
+void stopRecording(MainLoop& loop) {
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(0.5);
+}
+} // namespace
+
+// The song saved in the middle of a take named no recording: loaded again, its clip was empty, the take on the card
+// (engine patch 0101).
+TEST(AudioClipRecording, ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const collecting : {false, true}) {
+		MainLoop loop;
+		AudioClip& clip = amidATake(loop);
+		saveAmidATake("AMIDTAKE", collecting);
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		session.toggleClipStatus(&clip, nullptr, false, 0); // Its pad: the recording ends with the bar
+		loop.run(2);
+		stopRecording(loop);
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		CHECK_EQUAL(2 * 44100, static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
+		soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+	}
+}
+
+// Such a take, given up by loading another song, is in a saved song: its file stays, and plays as far as it was written.
+TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const another : {true, false}) { // or by loading the saved song itself
+		MainLoop loop;
+		amidATake(loop);
+		saveAmidATake("AMIDTAKE");
+		stopRecording(loop);
+		if (another) {
+			loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+			loop.run(0.2);
+		}
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		uint32_t const samples = static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples;
+		CHECK(samples > 44100 / 2);
+		CHECK(samples < 2 * 44100);
+		CHECK_EQUAL(samples, (uint32_t)again.sampleHolder.endPos); // not of a take without a length yet
+		std::string const wav = readCardFile(again.sampleHolder.filePath.get());
+		CHECK_EQUAL(44 + samples * 6, wav.size());
+		uint32_t inItsHeader = 0;
+		std::memcpy(&inItsHeader, wav.data() + 40, 4);
+		CHECK_EQUAL(samples * 6, inItsHeader);
+		soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+	}
+}
+
+// Saved before the take's first turn at the card, when it has no file yet, nor a name: the save said all was well, and the
+// clip was empty when the song was loaded again. It is given its file first.
+TEST(AudioClipRecording, ASongSavedAsATakeStartsHasItToo) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	AudioClip& clip = amidATake(loop, 0);
+	CHECK(clip.recorder->filePathCreated.isEmpty()); // or this shows nothing
+	saveAmidATake("AMIDTAKE");
+	loop.run(1);
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	session.toggleClipStatus(&clip, nullptr, false, 0);
+	loop.run(2);
+	stopRecording(loop);
+	loadSong("SONGS/AMIDTAKE.XML");
+	loop.run(0.2);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
+
+// A take that can't be given a file isn't in the song, and the player is told.
+TEST(AudioClipRecording, ASongSavedWithoutItsTakeSaysSo) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	AudioClip& clip = amidATake(loop, 0);
+	CHECK(clip.recorder->filePathCreated.isEmpty());
+	clip.recorder->hadCardError = true;
+	saveAmidATake("AMIDTAKE");
+	CHECK(std::string(popup_text::slot().read().text.data()).find("error moving temp files") != std::string::npos);
+	stopRecording(loop);
+	display->cancelPopup();
+}
+
+// The track recorded from is deleted: the take ends there, all of it. A saved song had it up to the last time it was saved on
+// the way, 5 s before or more.
+TEST(AudioClipRecording, ATakeWhoseSourceIsDeletedIsWholeUpToThere) {
+	if (noRealCard()) {
+		return;
+	}
+	enum class Then { stopped, stoppedAtOnce, ended };
+	for (Then const then : {Then::stoppedAtOnce, Then::stopped, Then::ended}) {
+		MainLoop loop;
+		loadSong(SongFile(120)
+		             .audioClip(putWav("SINE441L", 2, sine(441)), 0, 88200, 384)
+		             .audioClip("", 0, 0, 384 * 8, "isArmedForRecording=\"1\"",
+		                        "mode=\"Sampler\" inputChannel=\"specificTrack\" outputRecordingIndex=\"0\"")
+		             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}), 384));
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		loop.run(1);
+		auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		Output* const source = currentSong->sessionClips.getClipAtIndex(0)->output;
+		POINTERS_EQUAL(source, clip.recorder->outputRecordingFrom);
+		saveAmidATake("AMIDTAKE");
+		loop.run(7);
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		currentUIMode = UI_MODE_NONE;
+		changeRootUI(&sessionView);
+		currentSong->setInputTickScaleClip(nullptr);
+		sessionView.removeClip(currentSong->sessionClips.getClipAtIndex(0));
+		uint32_t const captured = clip.recorder->numSamplesCaptured;
+		CHECK(captured > 7 * 44100);
+		CHECK_EQUAL(2, currentSong->sessionClips.getNumElements());
+		if (then == Then::stoppedAtOnce) { // while the rest of the take is still to be written
+			CHECK(clip.recorder->firstUnwrittenClusterIndex <= clip.recorder->currentRecordClusterIndex);
+			CHECK(clip.recorder->status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING);
+			clip.abortRecording(); // as stopping, or loading a song, does
+		}
+		else {
+			loop.run(0.5);
+		}
+		if (then == Then::ended) { // its pad: the clip gets what there is
+			CHECK(clip.getCurrentlyRecordingLinearly());
+			session.toggleClipStatus(&clip, nullptr, false, 0);
+			loop.run(10);
+			CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
+			CHECK_FALSE(clip.isEmpty());
+			CHECK_EQUAL(captured, (uint32_t)static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples);
+		}
+		stopRecording(loop);
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		CHECK_EQUAL(captured, (uint32_t)static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
+		POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	}
+}
+
+// The saved clip plays what the one it was saved from does once the take is over: not a part that was cut out of what the
+// clip had before, nor the margins an input is recorded with.
+TEST(AudioClipRecording, ATakeSavedOnItsWayHasItsOwnStartAndEnd) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const margins : {false, true}) {
+		MainLoop loop;
+		std::string const input = margins ? "left" : "mix"; // what comes from outside has them
+		loadSong(SongFile(120)
+		             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 384}}))
+		             .audioClip(putWav("TRIMMED", 1, sine(300)), 11025, 33075, 384, "isArmedForRecording=\"1\"",
+		                        "mode=\"Sampler\" inputChannel=\"" + input + "\" outputRecordingIndex=\"0\""));
+		auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		char memory[MODEL_STACK_MAX_SIZE];
+		clip.clear(nullptr, setupModelStackWithTimelineCounter(memory, currentSong, &clip), true, true);
+		CHECK(clip.isEmpty());
+		clip.armedForRecording = true;
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		loop.run(1);
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		CHECK_EQUAL(margins, clip.recorder->recordingExtraMargins);
+		saveAmidATake("AMIDTAKE");
+		session.toggleClipStatus(&clip, nullptr, false, 0);
+		loop.run(2);
+		stopRecording(loop);
+		CHECK_FALSE(clip.isEmpty());
+		auto const start = (uint32_t)clip.sampleHolder.startPos, end = (uint32_t)clip.sampleHolder.endPos;
+		auto const length = (uint32_t)static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples;
+		int32_t const attack = clip.attack;
+		std::string const path = clip.sampleHolder.filePath.get();
+		CHECK_EQUAL(margins, end < length); // or this shows nothing
+		// Its file read afresh, as after a restart
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		CHECK(audioFileManager.tryToDeleteAudioFileFromMemoryIfItExists(path.c_str()));
+		loadSong("SONGS/AMIDTAKE.XML");
+		loop.run(0.2);
+		auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+		CHECK_FALSE(again.isEmpty());
+		CHECK_EQUAL(start, (uint32_t)again.sampleHolder.startPos);
+		CHECK_EQUAL(end, (uint32_t)again.sampleHolder.endPos);
+		CHECK_EQUAL(attack, again.attack);
+	}
+}
+
+namespace {
+/// A serializer that keeps the attributes written, and does something as one of them is, as the audio routine can, which the
+/// firmware's writer runs every 256 bytes.
+class Attributes final : public Serializer {
+public:
+	std::map<std::string, std::string> written;
+	std::string at;
+	std::function<void()> then;
+
+	void writeAttribute(char const* name, int32_t number, bool /*onNewLine*/) override { keep(name, std::to_string(number)); }
+	void writeAttribute(char const* name, char const* value, bool /*onNewLine*/) override {
+		happen(name);
+		written[name] = value; // read only now, as by a writer that got no further yet
+	}
+	void writeAttributeHex(char const*, int32_t, int32_t, bool) override {}
+	void writeAttributeHexBytes(char const*, uint8_t*, int32_t, bool) override {}
+	void writeTagNameAndSeperator(char const*) override {}
+	void writeTag(char const*, int32_t, bool) override {}
+	void writeTag(char const*, char const*, bool, bool) override {}
+	void writeOpeningTag(char const*, bool, bool) override {}
+	void writeOpeningTagBeginning(char const*, bool, bool) override {}
+	void writeOpeningTagEnd(bool) override {}
+	void closeTag(bool) override {}
+	void writeClosingTag(char const*, bool, bool) override {}
+	void writeArrayStart(char const*, bool, bool) override {}
+	void writeArrayEnding(char const*, bool, bool) override {}
+	void printIndents() override {}
+	void insertCommaIfNeeded() override {}
+	void write(char const*) override {}
+	Error closeFileAfterWriting(char const*, char const*, char const*) override { return Error::NONE; }
+	void reset() override {}
+
+private:
+	void happen(std::string const& name) {
+		if (name == at && then) {
+			std::exchange(then, nullptr)();
+		}
+	}
+	void keep(std::string const& name, std::string const& value) {
+		happen(name);
+		written[name] = value;
+	}
+};
+} // namespace
+
+// The take ends as its clip is being written: the audio routine runs meanwhile, and the bar comes. The clip is written as it
+// was when that began. It read the recorder that was gone.
+TEST(AudioClipRecording, ATakeThatEndsAsItsClipIsWrittenIsStillNamed) {
+	if (noRealCard()) {
+		return;
+	}
+	for (char const* const at : {"pitchSpeedIndependent", "startSamplePos", "filePath", "clipName"}) {
+		MainLoop loop;
+		AudioClip& clip = amidATake(loop, 1, "left"); // with margins
+		CHECK(clip.recorder->recordingExtraMargins);
+		std::string const path = clip.recorder->sample->filePath.get();
+		CHECK_FALSE(path.empty());
+		Attributes writer;
+		writer.at = at;
+		writer.then = [&clip] {
+			char memory[MODEL_STACK_MAX_SIZE];
+			clip.finishLinearRecording(setupModelStackWithTimelineCounter(memory, currentSong, &clip), nullptr, 0);
+			CHECK(clip.recorder == nullptr);
+		};
+		clip.writeDataToFile(writer, currentSong);
+		STRCMP_EQUAL_TEXT("", writer.written["clipName"].c_str(), at);
+		STRCMP_EQUAL_TEXT(path.c_str(), writer.written["filePath"].c_str(), at);
+		STRCMP_EQUAL_TEXT("0", writer.written["startSamplePos"].c_str(), at);
+		STRCMP_EQUAL_TEXT("0", writer.written["endSamplePos"].c_str(), at);
+		STRCMP_EQUAL_TEXT("1", writer.written["deluqAmidTake"].c_str(), at);
+		CHECK_EQUAL_TEXT((int32_t)kAudioClipDefaultAttackIfPreMargin, std::stoi(writer.written["attack"]), at);
+		stopRecording(loop);
+		POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	}
+}
+
+// Nothing more of a take is written once the card has failed it. A song saved after that says it lacks the take, also if it
+// was saved with it before.
+TEST(AudioClipRecording, ASongWhoseTakeTheCardFailedSaysSo) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	AudioClip& clip = amidATake(loop);
+	auto const told = [] {
+		return std::string(popup_text::slot().read().text.data()).find("error moving temp files") != std::string::npos;
+	};
+	saveAmidATake("AMIDTAKE");
+	CHECK_FALSE(told());
+	clip.recorder->hadCardError = true;
+	saveAmidATake("AMIDTAKE");
+	CHECK(told());
+	display->cancelPopup();
+	stopRecording(loop);
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	loop.run(0.2);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+}
+
+// Memory runs out: the take ends there, and a saved song has all of it.
+TEST(AudioClipRecording, ATakeMemoryRunsOutForIsWholeUpToThere) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	AudioClip& clip = amidATake(loop);
+	saveAmidATake("AMIDTAKE");
+	SampleRecorder* const recorder = clip.recorder;
+	{
+		Blocks taken;
+		for (int i = 0; i < 80 && recorder->status == RecorderStatus::CAPTURING_DATA; i++) {
+			takeAllMemory(taken);
+			loop.run(0.01);
+		}
+	}
+	CHECK(recorder->status != RecorderStatus::CAPTURING_DATA); // or this shows nothing
+	uint32_t const captured = recorder->numSamplesCaptured;
+	CHECK(captured > 44100 / 2);
+	loop.run(0.1);
+	stopRecording(loop);
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	loop.run(0.2);
+	loadSong("SONGS/AMIDTAKE.XML");
+	loop.run(0.2);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	CHECK_EQUAL(captured, (uint32_t)static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+}
+
+// The saved song loaded in the moment after the take's end when the margin behind it is still recorded: its length is known.
+TEST(AudioClipRecording, ATakeWhoseMarginIsStillRecordedIsLoaded) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	AudioClip& clip = amidATake(loop, 1, "left");
+	saveAmidATake("AMIDTAKE");
+	SampleRecorder* const recorder = clip.recorder;
+	char memory[MODEL_STACK_MAX_SIZE];
+	clip.finishLinearRecording(setupModelStackWithTimelineCounter(memory, currentSong, &clip), nullptr, 0);
+	CHECK(recorder->status == RecorderStatus::CAPTURING_DATA_WAITING_TO_STOP);
+	auto const end = (uint32_t)clip.sampleHolder.endPos;
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loadSong("SONGS/AMIDTAKE.XML");
+	loop.run(0.5);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	CHECK_EQUAL(end, (uint32_t)again.sampleHolder.endPos);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+}
+
+// A song's clip whose start and end are both 0 plays all of its WAV, as on the Deluge, whatever loop that has marked. Only a clip
+// saved amid its take, which says so, takes them from the file. And an attribute nobody knows, as that one is to a Deluge, is
+// passed over.
+TEST(AudioClipRecording, OnlyAClipSavedAmidATakeGetsItsEndsFromTheFile) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	auto wav = wavFile(2, [](double t, int) { return 0.5 * std::sin(2 * M_PI * (t < 0.5 ? 300 : 600) * t); });
+	std::vector<uint8_t> loop{'s', 'm', 'p', 'l'};
+	for (uint32_t const number : {60u, 0u, 0u, 22676u, 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 22050u, 66150u, 0u, 0u}) {
+		for (int byte = 0; byte < 4; byte++) {
+			loop.push_back((number >> (8 * byte)) & 0xFF);
+		}
+	}
+	wav.insert(wav.begin() + 36, loop.begin(), loop.end()); // before "data"
+	uint32_t const riff = wav.size() - 8;
+	std::memcpy(wav.data() + 4, &riff, 4);
+	std::string const path = std::string(kSamples) + "/MARKED.WAV";
+	writeCardFile(path, wav.data(), wav.size());
+	for (char const* const attribute : {"", "someoneElses=\"1\"", "deluqAmidTake=\"1\""}) {
+		bool const amid = std::string(attribute).starts_with("deluq");
+		loadSong(SongFile(120).audioClip(path, 0, 0, 384, attribute));
+		auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+		CHECK_FALSE(clip.isEmpty());
+		CHECK_EQUAL_TEXT(66150, static_cast<Sample*>(clip.sampleHolder.audioFile)->fileLoopEndSamples, attribute);
+		CHECK_EQUAL_TEXT(amid ? 22050 : 0, (int)clip.sampleHolder.startPos, attribute);
+		CHECK_EQUAL_TEXT(amid ? 66150 : 88200, (int)clip.sampleHolder.endPos, attribute);
+		Playing playing;
+		soundsAs(amid ? 600 : 300, playing.render(0.45).heard, 0.1, 0.4, __FILE__, __LINE__);
+	}
 }
 
 namespace {

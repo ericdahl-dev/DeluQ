@@ -110,8 +110,12 @@ any more:
   row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
   the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
-  resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
-  is saved, a folder the sample browser doesn't open, so take it from there with a computer. If the power goes just as
+  resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
+  the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
+  one first, so on a card with no room for both it stays stereo. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
+  over it, after a restart or in another song either; so the takes of songs you never saved add up there, on the card's
+  room, until you delete them with a computer. If the power goes just as
   the save moves a recording out of there, the next start finishes the move. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
@@ -1210,7 +1214,7 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
   presses. `SAVED WITHOUT A RECORDING` means the song is saved, but one of its audio clip recordings couldn't be moved to
   its place in `SAMPLES/CLIPS`, because another file has its name, say. The recording is still in `SAMPLES/CLIPS/TEMP`:
-  copy it from there with a computer before you load another song. Not tried on the Push yet.
+  copy it from there with a computer; no later recording is written over it. Not tried on the Push yet.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.
@@ -1294,6 +1298,13 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
+- **A song saved while an empty audio clip in song view records its first take** has that recording when you load it again, all of
+  it: also what came after the save. Load another song before the take is over, or delete the track it records, and the
+  recording ends there and stays. If the take couldn't be put in the song, or the card failed while recording, the save says so
+  (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load). **Save once more when
+  the take is over** if it is one of these: a take in the arranger, an overdub into a clip that already has a recording, a take that
+  sets the song's tempo, or one that went on past the bars its clip had at the first save. The same goes for Collect Media,
+  which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
@@ -1516,7 +1527,9 @@ board.
   tried on the board.)
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
-    long it pauses), or changed while it syncs: the next sync takes it;
+    long it pauses), or changed while it syncs, even with the same size and time as before (you pressed Play during a sync,
+    say, and copied another version in while the song played): the next sync takes it (the same size and time: tested on a
+    PC, not yet tried on the board);
   - a song, synth, kit, note pattern, MIDI preset, device definition or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
     went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
     takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
@@ -1528,10 +1541,15 @@ board.
     sync brings the folder's good one back onto the card. A song or preset that only may be damaged is copied, and if the
     one it replaces looks good, that is kept as a `.bak` (tested on a PC, not yet tried on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
-    under the song;
+    under the song. That holds after you save the song too, until you load it again (this last tested on a PC, not yet tried
+    on the board);
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
     differ from another only in upper and lower case, at any folder level, on both a full sync and an export after a save;
   - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
+- **A sample you replace in the folder** is the one the next song or kit you load plays, once it is on the card. No restart
+  is needed (tested on a PC, not yet tried on the board).
+- **The power may go at any moment of a sync:** the card's other files and folders stay whole, also while new folders are made
+  on it (tested on a PC with the moments the power could go, not yet tried on the board).
 - **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
   the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
 - Folder names match in any case: `Songs` in the folder is the card's `SONGS`. Installing the share again keeps the names that

@@ -678,7 +678,7 @@ struct Transfer {
 	std::string temp;           ///< Our temporary file (if any) in that folder
 	bool displaced = false;     ///< The temporary name now holds the share's old file, never cleaned up on failure
 	Keep keep;                  ///< That file, or the copy (bak), as it becomes a .bak
-	ino_t shareIno = 0;
+	struct stat shareWas {};    ///< Onto the card: the source as the copy began
 	FIL card{};                 ///< The card's side, the same way
 	bool cardOpen = false;
 	uint64_t writesAtStart = 0; ///< Options::cardWrites of the card source, when the copy began
@@ -811,6 +811,10 @@ struct Sync::State {
 
 	std::string root(std::string const& path) const { return join(options.shareRoot, path); }
 	int64_t now() const { return options.nowNs ? options.nowNs() : systemNowNs(); }
+	/// Whether the engine has loaded this card file, or something that plays from it.
+	bool loaded(std::string const& path) const {
+		return (options.inUse && options.inUse().contains(key(path))) || (options.streams && options.streams(path));
+	}
 	uint64_t writesTo(std::string const& path) const { return options.cardWrites ? options.cardWrites(key(path)) : 0; }
 	void log(std::string const& line) { result.log.push_back(timestamp() + " " + line); }
 	void fail(std::string const& line) {
@@ -1436,7 +1440,7 @@ bool Sync::State::beginAction(Action const& action) {
 	uint64_t const writesAtListing = c != nullptr ? cardWritesListed[*groups[groupAt.at(k)].card] : 0;
 	if (action.op == Op::toCard) {
 		// Loaded since the listing (a song or kit opened while the sync waited): not copied over.
-		if (options.inUse && options.inUse().contains(k)) {
+		if (loaded(c != nullptr ? c->path : k)) {
 			result.skippedInUse++;
 			log("skipped " + action.path + ": in use by the loaded song");
 			return false;
@@ -1509,8 +1513,9 @@ Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::st
 	if (!sameShare(st, t.size, t.fromMtimeNs)) { // still being copied in: changed since the listing
 		return Outcome::changed;
 	}
-	t.shareIno = st.st_ino;
-	CardFlushesHeld const held(options);
+	t.shareWas = st;
+	// The flushes not held: a folder made, or one that the new entry makes longer, leads to a cluster that has to be cleared
+	// on the disk by then, or a cut leaves what a deleted file had there as the folder's files.
 	if (!makeCardFolders(folder) || f_open(&t.card, temp.c_str(), FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
 		return Outcome::failed;
 	}
@@ -1538,14 +1543,13 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		if (!asListed) {
 			return Outcome::changed;
 		}
-		if (options.inUse && options.inUse().contains(key(t.to))) { // loaded since the copy began: it may stream from there
+		if (loaded(t.to)) { // loaded since the copy began: it may stream from there
 			return Outcome::inUse;
 		}
 		// The share's too: the card's may have been backed up since it was copied, which takes a while.
 		int const source = openShareFile(shareRootFd, t.from);
 		struct stat now{};
-		bool const same = source >= 0 && fstat(source, &now) == 0 && now.st_ino == t.shareIno
-		                  && sameShare(now, t.size, t.fromMtimeNs);
+		bool const same = source >= 0 && fstat(source, &now) == 0 && sameShareVersion(now, t.shareWas);
 		bool const busy = same && beingWritten(source);
 		if (source >= 0) {
 			close(source);
@@ -1555,6 +1559,9 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		}
 		// In its place in one step (replace_file.h): the file it replaces was there until now, and is the temporary one now.
 		FRESULT const placed = hosted::takePlace(t.card, t.to.c_str(), !t.targetThere);
+		if (options.cardPlaced) {
+			options.cardPlaced();
+		}
 		if (placed != FR_OK) {
 			return placed == FR_EXIST ? Outcome::changed : Outcome::failed;
 		}
@@ -1572,8 +1579,9 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		info.ftime = WORD(t.cardFatTime);
 		return f_utime(t.to.c_str(), &info) == FR_OK ? Outcome::done : Outcome::failed;
 	}
+	// Written over since the copy began, at the same size and with its time put back, shows only in its ctime.
 	struct stat st{};
-	if (fstat(t.shareFd, &st) != 0 || !sameShare(st, t.size, t.fromMtimeNs)) {
+	if (fstat(t.shareFd, &st) != 0 || !sameShareVersion(st, t.shareWas)) {
 		return Outcome::changed;
 	}
 	ssize_t const got = pread(t.shareFd, buffer.data(), buffer.size(), off_t(t.offset));
@@ -1595,8 +1603,7 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		return Outcome::more;
 	}
 	// The end. The source still the one listed, start to end (not replaced by a rename either).
-	if (t.offset != t.size || stat(root(t.from).c_str(), &st) != 0 || st.st_ino != t.shareIno
-	    || !sameShare(st, t.size, t.fromMtimeNs)) {
+	if (t.offset != t.size || stat(root(t.from).c_str(), &st) != 0 || !sameShareVersion(st, t.shareWas)) {
 		return Outcome::changed;
 	}
 	if (beingWritten(t.shareFd)) {

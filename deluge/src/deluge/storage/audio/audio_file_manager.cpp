@@ -281,7 +281,11 @@ Error AudioFileManager::getUnusedAudioRecordingFilePath(String& filePath, String
 	// recordings will be much smaller
 	if (highestUsedAudioRecordingNumberNeedsReChecking[folderID]) {
 
-		auto maybeDIR = staticDIR.open(audioRecordingFolderNames[folderID]);
+		// DeluQ patch 0098: the clips' takes no song was saved with are in TEMP, as a power cut or another song left them.
+		// Their numbers are taken too: a new take with one of them was written over it
+		char const* scanning = audioRecordingFolderNames[folderID];
+scanFolder:
+		auto maybeDIR = staticDIR.open(scanning);
 		if (maybeDIR) {
 			staticDIR = *maybeDIR;
 
@@ -310,6 +314,11 @@ Error AudioFileManager::getUnusedAudioRecordingFilePath(String& filePath, String
 				}
 			}
 			// f_closedir(&staticDIR);
+		}
+		// DeluQ patch 0098
+		if (folder == AudioRecordingFolder::CLIPS && scanning == audioRecordingFolderNames[folderID]) {
+			scanning = "SAMPLES/CLIPS/TEMP";
+			goto scanFolder;
 		}
 
 		highestUsedAudioRecordingNumberNeedsReChecking[folderID] = false;
