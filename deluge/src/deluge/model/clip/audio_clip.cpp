@@ -1276,7 +1276,11 @@ someError:
 		}
 
 		else if (!strcmp(tagName, "params")) {
-			paramManager.setupUnpatched();
+			// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
+			error = paramManager.setupUnpatched();
+			if (error != Error::NONE) {
+				goto someError;
+			}
 			GlobalEffectableForClip::initParams(&paramManager);
 			GlobalEffectableForClip::readParamsFromFile(reader, &paramManager, readAutomationUpToPos);
 		}

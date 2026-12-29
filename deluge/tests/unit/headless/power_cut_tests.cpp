@@ -40,6 +40,7 @@
 #include "playback/mode/session.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
+#include "replace_file.h"
 #include "share_sync_engine.h"
 #include "share_sync_request.h"
 #include "storage/audio/audio_file_manager.h"
@@ -340,6 +341,32 @@ void syncWith(fs::path const& share) {
 	share_sync_engine::configure({});
 	display->cancelPopup();
 }
+/// While one lives, the card fails at one of the firmware's reads, writes and flushes, counted from 0, or at that one and
+/// every one after it.
+class CardFails {
+public:
+	CardFails(int at, bool andOn) {
+		host_card::setFails([this, at, andOn] {
+			int const now = asked_++;
+			return now == at || (andOn && now > at);
+		});
+	}
+	~CardFails() { stop(); }
+	CardFails(CardFails const&) = delete;
+	CardFails& operator=(CardFails const&) = delete;
+	void stop() { host_card::setFails(nullptr); }
+	int asked() const { return asked_; }
+
+private:
+	int asked_ = 0;
+};
+/// The card goes on after a failure: something else is written, with whatever FatFs still held, and it is mounted afresh, as
+/// at the next start.
+void theCardGoesOn(char const* other) {
+	writeCardFile(other, "x", 1);
+	f_unlink(other);
+	CHECK(fileSystem.mount(1).has_value());
+}
 char const* const kSaving = ".deluq-saving.tmp"; ///< hosted::kSavingName (replace_file.h)
 /// Whether the engine can save: not without a card, nor on one mtools isn't there to read.
 bool canTest() {
@@ -356,6 +383,7 @@ TEST_GROUP(PowerCut) {
 	}
 	void teardown() override {
 		host_card::setRecorder(nullptr);
+		host_card::setFails(nullptr);
 		if (canTest()) {
 			f_unlink("SONGS/CUT.XML");
 		}
@@ -448,6 +476,128 @@ TEST(PowerCut, AFolderThatGrowsNeverHasOldDataInIt) {
 	f_unlink("CUTFULL/CUT.XML");
 	f_unlink("CUTFULL");
 	oldOrNewAtEachCut(recording, "CUTFULL/CUT.XML", std::string("CUTFULL/") + kSaving, old, now);
+}
+
+// The card fails for a moment as the new file takes the old one's place (../../../hosted/replace_file.h). FatFs still had the
+// new entry to write, and wrote it as the file was closed, or with the next file: the save had failed, and yet the old one was
+// gone. A failure means the old one, now and later.
+TEST(PowerCut, AFileThatFailedToTakeAnothersPlaceNeverTakesIt) {
+	if (!canTest()) {
+		return;
+	}
+	std::string const to = "CUTFAIL/CUT.XML";
+	std::string const from = std::string("CUTFAIL/") + kSaving;
+	std::string const old(700, 'o');
+	std::string const now(1200, 'n');
+	f_mkdir("CUTFAIL");
+	auto const filler = [](int i) { return "CUTFAIL/FILL" + std::to_string(i) + ".TXT"; };
+	auto const replaced = [&] { return hosted::replaceFile(from.c_str(), to.c_str()) == FR_OK; };
+	auto const start = [&](bool isNew) {
+		f_unlink(to.c_str());
+		f_unlink(from.c_str());
+		if (!isNew) {
+			writeCardFile(to, old.data(), old.size());
+		}
+		writeCardFile(from, now.data(), now.size());
+	};
+	// The two entries in different sectors of the folder: FatFs goes from one to the other.
+	writeCardFile(to, "", 0);
+	for (int i = 0; i < 20; i++) {
+		writeCardFile(filler(i), "", 0);
+	}
+	int lastFailed = 0;
+	for (bool const isNew : {true, false}) {
+		for (bool const andOn : {true, false}) {
+			for (int at = 0;; at++) {
+				std::string const when = std::string(isNew ? "a new file" : "an old file") + ", access "
+				                         + std::to_string(at) + (andOn ? " and on" : "");
+				start(isNew);
+				CardFails card(at, andOn);
+				bool const done = replaced();
+				card.stop();
+				theCardGoesOn("CUTFAIL/NEXT.TXT");
+				FILINFO info{};
+				bool const there = f_stat(to.c_str(), &info) == FR_OK;
+				std::string const has = there ? sampled_song::readCardFile(to) : "";
+				CHECK_TEXT(has == (done ? now : isNew ? "" : old), when.c_str());
+				STRCMP_EQUAL_TEXT("", Recording::harm(std::getenv("HEADLESS_CARD"), "").c_str(), when.c_str());
+				if (card.asked() <= at) {
+					CHECK_TEXT(done, when.c_str());
+					break;
+				}
+				lastFailed = done ? lastFailed : at;
+			}
+		}
+	}
+	// The last moment it can fail at, the new entry written and not flushed: with the power gone while the old one is put back,
+	// it is still one of the two.
+	start(false);
+	Recording recording;
+	{
+		CardFails const card(lastFailed, false);
+		CHECK_FALSE(replaced());
+	}
+	recording.stop();
+	int cuts = 0, news = 0;
+	std::string last;
+	recording.eachCut([&](std::string const& when) {
+		ShellOutput const file = recording.read(to);
+		CHECK_TEXT(file.ok && (file.text == old || file.text == now), when.c_str());
+		std::string const clusters = recording.clustersOf(to);
+		CHECK_TEXT(clusters != recording.clustersOf(from), when.c_str());
+		STRCMP_EQUAL_TEXT("", recording.harm("").c_str(), when.c_str());
+		cuts++;
+		news += file.text == now ? 1 : 0;
+		last = file.text;
+	});
+	CHECK(last == old);
+	printf("\na failed replacement, cut %d ways: the new one %d times\n", cuts, news);
+	for (int i = 0; i < 20; i++) {
+		f_unlink(filler(i).c_str());
+	}
+	f_unlink(from.c_str());
+	f_unlink(to.c_str());
+	CHECK_EQUAL(FR_OK, f_unlink("CUTFAIL"));
+}
+// And as the song is saved: any of its last accesses, with the end of the song's text and all of the replacement among them.
+TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
+	if (!canTest()) {
+		return;
+	}
+	save("CUT");
+	std::string const old = sampled_song::readCardFile("SONGS/CUT.XML");
+	fillAPageOf("SONGS", true);
+	currentSong->setBPM(currentSong->calculateBPM() + 10, false);
+	int asked = 0;
+	auto const savedWith = [&](int at) {
+		writeCardFile("SONGS/CUT.XML", old.data(), old.size());
+		currentUIMode = UI_MODE_NONE;
+		CHECK(openUI(&saveSongUI));
+		saveSongUI.enteredText.set("CUT");
+		CardFails card(at, false);
+		bool const saved = saveSongUI.performSave(true);
+		card.stop();
+		asked = card.asked();
+		if (getCurrentUI() == &saveSongUI) {
+			saveSongUI.close();
+		}
+		display->cancelPopup();
+		theCardGoesOn("SONGS/CUTNEXT.TXT");
+		std::string const when = "access " + std::to_string(at) + (saved ? ", saved" : ", not saved");
+		std::string const has = sampled_song::readCardFile("SONGS/CUT.XML");
+		CHECK_TEXT(saved ? has != old && has.size() > 1000 : has == old, when.c_str());
+		f_unlink("SONGS/TEMP0000.XML");
+		return saved;
+	};
+	CHECK(savedWith(1 << 30));
+	int const all = asked;
+	int failures = 0;
+	for (int at = all - 60; at < all; at++) {
+		failures += savedWith(at) ? 0 : 1;
+	}
+	fillAPageOf("SONGS", false);
+	printf("\na card that fails at one of %d accesses in a save: %d times the save failed\n", all, failures);
+	CHECK(failures > 5);
 }
 
 // A preset saved over an old one: the old file was emptied first, and a cut left neither.

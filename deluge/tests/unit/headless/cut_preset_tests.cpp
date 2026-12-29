@@ -31,6 +31,7 @@ using namespace sampled_song;
 
 namespace {
 constexpr char const* kMessage = "PRESET FILE CUT OFF";
+constexpr char const* kNoMemory = "Insufficient RAM";
 constexpr char const* kHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 constexpr char const* kVersions = " firmwareVersion=\"c1.4.0\" earliestCompatibleFirmware=\"4.1.0-alpha\"";
 
@@ -179,8 +180,9 @@ TEST_GROUP(CutPreset) {
 		getCurrentUI()->buttonAction(button, false, false);
 	}
 	/// The player was told, the clip has the track it had, and the song plays.
-	static void refused(char const* where, InstrumentClip* of, Output const* was, char const* wasNamed) {
-		STRCMP_EQUAL_TEXT(kMessage, popup().c_str(), where);
+	static void refused(char const* where, InstrumentClip* of, Output const* was, char const* wasNamed,
+	                    char const* message = kMessage) {
+		STRCMP_EQUAL_TEXT(message, popup().c_str(), where);
 		POINTERS_EQUAL_TEXT(was, of->output, where);
 		STRCMP_EQUAL_TEXT(wasNamed, of->output->name.get(), where);
 		CHECK_TEXT(playbackHandler.isEitherClockActive(), where);
@@ -504,4 +506,64 @@ TEST(CutPreset, TheLookAtABigKitIsShort) {
 	currentSong->deleteOutput(kit);
 	printf("a kit of 128 drums, %u bytes: the look %.3f ms at most, the load %.1f ms\n", size, look, load);
 	CHECK(look < 20);
+}
+
+// A sound of a hosted engine that gets no memory: it came in as a plain FM synth without a word, and the next save kept that. It is
+// refused in the words the firmware has for it (engine patch 0112), and with memory again it loads.
+TEST(CutPreset, OneWhoseEngineGetsNoMemoryIsRefusedByEachWayAndLoadsLater) {
+	if (!card) {
+		return;
+	}
+	auto const hosted = [](std::string text) {
+		for (size_t at = 0; (at = text.find("lpfMode=", at)) != std::string::npos; at += 40) {
+			text.insert(at, "hostedEngine=\"fm1-8p\" ");
+		}
+		return text;
+	};
+	preset("SYNTHS/ZZPB.XML", hosted(wholeSynth()));
+	Output* const was = clip(0)->output;
+	{
+		hosted::Slot::NoMemoryForTest const none(hosted::Slot::Lack::ENGINES);
+		browse();
+		clearPopup();
+		getCurrentUI()->selectEncoderAction(1);
+		refused("in the browser", clip(0), was, "ZZPA", kNoMemory);
+		closeAll();
+		clearPopup();
+		view.navigateThroughPresetsForInstrumentClip(1, stack(clip(0)));
+		refused("turned to", clip(0), was, "ZZPA", kNoMemory);
+		clearPopup();
+		// and a song, which leaves the one that plays
+		std::string const song = hosted(SongFile(120).synth("type=\"sine\"", "", "").text());
+		CHECK(song.find("hostedEngine") != std::string::npos);
+		preset("SONGS/ZZPS.XML", song);
+		Song const* const played = currentSong;
+		loadSong("SONGS/ZZPS.XML");
+		STRCMP_EQUAL(kNoMemory, popup().c_str());
+		POINTERS_EQUAL(played, currentSong);
+		CHECK(playbackHandler.isEitherClockActive());
+		closeAll();
+		up(clip(0));
+	}
+	view.navigateThroughPresetsForInstrumentClip(1, stack(clip(0)));
+	STRCMP_EQUAL("ZZPB", clip(0)->output->name.get());
+	CHECK(static_cast<SoundInstrument*>(clip(0)->output)->hosted_.kind() == hosted::Kind::FM1_8P);
+
+	Kit* const kit = aKit();
+	auto* const drum = static_cast<SoundDrum*>(kit->firstDrum);
+	drum->path.set("SYNTHS");
+	drum->drumName = "ZZPA";
+	int32_t index = 0;
+	NoteRow* const row = clip(0)->getNoteRowForDrum(drum, &index);
+	CHECK(row != nullptr);
+	loadInstrumentPresetUI.setupLoadSynthToKit(kit, clip(0), drum, row, index);
+	CHECK(openUI(&loadInstrumentPresetUI));
+	clearPopup();
+	auto* const before = row->drum;
+	{
+		hosted::Slot::NoMemoryForTest const none(hosted::Slot::Lack::ENGINES);
+		getCurrentUI()->selectEncoderAction(1);
+	}
+	refused("for a kit's row", clip(0), kit, "ZZKA", kNoMemory);
+	POINTERS_EQUAL(before, row->drum);
 }

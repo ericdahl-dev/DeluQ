@@ -100,3 +100,5 @@
 0107-what-the-card-did-not-take-is-silent.patch
 0108-a-held-resample-stays-as-it-is.patch
 0109-stems-that-failed-are-told-of.patch
+0111-an-audio-clip-with-no-memory.patch
+0112-a-hosted-engine-with-no-memory.patch

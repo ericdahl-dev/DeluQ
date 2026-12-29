@@ -1,0 +1,78 @@
+Subject: An audio clip or track that gets no memory for its parameters is refused, and nothing freezes
+Purpose: A song whose audio clip, or whose audio track with no clip in the arrangement, got no memory for its parameters as it was
+  read froze the firmware (E410): the error of ParamManager::setupUnpatched() was passed over. Now the song is refused with
+  "Insufficient RAM", as one that doesn't fit is anywhere else, and with that comes the second try with room made. A new audio
+  track whose parameters there was no memory to keep is not made (its first clip froze, E051), and an audio clip made on a track
+  that has one no longer freezes if they can't be copied (E050): each caller has always said "Insufficient RAM" and gone on. With
+  memory enough nothing changes.
+Why not host-side: the errors are inside the firmware's own functions.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: j8eayz23
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp):
+  ASongWithAudioThatMemoryRunsOutForIsRefused, AnAudioClipIsMadeWithItsParametersOrNotAtAll and
+  AnAudioClipOnATrackThatHasOneIsMadeWithItsParametersOrNotAtAll. Each fails without the patch
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 62becef4d9b5fc784c193b82622f38c21fbdfd1d..023d52f342ad9d7894126e07788e01b4055caafd 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -1276,7 +1276,11 @@ someError:
+ 		}
+ 
+ 		else if (!strcmp(tagName, "params")) {
+-			paramManager.setupUnpatched();
++			// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
++			error = paramManager.setupUnpatched();
++			if (error != Error::NONE) {
++				goto someError;
++			}
+ 			GlobalEffectableForClip::initParams(&paramManager);
+ 			GlobalEffectableForClip::readParamsFromFile(reader, &paramManager, readAutomationUpToPos);
+ 		}
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index 645fb934b89618a9f2c59efe3762c6e0e6c071c0..8cda447d69d8d9492b8481ead3f5293e94fd0ad7 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -1057,7 +1057,10 @@ trimFoundParamManager:
+ 				Error error = paramManager.cloneParamCollectionsFrom(&otherClip->paramManager, false, true);
+ 
+ 				if (error != Error::NONE) {
+-					FREEZE_WITH_ERROR("E050");
++					// DeluQ patch 0111: whoever makes an audio clip says there is no memory for it, and goes on
++					if (type != ClipType::AUDIO) {
++						FREEZE_WITH_ERROR("E050");
++					}
+ 					return error;
+ 				}
+ 			}
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index cab9e4ede5ab5e26ca158252f6fcf30b6d83ceb3..e1c1c2e12581e8c46b238843943648e07d335778 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2412,7 +2412,11 @@ loadOutput:
+ 				// things will go wrong later.
+ 				ParamManagerForTimeline paramManager{};
+ 
+-				paramManager.setupUnpatched();
++				// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
++				Error error = paramManager.setupUnpatched();
++				if (error != Error::NONE) {
++					return error;
++				}
+ 				GlobalEffectable::initParams(&paramManager);
+ 
+ 				this->backUpParamManager(modControllable, nullptr, &paramManager);
+@@ -5722,6 +5726,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
+ 	GlobalEffectableForClip::initParamsForAudioClip(&newParamManager);
+ 
+ 	backUpParamManager((ModControllableAudio*)newOutput->toModControllable(), nullptr, &newParamManager, true);
++	// DeluQ patch 0111: with no memory to keep them they are gone, and its first clip would find none (E051)
++	if (getBackedUpParamManagerPreferablyWithClip((ModControllableAudio*)newOutput->toModControllable(), nullptr)
++	    == nullptr) {
++		deleteOutput(newOutput);
++		return nullptr;
++	}
+ 
+ 	if (replaceOutput) {
+ 		replaceOutputLowLevel(newOutput, replaceOutput);
