@@ -404,6 +404,7 @@ void AudioRecorder::process() {
 // Returns error code
 void AudioRecorder::finishRecording() {
 	recorder->pointerHeldElsewhere = false;
+	lastOneFailed = recorder->hadCardError || recorder->status == RecorderStatus::ABORTED; // DeluQ patch 0109
 
 	AudioEngine::discardRecorder(recorder);
 
