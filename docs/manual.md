@@ -110,8 +110,12 @@ any more:
   row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
   the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
-  resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
-  is saved, a folder the sample browser doesn't open, so take it from there with a computer. If the power goes just as
+  resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
+  the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
+  one first, so on a card with no room for both it stays stereo. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
+  over it, after a restart or in another song either; so the takes of songs you never saved add up there, on the card's
+  room, until you delete them with a computer. If the power goes just as
   the save moves a recording out of there, the next start finishes the move. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
@@ -1205,7 +1209,7 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
   presses. `SAVED WITHOUT A RECORDING` means the song is saved, but one of its audio clip recordings couldn't be moved to
   its place in `SAMPLES/CLIPS`, because another file has its name, say. The recording is still in `SAMPLES/CLIPS/TEMP`:
-  copy it from there with a computer before you load another song. Not tried on the Push yet.
+  copy it from there with a computer; no later recording is written over it. Not tried on the Push yet.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.
@@ -1289,6 +1293,13 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
+- **A song saved while an empty audio clip in song view records its first take** has that recording when you load it again, all of
+  it: also what came after the save. Load another song before the take is over, or delete the track it records, and the
+  recording ends there and stays. If the take couldn't be put in the song, or the card failed while recording, the save says so
+  (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load). **Save once more when
+  the take is over** if it is one of these: a take in the arranger, an overdub into a clip that already has a recording, a take that
+  sets the song's tempo, or one that went on past the bars its clip had at the first save. The same goes for Collect Media,
+  which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode

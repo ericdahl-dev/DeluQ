@@ -13,6 +13,7 @@
 #include <fstream>
 #include <functional>
 #include <cmath>
+#include <optional>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -33,6 +34,7 @@
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "model/sample/sample.h"
+#include "model/sample/sample_cluster.h"
 #include "model/sample/sample_recorder.h"
 #include "playback/mode/session.h"
 #include "processing/sound/sound_drum.h"
@@ -895,6 +897,228 @@ TEST(PowerCut, ARecordingCutAsItIsMovedHasOneNameAfterTheNextStart) {
 		fs::remove(after);
 		printf("\npower cut: a recording moved to %s, cut %d ways: two names %d times\n", take.place.c_str(), cuts, twoNames);
 		CHECK(twoNames > 0); // or this shows nothing
+	}
+}
+
+// An unnamed song's take was still in TEMP as the power went, or as another song was loaded. The next unnamed song's first
+// take got its number, since only the takes in SAMPLES/CLIPS counted, and wrote over it (engine patch 0098).
+TEST(PowerCut, ATakeNotYetSavedIsNotWrittenOverByTheNext) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	for (char const* const songName : {"CUTKEPT", ""}) { // a named song's are in a folder of its own, and never were
+		std::vector<std::string> takes, wholes;
+		for (int i = 0; i < 3; i++) {
+			// As at a start: the firmware knows of no take, only the card has them
+			mountTheCard();
+			audioFileManager.highestUsedAudioRecordingNumber.fill(-1);
+			audioFileManager.highestUsedAudioRecordingNumberNeedsReChecking.set();
+			ClipTake const take = recordAClip(songName);
+			CHECK_TEXT(take.temporary.starts_with("SAMPLES/CLIPS/TEMP/"), take.temporary.c_str());
+			for (size_t old = 0; old < takes.size(); old++) {
+				CHECK_TEXT(take.temporary != takes[old], ("the same file again: " + takes[old]).c_str());
+				CHECK_TEXT(sampled_song::readCardFile(takes[old]) == wholes[old], ("written over: " + takes[old]).c_str());
+			}
+			takes.push_back(take.temporary);
+			wholes.push_back(sampled_song::readCardFile(take.temporary));
+			CHECK(wholes.back().size() > kASecond);
+		}
+	}
+}
+
+namespace {
+/// The current song saved under this name with its samples collected. Whether it was.
+bool saveCollected(char const* name) {
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set(name);
+	saveSongUI.collectingSamples = true;
+	bool const saved = saveSongUI.performSave(true);
+	if (getCurrentUI() == &saveSongUI) {
+		saveSongUI.close();
+	}
+	return saved;
+}
+/// Fails unless the audio clip of the song saved under this name has a recording on the card, where the firmware looks for
+/// it, that is this one.
+void hasItsTake(std::string const& name, std::string const& whole) {
+	std::string const text = sampled_song::readCardFile("SONGS/" + name + ".XML");
+	std::string const attribute = "filePath=\"SAMPLES/CLIPS/";
+	size_t const at = text.find(attribute);
+	CHECK_TEXT(at != std::string::npos, "the song names no recording");
+	size_t const from = at + strlen("filePath=\"");
+	String named, collected;
+	named.set(text.substr(from, text.find('"', from) - from).c_str());
+	CHECK(audioFileManager.setupAlternateAudioFileDir(collected, "SONGS", name.c_str()) == Error::NONE);
+	CHECK(collected.concatenate("/") == Error::NONE);
+	CHECK(audioFileManager.setupAlternateAudioFilePath(collected, collected.getLength(), named) == Error::NONE);
+	FILINFO info{};
+	std::string const path = f_stat(collected.get(), &info) == FR_OK ? collected.get() : named.get();
+	CHECK_EQUAL_TEXT(FR_OK, f_stat(path.c_str(), &info), ("the song names a recording that isn't there: " + path).c_str());
+	CHECK_TEXT(sampled_song::readCardFile(path) == whole, path.c_str());
+}
+} // namespace
+
+// Collected on a card that fills up, a recording had its new name, and was taken for collected, though its copy failed: the
+// next try left it out, and the song named a file that wasn't there (engine patch 0099).
+TEST(PowerCut, ARecordingWhoseCollectingFailedIsCollectedAtTheNextTry) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	ClipTake const take = recordAClip("");
+	save("CUT");
+	std::string const whole = sampled_song::readCardFile(take.place);
+	CHECK(whole.size() > 5 * Cluster::size);
+	{
+		NearlyFull const full(4);
+		CHECK_FALSE(saveCollected("CUT"));
+	}
+	hasItsTake("CUT", whole); // the song saved before, as it was
+	CHECK(saveCollected("CUT"));
+	hasItsTake("CUT", whole);
+}
+
+// The recording was collected for a song of another name, and the sample after it no longer fitted. Collected for the song's
+// own name then, it was left out: it was in a collected folder, but the other song's.
+TEST(PowerCut, ARecordingCollectedForASongThatWasNotSavedIsCollectedForTheNextToo) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	ClipTake const take = recordAClip("");
+	save("CUT");
+	std::string const whole = sampled_song::readCardFile(take.place);
+	{
+		NearlyFull const full(whole.size() / Cluster::size + 1 + 3); // the recording, and folders
+		CHECK_FALSE(saveCollected("CUTOTHER"));
+	}
+	CHECK(saveCollected("CUT"));
+	hasItsTake("CUT", whole);
+}
+
+namespace {
+/// A WAV's channels, by its header.
+int channelsOf(std::string const& wav) {
+	return (uint8_t)wav.at(22);
+}
+/// Of a stereo recording's sound, the left side.
+std::string leftOf(std::string const& sound) {
+	std::string left;
+	for (size_t at = 0; at + 6 <= sound.size(); at += 6) {
+		left.append(sound, at, 3);
+	}
+	return left;
+}
+/// A song of a sound that is the same on both sides, whose recording is made mono once it is over.
+void loadACenteredSong() {
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}})));
+}
+/// Resamples the song now loaded for so long; as it ends, calls this. Where it is on the card, and in memory.
+struct Resample {
+	std::string path;
+	Sample* sample;
+};
+Resample resample(double seconds, std::function<void()> const& atItsEnd) {
+	sampled_song::MainLoop loop;
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.2);
+	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
+	loop.run(seconds);
+	Resample const made{.path = audioRecorder.recorder->filePathCreated.get(), .sample = audioRecorder.recorder->sample};
+	atItsEnd();
+	audioRecorder.endRecordingSoon();
+	loop.run(2);
+	CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE); // it has ended
+	playbackHandler.endPlayback();
+	loop.run(0.2);
+	return made;
+}
+/// Fails unless the clusters the firmware plays this sample from are its file's.
+void playsFromItsFile(Resample const& made) {
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, made.path.c_str(), FA_READ));
+	int const clusters = (int)((f_size(&file) - 1) / Cluster::size) + 1;
+	CHECK_EQUAL(clusters, made.sample->clusters.getNumElements());
+	for (int i = 0; i < clusters; i++) {
+		CHECK_EQUAL(FR_OK, f_lseek(&file, (FSIZE_t)i * Cluster::size + 1));
+		CHECK_EQUAL((uint32_t)(fileSystem.database + (file.clust - 2) * fileSystem.csize), made.sample->clusters.getElement(i)->sdAddress);
+	}
+	f_close(&file);
+}
+} // namespace
+
+// A resample that is the same on both sides is made mono once it is over. That was done in its own file, from the start of it
+// on: cut in the middle of that, the file said mono, and was so only up to there (engine patch 0100).
+TEST(PowerCut, AResampleCutAsItIsMadeMonoIsWhole) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadACenteredSong();
+	std::optional<Recording> recording;
+	Resample const made = resample(7, [&] { recording.emplace(); });
+	recording->stop();
+	std::string const wav = Recording::finished(made.path);
+	CHECK_EQUAL(1, channelsOf(wav));
+	std::string const mono = soundOf(wav, "at the end");
+	CHECK(mono.size() > 6 * 44100 * 3);
+	playsFromItsFile(made);
+	int cuts = 0, monos = 0, under_way = 0;
+	std::string last;
+	size_t const slash = made.path.rfind('/');
+	std::string const beside = made.path.substr(0, slash + 1) + kSaving;
+	recording->eachCut([&](std::string const& when) {
+		cuts++;
+		std::string const cut = recording->read(made.path).text;
+		std::string const sound = soundOf(cut, when);
+		if (channelsOf(cut) == 1) {
+			monos++;
+			CHECK_TEXT(sound == mono, ("mono, and not whole, " + when).c_str());
+		}
+		else {
+			std::string const left = leftOf(sound);
+			CHECK_TEXT(left.size() + 5 * 44100 * 3 + 2 * Cluster::size >= mono.size(), ("more than 5 s lost " + when).c_str());
+			if (recording->read(beside).ok) { // the mono one is begun: from then on nothing at all is lost
+				under_way++;
+				CHECK_EQUAL_TEXT(mono.size(), left.size(), ("the stereo one isn't whole " + when).c_str());
+			}
+			// It may be a little longer: what is taken off its end for the button is there still
+			size_t const both = std::min(left.size(), mono.size());
+			CHECK_TEXT(left.compare(0, both, mono, 0, both) == 0, ("not what was recorded " + when).c_str());
+		}
+		CHECK_TEXT(recording->harm("").find("share clusters") == std::string::npos, ("two files in one place " + when).c_str());
+		last = channelsOf(cut) == 1 ? "mono" : "stereo";
+	});
+	STRCMP_EQUAL("mono", last.c_str());
+	CHECK(under_way > 0); // or this shows less than it says
+	printf("\npower cut: a resample made mono, cut %d ways: mono %d times, under way %d times\n", cuts, monos, under_way);
+	FILINFO info{};
+	CHECK_EQUAL(FR_NO_FILE, f_stat(beside.c_str(), &info));
+}
+
+// With no room for the mono one beside it, it stays as it was recorded, all of it. Nor may the card's own count of its room be
+// trusted: a FAT16 card, as DeluQ's is, has none until somebody has it counted, and FatFs then says 0xFFFFFFFF.
+TEST(PowerCut, AResampleIsNotMadeMonoOnACardWithNoRoomForIt) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	for (bool const counted : {true, false}) {
+		loadACenteredSong();
+		NearlyFull const full(8 * kASecond / Cluster::size + 7); // the recording, and not half of it again
+		if (!counted) {
+			CHECK(fileSystem.mount(1).has_value()); // as at a start
+			CHECK_EQUAL(0xFFFFFFFF, fileSystem.free_clst);
+		}
+		Resample const made = resample(8, [] {});
+		std::string const wav = Recording::finished(made.path);
+		CHECK_EQUAL(2, channelsOf(wav));
+		std::string const sound = soundOf(wav, "at the end");
+		CHECK(sound.size() > 79 * kASecond / 10); // the button's latency is taken off its end
+		CHECK_EQUAL(sound.size(), made.sample->lengthInSamples * 6);
+		CHECK_FALSE(made.sample->unloadable);
+		playsFromItsFile(made);
+		size_t const slash = made.path.rfind('/');
+		FILINFO info{};
+		CHECK_EQUAL(FR_NO_FILE, f_stat((made.path.substr(0, slash + 1) + kSaving).c_str(), &info));
 	}
 }
 
