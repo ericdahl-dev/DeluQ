@@ -215,7 +215,10 @@ gotError:
 
 				// If saving as *same* song name/slot, collecting samples, and it already came from alt location, no
 				// need to do it again
-				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()) {
+				// DeluQ patch 0099: if that is this song's: a save that failed can have collected it for another
+				if (collectingSamples && !audioFile->loadedFromAlternatePath.isEmpty()
+				    && !strncasecmp(audioFile->loadedFromAlternatePath.get(), newSongAlternatePath.get(),
+				                    dirPathLengthNew)) {
 					if (currentDir.equalsCaseIrrespective(&currentSong->dirPath)) {
 						if (enteredText.equalsCaseIrrespective(&currentSong->name)) {
 							return true;
@@ -441,7 +444,14 @@ gotError:
 	bool savedAllAudioFiles = true;
 	for (int32_t i = 0; i < audioFileManager.audioFiles.getNumElements(); i++) {
 		AudioFile* audioFile = (AudioFile*)audioFileManager.audioFiles.getElement(i);
+		// DeluQ patch 0099: a recording gets its collected name before it is copied. If the copy fails it has the one it had
+		// back, or the next try takes it for collected, and the song names a file that isn't there
+		String filePathBefore, alternatePathBefore;
+		filePathBefore.set(&audioFile->filePath);
+		alternatePathBefore.set(&audioFile->loadedFromAlternatePath);
 		if (!saveAudioFile(audioFile)) {
+			audioFile->filePath.set(&filePathBefore);
+			audioFile->loadedFromAlternatePath.set(&alternatePathBefore);
 			savedAllAudioFiles = false;
 			break;
 		}

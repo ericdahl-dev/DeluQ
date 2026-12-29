@@ -847,6 +847,75 @@ TEST(PowerCut, ATakeNotYetSavedIsNotWrittenOverByTheNext) {
 	}
 }
 
+namespace {
+/// The current song saved under this name with its samples collected. Whether it was.
+bool saveCollected(char const* name) {
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set(name);
+	saveSongUI.collectingSamples = true;
+	bool const saved = saveSongUI.performSave(true);
+	if (getCurrentUI() == &saveSongUI) {
+		saveSongUI.close();
+	}
+	return saved;
+}
+/// Fails unless the audio clip of the song saved under this name has a recording on the card, where the firmware looks for
+/// it, that is this one.
+void hasItsTake(std::string const& name, std::string const& whole) {
+	std::string const text = sampled_song::readCardFile("SONGS/" + name + ".XML");
+	std::string const attribute = "filePath=\"SAMPLES/CLIPS/";
+	size_t const at = text.find(attribute);
+	CHECK_TEXT(at != std::string::npos, "the song names no recording");
+	size_t const from = at + strlen("filePath=\"");
+	String named, collected;
+	named.set(text.substr(from, text.find('"', from) - from).c_str());
+	CHECK(audioFileManager.setupAlternateAudioFileDir(collected, "SONGS", name.c_str()) == Error::NONE);
+	CHECK(collected.concatenate("/") == Error::NONE);
+	CHECK(audioFileManager.setupAlternateAudioFilePath(collected, collected.getLength(), named) == Error::NONE);
+	FILINFO info{};
+	std::string const path = f_stat(collected.get(), &info) == FR_OK ? collected.get() : named.get();
+	CHECK_EQUAL_TEXT(FR_OK, f_stat(path.c_str(), &info), ("the song names a recording that isn't there: " + path).c_str());
+	CHECK_TEXT(sampled_song::readCardFile(path) == whole, path.c_str());
+}
+} // namespace
+
+// Collected on a card that fills up, a recording had its new name, and was taken for collected, though its copy failed: the
+// next try left it out, and the song named a file that wasn't there (engine patch 0099).
+TEST(PowerCut, ARecordingWhoseCollectingFailedIsCollectedAtTheNextTry) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	ClipTake const take = recordAClip("");
+	save("CUT");
+	std::string const whole = sampled_song::readCardFile(take.place);
+	CHECK(whole.size() > 5 * Cluster::size);
+	{
+		NearlyFull const full(4);
+		CHECK_FALSE(saveCollected("CUT"));
+	}
+	hasItsTake("CUT", whole); // the song saved before, as it was
+	CHECK(saveCollected("CUT"));
+	hasItsTake("CUT", whole);
+}
+
+// The recording was collected for a song of another name, and the sample after it no longer fitted. Collected for the song's
+// own name then, it was left out: it was in a collected folder, but the other song's.
+TEST(PowerCut, ARecordingCollectedForASongThatWasNotSavedIsCollectedForTheNextToo) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	ClipTake const take = recordAClip("");
+	save("CUT");
+	std::string const whole = sampled_song::readCardFile(take.place);
+	{
+		NearlyFull const full(whole.size() / Cluster::size + 1 + 3); // the recording, and folders
+		CHECK_FALSE(saveCollected("CUTOTHER"));
+	}
+	CHECK(saveCollected("CUT"));
+	hasItsTake("CUT", whole);
+}
+
 // The card fills up as it records: what was saved until then plays.
 TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	if (!canTest() || sampled_song::noRealCard()) {
