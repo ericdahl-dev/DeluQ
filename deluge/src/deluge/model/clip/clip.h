@@ -208,9 +208,9 @@ public:
 	// Before linear recording of this Clip began, and this Clip started getting extended to multiples of this
 	int32_t originalLength;
 
-	int32_t lastProcessedPos;
+	int32_t lastProcessedPos = 0; // DeluQ patch 0097: these two are read before the Clip has ever played
 
-	int32_t repeatCount;
+	int32_t repeatCount = 0; // DeluQ patch 0097
 
 	uint32_t indexForSaving; // For use only while saving song
 

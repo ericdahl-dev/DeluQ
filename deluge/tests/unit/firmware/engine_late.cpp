@@ -73,4 +73,8 @@ void periodPlayedLate() {
 	lateCount.fetch_add(1, std::memory_order_relaxed);
 }
 
+uint32_t periodsPlayedLate() {
+	return lateCount.load(std::memory_order_relaxed);
+}
+
 } // namespace engine_late

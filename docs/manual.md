@@ -183,6 +183,16 @@ queued, near misses and voices culled run from the engine's start. All of them s
 above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
 cull.
 
+The first time since its start that the engine plays a late period, the log has one more line, after the next status
+line (or at the stop): `first late moment: 0.912 s after the start, 0.840 s after the sound card opened, 0.733 s after the
+song started: an audio call of 3426 us, 180 us after the one before it, 410 us of the two on the CPU; the sound card took
+160 frames meanwhile; 5 late periods; in the 9.8 ms up to its end 12 page faults (1 from storage), preempted 2 times; song
+playing, 7 voices, share sync running` (made-up figures; not yet seen on the board). The audio call is the longest one of
+the last few milliseconds, the likely cause. Nearly all its time on the CPU means the engine had too much to do; little of
+it, that the board held the engine up. The sound card takes about 44 frames a millisecond; many more, and it asked for
+them in a bunch. The end of the line says what was going on: the share sync, a song loading, the card in use. Later late
+moments aren't described, only counted in the status lines.
+
 ### If the engine freezes with an error
 
 Not yet tried on the board. When the Deluge's firmware finds something wrong inside itself, it freezes and shows an
@@ -1462,7 +1472,12 @@ board.
   nothing.
 - **Into the folder, right away:** a song, synth, kit, note pattern, MIDI preset, device definition or
   recording you save on the board is copied into the folder a
-  moment after it is saved. Saves waiting when the engine stops are copied first.
+  moment after it is saved. Saves waiting when the engine stops are copied first. If a computer has the folder's copy open
+  for writing, or changed it in the last few seconds, the save is tried again after 10, 20 and 40 seconds. If it still
+  isn't there then, or can't go for another reason (two folders whose names differ only in case, a newer version from the
+  computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it. If you delete the
+  song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
+  if any (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -1481,19 +1496,32 @@ board.
   (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
   browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
   the card file alone and says so in the log. If a client replaces the folder's file just as an export goes into place,
-  the client's version is kept as a `.bak`.
+  the client's version is kept as a `.bak`. If the power goes in the middle of that, the next sync brings the folder's
+  version back as a `.bak`; one whose name isn't known any more is called `RECOVERED.bak`. A version that is there already,
+  as the file itself or as one of its `.bak` files, isn't kept a second time (tested on a PC, not yet tried on the board).
 - **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
   back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
   folder's old one is kept as `SONGS/HEADLESS.XML.bak`. A file that sync has to leave the first time, because the card
-  is full or it is still being copied in, keeps this rule at the next one. (Tested on a PC, not yet tried on the board.)
+  is full or it is still being copied in, keeps this rule at the next one. It holds only until the engine has started on the
+  card once. If that start couldn't write the sync's record (the folder's disk was full, or the folder wasn't there), the next
+  one takes what differs on the card for something you may have saved: what is dated after the first start wins if it is
+  the newer, the folder's copy wins over the rest, and the other is kept as a `.bak` either way. The card's start song
+  still wins, also after `./hdmi-kiosk.sh back`: the card that is back starts with its own, and the folder's is kept as a
+  `.bak`. (Tested on a PC, not yet
+  tried on the board.)
 - **Left as they are, and listed in the log:**
   - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
     long it pauses), or changed while it syncs: the next sync takes it;
-  - a song, synth, kit or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
+  - a song, synth, kit, note pattern, MIDI preset, device definition or sample (WAV or AIFF) whose end is missing, because a copy into the folder broke off (the computer
     went to sleep or lost its Wi-Fi): the card keeps its good one. Copy the file into the folder again, and the next sync
     takes it. A sample is told by the lengths in its header. If they are odd, as some recorders leave them, it is copied.
     A sample that has its full size, but silence where the rest should be, isn't noticed (tested on a PC, not yet tried
-    on the board);
+    on the board). A song or preset with nothing in it counts as one whose end is missing. One
+    on the card, a sample too, doesn't go over the folder's good one either: it is treated as a damaged one there;
+  - a song or preset that is damaged for certain, with zeros where text should be: it never replaces the other side's. One in
+    the folder stays there; copy a good one in again. One on the card is copied into the folder as a `.bak`, and the next
+    sync brings the folder's good one back onto the card. A song or preset that only may be damaged is copied, and if the
+    one it replaces looks good, that is kept as a `.bak` (tested on a PC, not yet tried on the board);
   - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
     under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
@@ -1501,7 +1529,8 @@ board.
   - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
 - **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
   the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
-- Folder names match in any case: `Songs` in the folder is the card's `SONGS`.
+- Folder names match in any case: `Songs` in the folder is the card's `SONGS`. Installing the share again keeps the names that
+  are there.
 - `SYNC-LOG.TXT` in the folder lists every file each sync copied, kept as .bak, or left, and why. It is cut back when
   it grows past 64 KB. The folder also holds a hidden `.deluq-sync`, the sync's record of what it last saw: leave it.
 
@@ -1515,13 +1544,14 @@ board.
 | Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
 | Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
 | Share: 9 copied, 3 skipped: cut off | 3 songs, synths, kits or samples whose end is missing were left: copy them into the folder again. |
+| Share: 9 copied, 3 skipped: damaged | 3 songs or presets that are damaged were left (not yet tried on the board). |
 | Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
 | Share: card full, 9 of 12 copied | The card filled up. |
 | Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |
 | Stop to sync share | Asked while the song plays. |
 | No share folder | The engine has no shared folder (not installed). |
 | Share: sync failed, see log | A read or write failed. |
-| Not copied to share | A save stayed on the card only; it is copied at the next sync. |
+| Not copied to share | A save stayed on the card only, or was deleted there before it was copied; what is on the card is copied at the next full sync, once nothing is in its way (`SYNC-LOG.TXT` says what was). |
 
 At start-up a popup shows only if something was copied, kept or left. Saves going into the folder show no popup
 (the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
@@ -2485,6 +2515,8 @@ What to look for:
   longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means your audio interface isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
+- `first late moment: ...`: when the engine first played a glitch, and what it was doing. Explained in the same place. No
+  such line: none so far.
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`:
   [your audio interface](#your-audio-interface). The reason is in brackets. `host_audio: hw:EVO4 at 44100 Hz ...`
   names the one that plays, and `passed over: ...` one that couldn't.

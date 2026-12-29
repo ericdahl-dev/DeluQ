@@ -165,6 +165,15 @@ grep -qE '^(apt-get|useradd)' "$T/cmd.log" && bad="$bad; installed a package or 
 grep -q "^# the package's smb.conf" "$T/$ORIG" || bad="$bad; the kept smb.conf was overwritten"
 check install-twice "$bad"
 
+# Folders already there in another case (Windows makes "Songs", which the sync takes) get no second one beside them.
+fresh
+bad=""
+mkdir -p "$T/home/deluq-share/Songs" "$T/home/deluq-share/midi_devices"
+guestboard install < /dev/null || bad="$bad; install failed ($(tail -1 "$T/out.txt"))"
+for d in SONGS MIDI_DEVICES; do [ -e "$T/home/deluq-share/$d" ] && bad="$bad; made $d beside the one there"; done
+for d in Songs midi_devices KITS MIDI RECORDINGS; do [ -d "$T/home/deluq-share/$d" ] || bad="$bad; no $d"; done
+check install-keeps-folder-case "$bad"
+
 # Without a password on stdin and no SMB user yet, install stops and says so.
 fresh
 bad=""

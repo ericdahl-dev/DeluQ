@@ -202,6 +202,10 @@ int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed) {
 	if (pos >= 0 && (pos < loopLength || (pos == loopLength && !reversed && currentlyActioningSwungTickOrResettingPlayPos))) {
 		return pos;
 	}
+	// DeluQ patch 0097: whatever has no length has no position but its start
+	if (loopLength <= 0) {
+		return 0;
+	}
 	int32_t const wrapped = pos % loopLength;
 	return wrapped < 0 ? wrapped + loopLength : wrapped;
 }
@@ -1246,7 +1250,8 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
 			int32_t newLength = loopLength;
 
 			if (type == ClipType::INSTRUMENT) {
-				newLength *= (repeatCount + 1);
+				// DeluQ patch 0097: before the Clip's first tick the count is negative (setPos()), and the first loop is to come
+				newLength *= std::max<int32_t>(repeatCount, 0) + 1;
 				// Yes, call this even if length is staying the same,  because there might be shorter NoteRows.
 				newClip->increaseLengthWithRepeats(modelStack, newLength, IndependentNoteRowLengthIncrease::ROUND_UP,
 				                                   true);
@@ -1273,6 +1278,11 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
 			}
 			if (type == ClipType::INSTRUMENT) {
 				newPlayPos += repeatCount * loopLength;
+				// DeluQ patch 0097: at 0, backwards, setPos() has taken one off a count that is negative now, for the first tick
+				// to put back. The clone plays forwards, where none is
+				if (repeatCount < 0 && currentlyPlayingReversed && lastProcessedPos == 0) {
+					newPlayPos += loopLength;
+				}
 			}
 			newClip->setPos(modelStack, newPlayPos, true);
 			newClip->resumePlayback(modelStack, false); // Don't sound
