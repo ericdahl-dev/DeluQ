@@ -1181,6 +1181,11 @@ the card holds only what the repo puts on it, and each time the engine starts it
 Undo (Back) out of a clip's preset browser restores its original preset even after trying several presets on a clip that
 shares its original sound with another clip. Not yet tried on the Push or the board.
 
+In the browser that puts a preset on a kit's row (the row's scene button held, and SYNTH), Undo brings back the drum the row had,
+in every clip of that kit, each clip with its own sound for it, its automation, and the drum's part of the HAZE send. The browser
+loads each preset as you come to it. Only choosing one (a press of the Master button) keeps it, and it then replaces the drum in
+every clip of the kit. Not yet tried on the Push or the board.
+
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
 

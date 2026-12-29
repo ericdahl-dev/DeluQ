@@ -111,6 +111,8 @@ bool LoadInstrumentPresetUI::opened() {
 
 	changedInstrumentForClip = false;
 	replacedWholeInstrument = false;
+	initialDrum = loadingSynthToKitRow ? noteRow->drum : nullptr; // DeluQ patch 0103
+	replacedDrum = false;
 
 	if (instrumentClipToLoadFor) {
 		instrumentClipToLoadFor
@@ -359,6 +361,12 @@ void LoadInstrumentPresetUI::enterKeyPress() {
 			instrumentClipView.recalculateColours();
 		}
 
+		// DeluQ patch 0103: chosen, so the drum from before isn't needed any more
+		if (replacedDrum && initialDrum != nullptr && initialDrum->type == DrumType::SOUND) {
+			deleteDrum(initialDrum);
+		}
+		replacedDrum = false;
+
 		close();
 	}
 }
@@ -530,7 +538,61 @@ void LoadInstrumentPresetUI::changeOutputType(OutputType newOutputType) {
 	}
 }
 
+// DeluQ patch 0103 begin
+// The drum the row had goes back to every row that has the previewed one, each with the ParamManager it had with it
+void LoadInstrumentPresetUI::revertToInitialDrum() {
+	if (!replacedDrum) {
+		return;
+	}
+	Kit* kit = static_cast<Kit*>(instrumentToReplace);
+	// First the rows with a ParamManager of their own backed up, then any made since the preview, which clone one
+	for (bool ownParams : {true, false}) {
+		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+			if (clip->output != kit) {
+				continue;
+			}
+			for (int32_t i = 0; i < clip->noteRows.getNumElements(); i++) {
+				NoteRow* thisNoteRow = clip->noteRows.getElement(i);
+				if (thisNoteRow->drum != soundDrumToReplace) {
+					continue;
+				}
+				ParamManagerForTimeline paramManager;
+				if (ownParams && initialDrum != nullptr && initialDrum->type == DrumType::SOUND
+				    && !currentSong->getBackedUpParamManagerForExactClip(static_cast<SoundDrum*>(initialDrum), clip,
+				                                                         &paramManager)) {
+					continue;
+				}
+				char modelStackMemory[MODEL_STACK_MAX_SIZE];
+				ModelStackWithNoteRow* modelStack =
+				    setupModelStackWithTimelineCounter(modelStackMemory, currentSong, clip)
+				        ->addNoteRow(clip->getNoteRowId(thisNoteRow, i), thisNoteRow);
+				thisNoteRow->stopCurrentlyPlayingNote(modelStack);
+				thisNoteRow->setDrum(initialDrum, kit, modelStack, nullptr, &paramManager);
+			}
+		}
+	}
+	deleteDrum(soundDrumToReplace);
+	replacedDrum = false;
+	kit->selectedDrum = initialDrum;
+	view.setActiveModControllableTimelineCounter(instrumentClipToLoadFor);
+}
+
+void LoadInstrumentPresetUI::deleteDrum(Drum* drum) {
+	SoundDrum* soundDrum = static_cast<SoundDrum*>(drum);
+	Kit* kit = static_cast<Kit*>(instrumentToReplace);
+	soundDrum->wontBeRenderedForAWhile();
+	kit->drumsWithRenderingActive.deleteAtKey((int32_t)drum);
+	kit->removeDrum(drum);
+	currentSong->deleteBackedUpParamManagersForModControllable(soundDrum);
+	void* toDealloc = dynamic_cast<void*>(soundDrum);
+	soundDrum->~SoundDrum();
+	delugeDealloc(toDealloc);
+}
+// DeluQ patch 0103 end
+
 void LoadInstrumentPresetUI::revertToInitialPreset() {
+
+	revertToInitialDrum(); // DeluQ patch 0103
 
 	// DeluQ patch 0060: the first preview can move one clip, the next can replace its whole instrument
 	if (!changedInstrumentForClip && !replacedWholeInstrument) {
@@ -1178,6 +1240,9 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 	if (oldDrum != nullptr) {
 		oldDrum->wontBeRenderedForAWhile();
 		kitToLoadFor->drumsWithRenderingActive.deleteAtKey((int32_t)(Drum*)oldDrum);
+	}
+	// DeluQ patch 0103: but the one from before the browser stays in the kit, silent, until one is chosen, for Back
+	if (oldDrum != nullptr && oldDrum != initialDrum) {
 		kitToLoadFor->removeDrum(oldDrum);
 		currentSong->deleteBackedUpParamManagersForModControllable(oldDrum);
 		void* toDealloc = dynamic_cast<void*>(oldDrum);
@@ -1186,6 +1251,7 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 	}
 
 	soundDrumToReplace = newDrum;
+	replacedDrum = true; // DeluQ patch 0103
 	kitToLoadFor->selectedDrum = newDrum;
 	kitToLoadFor->beenEdited();
 	// The view may still have the old drum cached as its active ModControllable, and gold knobs turned while this
