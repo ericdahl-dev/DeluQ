@@ -11,10 +11,10 @@ Ticket: none (push2-seq's Dex a3th20vy; found by reading, 2026-12-26)
 Test: HeadlessTests, Unsolo (deluge/tests/unit/headless/unsolo_tests.cpp). Both tests fail without the patch
 
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index c28bef2a7af9fd08bf9220e6cc94687559d9bf86..2aa86c992d1ff233917eced4a8c19538eee7c271 100644
+index 8644bac01aafc85356ad47868725d5b784feaf12..9adbeed70f93bb3920086914d09c951480610e7c 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -963,6 +963,11 @@ void Session::userWantsToUnsoloClip(Clip* clip, bool forceLateStart, int32_t but
+@@ -961,6 +961,11 @@ void Session::userWantsToUnsoloClip(Clip* clip, bool forceLateStart, int32_t but
  	// If Deluge not playing session, easy
  	if (!hasPlaybackActive()) {
  doUnsolo:

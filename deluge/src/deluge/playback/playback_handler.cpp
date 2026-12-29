@@ -1519,7 +1519,6 @@ void PlaybackHandler::doSongSwap(bool preservePlayPosition) {
 	AudioEngine::killAllVoices(true);
 	midiFollow.clearStoredClips(); // need to clear clip pointers stored for previous song
 	currentSong = preLoadedSong;
-	midiFollow.trackFeedbackChanged();
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 	preLoadedSong = nullptr;
 	preLoadedSongIsComplete = false;
@@ -2815,7 +2814,9 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
 				uint32_t oldLength = clip->loopLength;
 				clip->loopLength = ticksLong;
 
-				action->recordClipLengthChange(clip, oldLength);
+				if (action) { // DeluQ patch 0106: there is none with a screen like Save Song open
+					action->recordClipLengthChange(clip, oldLength);
+				}
 			}
 
 			clip->originalLength =

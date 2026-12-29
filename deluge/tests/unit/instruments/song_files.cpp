@@ -4,6 +4,23 @@
 #include <vector>
 
 namespace {
+// The firmware's XML reader, reading a song's text from memory, whole, rather than from a card a cluster at a time.
+class XmlInMemory final : public XMLDeserializer {
+public:
+	explicit XmlInMemory(std::string& text) : text_(&text) { XmlInMemory::reset(); }
+	void reset() override {
+		XMLDeserializer::reset();
+		fileClusterBuffer = text_->data();
+		fileReadBufferCurrentPos = 0;
+		currentReadBufferEndPos = text_->size();
+		memoryBased = true;
+		callRoutines = false;
+	}
+
+private:
+	std::string* text_;
+};
+
 // The buffer of the writer a song is saved through (GetSerializer()), which its class keeps to itself.
 struct WriterBuffer : XMLSerializer {
 	static char* FileWriter::* memory() { return &WriterBuffer::writeClusterBuffer; }
@@ -44,12 +61,45 @@ std::string savePreset(Output& output, Clip* clip, Song& song) {
 
 // Loads a song as loading one does (LoadSongUI::performLoad()): a new song with its own parameters, then what the
 // file has.
+Error load(std::string& text, Song** loaded) {
+	*loaded = nullptr;
+	void* const memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
+	if (memory == nullptr) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	Song* const song = new (memory) Song();
+	Error error = song->paramManager.setupUnpatched();
+	if (error == Error::NONE) {
+		GlobalEffectable::initParams(&song->paramManager);
+		XmlInMemory reader(text);
+		error = reader.openXMLFile(nullptr, "song");
+		if (error == Error::NONE) {
+			error = song->readFromFile(reader);
+		}
+		if (error == Error::NONE) {
+			error = reader.takeReportedError();
+		}
+	}
+	if (error != Error::NONE) {
+		song->~Song();
+		delugeDealloc(song);
+		return error;
+	}
+	*loaded = song;
+	return Error::NONE;
+}
 Song* load(std::string& text) {
-	Song* song = create<Song>();
-	CHECK(song->paramManager.setupUnpatched() == Error::NONE);
-	GlobalEffectable::initParams(&song->paramManager);
-	XmlInMemory reader(text);
-	CHECK(reader.openXMLFile(nullptr, "song") == Error::NONE);
-	CHECK(song->readFromFile(reader) == Error::NONE);
+	Song* song = nullptr;
+	CHECK(load(text, &song) == Error::NONE);
 	return song;
+}
+
+Error readPreset(std::string& text, SoundInstrument& synth) {
+	try {
+		XmlInMemory reader(text);
+		Error const error = reader.openXMLFile(nullptr, "sound");
+		return error != Error::NONE ? error : synth.readFromFile(reader, currentSong, nullptr, 0);
+	} catch (deluge::exception) { // as the loader does
+		return Error::INSUFFICIENT_RAM;
+	}
 }

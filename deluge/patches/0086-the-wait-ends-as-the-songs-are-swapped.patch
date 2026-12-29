@@ -102,7 +102,7 @@ index 9412e98a0d360127273625cc70476311da60b729..7854b299d28c4e81b038bdf6a16417a3
  		// If any more waiting required before the song swap actually happens, do that
  		while (currentUIMode != UI_MODE_LOADING_SONG_NEW_SONG_PLAYING) {
 diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
-index 8c97793e02ffeae9627056853b41ce98557b3c58..523046caa138dc40f54bf3971adbd2f99a9cccdf 100644
+index 8368292c8ab130bb9977cfae1de2c11060b09896..3c9d30c3eff7114711037e2ae13a594208aded06 100644
 --- a/deluge/src/deluge/gui/ui/sound_editor.cpp
 +++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
 @@ -1027,6 +1027,11 @@ void SoundEditor::goUpOneLevel() {
@@ -166,10 +166,10 @@ index e98f90b336499a2cb1651a89ecc1360c181cfd4f..a21cd8518190825e0ff796926e098e36
  #ifdef BUTTON_SEQUENCE_DIRECTION_X
  	else if (x == BUTTON_SEQUENCE_DIRECTION_X && y == BUTTON_SEQUENCE_DIRECTION_Y) {
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 89e498d82f8456ac2bc9ca080e161d5e42abeafc..70fe0ea3a2ccc230082d3729b84ff068278e5079 100644
+index 412b3b2a1904ebd3e49cd99a7be443e8cc34354d..dde461a8bf07f3e1a5357bd1943cfd32ad628728 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -2172,7 +2172,8 @@ bool Session::endPlayback() {
+@@ -2157,7 +2157,8 @@ bool Session::endPlayback() {
  
  	// If we were waiting for a launch event, we've now stopped so will never reach that point in time, so we'd better
  	// swap right now.

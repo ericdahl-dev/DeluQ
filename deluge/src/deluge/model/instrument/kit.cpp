@@ -614,6 +614,9 @@ bool Kit::renderGlobalEffectableForClip(ModelStackWithTimelineCounter* modelStac
 		ModelStackWithThreeMainThings* modelStackWithThreeMainThings =
 		    modelStack->addNoteRow(noteRowIndex, thisNoteRow)->addOtherTwoThings(soundDrum, drumParamManager);
 
+		// DeluQ patch 0082: the drum's share of the kit's HAZE send, if the kit sends by its drums
+		hosted::haze::DrumTap const hazeTap(soundDrum->hazeShare, &globalEffectableBuffer.data()->l,
+		                                    globalEffectableBuffer.size());
 		soundDrum->render(modelStackWithThreeMainThings, globalEffectableBuffer, reverbBuffer, sideChainHitPending,
 		                  adjustments.reverbAmount(), shouldLimitDelayFeedback, adjustments.pitch(),
 		                  nullptr); // According to our volume, we tell Drums to send less reverb

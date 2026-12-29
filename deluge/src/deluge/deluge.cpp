@@ -540,6 +540,9 @@ void setUIForLoadedSong(Song* song) {
 
 	UI* newUI;
 	Clip* currentClip = song->getCurrentClip();
+	// DeluQ patch 0051: whichever view opens, the automation view shows a clip's when it is next opened from one, though it
+	// may have shown the arranger of the song before
+	automationView.onArrangerView = false;
 	// If in a Clip-minder view
 	if (currentClip && song->inClipMinderViewOnLoad) {
 		if (currentClip->onAutomationClipView) {
@@ -595,7 +598,6 @@ PLACE_SDRAM_TEXT void setupBlankSong() {
 
 	currentSong = preLoadedSong;
 	preLoadedSong = nullptr;
-	midiFollow.trackFeedbackChanged();
 
 	AudioEngine::getReverbParamsFromSong(currentSong);
 

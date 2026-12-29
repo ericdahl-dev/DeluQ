@@ -32,6 +32,7 @@
 #include "model/scale/preset_scales.h"
 #include "model/scale/scale_change.h"
 #include "model/scale/scale_mapper.h"
+#include "haze/haze.h" // DeluQ patch 0082: deluge/hosted
 #include "model/sync.h"
 #include "model/time_signature.h"
 #include "model/timeline_counter.h"
@@ -209,9 +210,6 @@ public:
 	/// that goes with each: each Clip's, each kit row's and the backed up ones. With only, just that one: a preset
 	/// just read, whose ParamManagers are all backed up
 	void resolveLoadedDistortionModes(ModControllableAudio* only = nullptr);
-	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
-	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
-	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
 	void replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument, bool keepNoteRowsWithMIDIInput = true);
 	void stopAllMIDIAndGateNotesPlaying();
 	void stopAllAuditioning();
@@ -401,6 +399,7 @@ public:
 	                       bool clarifyPerColumn = false) const;
 	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
 	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);
+	void leaveCurrentClip(); // DeluQ patch 0087
 	bool deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
 	bool deletePendingOverdubs(Output* onlyWithOutput = nullptr, int32_t* originalClipIndex = nullptr,
 	                           bool createConsequencesForOtherLinearlyRecordingClips = false);
@@ -459,6 +458,8 @@ public:
 	// Where the reverb send bus goes: the Deluge's own reverb, or out to a multitrack USB bus or channel, numbered as a
 	// track's USB routing. Kept whether or not this USB session is multitrack
 	uint8_t reverbSendUSBRouting = 0;
+	/// DeluQ patch 0082: the song's HAZE, the texture effect its tracks send to
+	hosted::haze::Part haze;
 
 	// START ~ new Automation Arranger View Variables
 	int32_t lastSelectedParamID; // last selected Parameter to be edited in Automation Arranger View

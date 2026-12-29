@@ -9,6 +9,7 @@
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "instruments.h"
+#include "mocks/memory.h"
 #include "model/clip/clip.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/midi/midi_param.h"
@@ -120,9 +121,8 @@ std::vector<std::string> contents(std::string const& owner, ParamManager& manage
 			for (int32_t c = 0; c < cables->numPatchCables; ++c) {
 				PatchCable& cable = cables->patchCables[c];
 				lines.push_back(std::format("{} route {}->{:x} {} {}{}", owner, static_cast<int32_t>(cable.from),
-				                            cable.destinationParamDescriptor.data,
-				                            static_cast<int32_t>(Polarity{cable.polarity}), current(cable.param, saved),
-				                            nodes(cable.param)));
+				                            cable.destinationParamDescriptor.data, static_cast<int32_t>(cable.polarity),
+				                            current(cable.param, saved), nodes(cable.param)));
 			}
 			break;
 		}
@@ -714,6 +714,86 @@ TEST(SongRoundTripTests, AnEngineThatCouldNotBeMadeLeavesAPlainFmSynthAndTheMenu
 	firmware_host::showNoUI();
 }
 
+// No memory for a song's hosted engine, or for what its file says of it: the song is refused, as any that doesn't fit. It loaded
+// with a plain FM synth in the engine's place, and saved again the engine and its sound were gone.
+TEST(SongRoundTripTests, ASongWithAHostedSynthThatMemoryIsShortForIsRefused) {
+	using Lack = hosted::Slot::Lack;
+	Instruments world;
+	makeFm18p(world);
+	world.drum->setSynthMode(SynthMode::FM, world.song);
+	for (hosted::EngineInfo const& engine : hosted::kEngines) {
+		for (bool const inTheKit : {false, true}) {
+			world.synth->hosted_.set(inTheKit ? hosted::Kind::NONE : engine.kind);
+			world.drum->hosted_.set(inTheKit ? engine.kind : hosted::Kind::NONE);
+			std::string const saved = save(*world.song);
+			CHECK(saved.find(std::string("hostedEngine=\"") + engine.savedName + "\"") != std::string::npos);
+			std::string unreadable = saved;
+			replaceRecord(unreadable, "zz");
+			std::string later = saved;
+			replaceOnce(later, std::string("hostedEngine=\"") + engine.savedName + "\"", "hostedEngine=\"later\"");
+			struct Case {
+				char const* what;
+				std::string const& text;
+				Lack lack;
+				bool loads;
+			};
+			for (Case const& c : {Case{"enough", saved, Lack::NOTHING, true}, Case{"no engine", saved, Lack::ENGINES, false},
+			                      Case{"its record is read", saved, Lack::TEXTS, true},
+			                      Case{"a record to keep", unreadable, Lack::TEXTS, false},
+			                      Case{"a later engine to keep", later, Lack::TEXTS, false}}) {
+				hosted::Slot::NoMemoryForTest const none(c.lack);
+				std::string text = c.text;
+				Song* loaded = nullptr;
+				Error const error = load(text, &loaded);
+				std::string const when = std::string(engine.savedName) + ", " + c.what;
+				CHECK_TEXT(error == (c.loads ? Error::NONE : Error::INSUFFICIENT_RAM), when.c_str());
+				if (loaded != nullptr) {
+					CHECK_TEXT(save(*loaded).find(c.text.substr(c.text.find("hostedEngine"), 60)) != std::string::npos,
+					           when.c_str());
+					loaded->~Song();
+					delugeDealloc(loaded);
+				}
+			}
+		}
+	}
+}
+
+// The firmware's own memory runs short as the engine's tags are read, once at each point in turn: the record came out cut short or
+// empty, the engine played its first sound, and that was saved.
+TEST(SongRoundTripTests, AHostedSoundIsLoadedWholeOrNotAtAll) {
+	Instruments world;
+	makeFm18p(world);
+	CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(3));
+	std::string const record = recordOf(*world.synth);
+	// Only the engine's tags: a name or a path that gets no memory is another matter.
+	std::string const saved = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound mode=\"fm\" hostedEngine=\"fm1-8p\" hostedRecord=\""
+	                          + record + "\" hostedSoundRevision=\"6\" hostedVoices=\"6\">\n</sound>\n";
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		auto* const synth = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH));
+		std::string text = saved;
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1);
+		Error const error = readPreset(text, *synth);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		if (error == Error::NONE) {
+			CHECK_TRUE(synth->hosted_);
+			STRCMP_EQUAL(record.c_str(), recordOf(*synth).c_str());
+		}
+		synth->deleteBackedUpParamManagers(world.song);
+		void* const memory = dynamic_cast<void*>(synth);
+		synth->~SoundInstrument();
+		delugeDealloc(memory);
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+		refused += error == Error::NONE ? 0 : 1;
+	}
+	CHECK(refused > 1);
+}
+
 // The synth mode menu: each hosted engine is an option by its own name, before the physical mode's. Choosing it puts
 // the sound in the FM mode with the engine; choosing FM, or any other mode, takes the engine away
 TEST(SongRoundTripTests, TheSynthModeMenuOffersFm18pAsIfItWereAMode) {
@@ -854,6 +934,100 @@ TEST(SongRoundTripTests, AnAudioClipWithoutParametersGetsPlainOnes) {
 	loadedWithout(*world.song, "params", nullptr, [](Song& song) {
 		CHECK(clipFor(song, OutputType::AUDIO)->paramManager.containsAnyMainParamCollections());
 	});
+}
+
+// Memory runs short at each point of the load in turn, for good. The song is refused, as is any that doesn't fit: an audio
+// clip's or an audio track's parameters that got no memory froze the firmware (E410).
+TEST(SongRoundTripTests, ASongWithAudioThatMemoryRunsOutForIsRefused) {
+	Instruments world;
+	for (int32_t c = 2; c > 0; c--) { // the audio clip and its track alone
+		currentSong->deleteClipObject(currentSong->sessionClips.getClipAtIndex(c - 1));
+		currentSong->sessionClips.deleteAtIndex(c - 1);
+	}
+	std::string const saved = save(*world.song);
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20);
+		std::string text = saved; // the reader writes in it
+		Song* loaded = nullptr;
+		Error const error = load(text, &loaded);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		if (loaded != nullptr) {
+			CHECK(clipFor(*loaded, OutputType::AUDIO)->paramManager.containsAnyMainParamCollections());
+			loaded->~Song();
+			delugeDealloc(loaded);
+		}
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+		refused += error == Error::INSUFFICIENT_RAM ? 1 : 0;
+	}
+	CHECK(refused > 0);
+}
+
+// A new audio clip with a new track, as the song view makes one (SessionView::createNewAudioClip()), with one piece of memory
+// refused in turn: it is not made, or it has its parameters. It froze (E051), as the track was made without any.
+TEST(SongRoundTripTests, AnAudioClipIsMadeWithItsParametersOrNotAtAll) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		auto* const clip = create<AudioClip>();
+		clip->loopLength = 96;
+		int32_t const tracks = world.song->getNumOutputs();
+		std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1);
+		AudioOutput* const track = world.song->createNewAudioOutput();
+		Error const error =
+		    track == nullptr ? Error::INSUFFICIENT_RAM
+		                     : clip->setOutput(world.stack(memory)->addTimelineCounter(clip), track);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		CHECK(clip->paramManager.containsAnyMainParamCollections() == (error == Error::NONE));
+		LONGS_EQUAL(tracks + (track == nullptr ? 0 : 1), world.song->getNumOutputs());
+		if (track != nullptr) {
+			track->setActiveClip(nullptr);
+		}
+		clip->~AudioClip();
+		delugeDealloc(clip);
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+		refused += error == Error::NONE ? 0 : 1;
+	}
+	CHECK(refused > 0);
+}
+
+// And on a track that has a clip, as in the arranger and for an overdub: its parameters are a copy of that one's, and it froze
+// (E050) with no memory for them, though whoever makes it says so and goes on.
+TEST(SongRoundTripTests, AnAudioClipOnATrackThatHasOneIsMadeWithItsParametersOrNotAtAll) {
+	Instruments world;
+	size_t refused = 0;
+	for (AudioClip* const like : {static_cast<AudioClip*>(nullptr), world.audio_clip}) { // an overdub's is like the first
+		for (size_t n = 0;; n++) {
+			auto* const clip = create<AudioClip>();
+			clip->loopLength = 96;
+			std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+			parameter_test::resetAllocator();
+			parameter_test::failAllocationsAfter(n, 1 << 20);
+			Error const error = clip->setOutput(world.stack(memory)->addTimelineCounter(clip), world.audio, like);
+			bool const enough = parameter_test::allocationAttempts() <= n;
+			parameter_test::resetAllocator();
+			CHECK(clip->paramManager.containsAnyMainParamCollections() == (error == Error::NONE));
+			clip->~AudioClip();
+			delugeDealloc(clip);
+			if (enough) {
+				CHECK(error == Error::NONE);
+				break;
+			}
+			refused += error == Error::INSUFFICIENT_RAM ? 1 : 0;
+		}
+	}
+	CHECK(refused > 1);
 }
 
 // The hosted controls (engine patch 0020): eight params of a Sound, which a hosted engine names and plays. One nobody

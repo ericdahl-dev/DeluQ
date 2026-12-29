@@ -51,7 +51,7 @@ index c706615c1b6b98fbe1a94bd43c8af7dddcd5e8a1..4cf1b62a4e0709af7649916e63dd0f88
  
  	display->removeWorkingAnimation();
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index c055019c141f8a0cfaa7c18b3006c83c07a96a61..fd74fe3bd31ea3302da95de4936098dbfe1efb66 100644
+index 0228b324a62309a7343997e09b34251093167818..48ac7ea41a863f24c61ce9b65eb65641725706ba 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -32,6 +32,7 @@
@@ -86,7 +86,7 @@ index c055019c141f8a0cfaa7c18b3006c83c07a96a61..fd74fe3bd31ea3302da95de4936098db
  		if (displayErrors) {
  			display->removeWorkingAnimation();
  			display->displayError(created.error());
-@@ -1058,6 +1065,19 @@ Error FileWriter::writeBufferToFile() {
+@@ -1055,6 +1062,19 @@ Error FileWriter::writeBufferToFile() {
  // reported while serializing (reportError()), e.g. a value there wasn't memory to copy, or NONE. A reported error
  // leaves the file written and closed on disk, holding what could be written, so the caller decides what to do with it.
  Error FileWriter::closeAfterWriting(char const* path, char const* beginningString, char const* endString) {

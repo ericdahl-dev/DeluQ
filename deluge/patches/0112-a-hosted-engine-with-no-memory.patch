@@ -1,0 +1,54 @@
+Subject: A sound whose hosted engine gets no memory is not loaded
+Purpose: With no memory for a hosted engine (FM1-8P, 303, MINI, DRUM, RXL, M24) a song or preset loaded with a plain FM synth in its
+  place, without a word, and the next save lost the engine and its sound for good. With no memory for the text of its record
+  the engine played its first sound, which was saved then. Now the song, synth, kit or drum is refused with "Insufficient RAM", as one
+  that doesn't fit is anywhere else, and its file is as it was. The song that plays, or the sound the track has, stays as after
+  any such error. The preset browser says so at once as the cursor comes to it, as it does of a damaged file, for any preset that
+  there is no memory for. With memory enough nothing changes.
+Why not host-side: the slot (deluge/hosted) says that memory was short; only the firmware's reader can give up the file.
+Upstream: local-only (hosted engines are DeluQ's)
+Files: none
+Ticket: j8eayz23
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp):
+  ASongWithAHostedSynthThatMemoryIsShortForIsRefused and AHostedSoundIsLoadedWholeOrNotAtAll. HeadlessTests, CutPreset
+  (deluge/tests/unit/headless/cut_preset_tests.cpp): OneWhoseEngineGetsNoMemoryIsRefusedByEachWayAndLoadsLater. Each fails
+  without the patch
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index a397ddcfb10c64b6e6d38a93aa38968725051399..477a649c31b2786cb91414a383105b068311bd93 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -508,10 +508,18 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+ 		strncpy(hostedName, tagName, sizeof hostedName - 1);
+ 		hostedName[sizeof hostedName - 1] = 0;
+ 		String hostedText;
+-		reader.readTagOrAttributeValueString(&hostedText);
++		// DeluQ patch 0112: with no memory for the text, or for the engine, the file isn't loaded: a plain FM synth or the
++		// engine's first sound would be there in its place, and be saved
++		Error const hostedError = reader.readTagOrAttributeValueString(&hostedText);
++		if (hostedError != Error::NONE) {
++			return hostedError;
++		}
+ 		if (hosted_.readTag(hostedName, hostedText.get())) {
+ 			writeSynthMode(SynthMode::FM);
+ 		}
++		if (hosted_.outOfMemory()) { // DeluQ patch 0112
++			return Error::INSUFFICIENT_RAM;
++		}
+ 		reader.exitTag();
+ 	}
+ 
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index ba75b8c871ac837dfcc156fe8f884726c7c39693..953586420ed10734e59045acc2547a464c67ed14 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -465,7 +465,8 @@ bool presetFileCutOff(FilePointer* filePointer);
+ /// DeluQ patch 0092: whether this is what openInstrumentFile() says of a preset that is not to be loaded, for a word to the
+ /// player: cut off, damaged, or on a bad spot of the card.
+ inline bool presetRefused(Error error) {
+-	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD;
++	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD
++	       || error == Error::INSUFFICIENT_RAM; // DeluQ patch 0112
+ }
+ } // namespace StorageManager
+ 

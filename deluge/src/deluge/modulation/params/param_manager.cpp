@@ -899,7 +899,7 @@ private:
 	PLACE_SDRAM_TEXT void setPolarity(PatchCableSet* cables, int32_t id) const {
 		PatchCable* cable = findRouteCable(cables, id);
 		if (cable != nullptr && PatchCable::hasPolarity(cable->from)) {
-			// Setting the polarity updates what rendering reads, so no patching setup is needed.
+			// Rendering reads the polarity directly, so no patching setup is needed.
 			cable->polarity = polarity_;
 		}
 	}

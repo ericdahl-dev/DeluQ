@@ -417,30 +417,23 @@ struct State {
 	int32_t heldR;
 };
 
-/// Sample and hold on `frames` frames in place, interleaved stereo or (kStereo false) mono: a new sample taken each
-/// time the phase wraps. Mono holds the same in both channels' state, as two equal channels would
-template <bool kStereo = true>
+/// Sample and hold on `frames` interleaved stereo frames in place: a new sample taken each time the phase wraps
 inline void process(int32_t* lr, size_t frames, uint32_t increment, State& state) {
 	uint32_t phase = state.phase;
 	int32_t heldL = state.heldL;
 	int32_t heldR = state.heldR;
-	constexpr size_t kChannels = kStereo ? 2 : 1;
-	int32_t* const end = lr + frames * kChannels;
-	for (int32_t* p = lr; p != end; p += kChannels) {
+	int32_t* const end = lr + frames * 2;
+	for (int32_t* p = lr; p != end; p += 2) {
 		const uint32_t next = phase + increment;
 		if (next < phase) { // wrapped
 			heldL = p[0];
-			if constexpr (kStereo) {
-				heldR = p[1];
-			}
+			heldR = p[1];
 		}
 		phase = next;
 		p[0] = heldL;
-		if constexpr (kStereo) {
-			p[1] = heldR;
-		}
+		p[1] = heldR;
 	}
-	state = {phase, heldL, kStereo ? heldR : heldL};
+	state = {phase, heldL, heldR};
 }
 
 } // namespace decimation

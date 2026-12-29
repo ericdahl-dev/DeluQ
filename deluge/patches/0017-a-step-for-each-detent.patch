@@ -14,10 +14,10 @@ Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_ste
   AHeldKitRowMovesAPlaceForEachDetent. All fail without the patch
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 391fbd810cf9bbd62fac8bc96fae8fc775c6f1f4..9b626776f44d6db7200c3e4f65431d0e8f8ba5b8 100644
+index 2751d83d11ac092026bd1eb1c3d8721abefbb7e4..d2c02fd75a7c0c136516d3b232f1b2d1a81e5e79 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -3059,6 +3059,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
+@@ -3058,6 +3058,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
  }
  
  ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {

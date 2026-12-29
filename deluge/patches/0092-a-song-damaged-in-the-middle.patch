@@ -128,7 +128,7 @@ index 222ae1b592fd43ff03b51efd8699ec9fede2b6f4..ca867a2b8bf3feeb9abc2e087a749a66
  		return l10n::getView(STRING_FOR_ERROR_GENERIC);
  	}
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index 14d5be45472db9d79cdeb00fa210abd03fcb0daf..c921988b5fb8f7967225bab9277c45822731225a 100644
+index 54e842895093ec93853f721b6efd2890a96b50b8..e6b427dc55a57f983fdd05d8cc1077cec754e42f 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -49,6 +49,7 @@
@@ -194,7 +194,7 @@ index 14d5be45472db9d79cdeb00fa210abd03fcb0daf..c921988b5fb8f7967225bab9277c4582
  	smDeserializer.closeWriter();
  	return cut;
  }
-@@ -774,6 +807,10 @@ Error StorageManager::openXMLFile(FilePointer* filePointer, XMLDeserializer& rea
+@@ -771,6 +804,10 @@ Error StorageManager::openXMLFile(FilePointer* filePointer, XMLDeserializer& rea
  	if (err == Error::NONE)
  		return Error::NONE;
  	reader.closeWriter();
@@ -205,7 +205,7 @@ index 14d5be45472db9d79cdeb00fa210abd03fcb0daf..c921988b5fb8f7967225bab9277c4582
  
  	return Error::FILE_CORRUPTED;
  }
-@@ -790,6 +827,10 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
+@@ -787,6 +824,10 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
  	if (err == Error::NONE)
  		return Error::NONE;
  	reader.closeWriter();
@@ -216,7 +216,7 @@ index 14d5be45472db9d79cdeb00fa210abd03fcb0daf..c921988b5fb8f7967225bab9277c4582
  
  	return Error::FILE_CORRUPTED;
  }
-@@ -975,6 +1016,12 @@ void FileReader::readDone() {
+@@ -972,6 +1013,12 @@ void FileReader::readDone() {
  }
  
  FRESULT FileReader::closeWriter() {

@@ -88,4 +88,17 @@
 0095-what-is-held-as-a-song-loads.patch
 0096-a-take-that-ends-as-a-song-is-read.patch
 0097-a-take-has-a-length.patch
+0098-a-take-that-was-not-saved-is-kept.patch
+0099-a-failed-collecting-is-taken-back.patch
+0100-a-resample-is-made-mono-beside-itself.patch
+0101-a-song-saved-amid-a-take-has-it.patch
 0102-a-look-is-no-save.patch
+0103-back-puts-a-kits-drum-back.patch
+0104-a-drums-preset-keeps-its-choke-group.patch
+0105-a-preset-keeps-its-arp-pattern.patch
+0106-a-tempoless-stop-needs-no-action.patch
+0107-what-the-card-did-not-take-is-silent.patch
+0108-a-held-resample-stays-as-it-is.patch
+0109-stems-that-failed-are-told-of.patch
+0111-an-audio-clip-with-no-memory.patch
+0112-a-hosted-engine-with-no-memory.patch

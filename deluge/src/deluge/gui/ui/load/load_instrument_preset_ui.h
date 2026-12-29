@@ -23,6 +23,7 @@
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "processing/sound/sound_drum.h"
+#include <vector> // DeluQ patch 0105
 
 class Instrument;
 class InstrumentClip;
@@ -92,6 +93,9 @@ private:
 	Error setupForOutputType();
 	void changeOutputType(OutputType newOutputType);
 	void revertToInitialPreset();
+	// DeluQ patch 0103: Back puts a kit's drum back, too; the drum from before the browser goes only once one is chosen
+	void revertToInitialDrum();
+	void deleteDrum(Drum* drum);
 	void exitAction() override;
 	bool isInstrumentInList(Instrument* searchInstrument, Output* list);
 	bool findUnusedSlotVariation(String* oldName, String* newName);
@@ -112,9 +116,16 @@ private:
 
 	bool changedInstrumentForClip;
 	bool replacedWholeInstrument;
+	// DeluQ patch 0103: what the row had as the browser opened. Once replaced it is still in the kit, but on no row, and
+	// its ParamManagers are in the Song's backups, so whatever becomes of the browser they have an owner
+	Drum* initialDrum;
+	bool replacedDrum;
 
 	String initialName;
 	String initialDirPath;
+	// DeluQ patch 0105: of each Clip the first preview moved, for Back: an Instrument keeps only its active Clip's
+	std::vector<std::pair<InstrumentClip*, ArpeggiatorSettings>> initialArpSettings;
+	void revertArpSettings();
 };
 
 extern LoadInstrumentPresetUI loadInstrumentPresetUI;

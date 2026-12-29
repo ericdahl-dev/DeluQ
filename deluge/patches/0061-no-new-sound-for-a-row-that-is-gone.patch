@@ -11,7 +11,7 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ANewSoundForARowThatIsGoneIsForNone, including the missing row's ID before pressing Record.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index c0bd00071768779d098770da2425c5633e03149c..826256a3882a5cdfd6e88d489a799b5198671f90 100644
+index d40f25f3d17042dfe6b6dabdc66f0433759d1b1c..3ee90da20d0b65a83d81ceb266dcde643b80aeea 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -409,6 +409,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo

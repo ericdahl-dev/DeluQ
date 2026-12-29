@@ -1,0 +1,23 @@
+Subject: A kit's drum saved as a preset keeps its choke group
+Purpose: A drum in choke mode cuts the drums of its choke group, 1 to 8. A kit's file has the group; the preset that a single drum
+  is saved as (its row held, and SAVE) had choke mode alone, so loaded again the drum was in group 1 and no longer cut, or was cut
+  by, the others of its group. Now the preset has the group too, written as in a kit: only when it isn't 1. The reading was there.
+Why not host-side: the preset's writer is the firmware's own function
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: adds no element of DeluQ's own: a drum's preset gets the attribute chokeGroup that a kit's drums have. A Deluge that knows it
+  reads it for a kit's row; a synth, or an older firmware, skips it as any it doesn't know. Presets saved before load as they did
+Ticket: wqgxhzyh
+Test: HeadlessTests, PresetKeeps (deluge/tests/unit/headless/preset_keeps_tests.cpp): ADrumsPresetKeepsItsChokeGroup
+
+diff --git a/deluge/src/deluge/processing/sound/sound_drum.cpp b/deluge/src/deluge/processing/sound/sound_drum.cpp
+index ddadf4470025ad807f6a500474431bbbe58d72ac..4f535e05d0b165fd861824fe2093bc871e62b8ed 100644
+--- a/deluge/src/deluge/processing/sound/sound_drum.cpp
++++ b/deluge/src/deluge/processing/sound/sound_drum.cpp
+@@ -126,6 +126,7 @@ void SoundDrum::writeToFileAsInstrument(bool savingSong, ParamManager* paramMana
+ 	writer.writeOpeningTagBeginning("sound", true);
+ 	writer.writeFirmwareVersion();
+ 	writer.writeEarliestCompatibleFirmwareVersion("4.1.0-alpha");
++	deluge::drum::writeChokeGroupToFile(writer, chokeGroup); // DeluQ patch 0104: read back by readTagFromFile()
+ 	Sound::writeToFile(writer, savingSong, paramManager, &arpSettings, NULL);
+ 
+ 	if (savingSong) {}

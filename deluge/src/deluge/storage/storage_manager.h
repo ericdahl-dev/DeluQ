@@ -465,7 +465,8 @@ bool presetFileCutOff(FilePointer* filePointer);
 /// DeluQ patch 0092: whether this is what openInstrumentFile() says of a preset that is not to be loaded, for a word to the
 /// player: cut off, damaged, or on a bad spot of the card.
 inline bool presetRefused(Error error) {
-	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD;
+	return error == Error::PRESET_FILE_CUT_OFF || error == Error::PRESET_FILE_DAMAGED || error == Error::SD_CARD
+	       || error == Error::INSUFFICIENT_RAM; // DeluQ patch 0112
 }
 } // namespace StorageManager
 

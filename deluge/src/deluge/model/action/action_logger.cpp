@@ -397,6 +397,15 @@ PLACE_SDRAM_TEXT bool ActionLogger::revert(TimeType time, bool updateVisually, b
 
 	deleteLastActionIfEmpty();
 
+	// DeluQ patch 0087: something done in the view of an overdub that waits to record: revertAction() deletes those first, so
+	// they are deleted now, and with them the history goes stale
+	if (firstAction[time] != nullptr) {
+		int32_t const c = currentSong->sessionClips.getIndexForClip(firstAction[time]->currentClip);
+		if (c != -1 && currentSong->sessionClips.getClipAtIndex(c)->isPendingOverdub) {
+			currentSong->deletePendingOverdubs();
+		}
+	}
+
 	if (deleteLogIfStale(time)) {
 		return false;
 	}
@@ -481,6 +490,13 @@ void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavi
 					action->xScrollArranger[time] = currentSong->xScroll[NAVIGATION_ARRANGEMENT];
 				}
 			}
+		}
+
+		// DeluQ patch 0087: nor to the view of a clip that this is only about to bring back: there is nothing to draw yet
+		if (getCurrentUI() == &sessionView && action->currentClip != nullptr
+		    && currentSong->sessionClips.getIndexForClip(action->currentClip) == -1
+		    && currentSong->arrangementOnlyClips.getIndexForClip(action->currentClip) == -1) {
+			action->view = &sessionView;
 		}
 
 		// We only want to display one animation
@@ -684,7 +700,9 @@ otherOption:
 		}
 
 		else if (whichAnimation == Animation::CLIP_MINDER_TO_SESSION) {
-			sessionView.transitionToSessionView();
+			// DeluQ patch 0062: at once, as to the arranger. While the clip's view closed, step by step, the buttons, pads and
+			// knobs still went to it, but another clip is the current one from here on, of another kind perhaps, or none
+			changeRootUI(&sessionView);
 		}
 
 		else if (whichAnimation == Animation::SESSION_TO_CLIP_MINDER) {
@@ -706,7 +724,16 @@ currentClipSwitchedOver:
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
 
+	bool const hadClip = getCurrentClip() != nullptr; // DeluQ patch 0087
 	Error error = action->revert(time, modelStack);
+
+	// DeluQ patch 0087: with the current clip taken away, no clip's view is gone to, but the song view
+	if (hadClip && getCurrentClip() == nullptr
+	    && (whichAnimation == Animation::ENTER_KEYBOARD_VIEW || whichAnimation == Animation::EXIT_KEYBOARD_VIEW
+	        || whichAnimation == Animation::ENTER_AUTOMATION_VIEW || whichAnimation == Animation::EXIT_AUTOMATION_VIEW
+	        || whichAnimation == Animation::CHANGE_CLIP || whichAnimation == Animation::ARRANGEMENT_TO_CLIP_MINDER)) {
+		whichAnimation = Animation::ARRANGEMENT_TO_SESSION;
+	}
 
 	// Some "animations", we prefer to do after we've reverted the action
 	if (whichAnimation == Animation::ENTER_KEYBOARD_VIEW) {
@@ -818,6 +845,10 @@ currentClipSwitchedOver:
 				// the arranger's shows the song's parameters, with no clip's colours, and maybe no current clip
 				if (!automationView.onArrangerView && getCurrentClip()->type == ClipType::INSTRUMENT) {
 					instrumentClipView.recalculateColours();
+				}
+				// DeluQ patch 0051: what was undone may have scrolled the arranger's rows, or taken or brought back a track
+				if (automationView.onArrangerView) {
+					arrangerView.repopulateOutputsOnScreen(false);
 				}
 				if (whichAnimation == Animation::NONE) {
 					uiNeedsRendering(currentUI);

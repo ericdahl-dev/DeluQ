@@ -11,6 +11,7 @@
 #include "hid/display/display.h"
 #include "host_audio.h"
 #include "host_card.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/instrument_clip.h"
@@ -439,6 +440,98 @@ TEST(SongReadBeside, ARecordingGoesOnAsRoomIsMade) {
 		host_audio::stop();
 		clearPopup();
 	}
+}
+
+// The song saved in the middle of a take names the take. Loaded again while that goes on, it finds a recording with no
+// length yet: its clip got an end beyond all, for good. It waits until the old song has gone, and the take ended with it
+// (engine patch 0101).
+TEST(SongReadBeside, ItsOwnTakeUnderWayIsLoadedOnceItHasEnded) {
+	if (noRealCard()) {
+		return;
+	}
+	recordATake();
+	Song const* const was = currentSong;
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ZZBESB"); // kNext
+	CHECK(saveSongUI.performSave(true));
+	clearPopup();
+	// What the audio track adds to the mix, in each render since the new song came
+	static Song const* old;
+	static int64_t loudest;
+	static uint32_t heardFrom, since;
+	old = was;
+	loudest = 0;
+	heardFrom = since = 0;
+	deluq::outputRenderedTap = [](int32_t, Output const& output, std::span<StereoSample const> before,
+	                              std::span<StereoSample const> after) {
+		if (currentSong == old || output.type != OutputType::AUDIO) {
+			return;
+		}
+		if (since == 0) {
+			since = AudioEngine::audioSampleTimer;
+		}
+		for (size_t i = 0; i < before.size() && heardFrom == 0; i++) {
+			loudest = std::max<int64_t>(loudest, std::abs((int64_t)after[i].l - before[i].l));
+			if (loudest > 1 << 20) {
+				heardFrom = AudioEngine::audioSampleTimer;
+			}
+		}
+	};
+	choose();
+	CHECK(was != currentSong);
+	host_main::run(0.5);
+	deluq::outputRenderedTap = nullptr;
+	CHECK_TEXT(heardFrom != 0, "the take is silent for its first loop");
+	printf("the take is heard %u ms after its song's start\n", (heardFrom - since) * 10 / 441);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	auto const& sample = static_cast<Sample const&>(*again.sampleHolder.audioFile);
+	CHECK(sample.lengthInSamples > 44100 / 2);
+	CHECK(sample.lengthInSamples < 10 * 44100);
+	CHECK_EQUAL((uint32_t)sample.lengthInSamples, (uint32_t)again.sampleHolder.endPos);
+}
+
+// The take ended as the track it recorded was deleted, and is whole on the card, while its clip still counts on it. The saved
+// song loaded then has the take in use before the old song gives it up. That froze the engine (E282).
+TEST(SongReadBeside, ItsOwnTakeWhoseSourceIsGoneIsLoaded) {
+	if (noRealCard()) {
+		return;
+	}
+	put(kPlays, SongFile(120)
+	                .audioClip(putWav("SINE441L", 2, sine(441)), 0, 88200, 384)
+	                .audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
+	                           "mode=\"Sampler\" inputChannel=\"specificTrack\" outputRecordingIndex=\"0\"")
+	                .synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}))
+	                .text());
+	loadSong(kPlays);
+	clearPopup();
+	CHECK(host_audio::start("null"));
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	host_main::run(0.5);
+	auto& take = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(take.getCurrentlyRecordingLinearly());
+	Song const* const was = currentSong;
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ZZBESB"); // kNext
+	CHECK(saveSongUI.performSave(true));
+	clearPopup();
+	changeRootUI(&sessionView);
+	currentSong->setInputTickScaleClip(nullptr);
+	sessionView.removeClip(currentSong->sessionClips.getClipAtIndex(0));
+	auto const captured = (uint32_t)take.recorder->numSamplesCaptured;
+	host_main::run(0.5);
+	CHECK(take.recorder->status == RecorderStatus::COMPLETE);
+	choose();
+	CHECK(was != currentSong);
+	host_main::run(0.5);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	CHECK_FALSE(again.isEmpty());
+	CHECK_EQUAL(captured, (uint32_t)static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples);
 }
 
 // A song in JSON that memory runs short for as it is read is read once more, by the same reader.

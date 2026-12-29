@@ -20,8 +20,6 @@
 #include "emulated_display.h"
 #include "hid/display/display.h"
 #include "hid/display/oled_canvas/canvas.h"
-#include "io/midi/device_specific/midi_device_launch_control_xl.h"
-#include "io/midi/midi_follow.h"
 #include "setting.h"
 #include "shift_is_sticky.h"
 #include <array>
@@ -47,21 +45,6 @@ public:
 		OledOnlySettingToggle::writeCurrentValue();
 		hid::display::oled_canvas::Canvas::roundedCornersEnabled =
 		    runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::RoundedCorners);
-	}
-};
-
-// Turning the Launch Control XL feedback on or off lights or clears its buttons straight away
-class LaunchControlXLFeedbackSettingToggle final : public SettingToggle {
-public:
-	using SettingToggle::SettingToggle;
-	void writeCurrentValue() override {
-		SettingToggle::writeCurrentValue();
-		if (runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::LaunchControlXLFeedback)) {
-			midiFollow.resendTrackFeedback();
-		}
-		else if (MIDICable* cable = MIDIDeviceLaunchControlXL::findConnected(); cable != nullptr) {
-			MIDIDeviceLaunchControlXL::sendLEDs(*cable, {});
-		}
 	}
 };
 
@@ -92,7 +75,6 @@ SettingToggle menuTrimFromStartOfAudioClip(RuntimeFeatureSettingType::TrimFromSt
 SettingToggle menuShowBatteryLevel(RuntimeFeatureSettingType::ShowBatteryLevel);
 RoundedCornersSettingToggle menuRoundedCorners(RuntimeFeatureSettingType::RoundedCorners);
 Setting menuShortcutOverlay(RuntimeFeatureSettingType::ShortcutOverlay);
-LaunchControlXLFeedbackSettingToggle menuLaunchControlXLFeedback(RuntimeFeatureSettingType::LaunchControlXLFeedback);
 SettingToggle menu_arp_freeze(RuntimeFeatureSettingType::ArpFreeze);
 SettingToggle menu_enable_physical_engine(RuntimeFeatureSettingType::EnablePhysicalEngine);
 SettingToggle menuMasterGlue(RuntimeFeatureSettingType::MasterGlue);
@@ -125,7 +107,6 @@ std::array<MenuItem*, RuntimeFeatureSettingType::MaxElement - kNonTopLevelSettin
     &menuTrimFromStartOfAudioClip,
     &menuShowBatteryLevel,
     &menuShortcutOverlay,
-    &menuLaunchControlXLFeedback,
     &menu_arp_freeze,
     &menu_enable_physical_engine,
     &menuMasterGlue,

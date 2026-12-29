@@ -72,7 +72,6 @@ enum RuntimeFeatureSettingType : uint32_t {
 	ShowBatteryLevel,
 	RoundedCorners,
 	ShortcutOverlay,
-	LaunchControlXLFeedback,
 	ArpFreeze, // NOLINT(readability-identifier-naming): named like the other settings
 	EnablePhysicalEngine,
 	MasterGlue,

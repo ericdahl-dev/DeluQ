@@ -15,10 +15,10 @@ Test: HeadlessTests, FillClip (deluge/tests/unit/headless/fill_clip_tests.cpp), 
   LoadWaitFill (deluge/tests/unit/headless/load_wait_fill_tests.cpp), whose solo test does
 
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index be68ed512cf205af72448d81d477d2ddc9e8a266..89e498d82f8456ac2bc9ca080e161d5e42abeafc 100644
+index 412b3b2a1904ebd3e49cd99a7be443e8cc34354d..6d688ccb870f4bf2a5050a35ac3de2933d6b932f 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -327,6 +327,8 @@ void Session::doLaunch(bool isFillLaunch) {
+@@ -326,6 +326,8 @@ void Session::doLaunch(bool isFillLaunch) {
  		        || playbackHandler.lastSwungTickActioned < clip->fillEventAtTickCount)) {
  			/* This clip needs no action, since it is not a fill clip,
  			   or it is but it's not time to start it, or it's not armed at all. */
@@ -27,7 +27,7 @@ index be68ed512cf205af72448d81d477d2ddc9e8a266..89e498d82f8456ac2bc9ca080e161d5e
  			continue;
  		}
  
-@@ -1473,7 +1475,8 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
+@@ -1468,7 +1470,8 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
  		    clip->loopLength); // Allow it to return our same Clip if it wants - and if it's active, which could be what
  		                       // we want in the case of arming-to-solo if Clip already active
  
@@ -37,7 +37,7 @@ index be68ed512cf205af72448d81d477d2ddc9e8a266..89e498d82f8456ac2bc9ca080e161d5e
  			longestStartingClipLength = waitForClip->loopLength;
  		}
  		else {
-@@ -1500,7 +1503,7 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
+@@ -1495,7 +1498,7 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
  		}
  
  		// If section was empty, use longest clip waitForClip length instead
@@ -46,7 +46,7 @@ index be68ed512cf205af72448d81d477d2ddc9e8a266..89e498d82f8456ac2bc9ca080e161d5e
  			longestStartingClipLength = waitForClip->loopLength;
  		}
  	}
-@@ -1518,6 +1521,13 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
+@@ -1513,6 +1516,13 @@ void Session::userWantsToArmClipsToStartOrSolo(uint8_t section, Clip* clip, bool
  	// This case, too, can only actually happen if no Clips are playing
  	else if (launchStatus == LaunchStatus::LAUNCH_ALONG_WITH_EXISTING_LAUNCHING) {
  		armClipsAlongWithExistingLaunching(armState, section, clip);

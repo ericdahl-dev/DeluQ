@@ -260,7 +260,7 @@ ModControllable* SoundInstrument::toModControllable() {
 void SoundInstrument::setupPatching(ModelStackWithTimelineCounter* modelStack) {
 
 	InstrumentClip* clip = (InstrumentClip*)modelStack->getTimelineCounterAllowNull();
-	ParamManager* paramManager;
+	ParamManagerForTimeline* paramManager;
 	if (clip) {
 		paramManager = &clip->paramManager;
 
@@ -270,7 +270,8 @@ void SoundInstrument::setupPatching(ModelStackWithTimelineCounter* modelStack) {
 		ensureInaccessibleParamPresetValuesWithoutKnobsAreZero(modelStackWithThreeMainThings);
 	}
 	else {
-		paramManager = modelStack->song->getBackedUpParamManagerPreferablyWithClip(this, NULL);
+		paramManager =
+		    (ParamManagerForTimeline*)modelStack->song->getBackedUpParamManagerPreferablyWithClip(this, NULL);
 		ensureInaccessibleParamPresetValuesWithoutKnobsAreZeroWithMinimalDetails(paramManager);
 	}
 

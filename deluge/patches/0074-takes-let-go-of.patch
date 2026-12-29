@@ -37,7 +37,7 @@ index 3a0857196f3bbb5bf40de6730b9045d6d72c91d4..0dbaf97841eae1124cb3f02081a9366d
  	void beginEditingSectionRepeatsNum();
  	void goToArrangementEditor();
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..fe1f49dc8da887fca5529278a65964683d2a6b34 100644
+index 09239a0e23f2d90fdfeb3388375528c507989842..97e8e36494d321ac0abd669686d16fb84b5fda28 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
 +++ b/deluge/src/deluge/model/action/action_logger.cpp
 @@ -449,6 +449,9 @@ enum class Animation {
@@ -50,7 +50,7 @@ index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..fe1f49dc8da887fca5529278a6596468
  	currentSong->deletePendingOverdubs();
  
  	Animation whichAnimation = Animation::NONE;
-@@ -832,6 +835,12 @@ currentClipSwitchedOver:
+@@ -838,6 +841,12 @@ currentClipSwitchedOver:
  			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
  		}
  
@@ -64,10 +64,10 @@ index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..fe1f49dc8da887fca5529278a6596468
  		// that it'll happen anyway when the animation finishes - and also, if we just deleted the Clip which was the
  		// activeModControllableClip, well that'll temporarily be pointing to invalid stuff. Check the actual UI mode
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 502ac6c8d19abb122b6fe2d0f66ce165ff2c38c1..c28bef2a7af9fd08bf9220e6cc94687559d9bf86 100644
+index f46c36a021d10a14f28439516ef1573822bfb04d..8644bac01aafc85356ad47868725d5b784feaf12 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -1205,7 +1205,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
+@@ -1202,7 +1202,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
  	else {
  
  		// No automatic overdubs are allowed during soloing, cos that's just too complicated

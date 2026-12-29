@@ -216,8 +216,14 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
 
 	recorder->pointerHeldElsewhere = false;
 
-	recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
-	                                                               // important stuff like the sample length
+	// DeluQ patch 0101: it has ended already if a saved song has it and the track it recorded was deleted
+	if (recorder->status == RecorderStatus::COMPLETE) {
+		recorder->status = RecorderStatus::AWAITING_DELETION;
+	}
+	else if (recorder->status != RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+		recorder->endSyncedRecording(buttonLatencyForTempolessRecord); // Must call before setSample(), cos it sets up
+		                                                               // important stuff like the sample length
+	}
 
 	// SampleRecorder will also call sampleNeedsReRendering() when "capturing" is finished, but in plenty of cases, that
 	// will have happened in the above call to endSyncedRecording(), and our sample hasn't been set yet, so that won't
@@ -1120,13 +1126,34 @@ bool AudioClip::renderAsSingleRow(ModelStackWithTimelineCounter* modelStack, Tim
 
 void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 
-	writer.writeAttribute("clipName", name.get());
+	// DeluQ patch 0101: an empty clip's take, still being recorded, is its own only once it is over. A song saved before that
+	// named none, and was silent there when it was loaded again. The take can end, and its recorder go, as this is being written,
+	// since the audio routine runs meanwhile: so the clip is written as it is now, from copies
+	bool const amidATake = sampleHolder.audioFile == nullptr && sampleHolder.filePath.isEmpty() && recorder != nullptr
+	                       && recorder->status != RecorderStatus::ABORTED && recorder->sample != nullptr
+	                       && !recorder->sample->filePath.isEmpty();
+	// A take's start and end are known once it is over, and loadSample() gets them from its file; the holder's are of what the
+	// clip had before. As 0 and 0 a Deluge plays all of it
+	bool const endsFromFile = amidATake || (endsAreInTheFile && sampleHolder.audioFile == nullptr);
+	int32_t const startToWrite = endsFromFile ? 0 : sampleHolder.startPos;
+	int32_t const endToWrite = endsFromFile ? 0 : sampleHolder.endPos;
+	// As finishLinearRecording() sets it
+	int32_t const attackToWrite = amidATake && recorder->recordingExtraMargins ? kAudioClipDefaultAttackIfPreMargin : attack;
+	String nameToWrite, pathToWrite;
+	nameToWrite.set(&name);
+	pathToWrite.set(amidATake                ? &recorder->sample->filePath
+	                : sampleHolder.audioFile ? &sampleHolder.audioFile->filePath
+	                                         : &sampleHolder.filePath);
+
+	writer.writeAttribute("clipName", nameToWrite.get());
 	writer.writeAttribute("trackName", output->name.get());
 
-	writer.writeAttribute("filePath", sampleHolder.audioFile ? sampleHolder.audioFile->filePath.get()
-	                                                         : sampleHolder.filePath.get());
-	writer.writeAttribute("startSamplePos", sampleHolder.startPos);
-	writer.writeAttribute("endSamplePos", sampleHolder.endPos);
+	writer.writeAttribute("filePath", pathToWrite.get());
+	writer.writeAttribute("startSamplePos", startToWrite); // DeluQ patch 0101
+	writer.writeAttribute("endSamplePos", endToWrite);
+	if (endsFromFile) {
+		writer.writeAttribute("deluqAmidTake", 1); // a Deluge passes over it
+	}
 	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
 	if (sampleControls.interpolationMode == InterpolationMode::LINEAR) {
 		writer.writeAttribute("linearInterpolation", 1);
@@ -1134,7 +1161,7 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	if (sampleControls.isCurrentlyReversed()) {
 		writer.writeAttribute("reversed", 1);
 	}
-	writer.writeAttribute("attack", attack);
+	writer.writeAttribute("attack", attackToWrite); // DeluQ patch 0101
 	writer.writeAttribute("priority", util::to_underlying(voicePriority));
 
 	if (sampleHolder.transpose) {
@@ -1213,6 +1240,11 @@ someError:
 			sampleHolder.endPos = reader.readTagOrAttributeValueInt();
 		}
 
+		// DeluQ patch 0101
+		else if (!strcmp(tagName, "deluqAmidTake")) {
+			endsAreInTheFile = reader.readTagOrAttributeValueInt() != 0;
+		}
+
 		else if (!strcmp(tagName, "pitchSpeedIndependent")) {
 			sampleControls.pitchAndSpeedAreIndependent = reader.readTagOrAttributeValueInt();
 		}
@@ -1244,7 +1276,11 @@ someError:
 		}
 
 		else if (!strcmp(tagName, "params")) {
-			paramManager.setupUnpatched();
+			// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
+			error = paramManager.setupUnpatched();
+			if (error != Error::NONE) {
+				goto someError;
+			}
 			GlobalEffectableForClip::initParams(&paramManager);
 			GlobalEffectableForClip::readParamsFromFile(reader, &paramManager, readAutomationUpToPos);
 		}
@@ -1303,7 +1339,32 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 }
 
 void AudioClip::loadSample(bool mayActuallyReadFile) {
+	// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it, nor one given up, which is about to go.
+	// Its song, loaded again meanwhile, asks once more when the old one has gone, and the take has ended. (With only the margin
+	// behind it still to come it has its length, and is played as the clip that recorded it does)
+	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
+		if ((going->status == RecorderStatus::CAPTURING_DATA || going->status == RecorderStatus::ABORTED)
+		    && going->sample != nullptr
+		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
+			waitsForItsTake = true;
+			return;
+		}
+	}
 	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
+	// is over: not with the margins
+	if (endsAreInTheFile && sampleHolder.audioFile != nullptr) {
+		endsAreInTheFile = false;
+		sampleHolder.setAudioFile(sampleHolder.audioFile, sampleControls.isCurrentlyReversed(), true, CLUSTER_ENQUEUE);
+	}
+	// DeluQ patch 0101: its song has started without it: it comes in where it would be by now, not at its next loop
+	if (waitsForItsTake && sampleHolder.audioFile != nullptr) {
+		waitsForItsTake = false;
+		if (preLoadedSong == nullptr && playbackHandler.isEitherClockActive() && currentSong->isClipActive(this)) {
+			char modelStackMemory[MODEL_STACK_MAX_SIZE];
+			resumePlayback(setupModelStackWithTimelineCounter(modelStackMemory, currentSong, this));
+		}
+	}
 
 	// if we have an audio clip name, don't replace it with the sample file path
 	if (name.isEmpty()) {

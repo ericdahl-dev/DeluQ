@@ -21,6 +21,9 @@ void setBeforeOwnTransfer(std::function<void()> before);
 /// While one is set, a read of the firmware's own that takes in a sector it says yes to fails, as on a card with a bad
 /// spot. Null: as ever.
 void setBadSectors(std::function<bool(uint64_t sector)> bad);
+/// While one is set, each read, write and flush of the firmware's own asks it first, on the firmware's thread, and fails with
+/// nothing done if it says yes, as on a card that doesn't answer for a moment. Null: as ever.
+void setFails(std::function<bool()> fails);
 /// What the firmware's own thread asked of the image, in order, each once it is done: a write (its bytes) or a flush.
 struct Done {
 	bool flush;

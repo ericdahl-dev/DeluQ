@@ -19,6 +19,8 @@
 #include "definitions_cxx.hpp"
 #include "gui/l10n/l10n.h"
 #include "hid/display/display.h"
+#include "processing/stem_export/stem_export.h" // DeluQ patch 0109
+#include "util/d_string.h"
 
 extern "C" {
 #include "fatfs/ff.h"
@@ -30,6 +32,17 @@ DoneStemExport doneStemExport{};
 
 char const* DoneStemExport::getTitle() {
 	using enum l10n::String;
+	// DeluQ patch 0109: not done, if some stem isn't on the card, or not all of it
+	int32_t const failed = stemExport.totalNumStemsToExport - stemExport.numStemsExported;
+	if (failed > 0) {
+		static char text[32];
+		StringBuf title{text, sizeof(text)};
+		title.appendInt(failed);
+		title.append(" of ");
+		title.appendInt(stemExport.totalNumStemsToExport);
+		title.append(" failed");
+		return text;
+	}
 	return l10n::get(STRING_FOR_DONE_EXPORT_STEMS);
 }
 
@@ -41,7 +54,9 @@ std::span<char const*> DoneStemExport::getOptions() {
 		return {options, 1};
 	}
 	else {
-		static char const* options[] = {l10n::get(STRING_FOR_DONE_EXPORT_STEMS)};
+		static char const* options[1];
+		bool const failed = stemExport.numStemsExported < stemExport.totalNumStemsToExport; // DeluQ patch 0109
+		options[0] = l10n::get(failed ? STRING_FOR_ERROR_WRITE_FAIL : STRING_FOR_DONE_EXPORT_STEMS);
 		return {options, 1};
 	}
 }

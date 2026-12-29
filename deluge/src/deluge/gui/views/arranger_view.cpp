@@ -45,7 +45,6 @@
 #include "io/debug/log.h"
 #include "io/midi/device_specific/specific_midi_device.h"
 #include "io/midi/midi_engine.h"
-#include "io/midi/midi_follow.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
@@ -571,6 +570,20 @@ void ArrangerView::focusRegained() {
 	if (!doingAutoScrollNow) {
 		reassessWhetherDoingAutoScroll(); // Can start, but can't stop
 	}
+}
+
+// DeluQ patch 0051: the rows as the song's list is now, drawn again where they are shown
+void ArrangerView::trackRemoved() {
+	repopulateOutputsOnScreen(false);
+	if (getRootUI() == this || (getRootUI() == &automationView && automationView.onArrangerView)) {
+		uiNeedsRendering(getRootUI());
+	}
+}
+
+// DeluQ patch 0051: in its row, so a pad held there stays held
+void ArrangerView::trackReplaced(Output const* old, Output* by) {
+	std::replace_if(
+	    std::begin(outputsOnScreen), std::end(outputsOnScreen), [old](Output const* row) { return row == old; }, by);
 }
 
 void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
@@ -3163,7 +3176,6 @@ ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {
 			lower->next = output->next;
 			output->next = lower;
 		}
-		midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	}
 	else {
 		currentSong->arrangementYScroll += direction;

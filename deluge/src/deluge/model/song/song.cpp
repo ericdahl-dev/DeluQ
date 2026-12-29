@@ -21,6 +21,7 @@
 #include "dsp/reverb/reverb.hpp"
 #include "gui/l10n/l10n.h"
 #include "gui/ui/browser/browser.h"
+#include "gui/ui/keyboard/keyboard_screen.h" // DeluQ patch 0087
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/views/arranger_view.h"
@@ -37,8 +38,8 @@
 #include "hid/matrix/matrix_driver.h"
 #include "io/midi/device_specific/specific_midi_device.h"
 #include "io/midi/midi_engine.h"
-#include "io/midi/midi_follow.h"
 #include "memory/general_memory_allocator.h"
+#include "model/action/action.h" // DeluQ patch 0087
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip_instance.h"
@@ -2411,7 +2412,11 @@ loadOutput:
 				// things will go wrong later.
 				ParamManagerForTimeline paramManager{};
 
-				paramManager.setupUnpatched();
+				// DeluQ patch 0111: with no memory for them the song doesn't fit. Going on froze (E410)
+				Error error = paramManager.setupUnpatched();
+				if (error != Error::NONE) {
+					return error;
+				}
 				GlobalEffectable::initParams(&paramManager);
 
 				this->backUpParamManager(modControllable, nullptr, &paramManager);
@@ -2541,7 +2546,6 @@ skipInstance:
 	AudioEngine::logAction("aaa4.2");
 
 	resolveLoadedDistortionModes();
-	resolveLoadedWarbles();
 	setupPatchingForAllParamManagers();
 	AudioEngine::logAction("aaa4.3");
 
@@ -2752,6 +2756,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
 	int32_t outputIndex = -1;
 	// DeluQ patch 0007 end
+	// DeluQ patch 0082: HAZE, a send of each track. In exported stems only where the song's effects are, as the reverb
+	bool const hazeRuns = (!stemExport.processStarted || stemExport.includeSongFX)
+	                      && hosted::haze::starts(haze, outputBuffer.size());
 	for (Output *output = firstOutput, *next; output; output = next) {
 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
 		next = output->next;
@@ -2786,10 +2793,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
 			}
 			// DeluQ patch 0007 end
+			// DeluQ patch 0082: what the track adds to the mix, sent to HAZE
+			std::optional<hosted::haze::TrackTap> hazeTap;
+			if (hazeRuns && output->hazeSend.wants() && hosted::haze::listening()) {
+				hazeTap.emplace(output->hazeSend, &destination.data()->l, destination.size());
+			}
 			// Holds off every interrupt except USB audio's, which can't wait for a render
 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
 			                     !isClipActiveNow, isClipActiveNow);
+			hazeTap.reset(); // DeluQ patch 0082
 			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
 				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
 			}
@@ -2803,6 +2816,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 		snprintf(buf, sizeof(buf), "complete: %s", output->name.get());
 		AudioEngine::logAction(buf);
 #endif
+	}
+	// DeluQ patch 0082: and what comes back joins the tracks, ahead of all the song does to them
+	if (hazeRuns) {
+		hosted::haze::returns(haze, &outputBuffer.data()->l, outputBuffer.size(),
+		                      {.sixteenth = getSixteenthNoteLength() * (double)playbackHandler.getTimePerInternalTickFloat(),
+		                       .direness = AudioEngine::cpuDireness});
 	}
 	AudioEngine::logAction("done rendering outputs");
 	// If recording the "MIX", this is the place where we want to grab it - before any master FX or volume applied
@@ -2833,6 +2852,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 
 	globalEffectable.processReverbSendAndVolume(outputBuffer, reverbBuffer, volumePostFX, postReverbVolume,
 	                                            reverb_send_amount >> 1);
+	// DeluQ patch 0082: the song's volume, for the last of its HAZE should the song go. As the line above works it out
+	if (hazeRuns) {
+		hosted::haze::songGain((float)(multiply_32x32_rshift32(postReverbVolume, volumePostFX) << 5) / (1 << 27));
+	}
 	AudioEngine::logAction("done global effectables");
 
 	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
@@ -3651,7 +3674,6 @@ void Song::addOutput(Output* output, bool atStart) {
 		*prevPointer = output;
 		output->next = nullptr;
 	}
-	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 
 	if (output->soloingInArrangementMode) {
 		anyOutputsSoloingInArrangement = true;
@@ -3707,7 +3729,6 @@ int32_t Song::removeOutputFromMainList(
 	}
 
 	*prevPointer = output->next;
-	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 
@@ -3736,6 +3757,10 @@ int32_t Song::removeOutputFromMainList(
 	}
 
 allDone:
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackRemoved();
+	}
 	return outputIndex;
 }
 
@@ -3875,15 +3900,21 @@ traverseClips:
 	newOutput->trackLink = oldOutput->trackLink;
 	oldOutput->trackLink = false;
 
+	// DeluQ patch 0082: the track goes on sending to HAZE
+	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
+
 	retargetRecordingFromReferences(oldOutput, newOutput);
+
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackReplaced(oldOutput, newOutput);
+	}
 
 	// Properly do away with the oldInstrument
 	deleteOrAddToHibernationListOutput(oldOutput);
 
 	// Put the newInstrument into the master list
 	*prevPointer = newOutput;
-
-	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 }
 
@@ -4207,89 +4238,6 @@ void Song::resolveLoadedDistortionModes(ModControllableAudio* only) {
 			}
 		}
 	}
-}
-
-namespace {
-/// Calls visit(sound) for only, if it's a sound, or without only for every synth and kit row in the song
-template <typename Visit>
-PLACE_SDRAM_TEXT void visitSounds(Song& song, ModControllableAudio* only, Visit const& visit) {
-	if (only != nullptr) {
-		if (Sound* sound = only->asSound(); sound != nullptr) {
-			visit(*sound);
-		}
-		return;
-	}
-	for (Output* list : {song.firstOutput, static_cast<Output*>(song.firstHibernatingInstrument)}) {
-		for (Output* output = list; output != nullptr; output = output->next) {
-			if (output->type == OutputType::SYNTH) {
-				visit(*static_cast<SoundInstrument*>(output));
-			}
-			else if (output->type == OutputType::KIT) {
-				for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
-					if (drum->type == DrumType::SOUND) {
-						visit(*static_cast<SoundDrum*>(drum));
-					}
-				}
-			}
-		}
-	}
-}
-
-/// Calls visit(sound, paramManager, effectiveLength) for every ParamManager of each sound visitSounds() visits which
-/// has old warbles: the backed up ones, and without only each Clip's and each kit row's
-template <typename Visit>
-PLACE_SDRAM_TEXT void visitLegacyWarbleParams(Song& song, ModControllableAudio* only, Visit const& visit) {
-	auto visitIfLegacy = [&](Sound* sound, ParamManager& paramManager, int32_t effectiveLength) {
-		if (sound != nullptr && sound->legacyWarbles != 0 && paramManager.containsAnyMainParamCollections()) {
-			visit(*sound, paramManager, effectiveLength);
-		}
-	};
-	for (int32_t i = 0; i < song.backedUpParamManagers.getNumElements(); i++) {
-		auto* backedUp = static_cast<BackedUpParamManager*>(song.backedUpParamManagers.getElementAddress(i));
-		if (only == nullptr || backedUp->modControllable == only) {
-			visitIfLegacy(backedUp->modControllable->asSound(), backedUp->paramManager, kMaxSequenceLength);
-		}
-	}
-	// A preset just read has only backed up ones, and the Clip it's for may have no output yet
-	if (only != nullptr) {
-		return;
-	}
-	for (InstrumentClip* clip : InstrumentClips::everywhere(&song)) {
-		if (clip->output->type == OutputType::SYNTH) {
-			visitIfLegacy(static_cast<SoundInstrument*>(clip->output), clip->paramManager, clip->loopLength);
-		}
-		else if (clip->output->type == OutputType::KIT) {
-			for (int32_t i = 0; i < clip->noteRows.getNumElements(); i++) {
-				NoteRow* noteRow = clip->noteRows.getElement(i);
-				if (noteRow->drum != nullptr && noteRow->drum->type == DrumType::SOUND) {
-					visitIfLegacy(static_cast<SoundDrum*>(noteRow->drum), noteRow->paramManager,
-					              noteRow->loopLengthIfIndependent != 0 ? noteRow->loopLengthIfIndependent
-					                                                    : clip->loopLength);
-				}
-			}
-		}
-	}
-}
-} // namespace
-
-PLACE_SDRAM_TEXT void Song::resolveLoadedWarbles(ModControllableAudio* only) {
-	bool anyLegacy = false;
-	visitSounds(*this, only, [&](Sound& sound) { anyLegacy |= sound.legacyWarbles != 0; });
-	if (!anyLegacy) {
-		return;
-	}
-	const uint32_t tickInverse = divideByTimePerTimerTick;
-	// Clip values are offsets from the baselines, so they're all detached before any baseline changes, and bound again
-	// after, which gives a clip like the preset no offset again
-	visitLegacyWarbleParams(*this, only, [&](Sound& sound, ParamManager& paramManager, int32_t effectiveLength) {
-		ModControllableAudio::detachPresetValues(&paramManager);
-		sound.convertLegacyWarbles(paramManager, tickInverse, effectiveLength);
-	});
-	visitSounds(*this, only, [&](Sound& sound) { sound.convertLegacyWarblePresets(tickInverse); });
-	visitLegacyWarbleParams(*this, only, [](Sound& sound, ParamManager& paramManager, int32_t /*effectiveLength*/) {
-		sound.bindPresetValues(&paramManager);
-	});
-	visitSounds(*this, only, [](Sound& sound) { sound.legacyWarbles = 0; });
 }
 
 // Returns NULL if couldn't find one.
@@ -5778,6 +5726,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
 	GlobalEffectableForClip::initParamsForAudioClip(&newParamManager);
 
 	backUpParamManager((ModControllableAudio*)newOutput->toModControllable(), nullptr, &newParamManager, true);
+	// DeluQ patch 0111: with no memory to keep them they are gone, and its first clip would find none (E051)
+	if (getBackedUpParamManagerPreferablyWithClip((ModControllableAudio*)newOutput->toModControllable(), nullptr)
+	    == nullptr) {
+		deleteOutput(newOutput);
+		return nullptr;
+	}
 
 	if (replaceOutput) {
 		replaceOutputLowLevel(newOutput, replaceOutput);
@@ -5849,7 +5803,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
 	newOutput->next = oldOutput->next;
 	*prevPointer = newOutput;
-	midiFollow.trackFeedbackChanged(); // Tracks renumbered
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackReplaced(oldOutput, newOutput);
+	}
 
 	// Migrate all ClipInstances from oldInstrument to newInstrument
 	newOutput->clipInstances.swapStateWith(&oldOutput->clipInstances);
@@ -5871,6 +5828,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 
 	newOutput->trackLink = oldOutput->trackLink;
 	oldOutput->trackLink = false;
+
+	// DeluQ patch 0082: the track goes on sending to HAZE
+	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
 
@@ -5944,11 +5904,47 @@ gotAnInstrument:
 	return newInstrument;
 }
 
+// DeluQ patch 0087: for when the current clip is about to go. Its view, open or opening, would be left with no clip: to the
+// song view now, while the clip is still there for what lets go of it
+void Song::leaveCurrentClip() {
+	if (rootUIIsClipMinderScreen() || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
+	    || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING) || isUIModeActive(UI_MODE_EXPLODE_ANIMATION)) {
+		if (getRootUI() == &keyboardScreen) {
+			keyboardScreen.exitAuditionMode();
+		}
+		instrumentClipView.endAllEditPadPresses();
+		instrumentClipView.cancelAllAuditioning();
+		currentUIMode = UI_MODE_NONE;
+		changeRootUI(&sessionView);
+	}
+	currentClip = nullptr;
+}
+
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
-		currentClip = nullptr;
+		leaveCurrentClip(); // DeluQ patch 0087
+	}
+
+	// DeluQ patch 0091: nor is its pad held any more in the song view, and the gold knobs aren't its: those are on a clip there
+	// only while its pad is held. Now, while the clip is still there for what lets go of it
+	if (view.activeModControllableModelStack.getTimelineCounterAllowNull() == clip) {
+		sessionView.clipPressEnded();
+		// Nor is its menu open, or its new name being typed
+		UIType const open = getCurrentUI()->getUIType();
+		if (getRootUI() == &sessionView && (open == UIType::CONTEXT_MENU || open == UIType::RENAME)) {
+			changeRootUI(&sessionView);
+		}
+	}
+
+	// DeluQ patch 0087: what was done in its view can't be undone or redone any more: that would go back to it
+	for (Action* action : actionLogger.firstAction) {
+		for (; action != nullptr; action = action->nextAction) {
+			if (action->currentClip == clip) {
+				actionLogger.invalidateLogs();
+			}
+		}
 	}
 
 	// Must unsolo the Clip before we delete it, in case its play-pos needs to be grabbed for another Clip

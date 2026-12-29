@@ -16,10 +16,10 @@ Test: HeadlessTests, AudioClipRecording.OneLaunchedAsATrackIsSoloedWaitsForTheSo
   (deluge/tests/unit/headless/audio_clip_recording_tests.cpp). Each fails without its part of the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 99355b0466e4094a167597aa41c39a3cffd35cf8..10536977691f656869501d9ad381bfc97eec8d05 100644
+index 64e4bc90973594f5811215104f776011af6455a1..27c1fa5055492e89e392db1f89d099f8cc5416f2 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -6134,6 +6134,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+@@ -6057,6 +6057,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
  	if (anyClipsSoloing) {
  		return nullptr;
  	}
@@ -33,10 +33,10 @@ index 99355b0466e4094a167597aa41c39a3cffd35cf8..10536977691f656869501d9ad381bfc9
  	if (clip->shouldCloneForOverdubs()) {
  		char modelStackMemory[MODEL_STACK_MAX_SIZE];
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 481078f51cea58c24e96a233a0591454c2248125..502ac6c8d19abb122b6fe2d0f66ce165ff2c38c1 100644
+index cc0383eb2aea4ce0460b609d67c0f69fcbb70edc..f46c36a021d10a14f28439516ef1573822bfb04d 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -627,7 +627,10 @@ doNormalLaunch:
+@@ -626,7 +626,10 @@ doNormalLaunch:
  
  					clip->setPos(modelStackWithTimelineCounter, 0, false);
  

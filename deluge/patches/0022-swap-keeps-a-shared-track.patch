@@ -13,10 +13,10 @@ Test: HeadlessTests, SongSwap (deluge/tests/unit/headless/song_swap_tests.cpp): 
   with E470 without the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index b8dfaf6845482e931c075f00fa90ab484d0a5e0e..936e03680a94295adc623cdad1b61c42d8ef3a9a 100644
+index 408a31b50eefd3d41fc732da06e9c89b7abca7db..5861b1452e0fd8323a1f54925c04f179daccf8dc 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2687,7 +2687,9 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2685,7 +2685,9 @@ void Song::deleteSoundsWhichWontSound() {
  		Clip* clip = *it;
  
  		AudioEngine::routineWithClusterLoading();
