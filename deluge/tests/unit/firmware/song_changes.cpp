@@ -1,13 +1,21 @@
 #include "song_changes.h"
 #include "extern.h"
 #include "host_main.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
 #include "model/song/song.h"
 #include "processing/engines/audio_engine.h"
+#include "song_file_hooks.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <span>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 extern ::Song* currentSong;
@@ -41,6 +49,9 @@ constexpr std::array<std::string_view, 7> kPerformance{"isMutedInArrangement", "
                                                        "isSoloingInArrangement", "muted", "timePerTimerTick",
                                                        "timerTickFraction"};
 static_assert(sorted(kView) && sorted(kViewToo) && sorted(kPerformance));
+
+class Adder;
+Adder* adder = nullptr; ///< While now() runs, but for the audio routine's turns in it
 
 /// Takes what Song::writeToFile() writes, value by value, and adds it up. Nothing is written anywhere.
 class Adder : public Serializer {
@@ -102,6 +113,34 @@ public:
 	}
 	void reset() override {}
 
+	/// The drums of a kit that a save would write, in the order it would give them (hosted::song_file::drumsForALook): those of
+	/// this clip's rows, then the others that a clip has a row for. All, for a kit with no clip.
+	std::span<Drum* const> drumsOf(Kit& kit, InstrumentClip* orderFrom, ::Song& song) {
+		drums_.clear();
+		auto const add = [this](Drum* drum) {
+			if (drumIndexes_.try_emplace(drum, int32_t(drums_.size())).second) {
+				drums_.push_back(drum);
+			}
+		};
+		for (int32_t i = 0; orderFrom != nullptr && i < orderFrom->noteRows.getNumElements(); i++) {
+			if (Drum* const drum = orderFrom->noteRows.getElement(i)->drum) {
+				add(drum);
+			}
+		}
+		for (Drum* drum = kit.firstDrum; drum != nullptr; drum = drum->next) {
+			if (!drumIndexes_.contains(drum)
+			    && (kit.getActiveClip() == nullptr || song.findNoteRowForDrum(&kit, drum) != nullptr)) {
+				add(drum);
+			}
+		}
+		return drums_;
+	}
+	/// Its place in the file, which the clips' rows have; -1 for one that wouldn't be there.
+	[[nodiscard]] int32_t drumIndex(Drum const* drum) const {
+		auto const found = drumIndexes_.find(drum);
+		return found != drumIndexes_.end() ? found->second : -1;
+	}
+
 private:
 	static constexpr uint64_t kStart = 0xCBF29CE484222325ull; // FNV-1a's
 
@@ -140,12 +179,9 @@ private:
 		return Kind::work;
 	}
 	void value(std::string_view name, std::string_view text) {
+		// All of a value counts. An automated parameter's too: a song has the clip's own value there, which stays as the
+		// automation plays, not where the curve is just now (AutoParamData::writeLayeredToFile()).
 		Kind const kind = kindOf(name, text);
-		// An automated parameter: 0x, its value now, which moves as the song plays, then its nodes, which are the work.
-		// (Notes are written so too, but all of those are work.)
-		if (text.size() > 10 && (text.size() - 10) % 16 == 0 && text.starts_with("0x") && !name.starts_with("note")) {
-			text.remove_prefix(10);
-		}
 		if (kind != Kind::view) {
 			uint64_t& sum = kind == Kind::work ? sums.work : sums.performance;
 			add(sum, name);
@@ -165,10 +201,13 @@ private:
 			each(kind, where + std::string(name), std::string(text));
 		}
 		if (++values_ % 32 == 0) {
-			// As a save lets it: with the card's routine locked, so that nothing it asks of the card is done in here.
+			// As a save lets it: with the card's routine locked, so that nothing it asks of the card is done in here. What
+			// it does is no part of the look.
 			bool const locked = sdRoutineLock;
 			sdRoutineLock = true;
+			Adder* const looking = std::exchange(adder, nullptr);
 			host_main::audioRoutineIfDue();
+			adder = looking;
 			sdRoutineLock = locked;
 		}
 	}
@@ -178,9 +217,13 @@ private:
 	std::string pieces_;
 	bool inQuotes_ = false;
 	uint32_t values_ = 0;
+	std::vector<Drum*> drums_; ///< Of the kit written last
+	std::unordered_map<Drum const*, int32_t> drumIndexes_; ///< Of every kit so far, in the file's order
 };
 
-Adder* adder = nullptr; ///< While now() runs
+std::span<Drum* const> drumsForALook(Kit& kit, InstrumentClip* orderFrom, ::Song& song) {
+	return adder->drumsOf(kit, orderFrom, song);
+}
 } // namespace
 
 namespace song_changes {
@@ -191,7 +234,9 @@ Song now(std::function<void(Kind, std::string const&, std::string const&)> const
 	Adder adding;
 	adding.each = each;
 	adder = &adding;
+	hosted::song_file::drumsForALook = &drumsForALook;
 	currentSong->writeToFile();
+	hosted::song_file::drumsForALook = nullptr;
 	adder = nullptr;
 	return adding.sums;
 }
@@ -204,5 +249,12 @@ Serializer& real() asm("__real__Z13GetSerializerv");
 Serializer& wrapped() asm("__wrap__Z13GetSerializerv");
 Serializer& wrapped() {
 	return adder != nullptr ? *adder : real();
+}
+// Kit::getDrumIndex(Drum*), wrapped too: a clip writes its rows' drums by their places in the file, and a look leaves the
+// kit's own list in another order.
+int32_t realDrumIndex(Kit* kit, Drum* drum) asm("__real__ZN3Kit12getDrumIndexEP4Drum");
+int32_t wrappedDrumIndex(Kit* kit, Drum* drum) asm("__wrap__ZN3Kit12getDrumIndexEP4Drum");
+int32_t wrappedDrumIndex(Kit* kit, Drum* drum) {
+	return adder != nullptr ? adder->drumIndex(drum) : realDrumIndex(kit, drum);
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
