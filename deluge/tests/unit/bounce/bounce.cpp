@@ -1,5 +1,6 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
+#include "export_folder.h"
 #include "master_record.h"
 #include "host_audio_offline.h"
 #include "host_main.h"
@@ -13,11 +14,14 @@
 #include "model/output.h"
 #include "model/song/song.h"
 #include "model/voice/voice.h"
+#include "modulation/params/param_set.h"
+#include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include "task_scheduler/task_scheduler.h"
+#include "unplayable_samples.h"
 extern "C" {
 #include "ff.h"
 }
@@ -28,9 +32,11 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <numeric>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 extern Song* currentSong;
@@ -210,7 +216,11 @@ bool putSong(std::string const& file, std::string& songPath, std::string& why) {
 	return true;
 }
 
+// The files that the song's load couldn't get (the wrap at the end of this file).
+std::vector<std::string> lostSamples;
+
 bool loadSong(std::string const& path, std::string& why) {
+	lostSamples.clear();
 	FILINFO info;
 	if (f_stat(path.c_str(), &info) != FR_OK) {
 		why = path + " isn't on the card";
@@ -326,23 +336,44 @@ void playFromTheTop(bool arrangement) {
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 }
 
-// The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
-// untilQuiet, until nothing has sounded for kQuietSeconds.
-void renderTracks(Options const& options, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
-	TrackFiles tracks(options.files != nullptr ? *options.files : master_record::posixFiles());
-	if (result.error = tracks.open(options.tracks); !result.error.empty()) {
-		return;
+// Plays the song for this many frames, which its ticks take at its tempo. Where the arrangement changes the tempo only playing it tells: then
+// until it is there, a few hundredths of a second late at most, and frames is what that took. take: the next frames; false if it stopped first.
+bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frames)> const& take) {
+	if (currentPlaybackMode != &arrangement
+	    || !currentSong->paramManager.getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_TEMPO].isAutomated()) {
+		return take(frames);
 	}
+	uint64_t const most = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
+	frames = 0;
+	while (frames < most && playbackHandler.isEitherClockActive()) {
+		int64_t const left = ticks - playbackHandler.getCurrentInternalTickCount();
+		if (left <= 0) {
+			break;
+		}
+		// Part of what is left at the tempo there is now, as it may get faster.
+		uint64_t const now = std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000);
+		if (!take(now)) {
+			return false;
+		}
+		frames += now;
+	}
+	return true;
+}
+
+// The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
+// untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
+std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
+	TrackFiles tracks(folder);
+	std::string error;
 	readsStuck = false;
 	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
 		tracks.take(ahead, frames);
-		return takeFrames(ahead + frames, nullptr, result.error);
+		return takeFrames(ahead + frames, nullptr, error);
 	};
-	double const started = now();
 	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
 	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	playFromTheTop(arrangement);
-	bool ok = render(result.songFrames, ahead);
+	bool ok = takeSong(ticks, result.songFrames, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
@@ -359,29 +390,93 @@ void renderTracks(Options const& options, bool arrangement, uint64_t tailFrames,
 	host_audio_offline::take(0, nullptr);
 	if (ok && readsStuck) {
 		ok = false;
-		result.error = "the card's reads never ended";
+		error = "the card's reads never ended";
 	}
 	if (ok) {
 		// Died away: the files end with the last sound.
 		bool const quiet = diedAway();
 		result.frames = quiet ? std::max(tracks.soundsUntil(), result.songFrames) : rendered;
-		result.error = tracks.finish(result.frames, quiet);
+		error = tracks.finish(result.frames, quiet);
 		result.tracks = tracks.tracks();
-		for (TrackFile const& track : result.tracks) {
-			result.peak = std::max(result.peak, track.peak);
-			if (result.error.empty() && !track.missing.empty()) {
-				result.error = "missing: ";
-			}
-			else if (!track.missing.empty()) {
-				result.error += ", ";
-			}
-			if (!track.missing.empty()) {
-				result.error += track.name + " (" + track.missing + ")";
-			}
+	}
+	return error;
+}
+
+// The clips of the song view as loops (clip_loops.h). What went wrong for all of them, or "".
+std::string renderLoops(ExportFolder& folder, std::string const& songPath, Result& result) {
+	readsStuck = false;
+	Player const player{
+	    .loadSong = [&](std::string& why) { return loadSong(songPath, why); },
+	    .play = [] { playFromTheTop(false); },
+	    .render = [](uint64_t frames, std::string& why) {
+		    if (!takeFrames(frames, nullptr, why)) {
+			    return false;
+		    }
+		    why = readsStuck ? "the card's reads never ended" : "";
+		    return !readsStuck;
+	    },
+	    .stop = [] {
+		    if (playbackHandler.isEitherClockActive()) {
+			    playbackHandler.endPlayback();
+		    }
+	    },
+	    .ahead = [] { return uint64_t(AudioEngine::getNumSamplesLeftToOutputFromPreviousRender()); }};
+	std::string const file = songPath.substr(songPath.find_last_of('/') + 1);
+	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), result.loops.emplace());
+	host_audio_offline::take(0, nullptr);
+	return error;
+}
+
+// The song's export: its tracks, unless there is no length for them, and its clips if they are wanted. The folder is there if anything
+// of it is.
+void renderExport(Options const& options, std::string const& songPath, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
+	double const started = now();
+	ExportFolder folder(options.files != nullptr ? *options.files : master_record::posixFiles());
+	if (result.error = folder.open(options.tracks); !result.error.empty()) {
+		return;
+	}
+	if (result.songFrames > 0) {
+		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, result);
+		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
+			result.error = error;
+			return;
+		}
+		result.noTracks = error;
+	}
+	if (options.clips) {
+		if (result.error = renderLoops(folder, songPath, result); !result.error.empty()) {
+			return;
+		}
+		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });
+		if (!anyLoop && !result.noTracks.empty()) {
+			result.error = "no track and no clip makes a sound";
+			return;
 		}
 	}
+	if (result.error = folder.publish(); !result.error.empty()) {
+		return;
+	}
+	std::string missing;
+	for (std::string const& sample : result.lostSamples) {
+		missing += (missing.empty() ? "samples that aren't on the card, or can't be played: " : ", ") + sample;
+	}
+	bool alreadyMissing = false;
+	for (TrackFile const& track : result.tracks) {
+		result.peak = std::max(result.peak, track.peak);
+		if (!track.missing.empty()) {
+			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + track.name + " (" + track.missing + ")";
+			alreadyMissing = true;
+		}
+	}
+	for (ClipLoop const& loop : result.loops ? result.loops->clips : std::vector<ClipLoop>{}) {
+		if (!loop.missing.empty()) {
+			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + loop.track + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
+			alreadyMissing = true;
+		}
+	}
+	result.error = missing;
 	result.wallSeconds = now() - started;
-	result.ok = result.error.empty();
+	result.ok = missing.empty();
 }
 } // namespace
 
@@ -404,6 +499,10 @@ Result run(Options const& options) {
 		result.error = "either a WAV for the mix or a folder for the tracks";
 		return result;
 	}
+	if (options.clips && options.tracks.empty()) {
+		result.error = "the clips' loops go in the tracks' folder";
+		return result;
+	}
 	if (!startOn(options.card, options.tempDir, result.error)) {
 		return result;
 	}
@@ -414,6 +513,7 @@ Result run(Options const& options) {
 	if (!loadSong(songPath, result.error)) {
 		return result;
 	}
+	result.lostSamples = lostSamples;
 
 	int32_t ticks = 0;
 	bool arrangement = false;
@@ -433,18 +533,21 @@ Result run(Options const& options) {
 	}
 	else if (!options.tracks.empty()) {
 		ticks = untilTheLoopsMeet(result.loopsMeet);
-		if (ticks == 0) {
+		if (ticks == 0 && options.clips) {
+			result.noTracks = "nothing is on in the song view, and the song has no arrangement";
+		}
+		else if (ticks == 0) {
 			result.error = "the song has no arrangement, and no clip is on in the song view";
 			return result;
 		}
-		result.lengthRule = result.loopsMeet ? "loops meet" : "64 bars, the loops don't meet";
+		result.lengthRule = ticks == 0 ? "" : result.loopsMeet ? "loops meet" : "64 bars, the loops don't meet";
 	}
 	else {
 		result.lengthRule = "clip loop";
 		ticks = longestClip();
 	}
 	result.songFrames = framesOf(ticks);
-	if (result.songFrames == 0) {
+	if (result.songFrames == 0 && result.noTracks.empty()) {
 		result.error = "the song has no length (no clips, and no bars given)";
 		return result;
 	}
@@ -456,7 +559,7 @@ Result run(Options const& options) {
 	}
 
 	if (!options.tracks.empty()) {
-		renderTracks(options, arrangement, tailFrames, untilQuiet, result);
+		renderExport(options, songPath, arrangement, ticks, tailFrames, untilQuiet, result);
 		return result;
 	}
 
@@ -480,7 +583,7 @@ Result run(Options const& options) {
 
 	double const started = now();
 	playFromTheTop(arrangement);
-	bool ok = takeFrames(result.songFrames, sink, result.error);
+	bool ok = takeSong(ticks, result.songFrames, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
@@ -513,3 +616,17 @@ Result run(Options const& options) {
 }
 
 } // namespace bounce
+
+// A sample that the loader fails on (engine patch 0050): the engine says so in a popup, which nobody sees here (firmware/CMakeLists.txt, --wrap).
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
+extern "C" {
+void __real__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(char const* path, hosted::unplayable::Why why);
+void __wrap__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(char const* path, hosted::unplayable::Why why) {
+	std::vector<std::string>& lost = bounce::lostSamples;
+	if (path != nullptr && *path != 0 && std::find(lost.begin(), lost.end(), path) == lost.end()) {
+		lost.emplace_back(path);
+	}
+	__real__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(path, why);
+}
+}
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
