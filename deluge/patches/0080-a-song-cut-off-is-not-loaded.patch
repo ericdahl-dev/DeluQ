@@ -16,7 +16,7 @@ Test: HeadlessTests, CutSong (deluge/tests/unit/headless/cut_song_tests.cpp): a 
   itself
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 1476ad511be4ca25745eb3124e7e4e04bb97f99e..9412e98a0d360127273625cc70476311da60b729 100644
+index 970f6af62ebf5eea1c163bbfb0d23471f48fefaf..47be861067d1c6c5d6d7ff61d81563f0cd3dc83b 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -52,6 +52,7 @@

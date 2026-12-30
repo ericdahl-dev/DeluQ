@@ -11,7 +11,7 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ANewSoundForARowThatIsGoneIsForNone, including the missing row's ID before pressing Record.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index c0bd00071768779d098770da2425c5633e03149c..826256a3882a5cdfd6e88d489a799b5198671f90 100644
+index a9af58db10607baa994220a0f2ff40d6cb04988e..ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -409,6 +409,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
@@ -48,7 +48,7 @@ index c0bd00071768779d098770da2425c5633e03149c..826256a3882a5cdfd6e88d489a799b51
  			if (drumType != DrumType::SOUND && noteRow->drum->type == drumType) {
  				// If it's already that kind of Drum, well, no need to do it again
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 97e7ed71f8c2e60450cc0e431fe2b738a3d7fdd0..270f489b45bd2130505dffd271395656478cecaa 100644
+index 4f9e649e11272b50caca85d54515440344815d58..5cbf3a58323cd55b4e69d8f519332f25238c5cb2 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
 @@ -949,7 +949,7 @@ void InstrumentClip::toggleNoteRowMute(ModelStackWithNoteRow* modelStack) {

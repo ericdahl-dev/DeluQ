@@ -47,7 +47,7 @@ index d359c7876a51dd8956c3ffddfc4b4bb169e4ed24..e4a3ce29405b2507d383e77604e21967
  	uint8_t highlightedNotes[kHighestKeyboardNote] = {0};
  	uint8_t nornsNotes[kHighestKeyboardNote] = {0};
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 24271a5b444767c167bd8deaf2b44ef4a1572010..1480fc3ff2ac502e08965f0d2303c28b9121abef 100644
+index a2ffb3df4819449ffd0e3ded2ac18513505fdd1a..76d5c14b6c25422f3ebc3c56a22dc4f90ae2c116 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -21,9 +21,11 @@
@@ -141,7 +141,7 @@ index 24271a5b444767c167bd8deaf2b44ef4a1572010..1480fc3ff2ac502e08965f0d2303c28b
  			changeRootUI(&sessionView);
  		}
  
-@@ -709,6 +743,9 @@ swapDone:
+@@ -712,6 +746,9 @@ swapDone:
  
  	audioFileManager.thingFinishedLoading();
  

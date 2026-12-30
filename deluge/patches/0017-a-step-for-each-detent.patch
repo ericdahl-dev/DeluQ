@@ -14,10 +14,10 @@ Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_ste
   AHeldKitRowMovesAPlaceForEachDetent. All fail without the patch
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 391fbd810cf9bbd62fac8bc96fae8fc775c6f1f4..9b626776f44d6db7200c3e4f65431d0e8f8ba5b8 100644
+index 1441960d732dde0733923c4f68a78c8572ceba0e..866374c2757be42b20b30d3d7ab9920e0ddde49d 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -3059,6 +3059,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
+@@ -3058,6 +3058,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
  }
  
  ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {
@@ -36,7 +36,7 @@ index 391fbd810cf9bbd62fac8bc96fae8fc775c6f1f4..9b626776f44d6db7200c3e4f65431d0e
  		if (currentSong->arrangementYScroll >= currentSong->getNumOutputs() - 1) {
  			return ActionResult::DEALT_WITH;
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index f66ebfa3a8a8bb799870517ef198568bd5aa7e48..3f5341b3b2ad1135132ce55d8f70516b7999304a 100644
+index 741ee1af094cf464d046a064916715a09be7ea26..bdf4d540ee99b140fe63bbbc9e2d83aaa70ced71 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -4716,6 +4716,16 @@ ActionResult InstrumentClipView::scrollVertical(int32_t scrollAmount, bool inCar
@@ -57,7 +57,7 @@ index f66ebfa3a8a8bb799870517ef198568bd5aa7e48..3f5341b3b2ad1135132ce55d8f70516b
  	Output* output = clip->output;
  	OutputType outputType = output->type;
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 2b1fb0b9e5ed22b59a2cb106b79ce29ab3eed264..085b6f83f894b846350dad2c451b3e20a10055f9 100644
+index a3b68af347ddb8454399aa2731ec2c1f48861ada..740d2dc928be4a00e7c0d4caca5d80e6ee632ee2 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -1495,6 +1495,16 @@ ActionResult SessionView::verticalEncoderAction(int32_t offset, bool inCardRouti

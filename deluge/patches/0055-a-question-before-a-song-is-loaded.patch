@@ -21,7 +21,7 @@ Test: HeadlessTests, LoadQuestion (deluge/tests/unit/headless/load_question_test
   or before the deferred load leaves the edited song in place without writing or loading a file.
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 0ff8260337ab3ee7dcc2fe66e1988a343dcd2014..15bde57aca4eaad789245bddee4b532c8c0441cd 100644
+index cb48257003562bc7aa511b006b15d977ce05b03d..79485fe2b14c0e191621c01f4bd217cf512b4288 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -50,6 +50,7 @@

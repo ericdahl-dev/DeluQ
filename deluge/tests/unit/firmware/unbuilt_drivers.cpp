@@ -3,7 +3,13 @@
 // function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and
 // the value its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
+<<<<<<< harness
 #include "host_encoder_pins.h"
+=======
+#include "firmware_host.h"
+#include "hid/encoders.h"
+#include "io/debug/print.h"
+>>>>>>> upstream e544c380685adef34a174eca2819447e463ff98d
 #include "unbuilt.h"
 
 extern "C" {
@@ -115,6 +121,24 @@ OutputSource outputSource = OutputSource::MAIN_MIX;
 bool routingToTrackBuses = false;
 } // namespace deluge::usb_audio
 
+<<<<<<< harness
 // The encoders (hid/encoders.cpp) are the host profile's (unbuilt_encoders.cpp, or the firmware's own).
+=======
+// The debug port, which SysEx can ask to print to a MIDI cable (io/debug/print.cpp).
+namespace Debug {
+MIDICable* midiDebugCable = nullptr;
+} // namespace Debug
+
+// The encoders the firmware built here uses, whose file sets up their interrupts (hid/encoders.cpp).
+namespace deluge::hid::encoders {
+DetentedEncoder select;
+ContinuousEncoder mod0;
+ContinuousEncoder mod1;
+ContinuousEncoder& modEncoderAt(size_t i) {
+	static ContinuousEncoder* const table[] = {&mod0, &mod1};
+	return *table[i];
+}
+} // namespace deluge::hid::encoders
+>>>>>>> upstream e544c380685adef34a174eca2819447e463ff98d
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 // NOLINTEND(readability-identifier-naming)

@@ -10,7 +10,7 @@ Ticket: none (found by the stress test, 2026-12-24)
 Test: HeadlessTests, ScaleMenu (deluge/tests/unit/headless/scale_menu_tests.cpp). Without the patch the note sounds on
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 3f5341b3b2ad1135132ce55d8f70516b7999304a..79c6a172dac1ab89e9880bd635395cca1ccaa4e0 100644
+index bdf4d540ee99b140fe63bbbc9e2d83aaa70ced71..c7b2ca04018a46d0e6a9f01442bf33d1e4845aa7 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -204,6 +204,11 @@ ActionResult InstrumentClipView::commandLearnUserScale() {
