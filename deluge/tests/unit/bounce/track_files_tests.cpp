@@ -137,8 +137,15 @@ constexpr uint64_t kBar = 88200;
 constexpr int32_t kSounds = 8388; ///< -60 dBFS of 24 bits
 } // namespace
 
+namespace {
+bool shortReads = false; ///< A read gives half of what was asked for, as a disk may
+}
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
 extern "C" {
+ssize_t __real_pread64(int fd, void* bytes, size_t count, off64_t at);
+ssize_t __wrap_pread64(int fd, void* bytes, size_t count, off64_t at) {
+	return __real_pread64(fd, bytes, shortReads ? (count + 1) / 2 : count, at);
+}
 void __real__ZN16GlobalEffectable28processFXForGlobalEffectableESt4spanI12StereoSampleLj4294967295EEPiP12ParamManagerRKN5Delay5StateEbi(
     GlobalEffectable* self, std::span<StereoSample> buffer, int32_t* volume, ParamManager* params, void const* delay, bool sounds, int32_t verb);
 /// The song's effects begin: the tracks and HAZE are mixed, and nothing else.
@@ -166,6 +173,7 @@ TEST_GROUP(TrackFiles) {
 	}
 	void teardown() override {
 		listening = false;
+		shortReads = false;
 		fs::remove_all(share);
 	}
 	bounce::Options options(std::string const& song, char const* folder = "SONG") {
@@ -380,6 +388,7 @@ TEST(TrackFiles, ADuckedTrackIsDuckedInItsFile) {
 TEST(TrackFiles, ATrackThatBecomesStereoIsStereoFromItsStart) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);
+	shortReads = true;
 	auto const wav = sampled_song::wavFile(2, [](double t, int channel) {
 		return 0.3 * std::sin(2 * M_PI * (channel == 1 && t >= 1 ? 660 : 330) * t); }, {.channels = 2});
 	sampled_song::writeCardFile("SAMPLES/TURNS.WAV", wav.data(), wav.size());
@@ -591,6 +600,29 @@ TEST(TrackFiles, SilenceTakesNoRoomOnTheDisk) {
 	CHECK_TEXT(result.ok, result.error.c_str());
 	struct stat64 st{};
 	CHECK_EQUAL(0, stat64((share / "SONG" / "03 VOX.WAV").c_str(), &st));
+	if (st.st_blocks == 0) {
+		return; // a file system that doesn't tell
+	}
+	CHECK(uint64_t(st.st_blocks) * 512 < uint64_t(st.st_size) / 2);
+}
+
+// Eight seconds, of which the first quarter of a second sounds, and the last half on one side only.
+TEST(TrackFiles, SilenceAheadOfAStereoSoundTakesNoRoomEither) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	auto const wav = sampled_song::wavFile(8, [](double t, int channel) {
+		return t < 0.25 || (t > 7.5 && channel == 1) ? 0.3 * std::sin(2 * M_PI * 330 * t) : 0; }, {.channels = 2});
+	sampled_song::writeCardFile("SAMPLES/LATE.WAV", wav.data(), wav.size());
+	wanted = options(SongFile(120).audioClip("SAMPLES/LATE.WAV", 0, 8 * 44100, 4 * 384).text());
+	wanted.tailSeconds = 0;
+	auto const result = run(wanted);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	auto const late = read(share / "SONG" / "01 AUDIO1.WAV");
+	LONGS_EQUAL(2, late.channels);
+	CHECK(late.peak(0, 11025) > kSounds);
+	LONGS_EQUAL(0, late.peak(22050, 7 * 44100));
+	struct stat64 st{};
+	CHECK_EQUAL(0, stat64((share / "SONG" / "01 AUDIO1.WAV").c_str(), &st));
 	if (st.st_blocks == 0) {
 		return; // a file system that doesn't tell
 	}

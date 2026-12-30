@@ -51,6 +51,7 @@ private:
 	[[nodiscard]] uint64_t placeOf(uint64_t frame) const { return master_record::kWavHeaderBytes + frame * frameBytes(); }
 	void writeBlock();
 	bool widen();
+	static bool readAll(int from, uint8_t* bytes, size_t count, uint64_t at);
 	bool writeAll(uint8_t const* bytes, size_t count, uint64_t at);
 	void fail(char const* why);
 

@@ -1,5 +1,6 @@
 #include "track_wav.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <unistd.h>
@@ -119,28 +120,49 @@ void TrackWav::writeBlock() {
 	}
 }
 /// Two channels from now on: what is written gets its second, from its end to its start, as each frame's new place is
-/// after its old one.
+/// after its old one. Silence is written only over something else.
 bool TrackWav::widen() {
 	int const in = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC | O_LARGEFILE);
 	bool ok = in >= 0;
 	std::vector<uint8_t> narrow(kBlock * 3);
 	std::vector<uint8_t> wide(kBlock * 6);
+	std::vector<uint8_t> there(kBlock * 6);
 	for (uint64_t end = at_; ok && end > 0; end -= std::min<uint64_t>(end, kBlock)) {
 		size_t const count = size_t(std::min<uint64_t>(end, kBlock));
 		uint64_t const first = end - count;
-		std::fill(narrow.begin(), narrow.end(), 0); // past the file's end is silence that wasn't written
-		ssize_t const got = ::pread64(in, narrow.data(), count * 3, off64_t(master_record::kWavHeaderBytes + first * 3));
+		uint64_t const place = master_record::kWavHeaderBytes + first * 6;
+		ok = readAll(in, narrow.data(), count * 3, master_record::kWavHeaderBytes + first * 3) && readAll(in, there.data(), count * 6, place);
 		for (size_t i = 0; i < count; i++) {
 			std::copy_n(&narrow[i * 3], 3, &wide[i * 6]);
 			std::copy_n(&narrow[i * 3], 3, &wide[i * 6 + 3]);
 		}
-		ok = got >= 0 && writeAll(wide.data(), count * 6, master_record::kWavHeaderBytes + first * 6);
+		if (ok && !std::equal(wide.begin(), wide.begin() + count * 6, there.begin())) {
+			ok = writeAll(wide.data(), count * 6, place);
+		}
 	}
 	if (in >= 0) {
 		::close(in);
 	}
 	stereo_ = true;
 	return ok;
+}
+/// Past the file's end is silence that wasn't written. A read may give less than was asked for, though there is more.
+bool TrackWav::readAll(int from, uint8_t* bytes, size_t count, uint64_t at) {
+	while (count > 0) {
+		ssize_t const n = ::pread64(from, bytes, count, off64_t(at));
+		if (n == 0) {
+			std::fill_n(bytes, count, 0);
+			return true;
+		}
+		if (n < 0 && errno != EINTR) {
+			return false;
+		}
+		size_t const got = size_t(std::max<ssize_t>(n, 0));
+		bytes += got;
+		at += got;
+		count -= got;
+	}
+	return true;
 }
 bool TrackWav::writeAll(uint8_t const* bytes, size_t count, uint64_t at) {
 	while (count > 0) {
