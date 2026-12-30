@@ -2,8 +2,8 @@ Subject: What a song has where its file says nothing is the same at every load
 Purpose: Song's constructor left out the attack and release that the reverb is ducked with, and the section that playing returns to
   after the song's end; and a clip had no length until the reader found one. A file without them got whatever the memory held: zeros
   as the engine starts, and the values of the song before at a later load. A new song saved that too. Now the times are those that every
-  sound starts with (7 and 28, SideChain::SideChain()), so the reverb of a new song ducks as soon as it is told to by hand, where with
-  zeros it never moved; there is no section to return to until the session first plays; and a clip with no length is as long as a new
+  sound starts with (7 and 28, SideChain::SideChain()). With zeros, a reverb told to duck by hand never moved, unless a track that
+  sent to it had given it its own times before; there is no section to return to until the session first plays; and a clip with no length is as long as a new
   song's first. With zeros, such a clip divided by its length. No firmware writes a song without these tags, so no song saved by one
   changes.
 Why not host-side: the song is made and read inside the firmware's own functions
