@@ -40,6 +40,7 @@
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include "util/fixedpoint.h"
+#include <cmath> // DeluQ patch 0121
 #include <new>
 
 namespace params = deluge::modulation::params;
@@ -1147,6 +1148,23 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	int32_t const attackToWrite = amidATake && recorder->recordingExtraMargins ? kAudioClipDefaultAttackIfPreMargin : attack;
 	String nameToWrite, pathToWrite;
 	nameToWrite.set(&name);
+	// DeluQ patch 0121 begin: how long the take becomes, and the tempo it may set, are known once it is over: loadSample() works
+	// them out as its end does. An overdub in place may yet be given up: what the clip had stays its sample, the overdub beside it
+	bool const amidAnOverdub = sampleHolder.audioFile != nullptr && recorder != nullptr
+	                           && recorder->status != RecorderStatus::ABORTED && !recorder->hadCardError
+	                           && recorder->sample != nullptr && !recorder->sample->filePath.isEmpty();
+	Take takeToWrite = take;
+	int32_t takeRoundToWrite = takeRound;
+	String overdubToWrite;
+	overdubToWrite.set(amidAnOverdub ? &recorder->sample->filePath : &overdubPath);
+	if (amidATake || amidAnOverdub) {
+		takeRoundToWrite = originalLength;
+		takeToWrite = output->recordingInArrangement && isActiveOnOutput() ? Take::ARRANGEMENT
+		              : !playbackHandler.isEitherClockActive()             ? Take::SETS_TEMPO
+		              : playbackHandler.isInternalClockActive()            ? Take::LOOP
+		                                                                   : Take::NOTHING_MORE; // no steady tempo
+	}
+	// DeluQ patch 0121 end
 	pathToWrite.set(amidATake                ? &recorder->sample->filePath
 	                : sampleHolder.audioFile ? &sampleHolder.audioFile->filePath
 	                                         : &sampleHolder.filePath);
@@ -1160,6 +1178,17 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
 	if (endsFromFile) {
 		writer.writeAttribute("deluqAmidTake", 1); // a Deluge passes over it
 	}
+	// DeluQ patch 0121 begin: and over these
+	if (takeToWrite != Take::NOTHING_MORE && (endsFromFile || !overdubToWrite.isEmpty())) {
+		writer.writeAttribute("deluqTake", util::to_underlying(takeToWrite));
+		if (takeToWrite == Take::LOOP) {
+			writer.writeAttribute("deluqTakeRound", takeRoundToWrite);
+			if (!overdubToWrite.isEmpty()) {
+				writer.writeAttribute("deluqOverdubPath", overdubToWrite.get());
+			}
+		}
+	}
+	// DeluQ patch 0121 end
 	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
 	if (sampleControls.interpolationMode == InterpolationMode::LINEAR) {
 		writer.writeAttribute("linearInterpolation", 1);
@@ -1250,6 +1279,23 @@ someError:
 		else if (!strcmp(tagName, "deluqAmidTake")) {
 			endsAreInTheFile = reader.readTagOrAttributeValueInt() != 0;
 		}
+
+		// DeluQ patch 0121 begin
+		else if (!strcmp(tagName, "deluqTake")) {
+			int32_t const read = reader.readTagOrAttributeValueInt();
+			if (read > 0 && read <= util::to_underlying(Take::SETS_TEMPO)) {
+				take = static_cast<Take>(read);
+			}
+		}
+
+		else if (!strcmp(tagName, "deluqTakeRound")) {
+			takeRound = reader.readTagOrAttributeValueInt();
+		}
+
+		else if (!strcmp(tagName, "deluqOverdubPath")) {
+			reader.readTagOrAttributeValueString(&overdubPath);
+		}
+		// DeluQ patch 0121 end
 
 		else if (!strcmp(tagName, "pitchSpeedIndependent")) {
 			sampleControls.pitchAndSpeedAreIndependent = reader.readTagOrAttributeValueInt();
@@ -1344,24 +1390,131 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 	return Error::NONE;
 }
 
-void AudioClip::loadSample(bool mayActuallyReadFile) {
+// DeluQ patch 0121 begin
+namespace {
+double samplesPerTick(Song const& song) {
+	return (double)song.timePerTimerTickBig / 4294967296.0;
+}
+/// How many whole rounds of a loop these samples are, or 0 if they aren't: to a tick, since a take ends with one
+int32_t wholeRounds(Song const& song, int64_t samples, int32_t round) {
+	double const ticks = samples / samplesPerTick(song);
+	double const rounds = std::round(ticks / round);
+	return std::abs(ticks - rounds * round) <= 1 && rounds * round < kMaxSequenceLength ? (int32_t)rounds : 0;
+}
+} // namespace
+
+// Amid an overdub in place the length is of its rounds so far, and the sample written what the clip had, one round long
+int32_t AudioClip::getLengthToWrite() const {
+	return recorder != nullptr && sampleHolder.audioFile != nullptr ? originalLength : loopLength;
+}
+
+// The overdub the song was saved in the middle of. One that broke off never became the clip's: that has what it had
+Error AudioClip::loadOverdub(Song* song, bool mayActuallyReadFile) {
+	Error error;
+	auto* const sample = static_cast<Sample*>(audioFileManager.getAudioFileFromFilename(
+	    overdubPath, mayActuallyReadFile, &error, nullptr, AudioFileType::SAMPLE, false));
+	if (sample == nullptr && (!mayActuallyReadFile || error == Error::INSUFFICIENT_RAM)) {
+		return error; // asked for again
+	}
+	if (sample != nullptr && take == Take::LOOP && takeRound > 0
+	    && wholeRounds(*song, sample->lengthInSamples, takeRound) > 0) {
+		sampleHolder.filePath.set(&overdubPath);
+		name.set(&overdubPath);
+		sampleHolder.setAudioFile(sample, sampleControls.isCurrentlyReversed(), true, CLUSTER_ENQUEUE);
+		becomeAsLongAsItsTake(song);
+	}
+	take = Take::NOTHING_MORE;
+	overdubPath.clear();
+	return Error::NONE;
+}
+
+// Once its sample is there: what the end of the take did to the clip, and to its song, after that was saved. The song's tempo is
+// taken for the take's. One that broke off, as by a full card, is in time as far as it goes, and silent from there on
+void AudioClip::becomeAsLongAsItsTake(Song* song) {
+	int64_t const samples = sampleHolder.getDurationInSamples(true);
+	double const ticks = samples / samplesPerTick(*song);
+	int64_t length = loopLength;
+
+	if (take == Take::LOOP && takeRound > 0) {
+		int64_t const rounds = std::max<int64_t>(std::ceil((ticks - 1) / takeRound), 1);
+		length = std::max<int64_t>(rounds * takeRound, loopLength);
+		// With a margin behind its end it did end, and is as long as the clip whatever its length, as when it is recorded
+		if (ticks < length - 1 && sampleHolder.endPos >= ((Sample*)sampleHolder.audioFile)->lengthInSamples) {
+			sampleHolder.endPos = sampleHolder.startPos + std::llround(length * samplesPerTick(*song));
+		}
+	}
+	// As PlaybackHandler::setTempoFromAudioClipLength(). For the next clip that recorded it comes to the same
+	else if (take == Take::SETS_TEMPO && samples > 0) {
+		uint32_t const timePerTimerTick = song->getTimePerTimerTickRounded();
+		length = 3;
+		while ((float)samples / length >= timePerTimerTick * 1.41 && length < kMaxSequenceLength) {
+			length <<= 1;
+		}
+		song->setClockTempoFromNumSamples((float)samples / length);
+	}
+	// As Output::endAnyArrangementRecording() and quantizeLengthForArrangementRecording()
+	else if (take == Take::ARRANGEMENT) {
+		for (int32_t i = 0; i < output->clipInstances.getNumElements(); i++) {
+			ClipInstance* const instance = output->clipInstances.getElement(i);
+			if (instance->clip != this) {
+				continue;
+			}
+			int64_t const square = std::max<int64_t>(song->xZoom[NAVIGATION_ARRANGEMENT], 1);
+			int64_t end = (instance->pos + (int64_t)ticks + (square >> 1)) / square * square;
+			if (end <= instance->pos) {
+				end += square;
+			}
+			ClipInstance* const next = output->clipInstances.getElement(i + 1);
+			if (next != nullptr && next->pos < end) {
+				end = end - square > instance->pos ? end - square : next->pos;
+			}
+			length = std::min<int64_t>(end - instance->pos, kMaxSequenceLength);
+			instance->length = length;
+			sampleHolder.endPos = sampleHolder.startPos + std::llround(length * samplesPerTick(*song));
+			break;
+		}
+	}
+	take = Take::NOTHING_MORE;
+
+	if (length != loopLength && length > 0 && length <= kMaxSequenceLength) {
+		int32_t const oldLength = loopLength;
+		loopLength = length;
+		char modelStackMemory[MODEL_STACK_MAX_SIZE];
+		lengthChanged(setupModelStackWithTimelineCounter(modelStackMemory, song, this), oldLength, nullptr);
+	}
+	originalLength = loopLength;
+}
+// DeluQ patch 0121 end
+
+void AudioClip::loadSample(Song* song, bool mayActuallyReadFile) { // DeluQ patch 0121
 	// DeluQ patch 0101: a take that goes on has no length yet, so nobody else can play it, nor one given up, which is about to go.
 	// Its song, loaded again meanwhile, asks once more when the old one has gone, and the take has ended. (With only the margin
 	// behind it still to come it has its length, and is played as the clip that recorded it does)
 	for (SampleRecorder* going = AudioEngine::firstRecorder; going != nullptr; going = going->next) {
 		if ((going->status == RecorderStatus::CAPTURING_DATA || going->status == RecorderStatus::ABORTED)
 		    && going->sample != nullptr
-		    && going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)) {
+		    && (going->sample->filePath.equalsCaseIrrespective(&sampleHolder.filePath)
+		        || (!overdubPath.isEmpty() // DeluQ patch 0121
+		            && going->sample->filePath.equalsCaseIrrespective(&overdubPath)))) {
 			waitsForItsTake = true;
 			return;
 		}
 	}
-	Error error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+	// DeluQ patch 0121 begin
+	Error error = Error::NONE;
+	if (!overdubPath.isEmpty()) {
+		error = loadOverdub(song, mayActuallyReadFile);
+	}
+	if (overdubPath.isEmpty()) {
+		error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+	}
+	// DeluQ patch 0121 end
 	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
 	// is over: not with the margins
 	if (endsAreInTheFile && sampleHolder.audioFile != nullptr) {
 		endsAreInTheFile = false;
 		sampleHolder.setAudioFile(sampleHolder.audioFile, sampleControls.isCurrentlyReversed(), true, CLUSTER_ENQUEUE);
+		becomeAsLongAsItsTake(song); // DeluQ patch 0121
 	}
 	// DeluQ patch 0101: its song has started without it: it comes in where it would be by now, not at its next loop
 	if (waitsForItsTake && sampleHolder.audioFile != nullptr) {

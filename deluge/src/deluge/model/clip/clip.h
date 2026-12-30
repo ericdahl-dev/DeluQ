@@ -253,4 +253,5 @@ protected:
 	Error solicitParamManager(Song* song, ParamManager* newParamManager = nullptr,
 	                          Clip* favourClipForCloningParamManager = nullptr);
 	virtual void pingpongOccurred(ModelStackWithTimelineCounter* modelStack) {}
+	virtual int32_t getLengthToWrite() const { return loopLength; } // DeluQ patch 0121
 };
