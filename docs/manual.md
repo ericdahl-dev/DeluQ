@@ -1313,13 +1313,17 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
-- **A song saved while an empty audio clip in song view records its first take** has that recording when you load it again, all of
-  it: also what came after the save. Load another song before the take is over, or delete the track it records, and the
-  recording ends there and stays. If the take couldn't be put in the song, or the card failed while recording, the save says so
+- **A song saved while an audio clip records** has that recording when you load it again, all of it: also what came after
+  the save, with the clip as long as it became. That goes for a first take in song view, one that went on past the clip's bars,
+  one in the arranger, one that sets the song's tempo, and an overdub into a clip that already has a recording. Load another song
+  before the take is over, or delete the track it records, and the recording ends there and stays: it plays in time as far as it
+  goes, and is silent for the rest of the clip, as is one that the card got too full for. An overdub that didn't get to its end
+  leaves the clip the recording it had. (A real Deluge plays the last three kinds differently: there an overdub isn't in
+  such a song, a take in the arranger is one tick long, and the tempo is the one from before the take, until you save it once more.)
+  If the take couldn't be put in the song, or the card failed while recording, the save says so
   (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load). **Save once more when
-  the take is over** if it is one of these: a take in the arranger, an overdub into a clip that already has a recording, a take that
-  sets the song's tempo, or one that went on past the bars its clip had at the first save. The same goes for Collect Media,
-  which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
+  the take is over** if you changed the tempo while it was recording, or if DeluQ follows another machine's clock. The same goes for
+  Collect Media, which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode

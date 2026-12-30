@@ -267,7 +267,8 @@ TEST(AudioClipRecording, ASongSavedAmidATakeHasTheTakeWhenItIsLoadedAgain) {
 	}
 }
 
-// Such a take, given up by loading another song, is in a saved song: its file stays, and plays as far as it was written.
+// Such a take, given up by loading another song, is in a saved song: its file stays, and plays as far as it was written, in time
+// (engine patch 0121; it was stretched over the clip's whole bar).
 TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
 	if (noRealCard()) {
 		return;
@@ -288,13 +289,15 @@ TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
 		uint32_t const samples = static_cast<Sample*>(again.sampleHolder.audioFile)->lengthInSamples;
 		CHECK(samples > 44100 / 2);
 		CHECK(samples < 2 * 44100);
-		CHECK_EQUAL(samples, (uint32_t)again.sampleHolder.endPos); // not of a take without a length yet
+		CHECK_EQUAL(2 * 44100, (int)again.sampleHolder.endPos); // the bar's
 		std::string const wav = readCardFile(again.sampleHolder.filePath.get());
 		CHECK_EQUAL(44 + samples * 6, wav.size());
 		uint32_t inItsHeader = 0;
 		std::memcpy(&inItsHeader, wav.data() + 40, 4);
 		CHECK_EQUAL(samples * 6, inItsHeader);
-		soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+		Heard const heard = playedAlone(loop);
+		SOUNDS_AS(441, heard, 0.1, samples / 44100.0 - 0.1);
+		IS_SILENT(heard, samples / 44100.0 + 0.05, 1.95);
 	}
 }
 
@@ -580,14 +583,16 @@ TEST(AudioClipRecording, ATakeWhoseMarginIsStillRecordedIsLoaded) {
 	char memory[MODEL_STACK_MAX_SIZE];
 	clip.finishLinearRecording(setupModelStackWithTimelineCounter(memory, currentSong, &clip), nullptr, 0);
 	CHECK(recorder->status == RecorderStatus::CAPTURING_DATA_WAITING_TO_STOP);
-	auto const end = (uint32_t)clip.sampleHolder.endPos;
+	auto const start = (int)clip.sampleHolder.startPos;
 	playbackHandler.endPlayback();
 	playbackHandler.recording = RecordingMode::OFF;
 	loadSong("SONGS/AMIDTAKE.XML");
 	loop.run(0.5);
 	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
 	CHECK_FALSE(again.isEmpty());
-	CHECK_EQUAL(end, (uint32_t)again.sampleHolder.endPos);
+	CHECK_COMPARE(start, >, 0); // or this shows nothing
+	CHECK_EQUAL(start, (int)again.sampleHolder.startPos);
+	CHECK_EQUAL(start + 2 * 44100, (int)again.sampleHolder.endPos); // the bar's: it ended here in the middle of it
 	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
 }
 

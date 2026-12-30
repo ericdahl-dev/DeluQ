@@ -715,7 +715,7 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
 	writer.writeAttribute("isPlaying", activeIfNoSolo);
 	writer.writeAttribute("isSoloing", soloingInSessionMode);
 	writer.writeAttribute("isArmedForRecording", armedForRecording);
-	writer.writeAttribute("length", loopLength);
+	writer.writeAttribute("length", getLengthToWrite()); // DeluQ patch 0121
 	if (sequenceDirectionMode != SequenceDirection::FORWARD) {
 		writer.writeAttribute("sequenceDirection", sequenceDirectionModeToString(sequenceDirectionMode));
 	}

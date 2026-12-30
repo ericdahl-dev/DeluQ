@@ -2653,7 +2653,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
 			AudioEngine::routineWithClusterLoading();
 		}
 		if (clip->type == ClipType::AUDIO) {
-			((AudioClip*)clip)->loadSample(mayActuallyReadFiles);
+			((AudioClip*)clip)->loadSample(this, mayActuallyReadFiles); // DeluQ patch 0121
 		}
 	}
 }
@@ -2670,7 +2670,7 @@ void Song::loadCrucialSamplesOnly() {
 
 	for (AudioClip* clip : AudioClips::everywhere(this)) {
 		if (clip->isActiveOnOutput()) {
-			clip->loadSample(true);
+			clip->loadSample(this, true); // DeluQ patch 0121
 		}
 	}
 }
