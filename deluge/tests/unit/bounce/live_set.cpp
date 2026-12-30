@@ -119,7 +119,7 @@ LiveSet liveSetOf(ClipLoops const& loops) {
 			}
 		}
 		for (auto const& [which, scene] : sceneOf) {
-			track.slots[scene].stops = which.second == 1 || !track.slots[sceneOf.at({which.first, 1})].loop.has_value();
+			track.slots[scene].stops = which.second == 1 || track.slots[scene].loop.has_value() || !track.slots[sceneOf.at({which.first, 1})].loop.has_value();
 		}
 		set.tracks.push_back(std::move(track));
 	}

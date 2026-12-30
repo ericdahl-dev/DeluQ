@@ -213,6 +213,7 @@ TEST(LiveSet, ASecondClipOfATrackInASectionHasASceneOfItsOwn) {
 	CHECK(clipIn(tracks[0], 1) == nullptr);
 	CHECK_FALSE(stopsIn(tracks[0], 1));
 	CHECK(stopsIn(tracks[0], 2));
+	CHECK(stopsIn(tracks[1], 1)); // as in every slot with a clip
 	reports("  SECTION 1 CLIP 2: 1 clip, in place of the same track's in the scene of the section; the section's other clips play on\n");
 }
 
