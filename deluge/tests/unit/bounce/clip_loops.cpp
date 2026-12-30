@@ -145,6 +145,21 @@ std::string hex(RGB const& color) {
 	return text;
 }
 
+char const* kindOf(OutputType type) {
+	switch (type) {
+	case OutputType::SYNTH:
+		return "synth";
+	case OutputType::KIT:
+		return "kit";
+	case OutputType::AUDIO:
+		return "audio";
+	case OutputType::MIDI_OUT:
+		return "midi";
+	default:
+		return "cv";
+	}
+}
+
 /// The list of all clips, and the renders that they take.
 std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 	double const ticksInABeat = currentSong->getBarLength() / 4.0;
@@ -153,16 +168,14 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 	loops.tempo = std::round(60e4 * kRate / (std::ldexp(double(currentSong->timePerTimerTickBig), -32) * ticksInABeat)) / 1e4;
 	loops.beatsInABar = currentSong->timeSignature.beats;
 	loops.beatUnit = currentSong->timeSignature.unit;
-	std::vector<Output const*> const outputs = columns();
-	for (size_t i = 0; i < outputs.size(); i++) {
-		OutputType const type = outputs[i]->type;
-		loops.tracks.push_back({int(i + 1), outputs[i]->name.get(), type == OutputType::SYNTH ? "synth" : type == OutputType::KIT ? "kit" : "audio",
-		                        hex(RGB::fromHue(outputs[i]->colour))});
+	std::vector<Column> const all = columns();
+	for (Column const& column : all) {
+		loops.tracks.push_back({column.number, column.output->name.get(), kindOf(column.output->type), hex(RGB::fromHue(column.output->colour))});
 	}
 
 	std::map<int, std::map<size_t, std::vector<int32_t>>> sections; // the clips of each, by column
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
-		size_t const column = size_t(std::find(outputs.begin(), outputs.end(), clipAt(i).output) - outputs.begin());
+		size_t const column = size_t(std::find_if(all.begin(), all.end(), [&](Column const& c) { return c.output == clipAt(i).output; }) - all.begin());
 		sections[clipAt(i).section][column].push_back(i);
 	}
 	std::vector<Scene> scenes;
@@ -170,13 +183,13 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 		loops.sections.push_back({section + 1, hex(currentSong->sections[section].getColour())});
 		size_t most = 0;
 		for (auto const& [column, clips] : byColumn) {
-			most = std::max(most, column < outputs.size() ? clips.size() : 0);
+			most = std::max(most, all[column].sounds() ? clips.size() : 0);
 		}
 		std::vector<Scene> here(most);
 		for (size_t n = 0; n < most; n++) {
 			// A track without an nth clip plays its first, for what ducks the others.
 			for (auto const& [column, clips] : byColumn) {
-				if (column < outputs.size()) {
+				if (all[column].sounds()) {
 					here[n].clips.push_back(clips[n < clips.size() ? n : 0]);
 				}
 			}
@@ -184,9 +197,9 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 		for (auto const& [column, clips] : byColumn) {
 			for (size_t n = 0; n < clips.size(); n++) {
 				Clip& clip = clipAt(clips[n]);
-				ClipLoop loop{.track = clip.output->name.get(), .section = section + 1, .inSection = int(n + 1), .name = clip.name.get(),
+				ClipLoop loop{.column = all[column].number, .track = clip.output->name.get(), .section = section + 1, .inSection = int(n + 1), .name = clip.name.get(),
 				              .on = currentSong->isClipActive(&clip), .clipBeats = clip.loopLength / ticksInABeat};
-				if (column >= outputs.size()) {
+				if (!all[column].sounds()) {
 					loop.notes.emplace_back("it plays another instrument over MIDI or CV: no file");
 					loops.clips.push_back(std::move(loop));
 					continue;
@@ -196,8 +209,7 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 					others.push_back(&clipAt(other));
 				}
 				Rounds rounds = roundsOf(clip, others);
-				loop.column = int(column + 1);
-				loop.file = "Clips/" + columnFileName(column, *clip.output) + " - SECTION " + std::to_string(section + 1)
+				loop.file = "Clips/" + all[column].fileName() + " - SECTION " + std::to_string(section + 1)
 				            + (n > 0 ? " CLIP " + std::to_string(n + 1) : "") + ".WAV";
 				loop.beats = rounds.ticks / ticksInABeat;
 				Frames const exact = framesOf(rounds.ticks);
@@ -225,7 +237,11 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		kept.push_back(std::make_unique<Loop>(clip, folder.files(), folder.pathOf(loops.clips[clip.loop].file)));
 		end = std::max(end, kept.back()->end());
 	}
-	TrackTap tap(columns(), [&](size_t which, StereoSample const* frames, size_t count) {
+	std::vector<Output const*> outputs;
+	for (Column const& column : columns()) {
+		outputs.push_back(column.output);
+	}
+	TrackTap tap(outputs, [&](size_t which, StereoSample const* frames, size_t count) {
 		for (size_t i = 0; i < kept.size(); i++) {
 			if (scene.kept[i].column == which) {
 				kept[i]->hear(frames, count);
@@ -360,7 +376,7 @@ std::string loopsAsJson(ClipLoops const& loops) {
 	json += "\n  ],\n  \"clips\": [";
 	next = "\n";
 	for (ClipLoop const& clip : loops.clips) {
-		json += next + std::string("    {\"track\": ") + (clip.column > 0 ? std::to_string(clip.column) : "null") + ", \"trackName\": " + quoted(clip.track)
+		json += next + std::string("    {\"track\": ") + std::to_string(clip.column) + ", \"trackName\": " + quoted(clip.track)
 		        + ", \"section\": " + std::to_string(clip.section) + ", \"clipInSection\": " + std::to_string(clip.inSection) + ", \"name\": " + quoted(clip.name)
 		        + ", \"on\": " + (clip.on ? "true" : "false") + ", \"clipBeats\": " + number(clip.clipBeats);
 		if (!clip.file.empty()) {

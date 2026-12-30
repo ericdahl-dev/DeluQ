@@ -29,7 +29,7 @@ class ExportFolder;
 
 /// What became of a clip of the song view.
 struct ClipLoop {
-	int column = 0;        ///< Its track's place in the song view, from 1, as in the files' names; 0: a track without sound of its own (MIDI, CV)
+	int column = 0;        ///< Its track's column in the song view, from 1, as in the files' names
 	std::string track;     ///< The track's name
 	int section = 0;       ///< From 1, as DeluQ counts them
 	int inSection = 1;     ///< Which of the track's clips in this section it is, from 1
@@ -49,7 +49,7 @@ struct ClipLoop {
 struct TrackOfClips {
 	int column = 0;
 	std::string name;
-	char const* kind = "";     ///< synth, kit or audio
+	char const* kind = "";     ///< synth, kit, audio, midi or cv
 	std::string color;         ///< #rrggbb
 };
 struct SectionOfClips {

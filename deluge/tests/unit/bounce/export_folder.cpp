@@ -127,19 +127,26 @@ std::string ExportFolder::publish() {
 	return "";
 }
 
-std::vector<Output const*> columns() {
-	// The song view's first column is the song's last track.
-	std::vector<Output const*> outputs;
-	for (Output const* output = currentSong->firstOutput; output != nullptr; output = output->next) {
-		if (output->type == OutputType::SYNTH || output->type == OutputType::KIT || output->type == OutputType::AUDIO) {
-			outputs.insert(outputs.begin(), output);
-		}
+std::vector<Column> columns() {
+	// The song view's first column is the song's last track, and a track without a clip has none (SessionView::gridTrackIndexFromTrack()).
+	std::vector<Column> all;
+	int number = 0;
+	int withoutClips = 0;
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		(output->getActiveClip() != nullptr ? number : withoutClips)++;
 	}
-	return outputs;
+	int after = number + withoutClips;
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		all.insert(all.begin(), {output, output->getActiveClip() != nullptr ? number-- : after--});
+	}
+	return all;
 }
 
-std::string columnFileName(size_t column, Output const& output) {
-	return inAFileName((column < 9 ? "0" : "") + std::to_string(column + 1) + " " + output.name.get());
+bool Column::sounds() const {
+	return output->type == OutputType::SYNTH || output->type == OutputType::KIT || output->type == OutputType::AUDIO;
+}
+std::string Column::fileName() const {
+	return inAFileName((number < 10 ? "0" : "") + std::to_string(number) + " " + output->name.get());
 }
 
 } // namespace bounce

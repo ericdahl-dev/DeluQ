@@ -40,9 +40,16 @@ private:
 	int held_ = -1; ///< The hidden folder, open and locked
 };
 
-/// The current song's tracks that make sound (synths, kits and audio tracks), in the song view's order of columns.
-std::vector<Output const*> columns();
-/// The files' name for one of them, without an ending: "01 BASS".
-std::string columnFileName(size_t column, Output const& output);
+/// A track of the current song, as the song view shows it.
+struct Column {
+	Output const* output;
+	int number; ///< Its column, from 1; a track without a clip comes after them
+	/// It has a sound of its own: a synth, a kit or an audio track, not MIDI or CV.
+	[[nodiscard]] bool sounds() const;
+	/// What its files' names begin with: "01 BASS".
+	[[nodiscard]] std::string fileName() const;
+};
+/// All of them, in the song's order from its last track.
+std::vector<Column> columns();
 
 } // namespace bounce

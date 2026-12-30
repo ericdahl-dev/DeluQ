@@ -28,9 +28,12 @@ TrackFiles::TrackFiles(ExportFolder& folder) : state_(std::make_unique<State>())
 	auto const add = [&](std::string const& name, std::string const& file) {
 		state.all.push_back({name, file + ".WAV", std::make_unique<TrackWav>(folder.files(), folder.pathOf(file + ".WAV"))});
 	};
-	std::vector<Output const*> const outputs = columns();
-	for (size_t i = 0; i < outputs.size(); i++) {
-		add(outputs[i]->name.get(), columnFileName(i, *outputs[i]));
+	std::vector<Output const*> outputs;
+	for (Column const& column : columns()) {
+		if (column.sounds()) {
+			outputs.push_back(column.output);
+			add(column.output->name.get(), column.fileName());
+		}
 	}
 	add("REVERB", "REVERB");
 	add("HAZE", "HAZE");

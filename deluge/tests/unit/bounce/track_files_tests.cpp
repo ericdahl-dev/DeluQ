@@ -677,6 +677,21 @@ TEST(TrackFiles, SamplesThatArentThereAreToldOf) {
 	CHECK_TEXT(whole.ok, whole.error.c_str()); // one that is silent by itself is no fault
 }
 
+// The song view's columns count the tracks that play another instrument.
+TEST(TrackFiles, ATracksNumberIsItsColumnsBesideMidiTracksToo) {
+	std::string song = SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", SongFile::row(69, {{0, 96}})).text();
+	size_t const second = song.find("<sound presetName=\"1\"");
+	song.insert(second, "<midiChannel channel=\"0\" />\n<cvChannel channel=\"0\" />\n");
+	for (std::string const kind : {"midiChannel", "cvChannel"}) {
+		song.insert(song.find("</sessionClips>"), "<instrumentClip inKeyMode=\"1\" yScroll=\"35\" " + kind + "=\"0\" isPlaying=\"1\" isSoloing=\"0\" "
+		                                          "length=\"384\" section=\"0\">\n<noteRows>\n" + SongFile::row(60, {{0, 24}}) + "</noteRows>\n</instrumentClip>\n");
+	}
+	auto const result = run(options(song));
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("01 1.WAV", result.tracks[0].file.c_str());
+	STRCMP_EQUAL("04 0.WAV", result.tracks[1].file.c_str());
+}
+
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);
