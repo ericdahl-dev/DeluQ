@@ -1658,6 +1658,7 @@ void ArpeggiatorSettings::cloneFrom(ArpeggiatorSettings const* other) {
 	syncLevel = other->syncLevel;
 	mpeVelocity = other->mpeVelocity;
 	notePattern = other->notePattern; // DeluQ patch 0105
+	notePatternIsGiven = true;        // DeluQ patch 0118
 	// Automatable params
 	rate = other->rate;
 	gate = other->gate;
@@ -1763,6 +1764,7 @@ bool ArpeggiatorSettings::readCommonTagsFromFile(Deserializer& reader, char cons
 	}
 	else if (!strcmp(tagName, "notePattern")) {
 		int len = reader.readTagOrAttributeValueHexBytes((uint8_t*)notePattern.data(), notePattern.size());
+		notePatternIsGiven = (len == static_cast<int>(notePattern.size())); // DeluQ patch 0118
 	}
 	else if (!strcmp(tagName, "syncLevel")) {
 		if (songToConvertSyncLevel) {

@@ -2260,11 +2260,19 @@ Error InstrumentClip::setAudioInstrument(Instrument* newInstrument, Song* song, 
 	}
 
 	// Arp stuff, so long as not a Kit (but remember, Sound/Synth is the only other option in this function)
+	// DeluQ patch 0118: a preset with no whole note pattern leaves the Clip its own
+	auto const ownNotePattern = arpSettings.notePattern;
+	bool notePatternIsGiven = true;
 	if (newInstrument->type == OutputType::SYNTH) {
 		arpSettings.cloneFrom(&((SoundInstrument*)newInstrument)->defaultArpSettings);
+		notePatternIsGiven = ((SoundInstrument*)newInstrument)->defaultArpSettings.notePatternIsGiven;
 	}
 	else if (newInstrument->type == OutputType::KIT) {
 		arpSettings.cloneFrom(&((Kit*)newInstrument)->defaultArpSettings);
+		notePatternIsGiven = ((Kit*)newInstrument)->defaultArpSettings.notePatternIsGiven;
+	}
+	if (!notePatternIsGiven) {
+		arpSettings.notePattern = ownNotePattern;
 	}
 
 	if (shouldSetupPatching) {
