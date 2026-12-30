@@ -19,6 +19,7 @@
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include "task_scheduler/task_scheduler.h"
+#include "unplayable_samples.h"
 extern "C" {
 #include "ff.h"
 }
@@ -211,7 +212,11 @@ bool putSong(std::string const& file, std::string& songPath, std::string& why) {
 	return true;
 }
 
+// The files that the song's load couldn't get (the wrap at the end of this file).
+std::vector<std::string> lostSamples;
+
 bool loadSong(std::string const& path, std::string& why) {
+	lostSamples.clear();
 	FILINFO info;
 	if (f_stat(path.c_str(), &info) != FR_OK) {
 		why = path + " isn't on the card";
@@ -424,15 +429,21 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		return;
 	}
 	std::string missing;
+	for (std::string const& sample : result.lostSamples) {
+		missing += (missing.empty() ? "samples that aren't on the card, or can't be played: " : ", ") + sample;
+	}
+	bool alreadyMissing = false;
 	for (TrackFile const& track : result.tracks) {
 		result.peak = std::max(result.peak, track.peak);
 		if (!track.missing.empty()) {
-			missing += (missing.empty() ? "missing: " : ", ") + track.name + " (" + track.missing + ")";
+			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + track.name + " (" + track.missing + ")";
+			alreadyMissing = true;
 		}
 	}
 	for (ClipLoop const& loop : result.loops ? result.loops->clips : std::vector<ClipLoop>{}) {
 		if (!loop.missing.empty()) {
-			missing += (missing.empty() ? "missing: " : ", ") + loop.track + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
+			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + loop.track + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
+			alreadyMissing = true;
 		}
 	}
 	result.error = missing;
@@ -474,6 +485,7 @@ Result run(Options const& options) {
 	if (!loadSong(songPath, result.error)) {
 		return result;
 	}
+	result.lostSamples = lostSamples;
 
 	int32_t ticks = 0;
 	bool arrangement = false;
@@ -576,3 +588,17 @@ Result run(Options const& options) {
 }
 
 } // namespace bounce
+
+// A sample that the loader fails on (engine patch 0050): the engine says so in a popup, which nobody sees here (firmware/CMakeLists.txt, --wrap).
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
+extern "C" {
+void __real__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(char const* path, hosted::unplayable::Why why);
+void __wrap__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(char const* path, hosted::unplayable::Why why) {
+	std::vector<std::string>& lost = bounce::lostSamples;
+	if (path != nullptr && *path != 0 && std::find(lost.begin(), lost.end(), path) == lost.end()) {
+		lost.emplace_back(path);
+	}
+	__real__ZN6hosted10unplayable4noteEPKcNS0_3WhyE(path, why);
+}
+}
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)

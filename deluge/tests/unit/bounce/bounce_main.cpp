@@ -108,6 +108,9 @@ int main(int argc, char** argv) {
 	if (result.loops) {
 		std::fputs(bounce::loopsAsText(*result.loops).c_str(), stdout);
 	}
+	for (auto const& sample : result.lostSamples) {
+		std::printf("  not on the card, or can't be played, so silent: %s\n", sample.c_str());
+	}
 	int status = 0;
 	if (!result.ok) {
 		std::fprintf(stderr, "deluq-bounce: %s\n", result.error.c_str());

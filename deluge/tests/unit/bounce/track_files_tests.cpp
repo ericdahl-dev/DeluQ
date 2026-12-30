@@ -613,6 +613,20 @@ TEST(TrackFiles, ATrackTooLoudOnlyUpwardIsToldOf) {
 	}
 }
 
+// The song loads without them, and is silent there.
+TEST(TrackFiles, SamplesThatArentThereAreToldOf) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	wanted = options(SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", "")
+	                     .audioClip("SAMPLES/GONE.WAV", 0, 88200, 384).audioClip("SAMPLES/LOST TOO.WAV", 0, 88200, 384).text());
+	auto const result = run(wanted);
+	CHECK_FALSE(result.ok);
+	STRCMP_EQUAL("samples that aren't on the card, or can't be played: SAMPLES/GONE.WAV, SAMPLES/LOST TOO.WAV", result.error.c_str());
+	CHECK(read(share / "SONG" / "04 0.WAV").peak() > kSounds); // what there is, is there
+	auto const whole = run(options(SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", "").text(), "WHOLE"));
+	CHECK_TEXT(whole.ok, whole.error.c_str()); // one that is silent by itself is no fault
+}
+
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);

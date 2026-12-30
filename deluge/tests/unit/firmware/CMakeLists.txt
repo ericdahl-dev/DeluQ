@@ -323,4 +323,5 @@ list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_c
 deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})
 # In track_outputs.cpp's place, ../bounce/track_tap.cpp: a song's tracks for the files of an export. HAZE's return is taken from around the
 # engine's call of it.
-target_link_options(HostBounceProfile INTERFACE "LINKER:--wrap=_ZN6hosted4haze7returnsERNS0_4PartEPijRKNS0_6MomentE")
+target_link_options(HostBounceProfile INTERFACE "LINKER:--wrap=_ZN6hosted4haze7returnsERNS0_4PartEPijRKNS0_6MomentE"
+  "LINKER:--wrap=_ZN6hosted10unplayable4noteEPKcNS0_3WhyE") # and of the samples it couldn't load (../bounce/bounce.cpp)

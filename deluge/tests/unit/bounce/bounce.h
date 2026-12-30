@@ -60,6 +60,9 @@ struct Result {
 	uint64_t frames = 0;     ///< Frames written to the WAV file: songFrames and the tail
 	int32_t peak = 0;        ///< The loudest sample written, of either channel, as a magnitude of the 32-bit ring
 	double wallSeconds = 0;  ///< How long the render took (load to last frame)
+	/// The samples the song uses that aren't on the card, or that the engine can't play: it is silent there. With Options::tracks that is an
+	/// error, though the files are there.
+	std::vector<std::string> lostSamples;
 	/// With Options::tracks and no arrangement: false if the loops hadn't met after kMostBarsToMeet bars.
 	bool loopsMeet = true;
 	std::vector<TrackFile> tracks; ///< With Options::tracks: what became of each
