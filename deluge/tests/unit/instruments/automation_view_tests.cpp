@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -873,6 +874,44 @@ TEST(AutomationViewTests, AModulatorsPulseWidthHasAPadAndAPlaceInTheList) {
 		LONGS_EQUAL(params::LOCAL_MODULATOR_0_FEEDBACK + (x - 4), world.synth_clip->lastSelectedParamID);
 		automationView.selectEncoderAction(-1);
 		LONGS_EQUAL(p, world.synth_clip->lastSelectedParamID);
+	}
+}
+
+// SELECT goes through a hosted synth's eight controls too (engine patch 0020), and past them on a sound without an
+// engine: every other parameter is still in the list.
+TEST(AutomationViewTests, SelectGoesThroughAHostedSoundsControls) {
+	for (const bool hosted : {false, true}) {
+		Instruments world;
+		Sound& sound = *static_cast<SoundInstrument*>(world.synth_clip->output);
+		if (hosted) {
+			sound.setSynthMode(SynthMode::FM, world.song);
+			sound.hosted_.set(hosted::Kind::FM1_8P);
+			CHECK(sound.hosted_.get() != nullptr);
+		}
+		ParamEditor editor(world, world.synth_clip, params::Kind::PATCHED, params::LOCAL_LPF_FREQ);
+		std::set<int32_t> controls;
+		int32_t others = 0;
+		const auto atTheFilter = [&] {
+			return world.synth_clip->lastSelectedParamKind == params::Kind::PATCHED
+			       && world.synth_clip->lastSelectedParamID == params::LOCAL_LPF_FREQ;
+		};
+		do {
+			automationView.selectEncoderAction(1); // to its place in the list, which opening it didn't go by
+		} while (!atTheFilter());
+		do { // and round, back to it
+			automationView.selectEncoderAction(1);
+			const int32_t id = world.synth_clip->lastSelectedParamID;
+			if (world.synth_clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND
+			    && id >= params::UNPATCHED_HOSTED_1 && id <= params::UNPATCHED_HOSTED_8) {
+				controls.insert(id);
+			}
+			else if (world.synth_clip->lastSelectedParamKind != params::Kind::PATCH_CABLE) {
+				others++;
+			}
+			CHECK(others < 200);
+		} while (!atTheFilter());
+		LONGS_EQUAL(hosted ? 8 : 0, controls.size());
+		LONGS_EQUAL(86, others);
 	}
 }
 
