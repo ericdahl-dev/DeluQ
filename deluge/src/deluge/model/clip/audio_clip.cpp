@@ -1438,7 +1438,8 @@ void AudioClip::becomeAsLongAsItsTake(Song* song) {
 	if (take == Take::LOOP && takeRound > 0) {
 		int64_t const rounds = std::max<int64_t>(std::ceil((ticks - 1) / takeRound), 1);
 		length = std::max<int64_t>(rounds * takeRound, loopLength);
-		if (ticks < length - 1) {
+		// With a margin behind its end it did end, and is as long as the clip whatever its length, as when it is recorded
+		if (ticks < length - 1 && sampleHolder.endPos >= ((Sample*)sampleHolder.audioFile)->lengthInSamples) {
 			sampleHolder.endPos = sampleHolder.startPos + std::llround(length * samplesPerTick(*song));
 		}
 	}

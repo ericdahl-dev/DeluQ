@@ -15,7 +15,7 @@ Ticket: wbuikapo
 Test: HeadlessTests, SavedMidway (deluge/tests/unit/headless/saved_midway_tests.cpp)
 
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..a07decdc378de733e765367edba6408d6fbcdb11 100644
+index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..c69fb5f69ecee4f318f77a3afd6b16ef7308cc8e 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
 @@ -40,6 +40,7 @@
@@ -92,7 +92,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..a07decdc378de733e765367edba6408d
  		else if (!strcmp(tagName, "pitchSpeedIndependent")) {
  			sampleControls.pitchAndSpeedAreIndependent = reader.readTagOrAttributeValueInt();
  		}
-@@ -1344,24 +1390,130 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+@@ -1344,24 +1390,131 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
  	return Error::NONE;
  }
  
@@ -145,7 +145,8 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..a07decdc378de733e765367edba6408d
 +	if (take == Take::LOOP && takeRound > 0) {
 +		int64_t const rounds = std::max<int64_t>(std::ceil((ticks - 1) / takeRound), 1);
 +		length = std::max<int64_t>(rounds * takeRound, loopLength);
-+		if (ticks < length - 1) {
++		// With a margin behind its end it did end, and is as long as the clip whatever its length, as when it is recorded
++		if (ticks < length - 1 && sampleHolder.endPos >= ((Sample*)sampleHolder.audioFile)->lengthInSamples) {
 +			sampleHolder.endPos = sampleHolder.startPos + std::llround(length * samplesPerTick(*song));
 +		}
 +	}

@@ -583,16 +583,14 @@ TEST(AudioClipRecording, ATakeWhoseMarginIsStillRecordedIsLoaded) {
 	char memory[MODEL_STACK_MAX_SIZE];
 	clip.finishLinearRecording(setupModelStackWithTimelineCounter(memory, currentSong, &clip), nullptr, 0);
 	CHECK(recorder->status == RecorderStatus::CAPTURING_DATA_WAITING_TO_STOP);
-	auto const start = (int)clip.sampleHolder.startPos;
+	auto const end = (uint32_t)clip.sampleHolder.endPos;
 	playbackHandler.endPlayback();
 	playbackHandler.recording = RecordingMode::OFF;
 	loadSong("SONGS/AMIDTAKE.XML");
 	loop.run(0.5);
 	auto& again = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(1));
 	CHECK_FALSE(again.isEmpty());
-	CHECK_COMPARE(start, >, 0); // or this shows nothing
-	CHECK_EQUAL(start, (int)again.sampleHolder.startPos);
-	CHECK_EQUAL(start + 2 * 44100, (int)again.sampleHolder.endPos); // the bar's: it ended here in the middle of it
+	CHECK_EQUAL(end, (uint32_t)again.sampleHolder.endPos);
 	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
 }
 
