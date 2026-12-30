@@ -182,6 +182,12 @@ Error AudioClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack,
 	                                       shouldRecordMarginsNow, buttonPressLatency, false, outputRecordingFrom,
 	                                       {.neverUseThreshold = not tempoless_recording});
 	if (!recorder) {
+		// DeluQ patch 0119: an Output has one recorder, and this one's has another's: said here, as no Error has the words
+		if (inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
+		    && outputRecordingFrom->hasRecorder()) {
+			display->displayPopup("Track is already being recorded");
+			return Error::ABORTED_BY_USER; // which displayError() says nothing of
+		}
 		return Error::INSUFFICIENT_RAM;
 	}
 	recorder->autoDeleteWhenDone = true;

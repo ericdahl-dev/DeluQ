@@ -20,7 +20,7 @@ enum class Failed : uint8_t {
 	no,
 	overdubsPending,
 	card,
-	recording, ///< The song is written, but a recording of it couldn't be moved to its place
+	recording, ///< The song is written, but lacks a recording that the card failed, or its rest
 };
 
 enum class Phase : uint8_t {

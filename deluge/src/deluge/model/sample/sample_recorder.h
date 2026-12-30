@@ -76,7 +76,7 @@ public:
 	// Not from inside the card routine
 	static void giveFilesToAll();
 	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP, or one the card has failed: a song just
-	// saved lacks it, or its rest
+	// saved lacks it, or its rest. DeluQ patch 0119: also one that is over, and never got a file
 	static bool isATakeMissing();
 
 	SampleRecorder* next;
@@ -132,6 +132,8 @@ public:
 	bool thresholdRecording = false;
 	// DeluQ patch 0101: a song was saved during the take, which names it: its file is no longer deleted
 	bool inASavedSong = false;
+	// DeluQ patch 0119: it ended for lack of memory, in the audio routine, and the player hasn't been told
+	bool ranOutOfMemory = false;
 	// The standalone OLED recorder opts in to level updates after the threshold triggers.
 	bool monitorInputLevels = false;
 	uint32_t minThresholdMargin = 0;

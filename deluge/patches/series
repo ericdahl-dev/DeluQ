@@ -104,3 +104,5 @@
 0112-a-hosted-engine-with-no-memory.patch
 0117-a-kits-row-gets-a-drum-and-nothing-else.patch
 0118-a-clip-keeps-its-own-arp-pattern.patch
+0119-a-take-that-fails-says-so.patch
+0120-a-take-left-in-temp-is-named-there.patch
