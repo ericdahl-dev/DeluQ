@@ -95,7 +95,7 @@ index c89e44fd5ea3d821e9a78b068aa14c55a1b3d619..512e9a2548bc92ee8f95db6025f9bd0a
  
  		clip->stopAllNotesPlaying(
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 9373876ef8efbb9f145d29ed00b2878a489cbf31..e78bc104b69203861a8a430646b899c207d96159 100644
+index 2db4d8903af9f4692fd1359e989b1ca4465ee0e6..9cc4d3e07d67d80f491c25642dc2c6201fdc997e 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -21,6 +21,7 @@
@@ -106,15 +106,15 @@ index 9373876ef8efbb9f145d29ed00b2878a489cbf31..e78bc104b69203861a8a430646b899c2
  #include "gui/ui/load/load_instrument_preset_ui.h"
  #include "gui/ui/load/load_song_ui.h"
  #include "gui/views/arranger_view.h"
-@@ -38,6 +39,7 @@
- #include "io/midi/device_specific/specific_midi_device.h"
+@@ -39,6 +40,7 @@
  #include "io/midi/midi_engine.h"
+ #include "io/midi/midi_follow.h"
  #include "memory/general_memory_allocator.h"
 +#include "model/action/action.h" // DeluQ patch 0087
  #include "model/action/action_logger.h"
  #include "model/clip/audio_clip.h"
  #include "model/clip/clip_instance.h"
-@@ -5891,11 +5893,36 @@ gotAnInstrument:
+@@ -5981,11 +5983,36 @@ gotAnInstrument:
  	return newInstrument;
  }
  
@@ -153,10 +153,10 @@ index 9373876ef8efbb9f145d29ed00b2878a489cbf31..e78bc104b69203861a8a430646b899c2
  
  	// Must unsolo the Clip before we delete it, in case its play-pos needs to be grabbed for another Clip
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index 2dc91466f3338f546011c821fcfb9fb6adebe794..ec50f7ca49498182e54baf8cad23b7ea81ff1bfa 100644
+index e05dffad43eb2bfc1406c4ec98e11b578d174ed9..62da9151147f232962fa66fe9422361eb5419679 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -399,6 +399,7 @@ public:
+@@ -402,6 +402,7 @@ public:
  	                       bool clarifyPerColumn = false) const;
  	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
  	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);

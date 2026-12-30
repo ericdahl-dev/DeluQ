@@ -64,10 +64,10 @@ index 09239a0e23f2d90fdfeb3388375528c507989842..97e8e36494d321ac0abd669686d16fb8
  		// that it'll happen anyway when the animation finishes - and also, if we just deleted the Clip which was the
  		// activeModControllableClip, well that'll temporarily be pointing to invalid stuff. Check the actual UI mode
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index f46c36a021d10a14f28439516ef1573822bfb04d..8644bac01aafc85356ad47868725d5b784feaf12 100644
+index 502ac6c8d19abb122b6fe2d0f66ce165ff2c38c1..c28bef2a7af9fd08bf9220e6cc94687559d9bf86 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -1202,7 +1202,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
+@@ -1205,7 +1205,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
  	else {
  
  		// No automatic overdubs are allowed during soloing, cos that's just too complicated

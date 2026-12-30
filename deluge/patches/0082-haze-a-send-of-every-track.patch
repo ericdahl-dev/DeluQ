@@ -69,10 +69,10 @@ index a853e0413287721bfc8d1f2e6c68b486b0ddf46c..1e0b7ac2e95499a8a5be329b6031d792
  	// could not hold the whole of a rebase's difference.
  	Error setPresetParameter(Song* song, ModControllable* owner, deluge::modulation::params::Kind kind, int32_t id,
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad 100644
+index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bcaad535e4 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2741,6 +2741,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2743,6 +2743,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
  	int32_t outputIndex = -1;
  	// DeluQ patch 0007 end
@@ -82,7 +82,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  	for (Output *output = firstOutput, *next; output; output = next) {
  		// Read alongside inValidState (same cache line): rendering this Output often evicts it
  		next = output->next;
-@@ -2775,10 +2778,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2777,10 +2780,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
  			}
  			// DeluQ patch 0007 end
@@ -99,7 +99,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
  				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
  			}
-@@ -2793,6 +2802,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2795,6 +2804,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  		AudioEngine::logAction(buf);
  #endif
  	}
@@ -112,7 +112,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  	AudioEngine::logAction("done rendering outputs");
  	// If recording the "MIX", this is the place where we want to grab it - before any master FX or volume applied
  	// Go through each SampleRecorder, feeding them audio
-@@ -2822,6 +2837,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2824,6 +2839,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  
  	globalEffectable.processReverbSendAndVolume(outputBuffer, reverbBuffer, volumePostFX, postReverbVolume,
  	                                            reverb_send_amount >> 1);
@@ -123,7 +123,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  	AudioEngine::logAction("done global effectables");
  
  	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
-@@ -3866,6 +3885,9 @@ traverseClips:
+@@ -3870,6 +3889,9 @@ traverseClips:
  	newOutput->trackLink = oldOutput->trackLink;
  	oldOutput->trackLink = false;
  
@@ -133,7 +133,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  	retargetRecordingFromReferences(oldOutput, newOutput);
  
  	// DeluQ patch 0051: no row of the arranger keeps it
-@@ -5786,6 +5808,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+@@ -5876,6 +5898,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
  	newOutput->trackLink = oldOutput->trackLink;
  	oldOutput->trackLink = false;
  
@@ -144,7 +144,7 @@ index a81fcb3e88f6f5b993bb6c9612db8e5612083816..d1d9b9ffa3d0d5eed186502c69248d62
  
  	// Properly do away with the oldInstrument
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index f6300da2c44a96a9ed3399d2fb89326aec2ee876..2dc91466f3338f546011c821fcfb9fb6adebe794 100644
+index a8c320e74854366f55d8ae18d11c4244c117907c..e05dffad43eb2bfc1406c4ec98e11b578d174ed9 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
 @@ -32,6 +32,7 @@
@@ -155,7 +155,7 @@ index f6300da2c44a96a9ed3399d2fb89326aec2ee876..2dc91466f3338f546011c821fcfb9fb6
  #include "model/sync.h"
  #include "model/time_signature.h"
  #include "model/timeline_counter.h"
-@@ -456,6 +457,8 @@ public:
+@@ -459,6 +460,8 @@ public:
  	// Where the reverb send bus goes: the Deluge's own reverb, or out to a multitrack USB bus or channel, numbered as a
  	// track's USB routing. Kept whether or not this USB session is multitrack
  	uint8_t reverbSendUSBRouting = 0;
@@ -177,10 +177,10 @@ index 54c54cb28432744d1ad98948e998133bc773775a..489399cf5a59cd87462828e04f0da2bd
  	if (mode == AudioOutputMode::looper || mode == AudioOutputMode::sampler) {
  		// if the original track hasn't been recorded into then we'll just be a player. Avoids doubling monitoring
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index 6fc703cf1fcf5bddc413b29ece9770070b050a4b..f4cda98b96d92ca958e28de9322edb8f2b48603b 100644
+index ca2e29759e3b33c811c882f48639fa7f0a0dd2a8..2b82a7e8f2a92a82a6b234f70553dca3b9af5f1f 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
-@@ -1220,6 +1220,10 @@ void renderAudio(size_t numSamples) {
+@@ -1241,6 +1241,10 @@ void renderAudio(size_t numSamples) {
  	if (currentSong != nullptr) {
  		currentSong->renderAudio(renderingBuffer, reverbBuffer.data(), sideChainHitPending);
  	}

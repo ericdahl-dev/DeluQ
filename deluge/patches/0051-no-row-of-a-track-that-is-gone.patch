@@ -16,7 +16,7 @@ Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held
   and ATrackThatGoesWhileTheArrangersAutomationIsUpIsOnNoRow. All fail without the patch
 
 diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
-index 0fd75999f791db3c7144f56bda00a95fa3b92753..d706ed7e17b83e19a79b15693bf913ffc1e5fc7d 100644
+index 72ecc3e4970fbdbf20e026c8ae9953efc681a75e..56e1ca035815baf1d3b703241560316505062aa1 100644
 --- a/deluge/src/deluge/deluge.cpp
 +++ b/deluge/src/deluge/deluge.cpp
 @@ -540,6 +540,9 @@ void setUIForLoadedSong(Song* song) {
@@ -30,10 +30,10 @@ index 0fd75999f791db3c7144f56bda00a95fa3b92753..d706ed7e17b83e19a79b15693bf913ff
  	if (currentClip && song->inClipMinderViewOnLoad) {
  		if (currentClip->onAutomationClipView) {
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index d4cc11ae5356be8fdced59a52b7ec670fcd8f3e7..b9847f5a89e8e46ac0febb708e2c8378e9be1685 100644
+index 91825f7bd41cf112083b2a67fdee92c8bb040973..b31d9285a9b7b589a0ef9c4a22439a4955c322aa 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -572,6 +572,20 @@ void ArrangerView::focusRegained() {
+@@ -573,6 +573,20 @@ void ArrangerView::focusRegained() {
  	}
  }
  
@@ -100,10 +100,10 @@ index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..1177a1c9af7878dcc34c67f387742f53
  					uiNeedsRendering(currentUI);
  				}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 1940f6a75680b833362898927396bcfcaa37182c..0c81e65435ae9ac7fe6353a33269e91ef64cb385 100644
+index 47344fa33c7c35a644c82e44329edd48ce444e25..2c8da99f9c9ea0c5791e0a052f8fd4138577dbae 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3712,6 +3712,10 @@ int32_t Song::removeOutputFromMainList(
+@@ -3716,6 +3716,10 @@ int32_t Song::removeOutputFromMainList(
  	}
  
  allDone:
@@ -114,7 +114,7 @@ index 1940f6a75680b833362898927396bcfcaa37182c..0c81e65435ae9ac7fe6353a33269e91e
  	return outputIndex;
  }
  
-@@ -3853,6 +3857,11 @@ traverseClips:
+@@ -3857,6 +3861,11 @@ traverseClips:
  
  	retargetRecordingFromReferences(oldOutput, newOutput);
  
@@ -126,10 +126,10 @@ index 1940f6a75680b833362898927396bcfcaa37182c..0c81e65435ae9ac7fe6353a33269e91e
  	// Properly do away with the oldInstrument
  	deleteOrAddToHibernationListOutput(oldOutput);
  
-@@ -5740,6 +5749,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
- 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
+@@ -5830,6 +5839,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
  	newOutput->next = oldOutput->next;
  	*prevPointer = newOutput;
+ 	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 +	// DeluQ patch 0051: no row of the arranger keeps it
 +	if (this == currentSong) {
 +		arrangerView.trackReplaced(oldOutput, newOutput);

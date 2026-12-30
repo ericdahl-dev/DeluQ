@@ -12,10 +12,10 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   ANoteIsPlayedOnTheTracksOfASongWithNone. Crashes without the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 5861b1452e0fd8323a1f54925c04f179daccf8dc..1940f6a75680b833362898927396bcfcaa37182c 100644
+index 936e03680a94295adc623cdad1b61c42d8ef3a9a..47344fa33c7c35a644c82e44329edd48ce444e25 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -90,7 +90,8 @@ Clip* getCurrentClip() {
+@@ -91,7 +91,8 @@ Clip* getCurrentClip() {
  /// Do not call in static/global constructors, song won't exist yet
  InstrumentClip* getCurrentInstrumentClip() {
  	Clip* currentClip = currentSong->getCurrentClip();
@@ -25,7 +25,7 @@ index 5861b1452e0fd8323a1f54925c04f179daccf8dc..1940f6a75680b833362898927396bcfc
  		return (InstrumentClip*)currentClip;
  	}
  	return nullptr;
-@@ -99,7 +100,8 @@ InstrumentClip* getCurrentInstrumentClip() {
+@@ -100,7 +101,8 @@ InstrumentClip* getCurrentInstrumentClip() {
  /// Do not call in static/global constructors, song won't exist yet
  AudioClip* getCurrentAudioClip() {
  	Clip* currentClip = currentSong->getCurrentClip();

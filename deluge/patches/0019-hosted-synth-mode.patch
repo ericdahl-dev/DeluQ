@@ -21,11 +21,12 @@ Upstream: not proposed (it hosts synths that are not the Deluge's; a real Deluge
 Files: none
 Ticket: d28dpwb5
 Test: BounceTests, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail (deluge/tests/unit/bounce): a song whose synth has
-  hostedEngine="fm1-8p" bounces to four sounding chords and a release after the song's end (fails without the
-  patch: a plain FM sine plays and stops with the notes). HeadlessTests, Fm18pSound and Fm18pPresets (the endings
-  and the card's presets), HostedCull (the culler with FM1-8P, 303 and other sounds: crashes if hasActiveVoices()
-  counts a hosted engine); InstrumentTests, SongRoundTripTests' Fm18p and hosted tests (save and load, the menu, a
-  plain FM synth untouched); none of these compiles without the patch.
+  hostedEngine="fm1-8p" bounces to four sounding chords and a release after the song's end (fails without the patch:
+  a plain FM sine plays and stops with the notes). HeadlessTests, Fm18pSound and Fm18pPresets (the endings and the
+  card's presets), HostedCull (the culler with FM1-8P, 303 and other sounds: crashes if hasActiveVoices() counts a
+  hosted engine), HostedEffects (hosted_effects_tests.cpp: the delay and the modulation effects run for a hosted
+  sound, which upstream's plan of the effects asks its voices about); InstrumentTests, SongRoundTripTests' Fm18p and
+  hosted tests (save and load, the menu, a plain FM synth untouched); none of these compiles without the patch.
 
 diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
 index 538a7a39f71bf784d60b75cd58c6bf5a1983ab00..80cbdaac2e594188393fc7f29089ae3769a5387b 100644
@@ -97,10 +98,10 @@ index 8d9f79764a029694cc9d993c40544a8648019a94..13aac1942f83d845ec18053e025398ea
  				// Alright yup the note's still sounding from before - no need to do anything
  				if (drum->type == DrumType::SOUND) {
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..9ab3e4be6e18589446970c8c8487b76377c06dfa 100644
+index 76af5fa192e14cf5e3756edde5950331fadd9409..a44292c9700880cca5fd77be06c943fbedb5fffe 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
-@@ -1664,6 +1664,7 @@ void routine_task() {
+@@ -1687,6 +1687,7 @@ void routine_task() {
  	calledFromScheduler = false;
  }
  void routine() {
@@ -109,10 +110,10 @@ index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..9ab3e4be6e18589446970c8c8487b763
  	logAction("AudioDriver::routine");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a01637616 100644
+index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a3feff304 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -490,6 +490,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+@@ -566,6 +566,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
  		reader.exitTag("osc2", true);
  	}
  
@@ -134,7 +135,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  	else if (!strcmp(tagName, "mode")) {
  		char const* contents = reader.readTagOrAttributeValue();
  		if (synthMode != SynthMode::RINGMOD) { // Compatibility with old XML files
-@@ -1729,6 +1744,11 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -1829,6 +1844,11 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
                                    int32_t velocity, int16_t const* mpeValues, uint32_t sampleSyncLength,
                                    int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                    bool noteMightBeConstant) {
@@ -146,7 +147,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  	const ActiveVoice* voiceToReuse = nullptr;
  	const ActiveVoice* voiceForLegato = nullptr;
  
-@@ -2001,6 +2021,15 @@ void Sound::noteOffPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -2101,6 +2121,15 @@ void Sound::noteOffPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
  		midiEngine.sendAllNotesOff(this, outputMidiChannel, kMIDIOutputFilterNoMPE);
  	}
  
@@ -162,7 +163,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  	if (voices_.empty()) {
  		return;
  	}
-@@ -2332,7 +2361,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
+@@ -2433,7 +2462,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
  	// A note still waiting for a voice doesn't need us rendering: DeferredNoteOns starts it, and the new voice takes us
  	// out of render-skipping
  	bool skippingStatusNow =
@@ -172,17 +173,17 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
  
  	if (skippingStatusNow != skippingRendering) {
-@@ -2640,7 +2670,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2846,7 +2876,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 		delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
+ 		delayWorkingState.analog_saturation = 8;
+ 		uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
+-		delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
++		// DeluQ patch 0019: isSounding(), which counts a hosted engine
++		delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding());
+ 		effectsOn.set(EffectStage::DELAY, delayWorkingState.doDelay);
  	}
- 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
- 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
--	delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
-+	// DeluQ patch 0019: isSounding(), which counts a hosted engine
-+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding());
- 	delayWorkingState.analog_saturation = 8;
  
- 	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
-@@ -2655,7 +2686,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2880,7 +2911,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  
  	// Render each voice into a local buffer here
  	bool voice_rendered_in_stereo = renderingVoicesInStereo(modelStackWithSoundFlags)
@@ -192,10 +193,11 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  
  	// FIXME(@stellar-aria): if we have simulataneous sounds rendering, they'll overwrite
  	// each other in this buffer. It probably should be object or thread-local
-@@ -2681,6 +2713,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
- 		voiceSaturation = on ? VoiceSaturation::SMOOTH : VoiceSaturation::OFF;
- 	}
- 
+@@ -2909,6 +2941,11 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	bool panVoicesTogether = false;
+ 	int32_t panL = 0;
+ 	int32_t panR = 0;
++
 +	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
 +		hosted_.renderAdd(sound_memory, output.size());
 +	}
@@ -203,16 +205,18 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  	if (!voices_.empty()) {
  
  		// Very often, we'll just apply panning here at the Sound level rather than the Voice level
-@@ -2782,7 +2818,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
- 
- 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
- 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
--	          !voices_.empty(), reverbSendAmount >> 1);
-+	          isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
- 	processStutter(sound_stereo, paramManager);
- 	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
- 
-@@ -3623,6 +3659,9 @@ void Sound::writeSynthMode(SynthMode value) {
+@@ -3035,8 +3072,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	}
+ 	else if (plan.on.has(EffectStage::MOD_FX)) {
+ 		ensureStereo();
+-		processModFX(sound_stereo, modFXType_, modFXRate, modFXDepth, &postFXVolume, paramManager, !voices_.empty(),
+-		             reverbSendAmount >> 1);
++		processModFX(sound_stereo, modFXType_, modFXRate, modFXDepth, &postFXVolume, paramManager,
++		             isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
+ 	}
+ 	if (plan.inMono.has(EffectStage::EQ)) {
+ 		processEQ(sound_voices, paramManager, bass, treble);
+@@ -3925,6 +3962,9 @@ void Sound::writeSynthMode(SynthMode value) {
  	numPhysical_ +=
  	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
  	synthMode = value;
@@ -222,7 +226,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  }
  
  void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
-@@ -3761,7 +3800,7 @@ bool Sound::anyNoteIsOn() {
+@@ -4063,7 +4103,7 @@ bool Sound::anyNoteIsOn() {
  		return (getArp()->hasAnyInputNotesActive());
  	}
  
@@ -231,7 +235,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  }
  
  bool Sound::hasFilters() {
-@@ -4937,6 +4976,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
+@@ -5246,6 +5286,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
  	}
  
  	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
@@ -253,7 +257,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  
  	if (transpose != 0) {
  		writer.writeAttribute("transpose", transpose);
-@@ -5737,6 +5791,9 @@ void Sound::killAllVoices() {
+@@ -6047,6 +6102,9 @@ void Sound::killAllVoices() {
  		voice->setAsUnassigned(nullptr);
  	}
  	voices_.clear();
@@ -264,7 +268,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a
  
  const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {
 diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
-index 14de4c8dd329e5325fedb289011c4be562e00f08..f61f8df547586169d52403b734b529b5901f97ad 100644
+index debbebcc627ff260cefeeb0013ed55f21e34f0cf..23ffe7bcdc65e86f1b2e99e4a3ff8907e709ac50 100644
 --- a/deluge/src/deluge/processing/sound/sound.h
 +++ b/deluge/src/deluge/processing/sound/sound.h
 @@ -18,6 +18,7 @@
@@ -275,7 +279,7 @@ index 14de4c8dd329e5325fedb289011c4be562e00f08..f61f8df547586169d52403b734b529b5
  #include "model/clip/deferred_note_ons.h"
  #include "model/mod_controllable/mod_controllable_audio.h"
  #include "model/sample/sample_recorder.h"
-@@ -403,6 +404,14 @@ public:
+@@ -401,6 +402,14 @@ public:
  	/// @brief Does this sound have any active voices?
  	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
  

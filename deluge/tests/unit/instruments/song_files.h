@@ -2,6 +2,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "storage/storage_manager.h"
 #include <string>
 
 class Clip;
@@ -21,3 +22,20 @@ Error load(std::string& text, Song** loaded);
 // Reads a synth preset's text into a new synth of the current song, as loading one does
 // (StorageManager::loadInstrumentFromFile()): why it failed, or NONE.
 Error readPreset(std::string& text, SoundInstrument& synth);
+
+// The firmware's XML reader, reading a file's text from memory, whole, rather than from a card a cluster at a time.
+class XmlInMemory final : public XMLDeserializer {
+public:
+	explicit XmlInMemory(std::string& text) : text_(&text) { XmlInMemory::reset(); }
+	void reset() override {
+		XMLDeserializer::reset();
+		fileClusterBuffer = text_->data();
+		fileReadBufferCurrentPos = 0;
+		currentReadBufferEndPos = text_->size();
+		memoryBased = true;
+		callRoutines = false;
+	}
+
+private:
+	std::string* text_;
+};
