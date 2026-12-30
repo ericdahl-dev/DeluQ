@@ -223,6 +223,9 @@ BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
 # The dx7 mode: the DX7 and wavetable scenarios only, to a limit; its own time limit and folder.
 BENCH_MODE=dx7 expect bench-dx7 "bench-run.sh" 0 \
 	'timeout -s TERM -k 60 4800 env HOME=/tmp MODE=dx7 BENCH_TUNE=1 .*OUT=uno-q-[0-9]*-dx7 sh bench-board\.sh'
+# The filters mode: raw and it with each filter; as long as short.
+BENCH_MODE=filters expect bench-filters "bench-run.sh" 0 \
+	'timeout -s TERM -k 60 1800 env HOME=/tmp MODE=filters BENCH_TUNE=1 .*OUT=uno-q-[0-9]*-filters sh bench-board\.sh'
 for v in "BENCH_MODE=long" "BENCH_MODE=short;touch" "BENCH_TUNE=yes"; do
 	rm -f "$T/board.log"
 	if env "$v" PATH=$T/bin:$PATH sh bench-run.sh > "$T/out.txt" 2>&1; then
@@ -367,8 +370,8 @@ bad=$(restored "$T/out.txt")
 check bench-board-full-two-governors "$bad"
 
 # What each mode asks VoiceBench to play: short and full the first three scenarios, dx7 the DX7 and wavetable ones, whose
-# ramps have a top (160) and no time cap, and confirm their edge.
-for m in short full dx7; do
+# ramps have a top (160) and no time cap, and confirm their edge, filters each filter by itself offline and one ramp.
+for m in short full dx7 filters; do
 	board_standin
 	MODE=$m bench_board > "$T/out.txt" 2>&1; rc=$?
 	bad=""; [ $rc = 0 ] || bad="exited $rc"
@@ -377,6 +380,9 @@ for m in short full dx7; do
 		[ "$(grep -c -- '--scenario dx7-modern,dx7-mki,wavetable ' "$B/args")" = 2 ] || bad="$bad; not the three new scenarios in both passes"
 		grep -- '--limits both' "$B/args" | grep -q -- '--to 160 .*--confirm-runs 3 --confirm-seconds 60' || bad="$bad; no top and confirm runs"
 		grep -- '--limits both' "$B/args" | grep -q -- '--time-cap 0' || bad="$bad; the ramp has a time cap" ;;
+	filters)
+		[ "$(grep -c -- '--scenario filters ' "$B/args")" = 1 ] || bad="$bad; not each filter in the offline pass"
+		grep -- '--limits lifted' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no ramp of the filtered voices" ;;
 	*) ! grep -q 'dx7\|wavetable\|--scenario all' "$B/args" || bad="$bad; plays more than raw, filtered and fm" ;;
 	esac
 	check bench-board-$m-scenarios "$bad"

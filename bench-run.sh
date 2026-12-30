@@ -12,6 +12,8 @@
 #   BENCH_MODE=dx7 (~33 min, and some minutes more for each long run that fails and moves the edge down): the DX7 synth on
 #   its Modern and MkI engines and a wavetable synth, to a limit with the edge confirmed: does the UNO Q play as many DX7
 #   voices as the Deluge?
+#   BENCH_MODE=filters (at most ~11 min): what each filter costs a voice, offline, and a coarse real-time ramp of filtered voices,
+#   lifted.
 # BENCH_TUNE=1 (the default; Eric, 2026-12-22): for the run only, the governor to performance and IRQs and the services
 #   off the engine's CPU, all put back as the run ends however it ends, each value printed (bench-board.sh).
 #   BENCH_TUNE=0: the board as it is.
@@ -21,7 +23,7 @@
 # the null card stands in for it.
 #
 # Usage: ./bench-run.sh
-# Env: BENCH_MODE, BENCH_TUNE, BENCH_PAUSE_ENGINE, BENCH_TIMEOUT (seconds; default 1800 short, 4800 full and dx7),
+# Env: BENCH_MODE, BENCH_TUNE, BENCH_PAUSE_ENGINE, BENCH_TIMEOUT (seconds; default 1800 short and filters, 4800 full and dx7),
 #   BOARD_MIN_FREE_MB (default 100), BENCH_DATA (where the results go; default docs/benchmarks/data).
 # Checked by board-scripts-test.sh.
 set -e
@@ -30,9 +32,9 @@ cd "$(dirname "$0")"
 B=build-cross-bench
 BOARD=arduino@192.168.3.74
 case "${BENCH_MODE:=short}" in
-short) : "${BENCH_TIMEOUT:=1800}" ;;
+short|filters) : "${BENCH_TIMEOUT:=1800}" ;;
 full|dx7) : "${BENCH_TIMEOUT:=4800}" ;;
-*) echo "bench-run.sh: BENCH_MODE is short, full or dx7, not '$BENCH_MODE'"; exit 1 ;;
+*) echo "bench-run.sh: BENCH_MODE is short, full, dx7 or filters, not '$BENCH_MODE'"; exit 1 ;;
 esac
 case "${BENCH_TUNE:=1}" in 0|1) ;; *) echo "bench-run.sh: BENCH_TUNE is 0 or 1, not '$BENCH_TUNE'"; exit 1 ;; esac
 for v in "$BENCH_TIMEOUT" "${BOARD_MIN_FREE_MB:=100}"; do

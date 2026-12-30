@@ -10,13 +10,16 @@
 // Note-on (--mode note-on): what a chord's start costs, for each N in --voices and block in --block, with voices
 // sounding from the render after their note's (upstream's way) and from the note's own (engine patch 0018).
 //
-//   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all] [--limits asis|lifted|both]
+//   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all|filters] [--limits asis|lifted|both]
 //              [--mode realtime|offline|note-on]
 //              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
 //              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
 //              [--voices 8,16,32,64] [--block 32,128] [--cpu N] [--pacer-cpu N]
 //              [--allow-ordinary]
 //              [--csv FILE] [--env FILE] [--estimate]
+//
+// --scenario filters: raw, and it with each filter by itself (lp12, lp24, lp24-res, lpdrive, lpdrive-res, svf, hp, hp-res),
+// which may also be named singly; all leaves them out.
 //
 // Each scenario and limits runs in a process of its own (this program again, with --child), so no scenario's synths
 // are in the song while another's are measured. The firmware's thread runs pinned to --cpu (default the last CPU),
@@ -295,7 +298,10 @@ int main(int argc, char** argv) {
 		size_t const before = (size_t)i;
 		if (arg == "--scenario") {
 			std::string const list = value();
-			if (list != "all") {
+			if (list == "filters") {
+				o.scenarios = filterScenarios();
+			}
+			else if (list != "all") {
 				o.scenarios.clear();
 				for (auto const& name : split(list)) {
 					auto s = scenarioNamed(name);

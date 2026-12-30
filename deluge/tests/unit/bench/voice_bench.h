@@ -29,6 +29,16 @@ enum class Scenario {
 	Dx7Modern,       ///< (f) DX7 synth, dx7Patch() on the Modern engine (NEON on ARM), filters off
 	Dx7Mki,          ///< (g) the same patch on the MkI engine (plain C everywhere), filters off
 	Wavetable,       ///< (h) one wavetable oscillator between two of its waves, filters off
+	// (i) raw with one filter running, so that its cost is this one's less raw's. Each ladder does its work in one of
+	// several ways, by its resonance, so it is here at more than one
+	Lp12,            ///< the 12 dB low-pass, a little resonance
+	Lp24,            ///< the 24 dB low-pass, a little resonance (it doesn't saturate)
+	Lp24Resonant,    ///< the same, a lot of resonance (it does)
+	LpDrive,         ///< the 24 dB low-pass with drive, a little resonance
+	LpDriveResonant, ///< the same, a lot of resonance and a high cutoff, where it runs at twice the rate
+	Svf,             ///< the state variable filter as the low-pass (band), its morph at the bottom
+	Hp,              ///< the high-pass ladder, a little resonance (it doesn't saturate)
+	HpResonant,      ///< the same, a lot of resonance (it does)
 };
 /// The DX7 scenarios' patch (156 bytes, Dexed's unpacked voice), made here: algorithm 5, three pairs of a modulator on a
 /// carrier, feedback 6 on operator 6, every operator heard and held level for as long as the note is.
@@ -37,6 +47,8 @@ std::optional<Scenario> scenarioNamed(std::string_view name);
 char const* nameOf(Scenario scenario);
 /// raw, filtered, fm, dx7-modern, dx7-mki, wavetable
 std::vector<Scenario> allScenarios();
+/// raw, and it with each filter by itself: lp12, lp24, lp24-res, lpdrive, lpdrive-res, svf, hp, hp-res
+std::vector<Scenario> filterScenarios();
 
 enum class Mode { Realtime, Offline };
 enum class Limits {

@@ -44,7 +44,8 @@ A ramp ends in one of two ways, and VoiceBench's `EDGE` line and the "How each r
 **limit** (some N failed) or only at a **floor** (nothing failed before the time cap or the ramp's top, so the real
 limit is higher). The short and full modes play `raw`, `filtered` and `fm` under a time cap, so theirs can be floors.
 The `dx7` mode plays `dx7-modern`, `dx7-mki` and `wavetable` with no time cap and a top of 160 voices, nearly three
-times the target of 56, then halves the gap and confirms the edge with long runs.
+times the target of 56, then halves the gap and confirms the edge with long runs. The `filters` mode takes the offline
+curve of `raw` and of each filter by itself, then ramps `filtered` and `lp24-res` from 64 up by 16, lifted.
 
 The **offline** curve: each scenario rendered at a fixed 32- and 128-frame block, no codec, limits lifted; the mean
 render time against N, fitted with a least-squares line, gives the N at which a block's render takes its whole budget.
@@ -59,6 +60,7 @@ render time against N, fitted with a least-squares line, gives the N at which a 
 | f | `dx7-modern` | The firmware's new DX7 synth (`setupAsBlankSynth(..., true)`: oscillator 2 down) with the patch below, engine mode set to Modern, LPF and HPF OFF. |
 | g | `dx7-mki` | The same patch and synth, engine mode set to MkI. |
 | h | `wavetable` | Oscillator 1 WAVETABLE, oscillator 2 down, LPF and HPF OFF. The table is made in code (4 waves of 2048 samples, from a sine to a saw of 200 harmonics) and set up by the firmware's own `WaveTable::setup()`; its position is fixed between the second and third waves, so a voice reads both and crossfades. |
+| i | `lp12`, `lp24`, `lp24-res`, `lpdrive`, `lpdrive-res`, `svf`, `hp`, `hp-res` | `raw` with one filter running, so its cost is the row less `raw`'s: the 12 dB, 24 dB and drive low-passes, the state variable filter (band) and the high-pass ladder, `-res` with a lot of resonance, where a ladder saturates and the drive one runs at twice the rate. `--scenario filters` runs `raw` and all of these; `all` leaves them out. |
 | d | samples, time stretch off and on | **Not yet in the bench** (below). |
 | e | kit, many sample rows | **Not yet in the bench.** |
 
@@ -319,6 +321,7 @@ On the UNO Q, from the repo root on the dev machine, with deluq-engine.service s
     BENCH_PAUSE_ENGINE=1 ./bench-run.sh                    # short
     BENCH_PAUSE_ENGINE=1 BENCH_MODE=full ./bench-run.sh    # full
     BENCH_PAUSE_ENGINE=1 BENCH_MODE=dx7 ./bench-run.sh     # the DX7 and wavetable scenarios
+    BENCH_PAUSE_ENGINE=1 BENCH_MODE=filters ./bench-run.sh # each filter by itself
 
 `bench-run.sh` cross-builds VoiceBench (the deployed build's optimization, `cross/board-build.cmake`) on the devvm, copies it with `scripts/bench-board.sh` and
 `scripts/bench-protocol.sh` to `~/deluge-run/bench/`, and runs them under the board's lock and `BOARD_RUN_GUARD`.

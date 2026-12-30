@@ -156,6 +156,22 @@ TEST(VoiceBenchSmoke, FilteredSynthVoicesRunBothFilters) {
 	CHECK_EQUAL(8, row.hpfOn);
 }
 
+// Each of the filters' own scenarios runs that filter and no other, and is there by its name.
+TEST(VoiceBenchSmoke, EachFilterRunsByItself) {
+	std::vector<std::string> names;
+	for (Scenario const scenario : filterScenarios()) {
+		std::string const name = nameOf(scenario);
+		names.push_back(name);
+		CHECK_TEXT(scenarioNamed(name) == scenario, name.c_str());
+		Row const row = smokeRow(scenario);
+		CHECK_EQUAL_TEXT(name.starts_with("lp") || name == "svf" ? 8 : 0, row.lpfOn, name.c_str());
+		CHECK_EQUAL_TEXT(name.starts_with("hp") ? 8 : 0, row.hpfOn, name.c_str());
+	}
+	CHECK(names
+	      == (std::vector<std::string>{"raw", "lp12", "lp24", "lp24-res", "lpdrive", "lpdrive-res", "svf", "hp",
+	                                   "hp-res"}));
+}
+
 TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
 	Row const row = smokeRow(Scenario::Fm);
 	CHECK_EQUAL(0, row.lpfOn);

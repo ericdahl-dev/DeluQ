@@ -103,6 +103,30 @@ void setParam(ParamManager& paramManager, int param, int32_t value) {
 	paramManager.getPatchedParamSet()->params[param].setCurrentValueBasicForSetup(value);
 }
 
+// A filter's own scenario: raw with this filter, its cutoff and resonance as on their knobs (0 to 50).
+struct OneFilter {
+	Scenario scenario;
+	char const* name;
+	bool highPass;
+	FilterMode mode;
+	int32_t frequency;
+	int32_t resonance;
+};
+constexpr std::array kOneFilter{
+    OneFilter{Scenario::Lp12, "lp12", false, FilterMode::TRANSISTOR_12DB, 25, 5},
+    OneFilter{Scenario::Lp24, "lp24", false, FilterMode::TRANSISTOR_24DB, 25, 5},
+    OneFilter{Scenario::Lp24Resonant, "lp24-res", false, FilterMode::TRANSISTOR_24DB, 25, 40},
+    OneFilter{Scenario::LpDrive, "lpdrive", false, FilterMode::TRANSISTOR_24DB_DRIVE, 25, 5},
+    OneFilter{Scenario::LpDriveResonant, "lpdrive-res", false, FilterMode::TRANSISTOR_24DB_DRIVE, 42, 48},
+    OneFilter{Scenario::Svf, "svf", false, FilterMode::SVF_BAND, 25, 20},
+    OneFilter{Scenario::Hp, "hp", true, FilterMode::HPLADDER, 10, 10},
+    OneFilter{Scenario::HpResonant, "hp-res", true, FilterMode::HPLADDER, 10, 45},
+};
+OneFilter const* oneFilterOf(Scenario scenario) {
+	auto const* const at = std::ranges::find(kOneFilter, scenario, &OneFilter::scenario);
+	return at == kOneFilter.end() ? nullptr : at;
+}
+
 // One scenario's outputs, in the current song: synths, as many as its voices need.
 struct Setup {
 	Scenario scenario;
@@ -197,6 +221,25 @@ bool addSynth(Setup& setup) {
 	setParam(p, params::LOCAL_ENV_0_SUSTAIN, std::numeric_limits<int32_t>::max());
 	setParam(p, params::LOCAL_ENV_0_RELEASE, std::numeric_limits<int32_t>::min());
 	switch (setup.scenario) {
+	case Scenario::Lp12:
+	case Scenario::Lp24:
+	case Scenario::Lp24Resonant:
+	case Scenario::LpDrive:
+	case Scenario::LpDriveResonant:
+	case Scenario::Svf:
+	case Scenario::Hp:
+	case Scenario::HpResonant: {
+		OneFilter const& filter = *oneFilterOf(setup.scenario);
+		synth->sources[0].oscType = OscType::SAW;
+		synth->sources[1].oscType = OscType::SAW;
+		synth->lpfMode = filter.highPass ? FilterMode::OFF : filter.mode;
+		synth->hpfMode = filter.highPass ? filter.mode : FilterMode::OFF;
+		int const frequency = filter.highPass ? params::LOCAL_HPF_FREQ : params::LOCAL_LPF_FREQ;
+		int const resonance = filter.highPass ? params::LOCAL_HPF_RESONANCE : params::LOCAL_LPF_RESONANCE;
+		setParam(p, frequency, getParamFromUserValue(frequency, filter.frequency));
+		setParam(p, resonance, getParamFromUserValue(resonance, filter.resonance));
+		break;
+	}
 	case Scenario::Raw:
 	case Scenario::Filtered:
 		// Two saws, no supersaw: the new synth's supersaw renders only on ARM (supersaw.cpp), and the table must
@@ -267,6 +310,14 @@ bool isOnEngine(Scenario scenario, Sound& sound, Voice& voice) {
 	Source& source = sound.sources[0];
 	bool const subtractive = sound.synthMode == SynthMode::SUBTRACTIVE;
 	switch (scenario) {
+	case Scenario::Lp12:
+	case Scenario::Lp24:
+	case Scenario::Lp24Resonant:
+	case Scenario::LpDrive:
+	case Scenario::LpDriveResonant:
+	case Scenario::Svf:
+	case Scenario::Hp:
+	case Scenario::HpResonant:
 	case Scenario::Raw:
 	case Scenario::Filtered:
 		return subtractive && source.oscType == OscType::SAW && sound.sources[1].oscType == OscType::SAW;
@@ -390,9 +441,17 @@ std::optional<Scenario> scenarioNamed(std::string_view name) {
 			return s;
 		}
 	}
+	for (Scenario s : filterScenarios()) {
+		if (name == nameOf(s)) {
+			return s;
+		}
+	}
 	return std::nullopt;
 }
 char const* nameOf(Scenario scenario) {
+	if (OneFilter const* const filter = oneFilterOf(scenario)) {
+		return filter->name;
+	}
 	switch (scenario) {
 	case Scenario::Raw:
 		return "raw";
@@ -406,12 +465,21 @@ char const* nameOf(Scenario scenario) {
 		return "dx7-mki";
 	case Scenario::Wavetable:
 		return "wavetable";
+	default:
+		break;
 	}
 	return "?";
 }
 std::vector<Scenario> allScenarios() {
 	return {Scenario::Raw,       Scenario::Filtered, Scenario::Fm,
 	        Scenario::Dx7Modern, Scenario::Dx7Mki,   Scenario::Wavetable};
+}
+std::vector<Scenario> filterScenarios() {
+	std::vector<Scenario> scenarios{Scenario::Raw};
+	for (OneFilter const& filter : kOneFilter) {
+		scenarios.push_back(filter.scenario);
+	}
+	return scenarios;
 }
 
 std::array<uint8_t, 156> dx7Patch() {
