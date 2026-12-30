@@ -21,7 +21,7 @@ Test: HeadlessTests, SavedMidway (deluge/tests/unit/headless/saved_midway_tests.
   (power_cut_tests.cpp): ATakesEndIsThereWithAllOfItOrNotAtAll
 
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd9a9d9763 100644
+index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..dc4ef1596d731fa148413da3186b18ed80e71571 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
 @@ -39,7 +39,9 @@
@@ -59,14 +59,15 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  
  	session.justAbortedSomeLinearRecording();
  
-@@ -138,6 +150,95 @@ void AudioClip::abortRecording() {
+@@ -138,6 +150,96 @@ void AudioClip::abortRecording() {
  	actionLogger.notifyClipRecordingAborted(this);
  }
  
 +// DeluQ patch 0121 begin
 +// The player stops the song in the middle of a take. What the clip keeps of it can be undone, as a take that got to its end can
 +void AudioClip::stopRecordingWithTheSong() {
-+	if (recorder != nullptr && recorder->inASavedSong && isEmpty() && !isUnfinishedAutoOverdub) {
++	if (recorder != nullptr && recorder->inASavedSong && isEmpty() && !isUnfinishedAutoOverdub
++	    && !AudioEngine::audioRoutineLocked) { // which may not ask for memory
 +		if (Action* const action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED)) {
 +			action->recordAudioClipSampleChange(this);
 +		}
@@ -155,7 +156,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  bool AudioClip::wantsToBeginLinearRecording(Song* song) {
  	return (Clip::wantsToBeginLinearRecording(song) && (!sampleHolder.audioFile || !shouldCloneForOverdubs())
  	        && ((AudioOutput*)output)->inputChannel > AudioInputChannel::NONE);
-@@ -209,6 +310,15 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
+@@ -209,6 +311,15 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
  		return;
  	}
  
@@ -171,7 +172,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	// Have to do this before setting currentlyRecordingLinearly to false, for vertical scroll reasons
  	Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
  
-@@ -263,6 +373,13 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
+@@ -263,6 +374,13 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
  
  	isUnfinishedAutoOverdub = false;
  
@@ -185,7 +186,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	recorder = nullptr;
  
  	name.set(sampleHolder.filePath.get());
-@@ -1135,9 +1252,17 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -1135,9 +1253,17 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
  	// DeluQ patch 0101: an empty clip's take, still being recorded, is its own only once it is over. A song saved before that
  	// named none, and was silent there when it was loaded again. The take can end, and its recorder go, as this is being written,
  	// since the audio routine runs meanwhile: so the clip is written as it is now, from copies
@@ -206,7 +207,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	// A take's start and end are known once it is over, and loadSample() gets them from its file; the holder's are of what the
  	// clip had before. As 0 and 0 a Deluge plays all of it
  	bool const endsFromFile = amidATake || (endsAreInTheFile && sampleHolder.audioFile == nullptr);
-@@ -1146,7 +1271,22 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -1146,7 +1272,22 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
  	// As finishLinearRecording() sets it
  	int32_t const attackToWrite = amidATake && recorder->recordingExtraMargins ? kAudioClipDefaultAttackIfPreMargin : attack;
  	String nameToWrite, pathToWrite;
@@ -230,7 +231,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	pathToWrite.set(amidATake                ? &recorder->sample->filePath
  	                : sampleHolder.audioFile ? &sampleHolder.audioFile->filePath
  	                                         : &sampleHolder.filePath);
-@@ -1157,9 +1297,18 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -1157,9 +1298,18 @@ void AudioClip::writeDataToFile(Serializer& writer, Song* song) {
  	writer.writeAttribute("filePath", pathToWrite.get());
  	writer.writeAttribute("startSamplePos", startToWrite); // DeluQ patch 0101
  	writer.writeAttribute("endSamplePos", endToWrite);
@@ -250,7 +251,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	writer.writeAttribute("pitchSpeedIndependent", sampleControls.pitchAndSpeedAreIndependent);
  	if (sampleControls.interpolationMode == InterpolationMode::LINEAR) {
  		writer.writeAttribute("linearInterpolation", 1);
-@@ -1251,6 +1400,23 @@ someError:
+@@ -1251,6 +1401,23 @@ someError:
  			endsAreInTheFile = reader.readTagOrAttributeValueInt() != 0;
  		}
  
@@ -274,7 +275,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  		else if (!strcmp(tagName, "pitchSpeedIndependent")) {
  			sampleControls.pitchAndSpeedAreIndependent = reader.readTagOrAttributeValueInt();
  		}
-@@ -1344,24 +1510,177 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+@@ -1344,24 +1511,177 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
  	return Error::NONE;
  }
  
@@ -455,7 +456,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  	}
  	// DeluQ patch 0101: its song has started without it: it comes in where it would be by now, not at its next loop
  	if (waitsForItsTake && sampleHolder.audioFile != nullptr) {
-@@ -1415,6 +1734,12 @@ void AudioClip::quantizeLengthForArrangementRecording(ModelStackWithTimelineCoun
+@@ -1415,6 +1735,12 @@ void AudioClip::quantizeLengthForArrangementRecording(ModelStackWithTimelineCoun
  	    (double)lengthSoFarInternalTicks + (double)timeRemainder / playbackHandler.getTimePerInternalTickFloat();
  
  	double samplesPerTick = (double)sampleHolder.getDurationInSamples(true) / numTicksDone;
@@ -468,7 +469,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  
  	sampleHolder.endPos = sampleHolder.startPos + samplesPerTick * suggestedLength + 0.5; // Rounds it
  
-@@ -1422,6 +1747,11 @@ void AudioClip::quantizeLengthForArrangementRecording(ModelStackWithTimelineCoun
+@@ -1422,6 +1748,11 @@ void AudioClip::quantizeLengthForArrangementRecording(ModelStackWithTimelineCoun
  	loopLength = suggestedLength;
  	originalLength = loopLength;
  	lengthChanged(modelStack, oldLength, nullptr);
@@ -480,7 +481,7 @@ index 1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40..349b9782510ca572a4a2a3f08b72f3dd
  }
  
  bool AudioClip::currentlyScrollableAndZoomable() {
-@@ -1439,7 +1769,7 @@ void AudioClip::clear(Action* action, ModelStackWithTimelineCounter* modelStack,
+@@ -1439,7 +1770,7 @@ void AudioClip::clear(Action* action, ModelStackWithTimelineCounter* modelStack,
  		// If recording, stop that - but only if we're not doing tempoless recording
  		if (recorder) {
  			if (!playbackHandler.isEitherClockActive()) {

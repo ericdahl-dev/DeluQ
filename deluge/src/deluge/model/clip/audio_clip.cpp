@@ -153,7 +153,8 @@ void AudioClip::giveUpRecording(bool keepsWhatASongHas) {
 // DeluQ patch 0121 begin
 // The player stops the song in the middle of a take. What the clip keeps of it can be undone, as a take that got to its end can
 void AudioClip::stopRecordingWithTheSong() {
-	if (recorder != nullptr && recorder->inASavedSong && isEmpty() && !isUnfinishedAutoOverdub) {
+	if (recorder != nullptr && recorder->inASavedSong && isEmpty() && !isUnfinishedAutoOverdub
+	    && !AudioEngine::audioRoutineLocked) { // which may not ask for memory
 		if (Action* const action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED)) {
 			action->recordAudioClipSampleChange(this);
 		}
