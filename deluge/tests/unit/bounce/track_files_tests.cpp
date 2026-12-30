@@ -138,13 +138,18 @@ constexpr int32_t kSounds = 8388; ///< -60 dBFS of 24 bits
 } // namespace
 
 namespace {
-bool shortReads = false; ///< A read gives half of what was asked for, as a disk may
+bool shortReads = false; ///< A read of an export's file gives half of what was asked for, as a disk may
+/// Not the card's image, which armhf's reads by the same name.
+bool isAnExports(int fd) {
+	std::error_code error;
+	return fs::read_symlink("/proc/self/fd/" + std::to_string(fd), error).extension() == ".WAV";
+}
 }
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
 extern "C" {
 ssize_t __real_pread64(int fd, void* bytes, size_t count, off64_t at);
 ssize_t __wrap_pread64(int fd, void* bytes, size_t count, off64_t at) {
-	return __real_pread64(fd, bytes, shortReads ? (count + 1) / 2 : count, at);
+	return __real_pread64(fd, bytes, shortReads && isAnExports(fd) ? (count + 1) / 2 : count, at);
 }
 void __real__ZN16GlobalEffectable28processFXForGlobalEffectableESt4spanI12StereoSampleLj4294967295EEPiP12ParamManagerRKN5Delay5StateEbi(
     GlobalEffectable* self, std::span<StereoSample> buffer, int32_t* volume, ParamManager* params, void const* delay, bool sounds, int32_t verb);
