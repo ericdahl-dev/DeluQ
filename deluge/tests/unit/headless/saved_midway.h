@@ -61,17 +61,21 @@ inline void save(char const* name) {
 		saveSongUI.close();
 	}
 }
-/// The song of this name, its samples read from the card afresh as after a restart.
-inline void loadAfresh(MainLoop& loop, char const* name) {
-	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
-	loop.run(0.2);
-	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+/// Takes every sample that nothing uses out of memory.
+inline void forgetSamples() {
 	for (int i = audioFileManager.audioFiles.getNumElements() - 1; i >= 0; i--) {
 		auto* const file = static_cast<AudioFile*>(audioFileManager.audioFiles.getElement(i));
 		if (file->numReasonsToBeLoaded == 0) {
 			audioFileManager.deleteUnusedAudioFileFromMemory(*file, i);
 		}
 	}
+}
+/// The song of this name, its samples read from the card afresh as after a restart.
+inline void loadAfresh(MainLoop& loop, char const* name) {
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	loop.run(0.2);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	forgetSamples();
 	loadSong(std::string("SONGS/") + name + ".XML");
 	loop.run(0.2);
 }

@@ -557,6 +557,50 @@ TEST(TakeEnds, AnOverdubThatIsNotThereIsMissedNotForgotten) {
 	isTheSame(heard, has(audioClip()), "found again");
 }
 
+// The card fails one read as the song is loaded. The clip has the overdub, from a later try, or the player is told that it hasn't.
+TEST(TakeEnds, AnOverdubTheCardFailsOnceIsThereOrToldOf) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	std::string const before = putWav("SINE300H", 1, sine(300));
+	loadSong(aTune(before, 44100, kBar / 2, "Looper/FX"));
+	record();
+	loop.run(0.5);
+	save("MIDWAY");
+	endWithTheLoop(audioClip());
+	loop.run(1);
+	stop(loop);
+	std::string const overdub = has(audioClip()).file;
+	int all = 0, there = 0;
+	for (int at = -1; at < all; at++) {
+		std::string const when = "access " + std::to_string(at) + " of " + std::to_string(all);
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		loop.run(0.2);
+		forgetSamples();
+		display->cancelPopup();
+		int asked = 0;
+		currentSong->setSongFullPath("SONGS/MIDWAY.XML");
+		CHECK(openUI(&loadSongUI));
+		host_card::setFails([&] { return asked++ == at; });
+		loadSongUI.performLoad();
+		host_card::setFails(nullptr);
+		all = std::max(all, asked);
+		if (currentSong->sessionClips.getNumElements() != 2) {
+			continue; // the song itself couldn't be read
+		}
+		std::string const has = audioClip().sampleHolder.filePath.get();
+		there += has == overdub ? 1 : 0;
+		if (has != overdub) {
+			CHECK_TEXT(told().starts_with("MISSING: "), (when + ": " + told()).c_str());
+			save("MIDWAY2");
+			loadAfresh(loop, "MIDWAY2");
+			STRCMP_EQUAL_TEXT(overdub.c_str(), audioClip().sampleHolder.filePath.get(), when.c_str());
+		}
+	}
+	CHECK_COMPARE(there, >, 0);
+}
+
 // Something else recorded into the clip since: the one that was missed isn't its any more.
 TEST(TakeEnds, AnOverdubThatWasMissedGivesWayToTheNext) {
 	if (noRealCard()) {
