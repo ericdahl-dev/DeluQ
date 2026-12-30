@@ -12,6 +12,7 @@
 //   the clips that are on meet, kMostBarsToMeet bars at most.
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
+#include "clip_loops.h"
 #include "track_files.h"
 #include <cstdint>
 #include <optional>
@@ -36,6 +37,9 @@ struct Options {
 	std::string out;
 	/// In place of out: a folder, which must not be there yet, for the song's tracks, each a WAV of its own (track_files.h).
 	std::string tracks;
+	/// With tracks: every clip of the song view as a loop, in the same folder (clip_loops.h). Then a song whose tracks are silent, or
+	/// that has nothing on, is no error if a clip sounds.
+	bool clips = false;
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.
 	double bars = 0;
 	/// Seconds rendered after the song's end with the song stopped.
@@ -59,6 +63,8 @@ struct Result {
 	/// With Options::tracks and no arrangement: false if the loops hadn't met after kMostBarsToMeet bars.
 	bool loopsMeet = true;
 	std::vector<TrackFile> tracks; ///< With Options::tracks: what became of each
+	std::string noTracks;          ///< With Options::clips: why there are no tracks' files, if so
+	std::optional<ClipLoops> loops; ///< With Options::clips
 };
 
 /// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's

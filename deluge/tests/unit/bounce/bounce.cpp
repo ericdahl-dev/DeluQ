@@ -1,5 +1,6 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
+#include "export_folder.h"
 #include "master_record.h"
 #include "host_audio_offline.h"
 #include "host_main.h"
@@ -327,18 +328,15 @@ void playFromTheTop(bool arrangement) {
 }
 
 // The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
-// untilQuiet, until nothing has sounded for kQuietSeconds.
-void renderTracks(Options const& options, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
-	TrackFiles tracks(options.files != nullptr ? *options.files : master_record::posixFiles());
-	if (result.error = tracks.open(options.tracks); !result.error.empty()) {
-		return;
-	}
+// untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
+std::string renderTracks(ExportFolder& folder, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
+	TrackFiles tracks(folder);
+	std::string error;
 	readsStuck = false;
 	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
 		tracks.take(ahead, frames);
-		return takeFrames(ahead + frames, nullptr, result.error);
+		return takeFrames(ahead + frames, nullptr, error);
 	};
-	double const started = now();
 	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
 	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	playFromTheTop(arrangement);
@@ -359,29 +357,87 @@ void renderTracks(Options const& options, bool arrangement, uint64_t tailFrames,
 	host_audio_offline::take(0, nullptr);
 	if (ok && readsStuck) {
 		ok = false;
-		result.error = "the card's reads never ended";
+		error = "the card's reads never ended";
 	}
 	if (ok) {
 		// Died away: the files end with the last sound.
 		bool const quiet = diedAway();
 		result.frames = quiet ? std::max(tracks.soundsUntil(), result.songFrames) : rendered;
-		result.error = tracks.finish(result.frames, quiet);
+		error = tracks.finish(result.frames, quiet);
 		result.tracks = tracks.tracks();
-		for (TrackFile const& track : result.tracks) {
-			result.peak = std::max(result.peak, track.peak);
-			if (result.error.empty() && !track.missing.empty()) {
-				result.error = "missing: ";
-			}
-			else if (!track.missing.empty()) {
-				result.error += ", ";
-			}
-			if (!track.missing.empty()) {
-				result.error += track.name + " (" + track.missing + ")";
-			}
+	}
+	return error;
+}
+
+// The clips of the song view as loops (clip_loops.h). What went wrong for all of them, or "".
+std::string renderLoops(ExportFolder& folder, std::string const& songPath, Result& result) {
+	readsStuck = false;
+	Player const player{
+	    .loadSong = [&](std::string& why) { return loadSong(songPath, why); },
+	    .play = [] { playFromTheTop(false); },
+	    .render = [](uint64_t frames, std::string& why) {
+		    if (!takeFrames(frames, nullptr, why)) {
+			    return false;
+		    }
+		    why = readsStuck ? "the card's reads never ended" : "";
+		    return !readsStuck;
+	    },
+	    .stop = [] {
+		    if (playbackHandler.isEitherClockActive()) {
+			    playbackHandler.endPlayback();
+		    }
+	    },
+	    .ahead = [] { return uint64_t(AudioEngine::getNumSamplesLeftToOutputFromPreviousRender()); }};
+	std::string const file = songPath.substr(songPath.find_last_of('/') + 1);
+	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), result.loops.emplace());
+	host_audio_offline::take(0, nullptr);
+	return error;
+}
+
+// The song's export: its tracks, unless there is no length for them, and its clips if they are wanted. The folder is there if anything
+// of it is.
+void renderExport(Options const& options, std::string const& songPath, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
+	double const started = now();
+	ExportFolder folder(options.files != nullptr ? *options.files : master_record::posixFiles());
+	if (result.error = folder.open(options.tracks); !result.error.empty()) {
+		return;
+	}
+	if (result.songFrames > 0) {
+		std::string const error = renderTracks(folder, arrangement, tailFrames, untilQuiet, result);
+		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
+			result.error = error;
+			return;
+		}
+		result.noTracks = error;
+	}
+	if (options.clips) {
+		if (result.error = renderLoops(folder, songPath, result); !result.error.empty()) {
+			return;
+		}
+		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });
+		if (!anyLoop && !result.noTracks.empty()) {
+			result.error = "no track and no clip makes a sound";
+			return;
 		}
 	}
+	if (result.error = folder.publish(); !result.error.empty()) {
+		return;
+	}
+	std::string missing;
+	for (TrackFile const& track : result.tracks) {
+		result.peak = std::max(result.peak, track.peak);
+		if (!track.missing.empty()) {
+			missing += (missing.empty() ? "missing: " : ", ") + track.name + " (" + track.missing + ")";
+		}
+	}
+	for (ClipLoop const& loop : result.loops ? result.loops->clips : std::vector<ClipLoop>{}) {
+		if (!loop.missing.empty()) {
+			missing += (missing.empty() ? "missing: " : ", ") + loop.track + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
+		}
+	}
+	result.error = missing;
 	result.wallSeconds = now() - started;
-	result.ok = result.error.empty();
+	result.ok = missing.empty();
 }
 } // namespace
 
@@ -402,6 +458,10 @@ Result run(Options const& options) {
 	}
 	if (options.tracks.empty() == options.out.empty()) {
 		result.error = "either a WAV for the mix or a folder for the tracks";
+		return result;
+	}
+	if (options.clips && options.tracks.empty()) {
+		result.error = "the clips' loops go in the tracks' folder";
 		return result;
 	}
 	if (!startOn(options.card, options.tempDir, result.error)) {
@@ -433,18 +493,21 @@ Result run(Options const& options) {
 	}
 	else if (!options.tracks.empty()) {
 		ticks = untilTheLoopsMeet(result.loopsMeet);
-		if (ticks == 0) {
+		if (ticks == 0 && options.clips) {
+			result.noTracks = "nothing is on in the song view, and the song has no arrangement";
+		}
+		else if (ticks == 0) {
 			result.error = "the song has no arrangement, and no clip is on in the song view";
 			return result;
 		}
-		result.lengthRule = result.loopsMeet ? "loops meet" : "64 bars, the loops don't meet";
+		result.lengthRule = ticks == 0 ? "" : result.loopsMeet ? "loops meet" : "64 bars, the loops don't meet";
 	}
 	else {
 		result.lengthRule = "clip loop";
 		ticks = longestClip();
 	}
 	result.songFrames = framesOf(ticks);
-	if (result.songFrames == 0) {
+	if (result.songFrames == 0 && result.noTracks.empty()) {
 		result.error = "the song has no length (no clips, and no bars given)";
 		return result;
 	}
@@ -456,7 +519,7 @@ Result run(Options const& options) {
 	}
 
 	if (!options.tracks.empty()) {
-		renderTracks(options, arrangement, tailFrames, untilQuiet, result);
+		renderExport(options, songPath, arrangement, tailFrames, untilQuiet, result);
 		return result;
 	}
 
