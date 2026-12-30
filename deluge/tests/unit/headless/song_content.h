@@ -128,6 +128,13 @@ public:
 	SongFile& hosted(std::string const& engineAttributes, std::string const& notes, int clipTicks = 384) {
 		return synth("type=\"sine\"", "", notes, clipTicks, "mode=\"fm\" " + engineAttributes);
 	}
+	/// Any track, by its instrument's tag and its clips' (none: one only the arranger has).
+	SongFile& track(std::string const& instrument, std::string const& clips) {
+		tracks_++;
+		instruments_ += instrument;
+		clips_ += clips;
+		return *this;
+	}
 	/// A row of notes at one pitch, each {start, length} in ticks, at velocity 100.
 	static std::string row(int note, std::vector<std::pair<int, int>> const& notes) {
 		std::ostringstream data;

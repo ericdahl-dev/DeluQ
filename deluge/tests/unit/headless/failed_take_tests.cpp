@@ -601,9 +601,12 @@ TEST(FailedTake, ATakeThatHasJustEndedIsCollected) {
 	loop.run(1);
 	AudioClip& clip = audioClip(1);
 	endWithTheBar(clip);
+	loop.run(0.8);
+	sdRoutineLock = true; // the card routine isn't let in, as while the card is waited for: the take's end is still to be written
 	while (clip.getCurrentlyRecordingLinearly()) {
 		loop.run(0.0005);
 	}
+	sdRoutineLock = false;
 	CHECK(AudioEngine::firstRecorder != nullptr); // or this shows nothing
 	CHECK(AudioEngine::firstRecorder->status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING);
 	display->cancelPopup();
