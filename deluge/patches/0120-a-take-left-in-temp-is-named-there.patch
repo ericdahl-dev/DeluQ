@@ -1,0 +1,112 @@
+Subject: A take that can't be moved as its song is saved is in the song where it is
+Purpose: An audio clip's take is in SAMPLES/CLIPS/TEMP until its song is saved, and is moved out then. If that failed, as when another
+  file has its name or the card fails for a moment, the song was written over the old one all the same, naming the place that the
+  take never got: loaded again it played the other file, or nothing. Now the take stays in TEMP for good and the song names it there,
+  where no other is written over it (patch 0098). The player is still told, and as the song has all of it, it counts as saved. Where
+  the card failed with the file already under its new name, it is moved.
+Why not host-side: the song is written, and the take moved, inside the firmware's own functions; the move itself is host code
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main writes the same path, by reading
+Files: none (the path of an audio clip's sample is one in SAMPLES/CLIPS/TEMP then, which a Deluge loads as any)
+Ticket: p888p7yh
+Test: HeadlessTests, FailedTake (deluge/tests/unit/headless/failed_take_tests.cpp): ATakeWhoseNameIsTakenIsInTheSongWhereItIs,
+  ASongSavedAsTheCardFailsNamesItsTakeWhereItIs and ASongSavedAmidATakeAsTheCardFailsNamesItWhereItIs; LoadQuestion
+  (load_question_tests.cpp): ARecordingThatCannotBeMovedIsInTheSongSaved
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index eed83bb5849c5bc75975575b3af0bb908d68199f..f45e2e1caa4077fe9da3ac9505f2c9619ba8db14 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -23,11 +23,13 @@
+ #include "hid/led/indicator_leds.h"
+ #include "hid/led/pad_leds.h"
+ #include "io/debug/log.h"
++#include "model/clip/audio_clip.h" // DeluQ patch 0120
+ #include "model/sample/sample.h"
+ #include "model/sample/sample_recorder.h" // DeluQ patch 0027
+ #include "replace_file.h" // DeluQ patch 0068: deluge/hosted
+ #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ #include "model/settings/runtime_feature_settings.h"
++#include "model/song/clip_iterators.h" // DeluQ patch 0120
+ #include "model/song/song.h"
+ #include "storage/audio/audio_file_manager.h"
+ #include "storage/flash_storage.h"
+@@ -181,6 +183,7 @@ gotError:
+ 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
+ 
+ 	bool anyErrorMovingTempFiles = false;
++	String filePathBefore, alternatePathBefore; // DeluQ patch 0120: from the loop below, for the lambda
+ 	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
+ 
+ 	// Go through each AudioFile we have a record of in RAM.
+@@ -205,6 +208,16 @@ gotError:
+ 						anyErrorMovingTempFiles = true;
+ 						D_PRINTLN("rename failed.  %d %s %s", result, sample.tempFilePathForRecording.get(),
+ 						          audioFile->filePath.get());
++						// DeluQ patch 0120: it stays in TEMP, and that is its place from now on: the song names it there, and
++						// no other is written over it
++						sample.filePath.set(&sample.tempFilePathForRecording);
++						sample.tempFilePathForRecording.clear();
++						filePathBefore.set(&sample.filePath);
++						for (AudioClip* clip : AudioClips::everywhere(currentSong)) {
++							if (clip->sampleHolder.audioFile == audioFile) {
++								clip->sampleHolder.filePath.set(&sample.filePath);
++							}
++						}
+ 					}
+ 				}
+ 			}
+@@ -453,7 +466,7 @@ gotError:
+ 		AudioFile* audioFile = (AudioFile*)audioFileManager.audioFiles.getElement(i);
+ 		// DeluQ patch 0099: a recording gets its collected name before it is copied. If the copy fails it has the one it had
+ 		// back, or the next try takes it for collected, and the song names a file that isn't there
+-		String filePathBefore, alternatePathBefore;
++		// DeluQ patch 0120: declared above
+ 		filePathBefore.set(&audioFile->filePath);
+ 		alternatePathBefore.set(&audioFile->loadedFromAlternatePath);
+ 		if (!saveAudioFile(audioFile)) {
+@@ -566,7 +579,8 @@ gotError:
+ 	MIDIDeviceManager::writeDevicesToFile();
+ 
+ 	// DeluQ patch 0055: the song is as its file now. DeluQ patch 0070: unless that names a recording that isn't there
+-	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
++	// DeluQ patch 0120: which one left in TEMP is
++	if (hosted::song_file::saved != nullptr && !SampleRecorder::isATakeMissing()) {
+ 		hosted::song_file::saved();
+ 	}
+ 	close();
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index 272ed89dda809adf20d07bff5cd4ffc72154a39b..197c241ebb914fac42630f5a3f26a5d6fec17b43 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -426,27 +426,24 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char
+ 	// One given up is still open too, until its recorder deletes it: by the name it has then
+ 	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
+ 	    || recorder->file->inner().obj.fs == nullptr) {
+-		return f_rename(from, to);
++		return hosted::renameFile(from, to); // DeluQ patch 0120
+ 	}
+ 	// DeluQ patch 0101: from here on, as the audio routine runs while the card is waited for, and may give the take up
+-	bool const was = recorder->inASavedSong;
++	// DeluQ patch 0120: also if it can't be moved, as the song names it where it is then
+ 	recorder->inASavedSong = recorder->status != RecorderStatus::ABORTED;
+ 	FSIZE_t const written = f_tell(&recorder->file->inner());
+ 	if (!recorder->file->close()) {
+ 		recorder->hadCardError = true;
+ 		return FR_DISK_ERR;
+ 	}
+-	FRESULT const result = f_rename(from, to);
++	FRESULT const result = hosted::renameFile(from, to); // DeluQ patch 0120
+ 	if (result == FR_OK) {
+ 		recorder->filePathCreated.set(to);
+ 	}
+-	else {
+-		recorder->inASavedSong = was; // DeluQ patch 0101
+-	}
+ 	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
+ 	if (!opened || !opened->lseek(written)) {
+ 		recorder->hadCardError = true;
+-		return FR_DISK_ERR;
++		return result; // DeluQ patch 0120: moved or not all the same. That its rest is lost isATakeMissing() says
+ 	}
+ 	recorder->file = opened.value();
+ 	return result;
