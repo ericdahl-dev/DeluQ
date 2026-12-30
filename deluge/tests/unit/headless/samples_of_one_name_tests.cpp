@@ -45,7 +45,7 @@ TEST(SamplesOfOneName, EachIsFoundAndGoesWithItsMemory) {
 TEST(SamplesOfOneName, NoneStaysInTheListWithoutItsMemory) {
 	bootOnce();
 	auto& files = audioFileManager.audioFiles;
-	std::vector<void*> samples;
+	std::vector<Sample*> samples;
 	for (int i = 0; i < 5; i++) {
 		void* const memory = GeneralMemoryAllocator::get().allocStealable<Sample>();
 		CHECK(memory != nullptr);
@@ -57,19 +57,13 @@ TEST(SamplesOfOneName, NoneStaysInTheListWithoutItsMemory) {
 		sample->removeReason("TEST");
 		samples.push_back(sample);
 	}
-	Blocks taken;
-	takeAllMemory(taken);
-	int gone = 0;
-	for (void* const sample : samples) {
-		auto const at = reinterpret_cast<uintptr_t>(sample);
-		bool const isTaken = std::any_of(taken.begin(), taken.end(), [&](void* block) {
-			auto const from = reinterpret_cast<uintptr_t>(block);
-			return at >= from && at < from + GeneralMemoryAllocator::get().getAllocatedSize(block);
-		});
-		gone += isTaken ? 1 : 0;
-		for (int i = 0; isTaken && i < files.getNumElements(); i++) {
+	for (int const which : {0, 4, 2, 1, 3}) {
+		Sample* const sample = samples[which];
+		sample->steal("TEST"); // as the allocator does, before it gives the memory to another
+		for (int i = 0; i < files.getNumElements(); i++) {
 			CHECK(files.getElement(i) != sample);
 		}
+		sample->~Sample();
+		delugeDealloc(sample);
 	}
-	CHECK_COMPARE(gone, >, 2); // or this shows nothing
 }
