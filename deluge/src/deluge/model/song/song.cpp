@@ -2849,6 +2849,11 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 		if (recorder->mode == AudioInputChannel::MIX) {
 			recorder->feedAudio(outputBuffer, true);
 		}
+		// DeluQ patch 0130 begin
+		else if (recorder->mode == AudioInputChannel::SPECIFIC_OUTPUT) {
+			recorder->songRendered(outputBuffer.size());
+		}
+		// DeluQ patch 0130 end
 	}
 	AudioEngine::logAction("done recorders");
 

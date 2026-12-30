@@ -1202,6 +1202,27 @@ void SampleRecorder::finishCapturing() {
 	}
 }
 
+// DeluQ patch 0130 begin: called as feedAudio() is, below
+void SampleRecorder::feedTrack(std::span<StereoSample> input, uint8_t gainToApply) {
+	if (!trackWasFed) {
+		trackWasFed = true;
+		feedAudio(input, true, gainToApply);
+	}
+}
+
+void SampleRecorder::songRendered(size_t numSamples) {
+	if (!trackWasFed) {
+		static std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> silence{}; // only read
+		while (numSamples > 0 && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+			size_t const now = std::min(numSamples, silence.size());
+			feedAudio(std::span{silence}.first(now));
+			numSamples -= now;
+		}
+	}
+	trackWasFed = false;
+}
+// DeluQ patch 0130 end
+
 // Only call this after checking that status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING
 // Watch out - this could be called during SD writing - including during cardRoutine() for this class!
 void SampleRecorder::feedAudio(std::span<StereoSample> input, bool applyGain, uint8_t gainToApply) {
