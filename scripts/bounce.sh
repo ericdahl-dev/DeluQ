@@ -8,7 +8,8 @@
 #   $DELUQ_SHARE/EXPORTS; left out, EXPORTS/<song>-YYYYMMDD-HHMMSS. It must not be there yet, and shows once it is whole. A
 #   song without an arrangement lasts until the loops of the clips that are on meet, 64 bars at most. With no --tail, the
 #   files go on until all has died away, 60 seconds at most.
-# --clips: the same folder, with every clip of the song view as a loop as well, in Clips, and a list of them (CLIPS.TXT, CLIPS.JSON).
+# --clips: the same folder, with every clip of the song view as a loop as well, in Clips, a list of them (CLIPS.TXT, CLIPS.JSON),
+#   and a set for Ableton Live 12.4 that has them (<song>.als), with REPORT.TXT, which says what is in it.
 # <song>: a song file on this host (e.g. ~/deluq-share/SONGS/MYSONG.XML: copied into the bounce's snapshot of the
 #   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
 #   (in SONGS).

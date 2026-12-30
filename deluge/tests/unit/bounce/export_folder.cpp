@@ -17,16 +17,6 @@ namespace {
 /// The hidden folder's name: a dot, the folder's, and this, by which the next export knows one that was left.
 constexpr char const* kUnfinished = ".deluq-tracks";
 
-/// A name that every computer's file system takes.
-std::string inAFileName(std::string const& name) {
-	std::string safe;
-	for (unsigned char const c : name) {
-		safe += c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(char(c)) != std::string_view::npos ? '_' : char(c);
-	}
-	safe.erase(safe.find_last_not_of(" .") + 1);
-	return safe.substr(0, 100);
-}
-
 /// In the hidden folder until it has its name: a finished export, or another's folder, whatever its name, has none.
 constexpr char const* kMark = ".unfinished";
 
@@ -55,6 +45,15 @@ fs::path beside(fs::path const& folder) {
 	return folder.has_parent_path() ? folder.parent_path() : fs::path(".");
 }
 } // namespace
+
+std::string inAFileName(std::string const& name) {
+	std::string safe;
+	for (unsigned char const c : name) {
+		safe += c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(char(c)) != std::string_view::npos ? '_' : char(c);
+	}
+	safe.erase(safe.find_last_not_of(" .") + 1);
+	return safe.substr(0, 100);
+}
 
 ExportFolder::~ExportFolder() {
 	if (held_ >= 0) {

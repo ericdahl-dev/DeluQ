@@ -181,6 +181,10 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 	std::vector<Scene> scenes;
 	for (auto const& [section, byColumn] : sections) {
 		loops.sections.push_back({section + 1, hex(currentSong->sections[section].getColour())});
+		if (auto const& own = currentSong->sections[section].timeSignature; own.has_value()) {
+			loops.sections.back().beatsInABar = own->beats;
+			loops.sections.back().beatUnit = own->unit;
+		}
 		size_t most = 0;
 		for (auto const& [column, clips] : byColumn) {
 			most = std::max(most, all[column].sounds() ? clips.size() : 0);
@@ -370,7 +374,8 @@ std::string loopsAsJson(ClipLoops const& loops) {
 	json += "\n  ],\n  \"sections\": [";
 	next = "\n";
 	for (SectionOfClips const& section : loops.sections) {
-		json += next + std::string("    {\"section\": ") + std::to_string(section.section) + ", \"color\": \"" + section.color + "\"}";
+		json += next + std::string("    {\"section\": ") + std::to_string(section.section) + ", \"color\": \"" + section.color + "\""
+		        + (section.beatsInABar == 0 ? "" : ", \"timeSignature\": [" + std::to_string(section.beatsInABar) + ", " + std::to_string(section.beatUnit) + "]") + "}";
 		next = ",\n";
 	}
 	json += "\n  ],\n  \"clips\": [";

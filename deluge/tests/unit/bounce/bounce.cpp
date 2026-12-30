@@ -1,6 +1,7 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
 #include "export_folder.h"
+#include "live_set.h"
 #include "master_record.h"
 #include "host_audio_offline.h"
 #include "host_main.h"
@@ -450,6 +451,15 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });
 		if (!anyLoop && !result.noTracks.empty()) {
 			result.error = "no track and no clip makes a sound";
+			return;
+		}
+		std::vector<std::string> fullLength;
+		for (TrackFile const& track : result.tracks) {
+			if (!track.file.empty()) {
+				fullLength.push_back(track.file);
+			}
+		}
+		if (result.error = writeLiveSet(folder, *result.loops, fullLength); !result.error.empty()) {
 			return;
 		}
 	}

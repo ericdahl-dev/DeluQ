@@ -1,4 +1,4 @@
-// Every clip of the song view as a WAV that loops (bounce.h, Options::clips; Dex x4plh8a0), in the export's folder:
+// Every clip of the song view as a WAV that loops (bounce.h, Options::clips; Dex x4plh8a0), in the export's folder (and in its set for Live, live_set.h):
 //
 //   Clips/01 BASS - SECTION 1.WAV   its track, as the tracks' own files are numbered, and its section
 //   CLIPS.JSON                      every clip and its file, for a program (loopsAsJson())
@@ -55,6 +55,8 @@ struct TrackOfClips {
 struct SectionOfClips {
 	int section = 0;
 	std::string color;
+	int beatsInABar = 0; ///< Its own time signature; 0: the song's
+	int beatUnit = 0;
 };
 
 struct ClipLoops {

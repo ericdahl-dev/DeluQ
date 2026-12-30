@@ -246,6 +246,11 @@ A WAV of one clip of the song view as it sounds once it has gone round before (`
 number of **rounds**, each the clip's own length, until all in the clip comes round together (`clip_rounds.h`).
 _Avoid_: stem, sample, pattern.
 
+**Live set** (of an export)
+The file for Ableton Live in an export with loops (`live_set.h`): the song view as Live's Session view, a track per track, a scene per section, and the loops
+as audio clips. `REPORT.TXT` beside it says what became of each track.
+_Avoid_: project, template (none is used: `live_set_xml.cpp` writes all of it).
+
 **Offline codec**
 The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
 engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes
