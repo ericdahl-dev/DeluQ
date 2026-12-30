@@ -1,13 +1,46 @@
 Subject: A preset with no whole arpeggiator pattern leaves the clip its own
 Purpose: Since patch 0105 a preset brings the order its arpeggiator plays the notes in, with PATTERN as its note mode. A preset
   from before there was one, or with one cut short, has none to bring, and the clip got the random one that every instrument starts
-  with. Now the clip keeps its own pattern then, and a preset with a whole one brings it as before.
+  with. Now the clip keeps its own pattern then, in the preset browser the one from before it opened, and a preset with a whole
+  one brings it as before.
 Why not host-side: what a clip takes from its new instrument is in the firmware's own function
 Upstream: local-only (goes with patch 0105)
 Files: none
 Ticket: gb8f5p9l
-Test: HeadlessTests, PresetKeeps.APresetWithoutAWholePatternLeavesTheClipItsOwn (deluge/tests/unit/headless/preset_keeps_tests.cpp)
+Test: HeadlessTests, PresetKeeps (deluge/tests/unit/headless/preset_keeps_tests.cpp): APresetWithoutAWholePatternLeavesTheClipItsOwn
+  and APresetWithoutAPatternAfterOneWithLeavesTheClipItsOwn
 
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 5764223f40c7ba59c5ff6b4ecddf90f8e599d932..2a160385de599052e9758690d55880120bbe4adc 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -1120,6 +1120,26 @@ giveUsedError:
+ 		changedInstrumentForClip = true;
+ 	}
+ 
++	// DeluQ patch 0118 begin
++	// A preset with no whole note pattern leaves each Clip its own from before the browser, not the last preview's
++	ArpeggiatorSettings const* defaults = nullptr;
++	if (newInstrument->type == OutputType::SYNTH) {
++		defaults = &static_cast<SoundInstrument*>(newInstrument)->defaultArpSettings;
++	}
++	else if (newInstrument->type == OutputType::KIT) {
++		defaults = &static_cast<Kit*>(newInstrument)->defaultArpSettings;
++	}
++	if (defaults != nullptr && !defaults->notePatternIsGiven) {
++		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
++			for (auto const& [movedClip, settings] : initialArpSettings) {
++				if (clip == movedClip) {
++					clip->arpSettings.notePattern = settings.notePattern;
++				}
++			}
++		}
++	}
++	// DeluQ patch 0118 end
++
+ 	// Check if old Instrument has been deleted, in which case need to update the appropriate FileItem.
+ 	if (!isInstrumentInList(instrumentToReplace, currentSong->firstOutput)
+ 	    && !isInstrumentInList(instrumentToReplace, currentSong->firstHibernatingInstrument)) {
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
 index f0e1a65b9379906658ee70d881a50a5c6e3ef9df..8d43a9cf2257f07e67c4447611b3a20e20caa181 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp

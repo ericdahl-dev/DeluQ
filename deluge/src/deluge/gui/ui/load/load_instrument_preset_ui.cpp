@@ -1120,6 +1120,26 @@ giveUsedError:
 		changedInstrumentForClip = true;
 	}
 
+	// DeluQ patch 0118 begin
+	// A preset with no whole note pattern leaves each Clip its own from before the browser, not the last preview's
+	ArpeggiatorSettings const* defaults = nullptr;
+	if (newInstrument->type == OutputType::SYNTH) {
+		defaults = &static_cast<SoundInstrument*>(newInstrument)->defaultArpSettings;
+	}
+	else if (newInstrument->type == OutputType::KIT) {
+		defaults = &static_cast<Kit*>(newInstrument)->defaultArpSettings;
+	}
+	if (defaults != nullptr && !defaults->notePatternIsGiven) {
+		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+			for (auto const& [movedClip, settings] : initialArpSettings) {
+				if (clip == movedClip) {
+					clip->arpSettings.notePattern = settings.notePattern;
+				}
+			}
+		}
+	}
+	// DeluQ patch 0118 end
+
 	// Check if old Instrument has been deleted, in which case need to update the appropriate FileItem.
 	if (!isInstrumentInList(instrumentToReplace, currentSong->firstOutput)
 	    && !isInstrumentInList(instrumentToReplace, currentSong->firstHibernatingInstrument)) {

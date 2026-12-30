@@ -324,10 +324,10 @@ TEST(DrumPresetBack, TheTypeButtonsChangeNothingForARow) {
 				}
 			}
 		}
-		std::string const before = saved();
 		std::vector<Drum*> const had = drums();
 		for (bool arranger : {false, true}) {
 			currentSong->lastClipInstanceEnteredStartPos = arranger ? 0 : -1;
+			std::string const before = saved();
 			for (auto const& [name, buttons] :
 			     {Press{"SYNTH", {SYNTH}}, {"KIT", {KIT}}, {"MIDI", {MIDI}}, {"CV", {CV}}, {"MIDI, SYNTH", {MIDI, SYNTH}}}) {
 				for (int row : {0, 2}) { // the MIDI drum's row opens among the folders, with no preview
