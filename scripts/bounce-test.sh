@@ -21,6 +21,7 @@ while [ \$# -gt 0 ]; do
 	--card) echo scribble >> "\$2" 2> /dev/null ;;
 	--out) out=\$2 ;;
 	--tracks) out=; mkdir "\$2" ;;
+	--clips) shift; continue ;;
 	esac
 	shift 2
 done
@@ -73,6 +74,10 @@ set -- "$T"/share/EXPORTS/HEADLESS-*
 b --tracks --tail 3 HEADLESS mine 8
 [ $rc = 0 ] && has "--tracks $T/share/EXPORTS/mine" && has '--tail 3' && has '--bars 8' &&
 	ok "--tracks with a folder's name, a tail and bars" || bad "--tracks with all: $(cat "$T/args")"
+
+b --clips HEADLESS loops
+[ $rc = 0 ] && has "--tracks $T/share/EXPORTS/loops" && has '--clips' && ok "--clips: the tracks' folder, with the clips" ||
+	bad "--clips: $rc $(cat "$T/args")"
 
 # The priority it runs at: nice 19, no real-time rights, on BOUNCE_CPUS.
 [ "$(cat "$T/nice")" = 19 ] && ok "nice 19" || bad "nice $(cat "$T/nice")"

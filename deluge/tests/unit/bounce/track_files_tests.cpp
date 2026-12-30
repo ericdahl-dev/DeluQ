@@ -8,6 +8,7 @@
 #include "bounce_test_card.h"
 #include "definitions.h"
 #include "dsp/stereo_sample.h"
+#include "exported_audio.h"
 #include "host_stop.h"
 #include "master_record.h"
 #include "playback/playback_handler.h"
@@ -44,6 +45,9 @@ class ParamManager;
 
 namespace {
 namespace fs = std::filesystem;
+using exported::Audio;
+using exported::read;
+using exported::replace;
 using sampled_song::SongFile;
 
 bool listening = false;
@@ -57,71 +61,12 @@ void hear(std::vector<StereoSample>& into, std::span<StereoSample> buffer) {
 	}
 }
 
-/// A WAV file's frames, as whole 24-bit numbers.
-struct Audio {
-	int channels = 0;
-	std::vector<int32_t> left;
-	std::vector<int32_t> right;
-	[[nodiscard]] int32_t peak(size_t from = 0, size_t to = SIZE_MAX) const {
-		int32_t most = 0;
-		for (size_t i = from; i < std::min(to, left.size()); i++) {
-			most = std::max({most, std::abs(left[i]), std::abs(right[i])});
-		}
-		return most;
-	}
-	/// The first frame louder than -80 dBFS.
-	[[nodiscard]] size_t starts() const {
-		size_t i = 0;
-		while (i < left.size() && std::max(std::abs(left[i]), std::abs(right[i])) < 839) {
-			i++;
-		}
-		return i;
-	}
-};
-uint32_t number(std::vector<uint8_t> const& b, size_t at, int bytes) {
-	uint32_t v = 0;
-	for (int i = 0; i < bytes; i++) {
-		v |= uint32_t(b.at(at + i)) << (8 * i);
-	}
-	return v;
-}
-Audio read(fs::path const& path) {
-	std::ifstream in(path, std::ios::binary);
-	std::vector<uint8_t> const b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	CHECK(b.size() > 44);
-	STRCMP_EQUAL("RIFF", std::string(b.begin(), b.begin() + 4).c_str());
-	UNSIGNED_LONGS_EQUAL(b.size() - 8, number(b, 4, 4));
-	STRCMP_EQUAL("WAVEfmt ", std::string(b.begin() + 8, b.begin() + 16).c_str());
-	LONGS_EQUAL(1, number(b, 20, 2)); // PCM
-	Audio audio;
-	audio.channels = int(number(b, 22, 2));
-	LONGS_EQUAL(44100, number(b, 24, 4));
-	LONGS_EQUAL(44100 * 3 * audio.channels, number(b, 28, 4));
-	LONGS_EQUAL(3 * audio.channels, number(b, 32, 2));
-	LONGS_EQUAL(24, number(b, 34, 2));
-	STRCMP_EQUAL("data", std::string(b.begin() + 36, b.begin() + 40).c_str());
-	uint32_t const size = number(b, 40, 4);
-	UNSIGNED_LONGS_EQUAL(b.size(), 44 + size + (size & 1)); // a chunk's length is even
-	auto const sample = [&](size_t at) { return int32_t(number(b, at, 3) << 8) >> 8; };
-	size_t const frame = 3 * audio.channels;
-	for (size_t at = 44; at + frame <= 44 + size; at += frame) {
-		audio.left.push_back(sample(at));
-		audio.right.push_back(sample(at + frame - 3));
-	}
-	return audio;
-}
 std::map<std::string, Audio> readFolder(fs::path const& folder) {
 	std::map<std::string, Audio> files;
 	for (auto const& entry : fs::directory_iterator(folder)) {
 		files[entry.path().filename().string()] = read(entry.path());
 	}
 	return files;
-}
-
-void replace(std::string& text, std::string const& from, std::string const& to, size_t after = 0) {
-	size_t const at = text.find(from, after);
-	CHECK_TEXT(at != std::string::npos, from.c_str());
-	text.replace(at, from.size(), to);
 }
 
 /// A song of a bar's clips at 120 BPM (88200 frames a bar), with one of everything a track can be:
@@ -192,8 +137,20 @@ constexpr uint64_t kBar = 88200;
 constexpr int32_t kSounds = 8388; ///< -60 dBFS of 24 bits
 } // namespace
 
+namespace {
+bool shortReads = false; ///< A read of an export's file gives half of what was asked for, as a disk may
+/// Not the card's image, which armhf's reads by the same name.
+bool isAnExports(int fd) {
+	std::error_code error;
+	return fs::read_symlink("/proc/self/fd/" + std::to_string(fd), error).extension() == ".WAV";
+}
+}
 // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the linker's names
 extern "C" {
+ssize_t __real_pread64(int fd, void* bytes, size_t count, off64_t at);
+ssize_t __wrap_pread64(int fd, void* bytes, size_t count, off64_t at) {
+	return __real_pread64(fd, bytes, shortReads && isAnExports(fd) ? (count + 1) / 2 : count, at);
+}
 void __real__ZN16GlobalEffectable28processFXForGlobalEffectableESt4spanI12StereoSampleLj4294967295EEPiP12ParamManagerRKN5Delay5StateEbi(
     GlobalEffectable* self, std::span<StereoSample> buffer, int32_t* volume, ParamManager* params, void const* delay, bool sounds, int32_t verb);
 /// The song's effects begin: the tracks and HAZE are mixed, and nothing else.
@@ -221,6 +178,7 @@ TEST_GROUP(TrackFiles) {
 	}
 	void teardown() override {
 		listening = false;
+		shortReads = false;
 		fs::remove_all(share);
 	}
 	bounce::Options options(std::string const& song, char const* folder = "SONG") {
@@ -435,6 +393,7 @@ TEST(TrackFiles, ADuckedTrackIsDuckedInItsFile) {
 TEST(TrackFiles, ATrackThatBecomesStereoIsStereoFromItsStart) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);
+	shortReads = true;
 	auto const wav = sampled_song::wavFile(2, [](double t, int channel) {
 		return 0.3 * std::sin(2 * M_PI * (channel == 1 && t >= 1 ? 660 : 330) * t); }, {.channels = 2});
 	sampled_song::writeCardFile("SAMPLES/TURNS.WAV", wav.data(), wav.size());
@@ -467,6 +426,7 @@ public:
 	std::string refuses;               ///< Part of the name of files whose samples don't fit
 	std::string cantSync;              ///< ... that can't be synced
 	bool cantRename = false;
+	bool cantRemove = false;
 	std::string log;                   ///< w: samples written; s: a file synced; r: the folder renamed; f: a folder synced
 	std::function<void()> atEach = [] {};
 	int create(std::string const& path) override {
@@ -498,7 +458,11 @@ public:
 		files_.syncFolder(path);
 	}
 	int truncate(int fd, uint64_t bytes) override { return files_.truncate(fd, bytes); }
-	void remove(std::string const& path) override { files_.remove(path); }
+	void remove(std::string const& path) override {
+		if (!cantRemove) {
+			files_.remove(path);
+		}
+	}
 
 private:
 	[[nodiscard]] bool has(int fd, std::string const& name) { return !name.empty() && names_[fd].find(name) != std::string::npos; }
@@ -557,6 +521,19 @@ TEST(TrackFiles, AFileThatCantBeWrittenIsToldOfByItsTrackAndTheOthersAreThere) {
 	}
 }
 
+TEST(TrackFiles, AHalfWrittenFileThatCantBeRemovedIsToldOf) {
+	auto wanted = options(everything(true));
+	putTheSample(wanted);
+	wanted = options(everything(true));
+	WatchedDisk disk;
+	disk.refuses = "PAD";
+	disk.cantRemove = true;
+	wanted.files = &disk;
+	auto const result = run(wanted);
+	CHECK_FALSE(result.ok);
+	CHECK_TEXT(result.error.find("PAD (the disk is full, or a write failed; a broken file of it is left)") != std::string::npos, result.error.c_str());
+}
+
 TEST(TrackFiles, AnExportThatFailsOrIsStoppedLeavesNothing) {
 	auto wanted = options(everything(true));
 	putTheSample(wanted);
@@ -597,39 +574,47 @@ TEST(TrackFiles, AFolderThatIsThereIsLeftAlone) {
 }
 
 // A power cut leaves a hidden folder with files in it. The next export beside it removes that, but neither one that is still
-// being written by another export nor what isn't an export's.
+// being written by another export, nor a finished one, nor what isn't an export's, whatever their names.
 TEST(TrackFiles, WhatAPowerCutLeftIsRemovedByTheNextExport) {
-	auto const wanted = options(everything(true));
+	auto wanted = options(everything(true));
+	putTheSample(wanted);
+	fs::path const cut = share / "CUT"; // what was there when the first sample was written
 	std::string hidden;
-	{
-		putTheSample(wanted);
-		auto watched = wanted;
-		WatchedDisk disk;
-		disk.atEach = [&] {
-			std::string const name = fs::directory_iterator(share)->path().filename().string();
-			hidden = name.front() == '.' ? name : hidden;
-		};
-		watched.files = &disk;
-		CHECK(run(watched).ok);
-		fs::remove_all(share / "SONG");
-	}
-	CHECK(hidden.find("SONG") != std::string::npos);
+	WatchedDisk disk;
+	disk.atEach = [&] {
+		if (hidden.empty() && disk.log.ends_with('w')) {
+			fs::path const writing = fs::directory_iterator(share)->path();
+			hidden = writing.filename().string();
+			fs::copy(writing, cut);
+		}
+	};
+	wanted = options(everything(true));
+	wanted.files = &disk;
+	CHECK(run(wanted).ok);
+	CHECK(hidden.front() == '.' && hidden.find("SONG") != std::string::npos);
 	std::string const ending = hidden.substr(hidden.find("SONG") + 4);
 	fs::path const left = share / (".OLD" + ending);
 	fs::path const busy = share / (".BUSY" + ending);
-	fs::path const others = share / ".Trashes";
-	for (auto const& folder : {left, busy, others}) {
-		fs::create_directory(folder);
-		std::ofstream(folder / "01 LEAD.WAV") << "RIFF";
-	}
+	fs::path const others = share / (".MINE" + ending);
+	fs::copy(cut, left);
+	fs::create_directory(others);
+	std::ofstream(others / "01 LEAD.WAV") << "RIFF";
+	std::string const kept = ".KEPT" + ending;
+	CHECK(run(options(everything(true), kept.c_str())).ok);
+	CHECK_FALSE(fs::exists(left));
+	fs::copy(cut, left);
+	fs::copy(cut, busy);
 	int const held = ::open(busy.c_str(), O_RDONLY | O_DIRECTORY);
 	CHECK_EQUAL(0, ::flock(held, LOCK_EX | LOCK_NB));
+	fs::remove_all(share / "SONG");
 	auto const result = run(options(everything(true)));
 	::close(held);
 	CHECK_TEXT(result.ok, result.error.c_str());
 	CHECK_FALSE(fs::exists(left));
-	CHECK(fs::exists(busy / "01 LEAD.WAV"));
+	CHECK(!fs::is_empty(busy));
 	CHECK(fs::exists(others / "01 LEAD.WAV"));
+	CHECK(fs::exists(share / kept / "06 LEAD.WAV"));
+	LONGS_EQUAL(7, std::distance(fs::directory_iterator(share / kept), {})); // nothing of ours but the files
 }
 
 // Silence takes no room: VOX and ECHO come in late, and end early.
@@ -642,6 +627,94 @@ TEST(TrackFiles, SilenceTakesNoRoomOnTheDisk) {
 		return; // a file system that doesn't tell
 	}
 	CHECK(uint64_t(st.st_blocks) * 512 < uint64_t(st.st_size) / 2);
+}
+
+// Eight seconds, of which the first quarter of a second sounds, and the last half on one side only.
+TEST(TrackFiles, SilenceAheadOfAStereoSoundTakesNoRoomEither) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	auto const wav = sampled_song::wavFile(8, [](double t, int channel) {
+		return t < 0.25 || (t > 7.5 && channel == 1) ? 0.3 * std::sin(2 * M_PI * 330 * t) : 0; }, {.channels = 2});
+	sampled_song::writeCardFile("SAMPLES/LATE.WAV", wav.data(), wav.size());
+	wanted = options(SongFile(120).audioClip("SAMPLES/LATE.WAV", 0, 8 * 44100, 4 * 384).text());
+	wanted.tailSeconds = 0;
+	auto const result = run(wanted);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	auto const late = read(share / "SONG" / "01 AUDIO1.WAV");
+	LONGS_EQUAL(2, late.channels);
+	CHECK(late.peak(0, 11025) > kSounds);
+	LONGS_EQUAL(0, late.peak(22050, 7 * 44100));
+	struct stat64 st{};
+	CHECK_EQUAL(0, stat64((share / "SONG" / "01 AUDIO1.WAV").c_str(), &st));
+	if (st.st_blocks == 0) {
+		return; // a file system that doesn't tell
+	}
+	CHECK(uint64_t(st.st_blocks) * 512 < uint64_t(st.st_size) / 2);
+}
+
+// A sound that is too loud one way only.
+TEST(TrackFiles, ATrackTooLoudOnlyUpwardIsToldOf) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	for (int const way : {1, -1}) {
+		auto const wav = sampled_song::wavFile(2, [way](double t, int) { return way * (std::fmod(t * 330, 1) < 0.1 ? 1.0 : -0.1); });
+		sampled_song::writeCardFile("SAMPLES/SPIKES.WAV", wav.data(), wav.size());
+		std::string song = SongFile(120).audioClip("SAMPLES/SPIKES.WAV", 0, 88200, 384).text();
+		replace(song, "<params volume=\"0x00000000\"", "<params volume=\"0x7FFFFFFF\"");
+		auto const result = run(options(song));
+		CHECK_TEXT(result.ok, result.error.c_str());
+		CHECK_TEXT(result.tracks[0].clipped, way > 0 ? "upward" : "downward");
+		fs::remove_all(share / "SONG");
+	}
+}
+
+// The song loads without them, and is silent there.
+TEST(TrackFiles, SamplesThatArentThereAreToldOf) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	wanted = options(SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", "")
+	                     .audioClip("SAMPLES/GONE.WAV", 0, 88200, 384).audioClip("SAMPLES/LOST TOO.WAV", 0, 88200, 384).text());
+	auto const result = run(wanted);
+	CHECK_FALSE(result.ok);
+	STRCMP_EQUAL("samples that aren't on the card, or can't be played: SAMPLES/GONE.WAV, SAMPLES/LOST TOO.WAV", result.error.c_str());
+	CHECK(read(share / "SONG" / "04 0.WAV").peak() > kSounds); // what there is, is there
+	auto const whole = run(options(SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", "").text(), "WHOLE"));
+	CHECK_TEXT(whole.ok, whole.error.c_str()); // one that is silent by itself is no fault
+}
+
+// The song view's columns count the tracks that play another instrument.
+TEST(TrackFiles, ATracksNumberIsItsColumnsBesideMidiTracksToo) {
+	std::string song = SongFile(120).synth("type=\"sine\"", "", SongFile::row(57, {{0, 96}})).synth("type=\"sine\"", "", SongFile::row(69, {{0, 96}})).text();
+	size_t const second = song.find("<sound presetName=\"1\"");
+	song.insert(second, "<midiChannel channel=\"0\" />\n<cvChannel channel=\"0\" />\n");
+	for (std::string const kind : {"midiChannel", "cvChannel"}) {
+		song.insert(song.find("</sessionClips>"), "<instrumentClip inKeyMode=\"1\" yScroll=\"35\" " + kind + "=\"0\" isPlaying=\"1\" isSoloing=\"0\" "
+		                                          "length=\"384\" section=\"0\">\n<noteRows>\n" + SongFile::row(60, {{0, 24}}) + "</noteRows>\n</instrumentClip>\n");
+	}
+	auto const result = run(options(song));
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("01 1.WAV", result.tracks[0].file.c_str());
+	STRCMP_EQUAL("04 0.WAV", result.tracks[1].file.c_str());
+}
+
+// Four bars, at 120 BPM at first and from the second bar on at 60: the last note begins after 13 s.
+TEST(TrackFiles, AnArrangementWhoseTempoChangesIsWhole) {
+	std::string song = SongFile(120).synth("type=\"sine\" retrigPhase=\"0\"", "", SongFile::row(69, {{3 * 384 + 288, 48}}), 4 * 384).text();
+	replace(song, "<sound presetName=\"0\"", "<sound clipInstances=\"0x000000000000060000000000\" presetName=\"0\"");
+	// Hundredths of a BPM: 12000 at the start, 6000 from tick 384 on.
+	replace(song, "<songParams ", "<songParams tempo=\"0x00002EE000002EE00000000000001770" "00000180\" ");
+	auto wanted = options(song);
+	wanted.tailSeconds = 0;
+	auto const result = run(wanted);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	DOUBLES_EQUAL(2 + 3 * 4, result.songFrames / 44100.0, 0.02);
+	DOUBLES_EQUAL(2 + 2 * 4 + 3, read(share / "SONG" / "01 0.WAV").starts() / 44100.0, 0.02);
+	wanted = options(song, "MIX");
+	wanted.out = (share / "mix.wav").string();
+	wanted.tracks.clear();
+	auto const mix = bounce::run(wanted);
+	CHECK_TEXT(mix.ok, mix.error.c_str());
+	DOUBLES_EQUAL(2 + 3 * 4, mix.songFrames / 44100.0, 0.02);
 }
 
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {
