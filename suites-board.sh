@@ -73,9 +73,9 @@ headless() {
 headless HeadlessTests "$S/card.img"
 # The card above has 512-byte clusters; a real one's are 32 KiB, and the tests that need those (noRealCard(), sampled_song.h:
 # sampled synths, audio clips, takes, kit swaps, WAV files, about a hundred) return early on it and count as passed. So the
-# groups that have such tests run again on a card like a real one, as pc-suites.sh's Streaming32K and Card32K do. suites-run.sh
+# groups that have such tests run again on a card like a real one, as pc-suites.sh's Streaming32K, Takes32K and Card32K do. suites-run.sh
 # ships the card (card32k.img) and the lists of groups (scripts/card32k-groups.sh), each run on a copy of its own.
-for name in Streaming32K Card32K; do
+for name in Streaming32K Takes32K Card32K; do
 	list="$S/groups-$(echo $name | tr 'A-Z' 'a-z').txt"
 	if [ ! -s "$list" ] || [ ! -s "$S/card32k.img" ]; then
 		echo "$name: FAIL (no $list, or no $S/card32k.img, to run on)"; failed=1; continue

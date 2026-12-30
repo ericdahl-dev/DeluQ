@@ -13,6 +13,7 @@
 #                  Its timing tests want real-time rights: run the container with --cap-add SYS_NICE --ulimit rtprio=95.
 #   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
 #                  as a real card has (the image above has 512-byte ones), with the groups that record and play from it.
+#   Takes32K       the same, the groups of songs saved amid a take and of takes that fail.
 #   Card32K        every other group with a test that needs such a card, and skips itself on the first (card32k_groups).
 #   ShareSyncTests the share sync (Dex xdxkitf0): its planner, and its executor end to end on temp FAT images made with
 #                  mkfs.fat and read back with mtools.
@@ -141,9 +142,9 @@ if [ -n "$launch" ]; then
 fi
 
 # exe <suite>: where its executable builds.
-# Streaming32K and Card32K are HeadlessTests again; the rest are in suites.txt.
+# Streaming32K, Takes32K and Card32K are HeadlessTests again; the rest are in suites.txt.
 exe() {
-	case $1 in Streaming32K|Card32K) set -- HeadlessTests ;; esac
+	case $1 in Streaming32K|Takes32K|Card32K) set -- HeadlessTests ;; esac
 	awk -v b="$BUILD" -v n="$1" '$1 == n { print b "/" $3 }' suites.txt
 }
 
@@ -218,10 +219,11 @@ headless() {
 	run HeadlessTests-$1 HeadlessTests "${SEED:+Shuffled, seed $SEED.}" -- HEADLESS_CARD="$BUILD/card-$1.img" -- ${SEED:+-s $SEED} $args
 	repeat=""
 }
-# The groups Streaming32K runs, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
+# The groups Streaming32K and Takes32K run, and card32k_groups: Card32K's, every other one with a test that skips itself on the parts'
 # card of 512-byte clusters (noRealCard, sampled_song.h). From scripts/card32k-groups.sh, which suites-run.sh reads too. In
-# two processes, as the board runs them.
+# three processes, as the board runs them.
 STREAMING_32K=$(sh scripts/card32k-groups.sh streaming)
+TAKES_32K=$(sh scripts/card32k-groups.sh takes)
 card32k_groups() { sh scripts/card32k-groups.sh rest; }
 # groups <group...>: as CppUTest's options; none would run every test.
 groups() { [ $# -gt 0 ] || set -- no-groups-found; printf ' -sg %s' "$@"; }
@@ -280,6 +282,10 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.
 	[ -z "${TOOLCHAIN:-}" ] || run RenderSpike RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
 	run SectionReorder SectionReorder "" -- --
+	# Beside Streaming32K and Card32K, which are in the other row, the longer one
+	[ $has_card32k = 0 ] || cp "$BUILD/card32k.img" "$BUILD/card32k-3.img"
+	[ $has_card32k = 0 ] || run Takes32K Takes32K "HeadlessTests' tests of takes on a card of 32 KiB clusters." \
+		-- HEADLESS_CARD="$BUILD/card32k-3.img" -- $(groups $TAKES_32K)
 } &
 {
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
@@ -312,7 +318,7 @@ if [ $has_card = 1 ]; then
 	show HeadlessTests
 	for p in $HEADLESS_PARTS; do show HeadlessTests-$p; done
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
-if [ $has_card32k = 1 ]; then show Streaming32K; show Card32K; else say "- Streaming32K, Card32K: FAIL (couldn't make the card image)"; failed=1; fi
+if [ $has_card32k = 1 ]; then show Streaming32K; show Takes32K; show Card32K; else say "- Streaming32K, Takes32K, Card32K: FAIL (couldn't make the card image)"; failed=1; fi
 if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests
