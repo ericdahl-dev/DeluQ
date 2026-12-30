@@ -370,7 +370,8 @@ bad=$(restored "$T/out.txt")
 check bench-board-full-two-governors "$bad"
 
 # What each mode asks VoiceBench to play: short and full the first three scenarios, dx7 the DX7 and wavetable ones, whose
-# ramps have a top (160) and no time cap, and confirm their edge, filters each filter by itself offline and one ramp.
+# ramps have a top (160) and no time cap, and confirm their edge, filters each filter by itself offline,
+# one ramp and the chords.
 for m in short full dx7 filters; do
 	board_standin
 	MODE=$m bench_board > "$T/out.txt" 2>&1; rc=$?
@@ -382,7 +383,8 @@ for m in short full dx7 filters; do
 		grep -- '--limits both' "$B/args" | grep -q -- '--time-cap 0' || bad="$bad; the ramp has a time cap" ;;
 	filters)
 		[ "$(grep -c -- '--scenario filters ' "$B/args")" = 1 ] || bad="$bad; not each filter in the offline pass"
-		grep -- '--limits lifted' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no ramp of the filtered voices" ;;
+		grep -- '--limits lifted' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no ramp of the filtered voices"
+		grep -- '--mode note-on' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no chords' starts" ;;
 	*) ! grep -q 'dx7\|wavetable\|--scenario all' "$B/args" || bad="$bad; plays more than raw, filtered and fm" ;;
 	esac
 	check bench-board-$m-scenarios "$bad"

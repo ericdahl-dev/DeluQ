@@ -12,8 +12,8 @@
 #   BENCH_MODE=dx7 (~33 min, and some minutes more for each long run that fails and moves the edge down): the DX7 synth on
 #   its Modern and MkI engines and a wavetable synth, to a limit with the edge confirmed: does the UNO Q play as many DX7
 #   voices as the Deluge?
-#   BENCH_MODE=filters (at most ~11 min): what each filter costs a voice, offline, and a coarse real-time ramp of filtered voices,
-#   lifted.
+#   BENCH_MODE=filters (at most ~11 min): what each filter costs a voice, offline, the start of filtered chords, and a
+#   coarse real-time ramp of filtered voices, lifted.
 # BENCH_TUNE=1 (the default; Eric, 2026-12-22): for the run only, the governor to performance and IRQs and the services
 #   off the engine's CPU, all put back as the run ends however it ends, each value printed (bench-board.sh).
 #   BENCH_TUNE=0: the board as it is.

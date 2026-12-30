@@ -102,6 +102,10 @@ struct Options {
 };
 
 double estimate(Options const& o) {
+	if (o.noteOn) {
+		constexpr double kEach = 30; // The chords themselves take a few seconds
+		return kEach * (double)(o.scenarios.size() * o.limits.size());
+	}
 	if (o.mode == Mode::Offline) {
 		return (double)o.scenarios.size()
 		       * estimateOfflineSeconds((int)o.voices.size(), (int)o.blocks.size(), o.timing.settleSeconds,

@@ -45,7 +45,7 @@ A ramp ends in one of two ways, and VoiceBench's `EDGE` line and the "How each r
 limit is higher). The short and full modes play `raw`, `filtered` and `fm` under a time cap, so theirs can be floors.
 The `dx7` mode plays `dx7-modern`, `dx7-mki` and `wavetable` with no time cap and a top of 160 voices, nearly three
 times the target of 56, then halves the gap and confirms the edge with long runs. The `filters` mode takes the offline
-curve of `raw` and of each filter by itself, then ramps `filtered` and `lp24-res` from 64 up by 16, lifted.
+curve of `raw` and of each filter by itself, times the start of chords of 4, 8 and 16 notes, then ramps `filtered` and `lp24-res` from 64 up by 16, lifted.
 
 The **offline** curve: each scenario rendered at a fixed 32- and 128-frame block, no codec, limits lifted; the mean
 render time against N, fitted with a least-squares line, gives the N at which a block's render takes its whole budget.

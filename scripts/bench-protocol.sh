@@ -11,8 +11,8 @@
 #   MODE=dx7    the DX7 synth on each of its engines, and a wavetable synth: the offline curve, then a ramp to a limit
 #               (up to 160 voices, no time cap), halving to 2 voices and confirming the edge with 3 x 60 s, limits as is
 #               and lifted, under whatever governor there is (bench-board.sh's: performance).
-#   MODE=filters  the offline curve of raw, and of it with each filter by itself; then a coarse ramp, lifted, of voices
-#               with both filters, and with a resonant low-pass.
+#   MODE=filters  the offline curve of raw, and of it with each filter by itself; then what a chord's start
+#               costs, and a coarse ramp, lifted, of voices with both filters and with a resonant low-pass.
 #
 # Env: VOICEBENCH (the program), OUT (the folder, made if missing), MODE (short), COMMIT (the source's commit, for
 #   env.txt), BENCH_ARGS (more VoiceBench options, e.g. --allow-ordinary on a PC without real-time rights),
@@ -66,6 +66,7 @@ if [ "$MODE" = short ]; then
 realtime|--limits both --from 8 --step 8 --to 0 --time-cap 120 --no-bisect --confirm-runs 0 --seconds 5"
 elif [ "$MODE" = filters ]; then
 	PASSES="offline|--scenario filters $OFFLINE
+note-on|--scenario filtered,lp24-res --limits lifted --mode note-on --voices 4,8,16 --block 32,128
 realtime|--scenario filtered,lp24-res --limits lifted --from 64 --step 16 --to 256 --time-cap 0 --no-bisect --confirm-runs 0 --seconds 5"
 elif [ "$MODE" = dx7 ]; then
 	PASSES="offline|$OFFLINE
