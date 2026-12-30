@@ -2576,6 +2576,39 @@ It prints one line when done, with the length, the peak level and how fast it re
 song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, removes its `.part` without
 changing any older WAV at that path, and exits 1.
 
+### Every track as a file of its own
+
+Built and tested on a PC, in the board's build too (emulated); **not yet tried on the board,** and nobody has listened to it.
+The rule above goes for it too: not while you listen or record.
+
+```
+scripts/bounce.sh --tracks [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+```
+
+`bounce.sh --tracks MYSONG` makes the folder `~/deluq-share/EXPORTS/MYSONG-20261230-101500`, with a WAV for each track of
+the song. `EXPORTS` isn't synced: its files stay in the shared folder and never go onto the card.
+
+- **The files:** `01 BASS.WAV`, `02 DRUMS.WAV` and so on, numbered as the columns of the song view. A track that makes no
+  sound has none, so its number is missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`. A kit is one
+  file for now. MIDI tracks have none.
+- **What is in a track's file:** what the track adds to the mix, with its own effects, delay, volume, pan and ducking. Without
+  reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
+- **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
+  of the reverb and the song's effects, exactly; a track with a compressor of its own may be a rounding step of 24 bits off. So it isn't the
+  sound of a bounce of the mix, which has those effects.
+- **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
+  their loops start together again, 64 bars at most (it says so if they haven't met by then).
+- **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
+  most. A track that still sounds then is named, with `CUT OFF`. `--tail` sets the seconds yourself.
+- **The format:** 44.1 kHz and 24 bits. One channel where left and right are the same in every bit, else two.
+- **Room:** a minute takes 16 MB for a track in stereo, 8 MB in mono. Silence takes none on the board's disk, but it does once the
+  files are copied elsewhere. There is no check beforehand whether they will fit.
+- **While it runs** the folder is hidden (`.<name>.deluq-tracks`). It gets its name once every file is on the disk. A
+  folder of that name that is there already is never touched: it says so and stops. What a power cut leaves is removed by the
+  next export.
+- **When a file fails,** a full disk for instance, the line says which track is `MISSING` and why, the other files are there, and the exit
+  status is 1. A track too loud for its file is marked `CLIPPED`: turn it down and export again.
+
 ## Known limits and quirks
 
 | What happens | Ticket |
@@ -2732,6 +2765,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
+- **Exporting a song's tracks from the Push,** each drum of a kit as a file, and clips as loops. Until then:
+  [every track as a file of its own](#every-track-as-a-file-of-its-own), with a command.
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
 ### Features for later

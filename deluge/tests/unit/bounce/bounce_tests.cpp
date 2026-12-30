@@ -11,6 +11,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "bounce.h"
+#include "bounce_test_card.h"
 #include "host_failure.h"
 #include "host_stop.h"
 #include "master_record.h"
@@ -207,6 +208,10 @@ void checkIsTheFormat(Wav const& wav) {
 	LONGS_EQUAL(24, wav.bits);
 }
 } // namespace
+
+std::string const& bounceTestCard() {
+	return card;
+}
 
 TEST_GROUP(Bounce){};
 
