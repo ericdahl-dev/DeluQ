@@ -235,6 +235,12 @@ A song rendered to a WAV file by an engine of its own (`deluq-bounce`, `unit/bou
 a process apart from the engine service's, on a snapshot of the card image, faster than real time (Dex liw2iywv).
 _Avoid_: export, offline render, stem export (the Deluge's own, which writes to the card).
 
+**Track files**
+What a bounce writes in place of the mix with `--tracks` (`track_files.h`): a folder with a WAV for each track that sounds, one for the
+reverb and one for HAZE's return, all from one render, equally long. The tracks and HAZE add up to the mix ahead of the
+reverb.
+_Avoid_: stems (the firmware's own export, which renders each by itself).
+
 **Offline codec**
 The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
 engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes
