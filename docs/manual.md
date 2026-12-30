@@ -1736,8 +1736,8 @@ open it took off a little there.
 from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
 the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.
 
-**A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a filter that is
-driven past full scale now clips softly where it crackled.
+**A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
+filter with some resonance now clips when it is driven past full scale, where it crackled.
 
 ## The physical synth's exciters
 
