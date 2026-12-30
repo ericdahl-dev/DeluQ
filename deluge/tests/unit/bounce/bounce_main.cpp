@@ -116,6 +116,11 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "deluq-bounce: %s\n", result.error.c_str());
 		status = 1;
 	}
+	else if (result.loops) {
+		std::printf("exported %s in %.2f s: %llu frames a track (%.3f s), and the loops above -> %s\n",
+		            options.songFile.empty() ? options.song.c_str() : options.songFile.c_str(), result.wallSeconds,
+		            (unsigned long long)result.frames, (double)result.frames / 44100, options.tracks.c_str());
+	}
 	else {
 		double const seconds = (double)result.frames / 44100;
 		double const peak = result.peak > 0 ? 20 * std::log10((double)result.peak / 2147483647.0) : -INFINITY;
