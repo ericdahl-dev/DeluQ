@@ -231,7 +231,7 @@ Failed saveAsNew(State const& asked) {
 	savedNow = false;
 	bool const written = ok && saveSongUI.performSave(false);
 	ok = written && savedNow;
-	// Not called saved though its file is there: the firmware has said that a recording couldn't be moved (patch 0070)
+	// Not called saved though its file is there: the firmware has said that the song lacks a recording (patches 0070 and 0120)
 	bool const withoutRecording = written && !ok && StorageManager::fileExists(path.get());
 	if (getCurrentUI() == &saveSongUI) {
 		saveSongUI.close();

@@ -1,0 +1,188 @@
+Subject: A take that is refused, or that the card or the memory fails, says so, and leaves the others alone
+Purpose: A track has one recorder at a time. A second audio track set to record it was refused, but as its recorder went it took the
+  first one's place away, and the first take was given up. Now the first goes on, and the player reads that the track is already
+  being recorded, in the arranger too, where nothing was said. Other takes failed without a word: one whose file couldn't be made,
+  which then played from memory while every save left it out, and one that memory ran out for. Both are told, and a song saved
+  without a take that never got its file says that, each time. And a recording whose last header, end or flush the card failed is
+  a failed one: a stem export counts it so.
+Why not host-side: all of it is inside the firmware's recorder and the functions that make and end one
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: p888p7yh
+Test: HeadlessTests, FailedTake (deluge/tests/unit/headless/failed_take_tests.cpp): ASecondTakeOfATrackIsRefusedAndTheFirstGoesOn,
+  OneThereIsNoMemoryForLeavesTheOtherAlone, ASecondTakeOfATrackIsRefusedInTheArrangerToo,
+  ATakeTheCardGivesNoFileIsToldOfThenAndAtEachSave, ATakeMemoryRunsOutForIsToldOf and OneTheCardFailedAtItsEndIsNoGoodOne
+
+diff --git a/deluge/src/deluge/gui/ui/audio_recorder.cpp b/deluge/src/deluge/gui/ui/audio_recorder.cpp
+index fbe221a9312d632206f86673173e6318040157fb..debc16f93447f8c14f3ad89595c6bd9bd4f4d3b8 100644
+--- a/deluge/src/deluge/gui/ui/audio_recorder.cpp
++++ b/deluge/src/deluge/gui/ui/audio_recorder.cpp
+@@ -405,12 +405,16 @@ void AudioRecorder::process() {
+ void AudioRecorder::finishRecording() {
+ 	recorder->pointerHeldElsewhere = false;
+ 	lastOneFailed = recorder->hadCardError || recorder->status == RecorderStatus::ABORTED; // DeluQ patch 0109
++	bool const ranOutOfMemory = recorder->ranOutOfMemory; // DeluQ patch 0119: not said yet, and the recorder goes
+ 
+ 	AudioEngine::discardRecorder(recorder);
+ 
+ 	recorder = nullptr;
+ 	recordingSource = AudioInputChannel::NONE;
+ 	display->removeLoadingAnimation();
++	if (ranOutOfMemory) { // DeluQ patch 0119
++		display->displayError(Error::INSUFFICIENT_RAM);
++	}
+ }
+ 
+ ActionResult AudioRecorder::buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) {
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 023d52f342ad9d7894126e07788e01b4055caafd..1f40617a5c7f9fd9d66da4fc8e7858fb59b6fe40 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -182,6 +182,12 @@ Error AudioClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack,
+ 	                                       shouldRecordMarginsNow, buttonPressLatency, false, outputRecordingFrom,
+ 	                                       {.neverUseThreshold = not tempoless_recording});
+ 	if (!recorder) {
++		// DeluQ patch 0119: an Output has one recorder, and this one's has another's: said here, as no Error has the words
++		if (inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
++		    && outputRecordingFrom->hasRecorder()) {
++			display->displayPopup("Track is already being recorded");
++			return Error::ABORTED_BY_USER; // which displayError() says nothing of
++		}
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
+ 	recorder->autoDeleteWhenDone = true;
+diff --git a/deluge/src/deluge/model/output.cpp b/deluge/src/deluge/model/output.cpp
+index cfea3906d1389509c4c8c099d6c0ddac99e8cc2e..e3f0dec1ca0b0c2f654c0c62bb8375ba518e2039 100644
+--- a/deluge/src/deluge/model/output.cpp
++++ b/deluge/src/deluge/model/output.cpp
+@@ -502,11 +502,11 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
+ 	newClip->setPos(modelStackWithTimelineCounter, 0, false);
+ 	setActiveClip(modelStackWithTimelineCounter);
+ 
+-	newClip->beginLinearRecording(modelStackWithTimelineCounter, 0);
++	Error const error = newClip->beginLinearRecording(modelStackWithTimelineCounter, 0); // DeluQ patch 0119: the caller says it
+ 
+ 	recordingInArrangement = true;
+ 
+-	return Error::NONE;
++	return error; // DeluQ patch 0119
+ }
+ 
+ void Output::endAnyArrangementRecording(Song* song, int32_t actualEndPosInternalTicks, uint32_t timeRemainder) {
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index f0a48f3ba3f6f549d47fba68c0ef91652618f732..272ed89dda809adf20d07bff5cd4ffc72154a39b 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -25,6 +25,7 @@
+ #include "memory/general_memory_allocator.h"
+ #include "model/clip/audio_clip.h"
+ #include "model/sample/sample.h"
++#include "model/song/clip_iterators.h" // DeluQ patch 0119
+ #include "model/song/song.h"
+ #include "processing/engines/audio_engine.h"
+ #include "processing/stem_export/stem_export.h"
+@@ -471,6 +472,12 @@ bool SampleRecorder::isATakeMissing() {
+ 			return true;
+ 		}
+ 	}
++	// DeluQ patch 0119: a clip plays such a take from memory
++	for (AudioClip* clip : AudioClips::everywhere(currentSong)) {
++		if (clip->sampleHolder.audioFile != nullptr && clip->sampleHolder.audioFile->filePath.isEmpty()) {
++			return true;
++		}
++	}
+ 	return false;
+ }
+ 
+@@ -610,6 +617,7 @@ aborted:
+ 			auto created = StorageManager::createFile(filePathCreated.get(), false);
+ 			if (!created) {
+ 				filePathCreated.clear();
++				error = created.error(); // DeluQ patch 0119
+ 				goto gotError;
+ 			}
+ 			else {
+@@ -886,6 +894,7 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 	// DeluQ patch 0100: first the recording as it was made is finished, whatever becomes of the altered one below: a power cut
+ 	// or a full card in the middle of that left its header up to 5 seconds behind
+ 	bool headerIsRight = true;
++	Error truncated = Error::NONE; // DeluQ patch 0119
+ 	// If we made the file too long, because we then compensated for button latency and are throwing away the last
+ 	// little bit, then truncate it
+ 	if (capturedTooMuch) {
+@@ -893,7 +902,7 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 		uint32_t correctLength =
+ 		    sample->audioDataStartPosBytes
+ 		    + sample->audioDataLengthBytes; // These were written to in totalSampleLengthNowKnown().
+-		Error error = truncateFileDownToSize(correctLength);
++		truncated = truncateFileDownToSize(correctLength); // DeluQ patch 0119
+ 	}
+ 
+ 	auto closed = this->file->close();
+@@ -989,9 +998,10 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 	}
+ 
+ 	// DeluQ patch 0044: the header, or the altered sound, was written past the file system, after the file was closed
+-	disk_ioctl(0, CTRL_SYNC, nullptr);
++	bool const flushed = disk_ioctl(0, CTRL_SYNC, nullptr) == RES_OK;
+ 
+-	return Error::NONE;
++	// DeluQ patch 0119: a file whose header, end or flush the card failed is no good recording, though it may play
++	return headerIsRight && flushed && truncated == Error::NONE ? Error::NONE : Error::SD_CARD;
+ }
+ 
+ // DeluQ patch 0100: a new file, open, with this many bytes of the card its own already; or none, and false. The card's count of
+@@ -1169,6 +1179,7 @@ doFinishCapturing:
+ 				}
+ 				else if (error != Error::NONE) { // RAM error
+ 					D_PRINTLN("couldn't allocate RAM");
++					ranOutOfMemory = true; // DeluQ patch 0119
+ 					abort();
+ 					return;
+ 				}
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
+index 1ceb1362998b20e9efd46f22ea832929afaff768..8f5eb289e6c24f78b15f4c0dffb174eadc2d40f1 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.h
++++ b/deluge/src/deluge/model/sample/sample_recorder.h
+@@ -76,7 +76,7 @@ public:
+ 	// Not from inside the card routine
+ 	static void giveFilesToAll();
+ 	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP, or one the card has failed: a song just
+-	// saved lacks it, or its rest
++	// saved lacks it, or its rest. DeluQ patch 0119: also one that is over, and never got a file
+ 	static bool isATakeMissing();
+ 
+ 	SampleRecorder* next;
+@@ -132,6 +132,8 @@ public:
+ 	bool thresholdRecording = false;
+ 	// DeluQ patch 0101: a song was saved during the take, which names it: its file is no longer deleted
+ 	bool inASavedSong = false;
++	// DeluQ patch 0119: it ended for lack of memory, in the audio routine, and the player hasn't been told
++	bool ranOutOfMemory = false;
+ 	// The standalone OLED recorder opts in to level updates after the threshold triggers.
+ 	bool monitorInputLevels = false;
+ 	uint32_t minThresholdMargin = 0;
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
+index f4cda98b96d92ca958e28de9322edb8f2b48603b..356298d8d51b06ddc2bb99c265f7cd06382b39f1 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.cpp
++++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
+@@ -2299,6 +2299,11 @@ void doRecorderCardRoutines() {
+ 		}
+ 
+ 		Error error = recorder->cardRoutine();
++		// DeluQ patch 0119: this ended in the audio routine, which can't say so
++		if (error == Error::NONE && recorder->ranOutOfMemory) {
++			error = Error::INSUFFICIENT_RAM;
++		}
++		recorder->ranOutOfMemory = false;
+ 		if (error != Error::NONE) {
+ 			display->displayError(error);
+ 		}
+@@ -2389,6 +2394,7 @@ SampleRecorder* getNewRecorder(int32_t numChannels, AudioRecordingFolder folderI
+ 	                           outputRecordingFrom, config);
+ 	if (error != Error::NONE) {
+ errorAfterAllocation:
++		newRecorder->outputRecordingFrom = nullptr; // DeluQ patch 0119: the Output may have another's recorder, not this one
+ 		newRecorder->~SampleRecorder();
+ 		delugeDealloc(recorderMemory);
+ 		return nullptr;

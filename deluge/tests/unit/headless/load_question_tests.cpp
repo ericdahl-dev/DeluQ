@@ -20,6 +20,8 @@
 #include "popup_text.h"
 #include "hid/display/display.h"
 #include "model/sample/sample.h"
+#include "model/sample/sample_recorder.h"
+#include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/multi_range/multi_range.h"
 #include "host_main.h"
@@ -479,15 +481,16 @@ TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 	CHECK_EQUAL(edited.work, song_changes::now().work);
 }
 
-// A recording of the song's can't be moved out of TEMP, as another file has its name: the song is saved, but would play the
-// other file, or none. It is said, and the song isn't thrown away for the next one.
-TEST(LoadQuestion, ARecordingThatCannotBeMovedKeepsTheSong) {
+// A recording of the song's can't be moved out of TEMP, as another file has its name: the song is saved with it where it is,
+// which is said, and the next one loaded.
+TEST(LoadQuestion, ARecordingThatCannotBeMovedIsInTheSongSaved) {
 	if (!card) {
 		return;
 	}
 	auto* const synth = static_cast<SoundInstrument*>(clip(0).output);
 	auto* const sample = static_cast<Sample*>(synth->sources[0].ranges.getElement(0)->getAudioFileHolder()->audioFile);
 	CHECK(sample != nullptr);
+	std::string const place = sample->filePath.get();
 	for (char const* folder : {"SAMPLES/CLIPS", "SAMPLES/CLIPS/TEMP"}) {
 		f_mkdir(folder);
 	}
@@ -497,11 +500,33 @@ TEST(LoadQuestion, ARecordingThatCannotBeMovedKeepsTheSong) {
 	editANote();
 	chooseTheOther();
 	CHECK(load_question::answer(Choice::saveThenLoad));
+	std::string const popup = popup_text::slot().read().text.data();
+	std::string const saved = readCardFile("SONGS/DELUQTST 2.XML");
+	f_unlink(kTemp);
+	host_main::run(0.2);
+	display->cancelPopup();
+	CHECK(popup.find("error moving temp files") != std::string::npos);
+	CHECK(saved.find(kTemp) != std::string::npos);
+	CHECK(saved.find(place) == std::string::npos);
+	CHECK_EQUAL(1, tracks()); // the other song
+}
+
+// The card has failed a take that is still made: the song is saved without the rest of it. It is said, and the song isn't thrown
+// away for the next one.
+TEST(LoadQuestion, ATakeTheCardFailedKeepsTheSong) {
+	if (!card) {
+		return;
+	}
+	SampleRecorder* const recorder = AudioEngine::getNewRecorder(2, AudioRecordingFolder::CLIPS, AudioInputChannel::MIX, false,
+	                                                             false, 0, false, nullptr, {.neverUseThreshold = true});
+	CHECK(recorder != nullptr);
+	recorder->hadCardError = true;
+	editANote();
+	chooseTheOther();
+	CHECK(load_question::answer(Choice::saveThenLoad));
 	load_question::State const after = load_question::state();
 	std::string const popup = popup_text::slot().read().text.data();
-	bool const temporary = !sample->tempFilePathForRecording.isEmpty();
-	sample->tempFilePathForRecording.clear(); // not a recording at all, for whatever comes next
-	f_unlink(kTemp);
+	AudioEngine::discardRecorder(recorder);
 	CHECK(after.open());
 	host_main::run(0.2);
 	display->cancelPopup();
@@ -509,7 +534,6 @@ TEST(LoadQuestion, ARecordingThatCannotBeMovedKeepsTheSong) {
 	CHECK(after.failed == load_question::Failed::recording);
 	CHECK(after.first == Choice::cancel);
 	STRCMP_EQUAL("DELUQTST 3", after.saveAs.data()); // DELUQTST 2 is written
-	CHECK(temporary);
 	CHECK(popup.find("error moving temp files") != std::string::npos);
 	CHECK(load_question::changed().work);
 }

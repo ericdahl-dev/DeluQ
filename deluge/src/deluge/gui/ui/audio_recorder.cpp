@@ -405,12 +405,16 @@ void AudioRecorder::process() {
 void AudioRecorder::finishRecording() {
 	recorder->pointerHeldElsewhere = false;
 	lastOneFailed = recorder->hadCardError || recorder->status == RecorderStatus::ABORTED; // DeluQ patch 0109
+	bool const ranOutOfMemory = recorder->ranOutOfMemory; // DeluQ patch 0119: not said yet, and the recorder goes
 
 	AudioEngine::discardRecorder(recorder);
 
 	recorder = nullptr;
 	recordingSource = AudioInputChannel::NONE;
 	display->removeLoadingAnimation();
+	if (ranOutOfMemory) { // DeluQ patch 0119
+		display->displayError(Error::INSUFFICIENT_RAM);
+	}
 }
 
 ActionResult AudioRecorder::buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) {

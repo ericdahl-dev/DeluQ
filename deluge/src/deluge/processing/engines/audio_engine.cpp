@@ -2299,6 +2299,11 @@ void doRecorderCardRoutines() {
 		}
 
 		Error error = recorder->cardRoutine();
+		// DeluQ patch 0119: this ended in the audio routine, which can't say so
+		if (error == Error::NONE && recorder->ranOutOfMemory) {
+			error = Error::INSUFFICIENT_RAM;
+		}
+		recorder->ranOutOfMemory = false;
 		if (error != Error::NONE) {
 			display->displayError(error);
 		}
@@ -2389,6 +2394,7 @@ SampleRecorder* getNewRecorder(int32_t numChannels, AudioRecordingFolder folderI
 	                           outputRecordingFrom, config);
 	if (error != Error::NONE) {
 errorAfterAllocation:
+		newRecorder->outputRecordingFrom = nullptr; // DeluQ patch 0119: the Output may have another's recorder, not this one
 		newRecorder->~SampleRecorder();
 		delugeDealloc(recorderMemory);
 		return nullptr;
