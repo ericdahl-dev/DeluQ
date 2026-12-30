@@ -31,22 +31,23 @@ something you did wrong.
 5. [Songs and the card](#songs-and-the-card)
 6. [The Deluge's settings](#the-deluges-settings)
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
-8. [The physical synth's exciters](#the-physical-synths-exciters)
-9. [The FM1-8P synth](#the-fm1-8p-synth)
-10. [The 303 synth](#the-303-synth)
-11. [The MINI synth](#the-mini-synth)
-12. [The DRUM synth](#the-drum-synth)
-13. [The RXL synth](#the-rxl-synth)
-14. [The M24 synth](#the-m24-synth)
-15. [HAZE, a texture effect](#haze-a-texture-effect)
-16. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-17. [MIDI out](#midi-out)
-18. [MIDI in](#midi-in)
-19. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-20. [Known limits and quirks](#known-limits-and-quirks)
-21. [Troubleshooting](#troubleshooting)
-22. [Coming](#coming)
-23. [Keeping this manual current](#keeping-this-manual-current)
+8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
+9. [The physical synth's exciters](#the-physical-synths-exciters)
+10. [The FM1-8P synth](#the-fm1-8p-synth)
+11. [The 303 synth](#the-303-synth)
+12. [The MINI synth](#the-mini-synth)
+13. [The DRUM synth](#the-drum-synth)
+14. [The RXL synth](#the-rxl-synth)
+15. [The M24 synth](#the-m24-synth)
+16. [HAZE, a texture effect](#haze-a-texture-effect)
+17. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+18. [MIDI out](#midi-out)
+19. [MIDI in](#midi-in)
+20. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+21. [Known limits and quirks](#known-limits-and-quirks)
+22. [Troubleshooting](#troubleshooting)
+23. [Coming](#coming)
+24. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1653,6 +1654,9 @@ That file doesn't hold the settings on the card. To reset those without the menu
   seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
   the screen back, whatever was saved.
 - **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
+- **Community features, LCXL Mute/Solo LEDs:** does nothing here. On a Deluge it lights the mute and solo buttons of a
+  Novation Launch Control XL (MK1 or MK2) from MIDI Follow. DeluQ gives every MIDI port a device number of its own, so the
+  Deluge's firmware doesn't recognize the controller. Its knobs and faders can still be learned, as any other's.
 - **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
   gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
   own firmware.
@@ -1693,6 +1697,24 @@ turn to MASTER GLUE or MASTER LIMITER and press the Master button. Press Undo un
 **They belong to the instrument, not the song:** every song you play goes through them until you switch them off. They
 are kept on the card, so a restart keeps them, and so does a deploy. A WAV you record has them in it, as has
 a bounce made from that card.
+
+## Warble LFOs and envelopes 2 to 4
+
+Two parts of the Deluge's firmware that work differently from before, also in songs you already have. (Tested on a PC; **not
+yet tried on the Push or the board.**)
+
+**An LFO whose shape is WARBLER** swings further than it did. Before, the faster it ran the less it moved; now it moves about as
+far at 15 times a second as at once every few seconds.
+
+**Songs and presets with a WARBLER LFO that were saved before this change:** when one is loaded, the depth of that LFO is turned
+down to make up for it. The Deluge's firmware does this by how far the old warble moved on a Deluge. On DeluQ it moved less
+than that, because DeluQ renders in longer pieces: a warble you set by ear on DeluQ before now comes out about 2 times as deep at
+a slow rate and up to 8 times as deep at a fast one. Turn its depth down and save the song again. A song made on a Deluge
+is now closer to how it sounds there. The WARBLE modulation effect is unchanged.
+
+**Envelopes 3 and 4 now release** when you let go of a note, as envelopes 1 and 2 do. Before, they stayed at their sustain level
+until the note had faded out. And envelopes 2 to 4 now release with their RELEASE at 50 too: very slowly, where they used to
+hold. A sound that has one of these patched to something, and a volume release long enough to hear it, ends differently.
 
 ## The physical synth's exciters
 
