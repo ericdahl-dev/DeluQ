@@ -33,21 +33,22 @@ something you did wrong.
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
 9. [The physical synth's exciters](#the-physical-synths-exciters)
-10. [The FM1-8P synth](#the-fm1-8p-synth)
-11. [The 303 synth](#the-303-synth)
-12. [The MINI synth](#the-mini-synth)
-13. [The DRUM synth](#the-drum-synth)
-14. [The RXL synth](#the-rxl-synth)
-15. [The M24 synth](#the-m24-synth)
-16. [HAZE, a texture effect](#haze-a-texture-effect)
-17. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-18. [MIDI out](#midi-out)
-19. [MIDI in](#midi-in)
-20. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-21. [Known limits and quirks](#known-limits-and-quirks)
-22. [Troubleshooting](#troubleshooting)
-23. [Coming](#coming)
-24. [Keeping this manual current](#keeping-this-manual-current)
+10. [The complex synth's modulators](#the-complex-synths-modulators)
+11. [The FM1-8P synth](#the-fm1-8p-synth)
+12. [The 303 synth](#the-303-synth)
+13. [The MINI synth](#the-mini-synth)
+14. [The DRUM synth](#the-drum-synth)
+15. [The RXL synth](#the-rxl-synth)
+16. [The M24 synth](#the-m24-synth)
+17. [HAZE, a texture effect](#haze-a-texture-effect)
+18. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+19. [MIDI out](#midi-out)
+20. [MIDI in](#midi-in)
+21. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+22. [Known limits and quirks](#known-limits-and-quirks)
+23. [Troubleshooting](#troubleshooting)
+24. [Coming](#coming)
+25. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1747,6 +1748,24 @@ nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so
 was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
+
+## The complex synth's modulators
+
+The Deluge's COMPLEX synth mode, one of the modes in a synth's MASTER menu, gives each oscillator a modulator that works on its
+wave. In MODULATOR 1 and MODULATOR 2, TYPE says how, and the menu shows only what that type uses. (Tested on a PC; **not
+yet tried on the Push or the board.** There is no Device page for them: use [the menus](#where-deeper-things-are).)
+
+**PHASE DIST** is a new TYPE, after RINGMOD: phase distortion, which bends the wave's shape. More of it is brighter, without
+the harshness of deep FM. RATIO is how many bends there are in a cycle, and the modulator's level how far they go.
+SHAPE is how sharp they are, and TIMBRE makes the two halves of the cycle uneven. On a square wave it does nothing at a
+whole RATIO until you turn TIMBRE.
+
+**DETUNE,** also new, takes a modulator off its RATIO by up to 50 cents, so that a held note keeps moving. The PHYSICAL mode has it
+too: there two resonators a few cents apart beat against each other.
+
+**Complex sounds you saved before this can change:** a modulator of the FM type now goes about a sixth as deep at the
+same level, so a sound that uses one is plainer. Turn its level up to get closer. At 50 it goes about as deep as 20 did,
+so what was deeper than that is out of reach. A sine with SHAPE (feedback) differs a little. The other synth modes are as they were.
 
 ## The FM1-8P synth
 
