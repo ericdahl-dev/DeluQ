@@ -692,6 +692,26 @@ TEST(TrackFiles, ATracksNumberIsItsColumnsBesideMidiTracksToo) {
 	STRCMP_EQUAL("04 0.WAV", result.tracks[1].file.c_str());
 }
 
+// Four bars, at 120 BPM at first and from the second bar on at 60: the last note begins after 13 s.
+TEST(TrackFiles, AnArrangementWhoseTempoChangesIsWhole) {
+	std::string song = SongFile(120).synth("type=\"sine\" retrigPhase=\"0\"", "", SongFile::row(69, {{3 * 384 + 288, 48}}), 4 * 384).text();
+	replace(song, "<sound presetName=\"0\"", "<sound clipInstances=\"0x000000000000060000000000\" presetName=\"0\"");
+	// Hundredths of a BPM: 12000 at the start, 6000 from tick 384 on.
+	replace(song, "<songParams ", "<songParams tempo=\"0x00002EE000002EE00000000000001770" "00000180\" ");
+	auto wanted = options(song);
+	wanted.tailSeconds = 0;
+	auto const result = run(wanted);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	DOUBLES_EQUAL(2 + 3 * 4, result.songFrames / 44100.0, 0.02);
+	DOUBLES_EQUAL(2 + 2 * 4 + 3, read(share / "SONG" / "01 0.WAV").starts() / 44100.0, 0.02);
+	wanted = options(song, "MIX");
+	wanted.out = (share / "mix.wav").string();
+	wanted.tracks.clear();
+	auto const mix = bounce::run(wanted);
+	CHECK_TEXT(mix.ok, mix.error.c_str());
+	DOUBLES_EQUAL(2 + 3 * 4, mix.songFrames / 44100.0, 0.02);
+}
+
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);

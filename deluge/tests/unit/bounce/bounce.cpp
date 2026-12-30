@@ -14,6 +14,8 @@
 #include "model/output.h"
 #include "model/song/song.h"
 #include "model/voice/voice.h"
+#include "modulation/params/param_set.h"
+#include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/audio/audio_file_manager.h"
@@ -30,9 +32,11 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <numeric>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 extern Song* currentSong;
@@ -332,9 +336,27 @@ void playFromTheTop(bool arrangement) {
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 }
 
+// The song's length in time: what its ticks take at its tempo. Where the arrangement changes that, only playing it tells: then until
+// it is there, to within a few thousandths of a second. take: the next frames; false if it stopped first.
+bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frames)> const& take) {
+	constexpr uint64_t kAtATime = 64;
+	if (currentPlaybackMode != &arrangement
+	    || !currentSong->paramManager.getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_TEMPO].isAutomated()) {
+		return take(frames);
+	}
+	uint64_t const most = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
+	for (frames = 0; frames < most && playbackHandler.isEitherClockActive() && playbackHandler.getCurrentInternalTickCount() < ticks;
+	     frames += kAtATime) {
+		if (!take(kAtATime)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
 // untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
-std::string renderTracks(ExportFolder& folder, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
+std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
 	TrackFiles tracks(folder);
 	std::string error;
 	readsStuck = false;
@@ -345,7 +367,7 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, uint64_t tailFr
 	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
 	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	playFromTheTop(arrangement);
-	bool ok = render(result.songFrames, ahead);
+	bool ok = takeSong(ticks, result.songFrames, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
@@ -401,14 +423,14 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 
 // The song's export: its tracks, unless there is no length for them, and its clips if they are wanted. The folder is there if anything
 // of it is.
-void renderExport(Options const& options, std::string const& songPath, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
+void renderExport(Options const& options, std::string const& songPath, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
 	double const started = now();
 	ExportFolder folder(options.files != nullptr ? *options.files : master_record::posixFiles());
 	if (result.error = folder.open(options.tracks); !result.error.empty()) {
 		return;
 	}
 	if (result.songFrames > 0) {
-		std::string const error = renderTracks(folder, arrangement, tailFrames, untilQuiet, result);
+		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, result);
 		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
 			result.error = error;
 			return;
@@ -531,7 +553,7 @@ Result run(Options const& options) {
 	}
 
 	if (!options.tracks.empty()) {
-		renderExport(options, songPath, arrangement, tailFrames, untilQuiet, result);
+		renderExport(options, songPath, arrangement, ticks, tailFrames, untilQuiet, result);
 		return result;
 	}
 
@@ -555,7 +577,7 @@ Result run(Options const& options) {
 
 	double const started = now();
 	playFromTheTop(arrangement);
-	bool ok = takeFrames(result.songFrames, sink, result.error);
+	bool ok = takeSong(ticks, result.songFrames, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
