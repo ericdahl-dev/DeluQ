@@ -113,6 +113,19 @@ bool isThere(std::string const& path) {
 	FILINFO info{};
 	return !path.empty() && f_stat(path.c_str(), &info) == FR_OK;
 }
+/// These files taken off the card, and every sample that nothing uses out of memory: the firmware finds a sample by its name, and
+/// a take made later can get a name that is free again.
+void forget(std::vector<std::string> const& files) {
+	for (std::string const& file : files) {
+		f_unlink(file.c_str());
+	}
+	for (int i = audioFileManager.audioFiles.getNumElements() - 1; i >= 0; i--) {
+		auto* const file = static_cast<AudioFile*>(audioFileManager.audioFiles.getElement(i));
+		if (file->numReasonsToBeLoaded == 0) {
+			audioFileManager.deleteUnusedAudioFileFromMemory(*file, i);
+		}
+	}
+}
 } // namespace
 
 TEST_GROUP(FailedTake) {
@@ -352,7 +365,7 @@ TEST(FailedTake, OneTheCardFailedAtItsEndIsNoGoodOne) {
 			CHECK_TEXT(!audioRecorder.lastOneFailed || !told().empty(), when.c_str());
 			failures += audioRecorder.lastOneFailed ? 1 : 0;
 		}
-		f_unlink(path.c_str());
+		forget({path});
 	}
 	CHECK_COMPARE(failures, >, 3);
 	stop(loop);
@@ -410,8 +423,7 @@ TEST(FailedTake, ATakeWhoseNameIsTakenIsInTheSongWhereItIs) {
 		SOUNDS_AS(441, heard, 0.1, 0.8);
 		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
 		loop.run(0.2);
-		f_unlink(place.c_str());
-		f_unlink(temporary.c_str());
+		forget({place, temporary});
 	}
 }
 
@@ -479,7 +491,7 @@ TEST(FailedTake, ASongSavedAsTheCardFailsNamesItsTakeWhereItIs) {
 	CHECK_COMPARE(inTemp, >, 0); // or this shows nothing
 	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
 	loop.run(0.2);
-	f_unlink(temporary.c_str());
+	forget({temporary});
 }
 
 // The same with the take still being recorded: it goes on where its file is, unless the card failed that, which is told.
@@ -528,7 +540,5 @@ TEST(FailedTake, ASongSavedAmidATakeAsTheCardFailsNamesItWhereItIs) {
 		}
 	}
 	CHECK_COMPARE(saves, >, 3);
-	for (std::string const& take : takes) {
-		f_unlink(take.c_str());
-	}
+	forget(takes);
 }
