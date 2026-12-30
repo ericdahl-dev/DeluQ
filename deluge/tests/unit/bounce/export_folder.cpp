@@ -27,8 +27,11 @@ std::string inAFileName(std::string const& name) {
 	return safe.substr(0, 100);
 }
 
-/// Removes what an export that was cut short left beside this one: a hidden folder of its name that nobody holds. An export
-/// holds its own until it is finished.
+/// In the hidden folder until it has its name: a finished export, or another's folder, whatever its name, has none.
+constexpr char const* kMark = ".unfinished";
+
+/// Removes what an export that was cut short left beside this one: a hidden folder of such a name, with the mark in it, that nobody
+/// holds. An export holds its own until it is finished.
 void removeLeftovers(fs::path const& beside) {
 	std::error_code error;
 	std::vector<fs::path> left;
@@ -40,7 +43,7 @@ void removeLeftovers(fs::path const& beside) {
 	}
 	for (auto const& folder : left) {
 		int const fd = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-		if (fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0) {
+		if (fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0 && fs::exists(folder / kMark, error)) {
 			fs::remove_all(folder, error);
 		}
 		if (fd >= 0) {
@@ -81,6 +84,11 @@ std::string ExportFolder::open(std::string const& folder) {
 		}
 		return hidden_.string() + ": can't hold the folder";
 	}
+	int const mark = ::open((hidden_ / kMark).c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (mark < 0) {
+		return hidden_.string() + ": can't write in the folder";
+	}
+	::close(mark);
 	return "";
 }
 
@@ -113,6 +121,7 @@ std::string ExportFolder::publish() {
 	if (int const error = files_.rename(hidden_.string(), folder_.string()); error != 0) {
 		return folder_.string() + ": the folder couldn't get its name: " + std::strerror(-error);
 	}
+	::unlink((folder_ / kMark).c_str());
 	files_.syncFolder(beside(folder_).string());
 	::close(std::exchange(held_, -1));
 	return "";

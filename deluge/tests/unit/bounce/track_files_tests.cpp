@@ -542,39 +542,47 @@ TEST(TrackFiles, AFolderThatIsThereIsLeftAlone) {
 }
 
 // A power cut leaves a hidden folder with files in it. The next export beside it removes that, but neither one that is still
-// being written by another export nor what isn't an export's.
+// being written by another export, nor a finished one, nor what isn't an export's, whatever their names.
 TEST(TrackFiles, WhatAPowerCutLeftIsRemovedByTheNextExport) {
-	auto const wanted = options(everything(true));
+	auto wanted = options(everything(true));
+	putTheSample(wanted);
+	fs::path const cut = share / "CUT"; // what was there when the first sample was written
 	std::string hidden;
-	{
-		putTheSample(wanted);
-		auto watched = wanted;
-		WatchedDisk disk;
-		disk.atEach = [&] {
-			std::string const name = fs::directory_iterator(share)->path().filename().string();
-			hidden = name.front() == '.' ? name : hidden;
-		};
-		watched.files = &disk;
-		CHECK(run(watched).ok);
-		fs::remove_all(share / "SONG");
-	}
-	CHECK(hidden.find("SONG") != std::string::npos);
+	WatchedDisk disk;
+	disk.atEach = [&] {
+		if (hidden.empty() && disk.log.ends_with('w')) {
+			fs::path const writing = fs::directory_iterator(share)->path();
+			hidden = writing.filename().string();
+			fs::copy(writing, cut);
+		}
+	};
+	wanted = options(everything(true));
+	wanted.files = &disk;
+	CHECK(run(wanted).ok);
+	CHECK(hidden.front() == '.' && hidden.find("SONG") != std::string::npos);
 	std::string const ending = hidden.substr(hidden.find("SONG") + 4);
 	fs::path const left = share / (".OLD" + ending);
 	fs::path const busy = share / (".BUSY" + ending);
-	fs::path const others = share / ".Trashes";
-	for (auto const& folder : {left, busy, others}) {
-		fs::create_directory(folder);
-		std::ofstream(folder / "01 LEAD.WAV") << "RIFF";
-	}
+	fs::path const others = share / (".MINE" + ending);
+	fs::copy(cut, left);
+	fs::copy(cut, busy);
+	fs::create_directory(others);
+	std::ofstream(others / "01 LEAD.WAV") << "RIFF";
+	std::string const kept = ".KEPT" + ending;
+	CHECK(run(options(everything(true), kept.c_str())).ok);
+	CHECK_FALSE(fs::exists(left));
+	fs::copy(cut, left);
 	int const held = ::open(busy.c_str(), O_RDONLY | O_DIRECTORY);
 	CHECK_EQUAL(0, ::flock(held, LOCK_EX | LOCK_NB));
+	fs::remove_all(share / "SONG");
 	auto const result = run(options(everything(true)));
 	::close(held);
 	CHECK_TEXT(result.ok, result.error.c_str());
 	CHECK_FALSE(fs::exists(left));
-	CHECK(fs::exists(busy / "01 LEAD.WAV"));
+	CHECK(!fs::is_empty(busy));
 	CHECK(fs::exists(others / "01 LEAD.WAV"));
+	CHECK(fs::exists(share / kept / "06 LEAD.WAV"));
+	LONGS_EQUAL(7, std::distance(fs::directory_iterator(share / kept), {})); // nothing of ours but the files
 }
 
 // Silence takes no room: VOX and ECHO come in late, and end early.
