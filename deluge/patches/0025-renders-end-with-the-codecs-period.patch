@@ -18,10 +18,10 @@ Test: VoiceBenchTests, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver
   EngineStatusLine SaysHowLongTheRendersWere
 
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece9770070b050a4b 100644
+index a44292c9700880cca5fd77be06c943fbedb5fffe..ca2e29759e3b33c811c882f48639fa7f0a0dd2a8 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
-@@ -664,6 +664,11 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
+@@ -683,6 +683,11 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
  	}
  }
  
@@ -33,7 +33,7 @@ index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece977007
  // not in header (private to audio engine)
  /// How many samples to render, given how many there's space for in the output buffer. Can be up to 128
  size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
-@@ -680,6 +685,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
+@@ -699,6 +704,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
  		}
  	}
  	numSamples = std::min(numSamples, maxAdjustedNumSamples);
@@ -49,7 +49,7 @@ index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece977007
  
  	// But not so many that the render (and a song tick before it) would use up what's still queued for the codec -
  	// when the CPU's busy, doubling can make a render take longer than the backlog it's catching up on. Never fewer
-@@ -693,6 +707,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
+@@ -712,6 +726,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
  		}
  	}
  
@@ -65,7 +65,7 @@ index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece977007
  	// Want to round to be doing a multiple of 4 samples so the NEON functions can be utilized most efficiently.
  	// Note - this can take numSamples up as high as SSI_TX_BUFFER_NUM_SAMPLES (currently 128).
  	if (numSamples >= 3) {
-@@ -1108,6 +1131,7 @@ bool calledFromScheduler = false;
+@@ -1127,6 +1150,7 @@ bool calledFromScheduler = false;
  	DeferredNoteOns::sendWhatCanStart();
  
  	numSamplesLastTime = numSamples;
@@ -74,10 +74,10 @@ index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece977007
  	// Bring the USB input up to where this render will read it, just like the codec's DMA has for the SSI RX buffer
  	usb_audio::fillInputRing(i2sRXBufferPos, numSamples, txQueued);
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.h b/deluge/src/deluge/processing/engines/audio_engine.h
-index 3d95c623aa8d9362e0cf0ea820d715ea77f582c9..944a013973fadf44060eaf2096acfb6b353f1473 100644
+index 00564107aa4f37700b0602735a53f87746bfc069..82659858c6743d5fb8bc12519133c5bb2aa892c3 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.h
 +++ b/deluge/src/deluge/processing/engines/audio_engine.h
-@@ -263,6 +263,14 @@ struct CullCounts {
+@@ -269,6 +269,14 @@ struct CullCounts {
  };
  extern CullCounts cullCounts;
  // DeluQ patch 0009 end

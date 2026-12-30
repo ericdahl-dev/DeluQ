@@ -13,10 +13,14 @@ add_executable(InstrumentTests
   instrument_input_tests.cpp
   knob_value_tests.cpp
   note_recording_tests.cpp
+  patcher_tests.cpp
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+  sound_render_tests.cpp
+  voice_note_off_tests.cpp
   warper_controls_tests.cpp
+  warble_load_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The real host clock's arithmetic: counter counts to ticks without a division, and which counter it reads.

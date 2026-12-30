@@ -31,22 +31,23 @@ something you did wrong.
 5. [Songs and the card](#songs-and-the-card)
 6. [The Deluge's settings](#the-deluges-settings)
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
-8. [The physical synth's exciters](#the-physical-synths-exciters)
-9. [The FM1-8P synth](#the-fm1-8p-synth)
-10. [The 303 synth](#the-303-synth)
-11. [The MINI synth](#the-mini-synth)
-12. [The DRUM synth](#the-drum-synth)
-13. [The RXL synth](#the-rxl-synth)
-14. [The M24 synth](#the-m24-synth)
-15. [HAZE, a texture effect](#haze-a-texture-effect)
-16. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-17. [MIDI out](#midi-out)
-18. [MIDI in](#midi-in)
-19. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-20. [Known limits and quirks](#known-limits-and-quirks)
-21. [Troubleshooting](#troubleshooting)
-22. [Coming](#coming)
-23. [Keeping this manual current](#keeping-this-manual-current)
+8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
+9. [The physical synth's exciters](#the-physical-synths-exciters)
+10. [The FM1-8P synth](#the-fm1-8p-synth)
+11. [The 303 synth](#the-303-synth)
+12. [The MINI synth](#the-mini-synth)
+13. [The DRUM synth](#the-drum-synth)
+14. [The RXL synth](#the-rxl-synth)
+15. [The M24 synth](#the-m24-synth)
+16. [HAZE, a texture effect](#haze-a-texture-effect)
+17. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+18. [MIDI out](#midi-out)
+19. [MIDI in](#midi-in)
+20. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+21. [Known limits and quirks](#known-limits-and-quirks)
+22. [Troubleshooting](#troubleshooting)
+23. [Coming](#coming)
+24. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1313,13 +1314,17 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
-- **A song saved while an empty audio clip in song view records its first take** has that recording when you load it again, all of
-  it: also what came after the save. Load another song before the take is over, or delete the track it records, and the
-  recording ends there and stays. If the take couldn't be put in the song, or the card failed while recording, the save says so
+- **A song saved while an audio clip records** has that recording when you load it again, all of it: also what came after
+  the save, with the clip as long as it became. That goes for a first take in song view, one that went on past the clip's bars,
+  one in the arranger, one that sets the song's tempo, and an overdub into a clip that already has a recording. Load another song
+  before the take is over, or delete the track it records, and the recording ends there and stays: it plays in time as far as it
+  goes, and is silent for the rest of the clip, as is one that the card got too full for. An overdub that didn't get to its end
+  leaves the clip the recording it had. (A real Deluge plays the last three kinds differently: there an overdub isn't in
+  such a song, a take in the arranger is one tick long, and the tempo is the one from before the take, until you save it once more.)
+  If the take couldn't be put in the song, or the card failed while recording, the save says so
   (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load). **Save once more when
-  the take is over** if it is one of these: a take in the arranger, an overdub into a clip that already has a recording, a take that
-  sets the song's tempo, or one that went on past the bars its clip had at the first save. The same goes for Collect Media,
-  which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
+  the take is over** if you changed the tempo while it was recording, or if DeluQ follows another machine's clock. The same goes for
+  Collect Media, which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
@@ -1657,6 +1662,9 @@ That file doesn't hold the settings on the card. To reset those without the menu
   seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
   the screen back, whatever was saved.
 - **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
+- **Community features, LCXL Mute/Solo LEDs:** does nothing here. On a Deluge it lights the mute and solo buttons of a
+  Novation Launch Control XL (MK1 or MK2) from MIDI Follow. DeluQ gives every MIDI port a device number of its own, so the
+  Deluge's firmware doesn't recognize the controller. Its knobs and faders can still be learned, as any other's.
 - **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
   gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
   own firmware.
@@ -1697,6 +1705,28 @@ turn to MASTER GLUE or MASTER LIMITER and press the Master button. Press Undo un
 **They belong to the instrument, not the song:** every song you play goes through them until you switch them off. They
 are kept on the card, so a restart keeps them, and so does a deploy. A WAV you record has them in it, as has
 a bounce made from that card.
+
+## Warble LFOs and envelopes 2 to 4
+
+Parts of the Deluge's firmware that work differently from before, also in songs you already have. (Tested on a PC; **not
+yet tried on the Push or the board.**)
+
+**An LFO whose shape is WARBLER** swings further than it did. Before, the faster it ran the less it moved; now it moves about as
+far at 15 times a second as at once every few seconds.
+
+**Songs and presets with a WARBLER LFO that were saved before this change:** when one is loaded, the depth of that LFO is turned
+down to make up for it. The Deluge's firmware does this by how far the old warble moved on a Deluge. On DeluQ it moved less
+than that, because DeluQ renders in longer pieces: a warble you set by ear on DeluQ before now comes out about 2 times as deep at
+a slow rate and up to 8 times as deep at a fast one. Turn its depth down and save the song again. A song made on a Deluge
+is now closer to how it sounds there. The WARBLE modulation effect is unchanged.
+
+**Envelopes 3 and 4 now release** when you let go of a note, as envelopes 1 and 2 do. Before, they stayed at their sustain level
+until the note had faded out. And envelopes 2 to 4 now release with their RELEASE at 50 too: very slowly, where they used to
+hold. A sound that has one of these patched to something, and a volume release long enough to hear it, ends differently.
+
+**A sound whose low-pass filter is all the way open** is a hair brighter at the very top: nothing below 8 kHz changes, and the
+part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
+open it took off a little there.
 
 ## The physical synth's exciters
 

@@ -23,7 +23,9 @@
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "processing/sound/sound.h"
+#include "processing/sound/sound_instrument.h"
 #include "storage/storage_manager.h"
+#include <array>
 #include <cstdlib>
 
 namespace params = deluge::modulation::params;
@@ -125,6 +127,40 @@ ArrangementTurn turnWhileArrangementRecording(Turn turn) {
 	return turned;
 }
 } // namespace
+
+// A sound keeps which of its effects its params have on from one render to the next, and plans the render from that: a turn
+// of an encoder is in the next render's plan
+TEST(ParamEditSeam, ATurnThatSwitchesAnEffectOnOrOffIsInTheNextRender) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInClipView();
+	auto& sound = *static_cast<SoundInstrument*>(getCurrentInstrumentClip()->output);
+	char memory[MODEL_STACK_MAX_SIZE];
+	auto bitcrush = [&] {
+		copyModelStack(memory, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+		auto* stack = reinterpret_cast<ModelStackWithThreeMainThings*>(memory);
+		auto* named = stack->getUnpatchedAutoParamFromId(params::UNPATCHED_BITCRUSHING);
+		CHECK(named->autoParam != nullptr);
+		return named;
+	};
+	auto crushes = [&] {
+		std::array<StereoSample, 128> out{};
+		std::array<int32_t, 128> reverb{};
+		char renderMemory[MODEL_STACK_MAX_SIZE];
+		copyModelStack(renderMemory, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+		sound.skippingRendering = false;
+		sound.render(reinterpret_cast<ModelStackWithThreeMainThings*>(renderMemory), out, reverb.data(), 0);
+		return sound.effectsLastTime.has(EffectStage::DISTORTION);
+	};
+	CHECK_FALSE(crushes());
+	CHECK_FALSE(crushes()); // from what it kept
+	view.modEncoderActionForParam(bitcrush(), 20);
+	CHECK_TRUE(crushes());
+	CHECK_TRUE(crushes());
+	view.modEncoderActionForParam(bitcrush(), -20);
+	CHECK_FALSE(crushes());
+}
 
 // The song's synth has the filter frequency (lpfFrequency) on its upper gold knob in knob mode 1 (its modKnobs: the
 // second pair is lpfResonance, lpfFrequency). A seam turn of 3 on the filter frequency moves it 3 knob positions, and

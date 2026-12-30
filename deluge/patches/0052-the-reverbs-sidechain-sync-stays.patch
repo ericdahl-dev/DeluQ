@@ -12,10 +12,10 @@ Test: HeadlessTests, ReverbSync (deluge/tests/unit/headless/reverb_sync_tests.cp
   quarter
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 0c81e65435ae9ac7fe6353a33269e91ef64cb385..7ad7f6124552cbe3c87334fee3721e7be22825e3 100644
+index 2c8da99f9c9ea0c5791e0a052f8fd4138577dbae..92ba2c95eb124cacee62775d8e2e7455d9fa7bf7 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -1336,7 +1336,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1337,7 +1337,8 @@ weAreInArrangementEditorOrInClipInstance:
  	writer.writeAttribute("release", AudioEngine::reverbSidechain.release);
  	writer.writeAttribute("volume", AudioEngine::reverbSidechainVolume);
  	writer.writeAttribute("shape", AudioEngine::reverbSidechainShape);

@@ -110,10 +110,10 @@ index b9c6b13e41429761afb5cd09527f81e98c6e04d1..d8c6555217e3c480b8c850f800bf761e
  		// did we reach beginning or end of list?
  		// if yes, then let's scroll through patch cables
 diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
-index 56a4c43df744a5bd71b7aa9a5614248655f09d01..7dac26d9d594e42e2f813c29a74434de5ad863a3 100644
+index f966a41f6ff0663765dda83c84e56b16cad9807c..a8035cedbd4045aa0cd38183e67dcf18e2c94d4a 100644
 --- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
 +++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
-@@ -725,6 +725,13 @@ void ModControllableAudio::writeLayeredParamTags(Serializer& writer, ParamManage
+@@ -806,6 +806,13 @@ void ModControllableAudio::writeLayeredParamTags(Serializer& writer, ParamManage
  			if (strcmp(name, "none") == 0) {
  				continue;
  			}
@@ -128,7 +128,7 @@ index 56a4c43df744a5bd71b7aa9a5614248655f09d01..7dac26d9d594e42e2f813c29a74434de
  			// it.
  			AutoParamSnapshot copy;
 diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
-index 175565c6433a9a42dc90c30d13ec33b4e5f29385..ee9ac249650744ebfc222bc7c1e5f4ff7128a0d2 100644
+index 3e1b3b699c9beff1a1798a952b87e87b57170b55..eab9553948f6213d7e271f08142df654d6151d51 100644
 --- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
 +++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
 @@ -17,6 +17,7 @@
@@ -139,7 +139,7 @@ index 175565c6433a9a42dc90c30d13ec33b4e5f29385..ee9ac249650744ebfc222bc7c1e5f4ff
  #include "memory/general_memory_allocator.h"
  #include "model/clip/instrument_clip.h"
  #include "model/mod_controllable/mod_controllable_audio.h"
-@@ -188,6 +189,11 @@ void writePresetParams(Serializer& writer, const char* tag, params::Kind kind, c
+@@ -174,6 +175,11 @@ void writePresetParams(Serializer& writer, const char* tag, params::Kind kind, c
  	writer.writeOpeningTagBeginning(tag);
  	for (size_t p = 0; p < N; ++p) {
  		char const* name = params::paramKeyForFile(kind, first + p);
@@ -208,7 +208,7 @@ index 59b379815fa3c7d3b9f287e74821e6df190609f3..f5ac7da139eb69c931b7fb1aab982d59
  };
  
 diff --git a/deluge/src/deluge/modulation/params/param_manager.cpp b/deluge/src/deluge/modulation/params/param_manager.cpp
-index 468b75afe2ff1f85bfb7b5114a46af717171e75b..c484b81913da4049f8ba15e25d9cb5e6003f1ef1 100644
+index ab0cd0abd4cf746421ff2bc1fb837135842a3f48..edaf57e3e3cdefa96df7548adde390f79a268d42 100644
 --- a/deluge/src/deluge/modulation/params/param_manager.cpp
 +++ b/deluge/src/deluge/modulation/params/param_manager.cpp
 @@ -17,6 +17,7 @@
@@ -233,10 +233,10 @@ index 468b75afe2ff1f85bfb7b5114a46af717171e75b..c484b81913da4049f8ba15e25d9cb5e6
  	summaries[1].paramCollection = new (memory_patched) PatchedParamSet(&summaries[1]);
  	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 05859b2f94dbf74809ccdf4d7f5a458a01637616..0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7 100644
+index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8d154bdb9 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -79,6 +79,15 @@ extern "C" {
+@@ -81,6 +81,15 @@ extern "C" {
  }
  
  namespace {
@@ -252,7 +252,7 @@ index 05859b2f94dbf74809ccdf4d7f5a458a01637616..0aefcd159c496a3ca6b1ec6feff9c1fa
  struct ParamValue {
  	int32_t param;
  	int32_t value;
-@@ -1745,6 +1754,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -1845,6 +1854,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
                                    int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                    bool noteMightBeConstant) {
  	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
@@ -261,15 +261,15 @@ index 05859b2f94dbf74809ccdf4d7f5a458a01637616..0aefcd159c496a3ca6b1ec6feff9c1fa
  		hosted_->noteOn(noteCodePostArp, velocity);
  		reassessRenderSkippingStatus(modelStack);
  		return;
-@@ -2714,6 +2725,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
- 	}
+@@ -2943,6 +2954,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	int32_t panR = 0;
  
  	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
 +		applyHostedControls(hosted_, paramManager); // DeluQ patch 0020: the eight live controls, automation in them
  		hosted_.renderAdd(sound_memory, output.size());
  	}
  
-@@ -4559,6 +4571,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
+@@ -4869,6 +4881,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
  		reader.exitTag("portamento");
  	}
@@ -283,7 +283,7 @@ index 05859b2f94dbf74809ccdf4d7f5a458a01637616..0aefcd159c496a3ca6b1ec6feff9c1fa
  	else if (!strcmp(tagName, "compressorShape")) {
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
  		                           readAutomationUpToPos);
-@@ -4858,6 +4877,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
+@@ -5168,6 +5187,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
  	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
  
  	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);
