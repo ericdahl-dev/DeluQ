@@ -8,7 +8,8 @@
 // The length (Options::bars, docs/manual.md "Bounce"):
 // - bars given (more than 0): that many bars of the song's time signature, played from the top (session).
 // - otherwise, the arrangement's end if the song has an arrangement (any clip instance), played as the arrangement.
-// - otherwise, the longest session clip's loop, played as the song starts at boot (session).
+// - otherwise, the longest session clip's loop, played as the song starts at boot (session). For tracks, until the loops of
+//   the clips that are on meet, kMostBarsToMeet bars at most.
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
 #include "track_files.h"
@@ -49,7 +50,8 @@ struct Options {
 struct Result {
 	bool ok = false;
 	std::string error;       ///< What went wrong, if not ok
-	std::string lengthRule;  ///< Which length rule it took: "bars given", "arrangement end" or "clip loop"
+	/// Which length rule it took: "bars given", "arrangement end", "clip loop", or for tracks "loops meet" or that they don't
+	std::string lengthRule;
 	uint64_t songFrames = 0; ///< The song's frames, before the tail
 	uint64_t frames = 0;     ///< Frames written to the WAV file: songFrames and the tail
 	int32_t peak = 0;        ///< The loudest sample written, of either channel, as a magnitude of the 32-bit ring
