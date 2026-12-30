@@ -21,6 +21,7 @@
 #include "dsp/envelope_follower/absolute_value.h"
 #include "dsp/stereo_sample.h"
 #include "fatfs/fatfs.hpp"
+#include "take_end.h" // DeluQ patch 0121: deluge/hosted
 #include <cstddef>
 #include <gsl/gsl>
 #include <optional>
@@ -78,6 +79,9 @@ public:
 	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP, or one the card has failed: a song just
 	// saved lacks it, or its rest. DeluQ patch 0119: also one that is over, and never got a file
 	static bool isATakeMissing();
+	// DeluQ patch 0128: writes the rest of a recording that is over, so that its file can be copied. False if it still goes on. Not
+	// from inside the card routine
+	static bool finishWriting(Sample const& sample);
 
 	SampleRecorder* next;
 
@@ -187,6 +191,13 @@ private:
 	void totalSampleLengthNowKnown(uint32_t totalLength, uint32_t loopEndPointSamples = 0);
 	void detachSample();
 	Error truncateFileDownToSize(uint32_t newFileSize);
+	// DeluQ patch 0121 begin
+	/// The place of the take's end in the header, or 0: only an audio clip's recording has one
+	uint32_t takeEndPos() const;
+	/// Writes that to a file that is closed, or that the card failed, if the take ended after its header was written
+	void writeTakeEnd();
+	hosted::TakeEnd takeEndWritten; ///< As the header has it
+	// DeluQ patch 0121 end
 	Error writeOneCompletedCluster();
 	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded
 	Error saveWhatIsWritten();

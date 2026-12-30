@@ -23,6 +23,7 @@ setup() {
 	# What suites-run.sh ships beside the card images: the groups to run again on the card of 32 KiB clusters.
 	printf 'SampleStreaming\nAudioClip\n' > "$S/groups-streaming32k.txt"
 	echo a card of 32 KiB clusters > "$S/card32k.img"
+	printf 'SavedMidway\nFailedTake\n' > "$S/groups-takes32k.txt"
 	printf 'KitSongSwap\nTakes\n' > "$S/groups-card32k.txt"
 	for t in $BOARD_SUITES; do
 		cat > "$S/$t" <<EOF
@@ -55,9 +56,9 @@ done
 grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
 grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
 	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
-# The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K and
-# Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).
-for n in Streaming32K:SampleStreaming:AudioClip Card32K:KitSongSwap:Takes; do
+# The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K,
+# Takes32K and Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).
+for n in Streaming32K:SampleStreaming:AudioClip Takes32K:SavedMidway:FailedTake Card32K:KitSongSwap:Takes; do
 	name=${n%%:*}; g1=$(echo "$n" | cut -d: -f2); g2=$(echo "$n" | cut -d: -f3)
 	grep -q "^$name: PASS" "$T/out.txt" || fail "no '$name: PASS' line"
 	grep -q "^HeadlessTests args=-v -sg $g1 -sg $g2 HOME=/tmp .*HEADLESS_CARD=$S/card32k.*\.img " "$T/ran.log" 2>/dev/null ||
@@ -100,7 +101,7 @@ rm -rf "$T"
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
 case=docker; failed_before=$failed; failed=0; setup; run 0 env DELUGE_DOCKER=1
 n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
-[ "${n:-0}" = "$((N_SUITES + 2))" ] || fail "${n:-0} docker runs of deluge-armhf, not $N_SUITES and the two on the 32 KiB card"
+[ "${n:-0}" = "$((N_SUITES + 3))" ] || fail "${n:-0} docker runs of deluge-armhf, not $N_SUITES and the three on the 32 KiB card"
 [ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
 	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"

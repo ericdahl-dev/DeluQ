@@ -117,7 +117,8 @@ any more:
   kit has it before it is finished. If the card fills up during a recording, the screen shows a card error: an audio clip plays what was
   written, in time, and is silent for the rest of it. One the card gives no file at all plays from memory until you load another song,
   and each save says that the song lacks it. If memory runs out the recording ends, and the screen says "Insufficient RAM".
-  Only one audio track at a time can record the same track: a second one is told "Track is already being recorded", and the first goes on.
+  Only one audio track at a time can record the same track: a second one is told "Track is already being recorded", and the first goes
+  on. In the arranger nothing is left of the second one, so it can record there as soon as the first no longer does.
   An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
   is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
   over it, after a restart or in another song either. If it can't be moved as the song is saved, because another file has its
@@ -1314,17 +1315,31 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
-- **A song saved while an audio clip records** has that recording when you load it again, all of it: also what came after
-  the save, with the clip as long as it became. That goes for a first take in song view, one that went on past the clip's bars,
-  one in the arranger, one that sets the song's tempo, and an overdub into a clip that already has a recording. Load another song
-  before the take is over, or delete the track it records, and the recording ends there and stays: it plays in time as far as it
-  goes, and is silent for the rest of the clip, as is one that the card got too full for. An overdub that didn't get to its end
-  leaves the clip the recording it had. (A real Deluge plays the last three kinds differently: there an overdub isn't in
-  such a song, a take in the arranger is one tick long, and the tempo is the one from before the take, until you save it once more.)
-  If the take couldn't be put in the song, or the card failed while recording, the save says so
-  (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load). **Save once more when
-  the take is over** if you changed the tempo while it was recording, or if DeluQ follows another machine's clock. The same goes for
-  Collect Media, which copies a recording only when it is whole. Tested on a PC; not yet tried on the board.
+- **A song saved while an audio clip records** has that recording when you load it again, all of it, as you heard it when it was
+  over: as long, in its place, and at the tempo it set. That goes for a first take in song view, one that went on past the clip's bars,
+  one in the arranger, one that sets the song's tempo, and an overdub into a clip that already has a recording (whose automation
+  goes, as it does when you overdub); also with swing, with the tempo changed while you recorded, and to another machine's clock.
+  - **Stopped early:** press Play to stop, load another song or delete the track that is recorded, and the recording ends there. If a
+    song you saved has it, it stays in the clip: in time as far as it goes, and silent for the rest. So does one that the card got
+    too full for. Undo takes it out of the clip. A recording that no saved song has is dropped, as on the Deluge, and an overdub that
+    didn't get to its end leaves the clip the recording it had.
+  - **If the power goes** while you record, the song you saved has the first take up to its last 5 seconds. Its length is worked out
+    from that at the song's tempo, so with swing or another machine's clock it can be a little off. An overdub that was cut off is
+    not in the clip, which plays what it had, and the screen says `NOT FINISHED:` and the file's name.
+  - **If an overdub's file isn't there** when you load the song, the screen says `MISSING:` and its name, and the clip plays what it had
+    before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
+  - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
+    Save once more for those.
+  - If the recording couldn't be put in the song, or the card failed while recording, each save says so
+    (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load), until you clear the
+    clip.
+  - **Collect Media** copies a recording that is over, though the card may still be busy with it. While one goes on the screen says
+    `Recording goes on: collect again after it`.
+  - A real Deluge that loads a song saved during a recording plays an overdub, a take in the arranger and one that set the tempo
+    differently: the overdub isn't in the song, the take is one tick long, and the tempo is the one from before. Save the song once more
+    in DeluQ before you take it there.
+
+  Tested on a PC; not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode

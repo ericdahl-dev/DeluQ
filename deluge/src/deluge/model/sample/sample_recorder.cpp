@@ -36,7 +36,9 @@
 #include "util/fixedpoint.h"
 #include "util/functions.h"
 #include <algorithm>
+#include <array> // DeluQ patch 0121
 #include <new>
+#include <span> // DeluQ patch 0121
 
 extern "C" {
 #include "drivers/ssi/ssi.h"
@@ -57,6 +59,7 @@ extern uint8_t currentlyAccessingCard;
 SampleRecorder::~SampleRecorder() {
 	D_PRINTLN("~SampleRecorder()");
 	if (sample != nullptr) {
+		sample->cardLacksSome = sample->cardLacksSome || hadCardError; // DeluQ patch 0128
 		detachSample();
 	}
 	// Only set when recording from a specific track
@@ -155,6 +158,11 @@ gotError:
 
 	// Give the sample some stuff
 	sample->audioDataStartPosBytes = recordingExtraMargins ? 112 : 44;
+	// DeluQ patch 0121 begin: with how the take ended before the sound
+	if (folderID == AudioRecordingFolder::CLIPS) {
+		sample->audioDataStartPosBytes += hosted::TakeEnd::kChunkBytes;
+	}
+	// DeluQ patch 0121 end
 	sample->byteDepth = 3;
 	sample->numChannels = newNumChannels;
 	sample->lengthInSamples = 0x8FFFFFFFFFFFFFFF;
@@ -293,6 +301,15 @@ gotError:
 		writeInt32(&writePos, 0);                            // Loop point sample fraction
 		writeInt32(&writePos, 0);                            // Play count - 0 means continuous
 	}
+
+	// DeluQ patch 0121 begin: how the take ended, which updateDataLengthInFirstCluster() writes
+	if (folderID == AudioRecordingFolder::CLIPS) {
+		writeInt32(&writePos, hosted::TakeEnd::kName);
+		writeInt32(&writePos, hosted::TakeEnd::kBytes);
+		takeEndWritten.write(writePos);
+		writePos += hosted::TakeEnd::kBytes;
+	}
+	// DeluQ patch 0121 end
 
 	// Data chunk ------------------------------------------------------
 	writeInt32(&writePos, 0x61746164);                          // "data"
@@ -474,8 +491,27 @@ bool SampleRecorder::isATakeMissing() {
 		if (clip->sampleHolder.audioFile != nullptr && clip->sampleHolder.audioFile->filePath.isEmpty()) {
 			return true;
 		}
+		// DeluQ patch 0128: or one that has its file, without its rest
+		if (clip->sampleHolder.audioFile != nullptr && static_cast<Sample*>(clip->sampleHolder.audioFile)->cardLacksSome) {
+			return true;
+		}
 	}
 	return false;
+}
+
+// DeluQ patch 0128
+bool SampleRecorder::finishWriting(Sample const& sample) {
+	SampleRecorder* recorder = AudioEngine::firstRecorder;
+	while (recorder != nullptr && recorder->sample != &sample) {
+		recorder = recorder->next;
+	}
+	if (recorder == nullptr) {
+		return true;
+	}
+	while (recorder->status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+		recorder->cardRoutine(); // a cluster at a time. If the card fails, isATakeMissing() says so
+	}
+	return recorder->status >= RecorderStatus::COMPLETE;
 }
 
 // Returns error if one occurred just now - not if one was already noted before
@@ -543,6 +579,7 @@ aborted:
 	}
 
 	if (status >= RecorderStatus::COMPLETE) {
+		writeTakeEnd(); // DeluQ patch 0121: its clip can end it once it is written, too
 		return Error::NONE;
 	}
 
@@ -683,6 +720,7 @@ gotError:
 		else {
 			status = whenWritten(); // DeluQ patch 0101
 		}
+		writeTakeEnd(); // DeluQ patch 0121: if the card failed, or the take ended meanwhile
 	}
 
 allDoneForNow:
@@ -910,6 +948,7 @@ Error SampleRecorder::finalizeRecordedFile() {
 	// If the actual audio data length we ended up with is not the same as was written in the headers in the first
 	// cluster (very likely; various reasons)
 	if (sample->audioDataLengthBytes != audioDataLengthBytesAsWrittenToFile
+	    || (takeEndPos() != 0 && sample->takeEnd != takeEndWritten) // DeluQ patch 0121
 	    || (recordingExtraMargins && sample->fileLoopEndSamples != loopEndSampleAsWrittenToFile)) {
 
 		// Update data length as written in first cluster
@@ -1031,7 +1070,40 @@ void SampleRecorder::updateDataLengthInFirstCluster(Cluster* cluster) {
 		// Write loop end point
 		*(uint32_t*)&cluster->data[92] = loopEndSampleAsWrittenToFile;
 	}
+
+	// DeluQ patch 0121 begin
+	if (uint32_t const at = takeEndPos()) {
+		takeEndWritten = sample->takeEnd;
+		takeEndWritten.write(&cluster->data[at]);
+	}
+	// DeluQ patch 0121 end
 }
+
+// DeluQ patch 0121 begin
+uint32_t SampleRecorder::takeEndPos() const {
+	return folderID == AudioRecordingFolder::CLIPS ? sample->audioDataStartPosBytes - 8 - hosted::TakeEnd::kBytes : 0;
+}
+
+// By the file system, as the card may be another one since it failed. All of the header is in the file's first sector, which has
+// the old one or the new one if the power goes
+void SampleRecorder::writeTakeEnd() {
+	if (sample == nullptr || filePathCreated.isEmpty() || takeEndPos() == 0) {
+		return;
+	}
+	// The audio routine runs meanwhile, and the clip can end its take then. (A file that can't be written is tried once)
+	while (sample->takeEnd != takeEndWritten) {
+		takeEndWritten = sample->takeEnd;
+		std::array<char, hosted::TakeEnd::kBytes> contents;
+		takeEndWritten.write(contents.data());
+		file.reset(); // closed, if the card failed it
+		auto opened = FatFS::File::open(filePathCreated.get(), FA_WRITE);
+		if (opened && opened->size() > takeEndPos() + contents.size() && opened->lseek(takeEndPos())) {
+			static_cast<void>(opened->write(std::as_writable_bytes(std::span(contents))));
+			static_cast<void>(opened->close());
+		}
+	}
+}
+// DeluQ patch 0121 end
 
 extern int32_t pendingGlobalMIDICommandNumClustersWritten;
 

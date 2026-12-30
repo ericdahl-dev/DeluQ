@@ -17,6 +17,7 @@ namespace hosted::unplayable {
 enum class Why : uint8_t {
 	MISSING, ///< not on the card (or not readable)
 	REFUSED, ///< there, but the engine can't play it
+	UNFINISHED, ///< an overdub that the power or the card cut off: the clip plays what it had before
 };
 
 /// A load begins: forget what the last one noted.
@@ -31,7 +32,7 @@ int32_t count();
 
 /// What to tell the player, in `text` (zero-terminated, at most `size` bytes with the zero), and forgets the files:
 /// "MISSING: Kick.wav +3" (the first file noted, and how many more), or "CAN'T PLAY: Kick.wav" when the first was
-/// there but refused. False, and nothing written, if no file was noted.
+/// there but refused, or "NOT FINISHED: Kick.wav". False, and nothing written, if no file was noted.
 bool take(char* text, size_t size);
 
 } // namespace hosted::unplayable

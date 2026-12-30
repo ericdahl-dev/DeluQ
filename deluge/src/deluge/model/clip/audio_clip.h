@@ -111,10 +111,16 @@ public:
 		LOOP,        // It is as many rounds long as were recorded
 		ARRANGEMENT, // It and its place in the arrangement are as long as the take
 		SETS_TEMPO,  // The song's tempo and its length come from the take's
+		ANOTHERS_CLOCK, // No steady tempo to work out its length by
 	};
 	Take take = Take::NOTHING_MORE;
-	int32_t takeRound = 0; // LOOP's, in ticks
+	int32_t takeRound = 0; // As long as the clip was before, in ticks
 	String overdubPath;    // An overdub in place, if it became whole; the sample is what the clip had before
+	String overdubOver;    // That one: with another by now the overdub is no longer the clip's
+	void itsSongIsAboutToBeWritten();
+	void giveUpRecording(bool keepsWhatASongHas);
+	void stopRecordingWithTheSong();
+	void takeSetTheTempo(Song const& song);
 	// DeluQ patch 0121 end
 
 	WaveformRenderData renderData;
@@ -147,9 +153,19 @@ protected:
 
 private:
 	// DeluQ patch 0121 begin
-	Error loadOverdub(Song* song, bool mayActuallyReadFile);
-	void becomeAsLongAsItsTake(Song* song);
-	int32_t getLengthToWrite() const override;
+	enum class Overdub { SETTLED, NOT_THERE, ASK_AGAIN };
+	Overdub loadOverdub(Song* song, bool mayActuallyReadFile);
+	void becomeAsItsTakeLeftIt(Song* song);
+	int64_t lengthByItsSamples(Song* song);
+	void takeBrokeOff(SampleRecorder const& ended, bool keepsWhatASongHas);
+	void goOnInTime();
+	void noteTheTakesEnd(hosted::TakeEnd::State state, uint64_t tempo = 0);
+	[[nodiscard]] bool isAmidATakeWithAFile() const;
+	Take whatTheTakeDecides();
+	std::pair<ClipInstance*, ClipInstance*> placeInTheArrangement();
+	Take takeAsTheSaveBegan = Take::NOTHING_MORE; // Only while its song is written
+	int32_t lengthToWrite = 0;                    // Likewise
+	int32_t getLengthToWrite() const override { return lengthToWrite; }
 	// DeluQ patch 0121 end
 	AudioClip* nextClipInSection;
 	void removeClipFromSection(AudioClip* clip);

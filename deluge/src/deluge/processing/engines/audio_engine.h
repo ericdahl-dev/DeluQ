@@ -288,6 +288,10 @@ extern int32_t reverbPan;
 extern SampleRecorder* firstRecorder;
 // Whether any SampleRecorder still refers to this Sample (i.e. is still recording or finishing writing it)
 bool isSampleBeingRecorded(Sample const* sample);
+/// DeluQ patch 0129: why a take was just refused, for doRecorderCardRoutines() to say: Error::NONE, or no memory, or
+/// ABORTED_BY_USER if the track has a recorder already. A popup is drawn where it is asked for, and a take can begin in the
+/// audio routine
+extern Error refusedTake;
 extern Metronome metronome;
 extern RMSFeedbackCompressor mastercompressor;
 extern uint32_t timeLastSideChainHit;

@@ -18,6 +18,7 @@
 #include "model/consequence/consequence_clip_begin_linear_record.h"
 
 #include "gui/ui/ui.h"
+#include "model/clip/audio_clip.h" // DeluQ patch 0121
 #include "model/clip/clip.h"
 #include "model/model_stack.h"
 #include "model/song/song.h"
@@ -32,7 +33,14 @@ ConsequenceClipBeginLinearRecord::ConsequenceClipBeginLinearRecord(Clip* newClip
 Error ConsequenceClipBeginLinearRecord::revert(TimeType time, ModelStack* modelStack) {
 	// Going backwards...
 	if (time == BEFORE) {
-		clip->abortRecording();
+		// DeluQ patch 0121 begin: undone, a take isn't the clip's, also if a saved song has it
+		if (clip->type == ClipType::AUDIO) {
+			static_cast<AudioClip*>(clip)->giveUpRecording(false);
+		}
+		else {
+			clip->abortRecording();
+		}
+		// DeluQ patch 0121 end
 
 		// If Clip active, deactivate it
 		if (modelStack->song->isClipActive(clip)) {
