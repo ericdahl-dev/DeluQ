@@ -597,6 +597,22 @@ TEST(TrackFiles, SilenceTakesNoRoomOnTheDisk) {
 	CHECK(uint64_t(st.st_blocks) * 512 < uint64_t(st.st_size) / 2);
 }
 
+// A sound that is too loud one way only.
+TEST(TrackFiles, ATrackTooLoudOnlyUpwardIsToldOf) {
+	auto wanted = options(everything(false));
+	putTheSample(wanted);
+	for (int const way : {1, -1}) {
+		auto const wav = sampled_song::wavFile(2, [way](double t, int) { return way * (std::fmod(t * 330, 1) < 0.1 ? 1.0 : -0.1); });
+		sampled_song::writeCardFile("SAMPLES/SPIKES.WAV", wav.data(), wav.size());
+		std::string song = SongFile(120).audioClip("SAMPLES/SPIKES.WAV", 0, 88200, 384).text();
+		replace(song, "<params volume=\"0x00000000\"", "<params volume=\"0x7FFFFFFF\"");
+		auto const result = run(options(song));
+		CHECK_TEXT(result.ok, result.error.c_str());
+		CHECK_TEXT(result.tracks[0].clipped, way > 0 ? "upward" : "downward");
+		fs::remove_all(share / "SONG");
+	}
+}
+
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {
 	auto wanted = options(everything(false));
 	putTheSample(wanted);

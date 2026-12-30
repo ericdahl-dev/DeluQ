@@ -16,6 +16,8 @@ constexpr int32_t kQuiet = 1 << 19;
 class TrackWav {
 public:
 	static constexpr size_t kBlock = 16384; ///< Frames gathered before they are written
+	/// The most that comes here, upward: a track's sound in 32 bits is 16 times the mix's (track_tap.cpp). Downward it is INT32_MIN.
+	static constexpr int32_t kFullScale = INT32_MAX - 15;
 
 	TrackWav(master_record::Files& files, std::string path);
 	/// Closes the file. What becomes of it is the folder's (export_folder.h).
@@ -37,6 +39,8 @@ public:
 	[[nodiscard]] bool stereo() const { return stereo_; }
 	/// The loudest sample, as a magnitude of the 32-bit full scale; 0: it made no sound, and there is no file.
 	[[nodiscard]] int32_t peak() const { return peak_; }
+	/// It has a sample at a file's full scale, up or down: the sound went over it, or touched it.
+	[[nodiscard]] bool clipped() const { return peak_ >= kFullScale; }
 	/// Frames until the end of the last sound louder than kQuiet, of what is flushed.
 	[[nodiscard]] uint64_t soundsUntil() const { return soundsUntil_; }
 	/// Why there is no file though it sounded; empty if all is well.

@@ -277,7 +277,7 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		if (told.peak == 0) {
 			told.notes = {"it makes no sound: no file"};
 		}
-		if (told.peak == INT32_MAX) {
+		if (loop.wav.clipped()) {
 			told.notes.emplace_back("too loud for a file, so it is clipped: turn the track down and export again");
 		}
 		if (told.peak == 0 || !told.missing.empty()) {

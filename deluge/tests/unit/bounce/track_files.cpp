@@ -66,7 +66,7 @@ std::string TrackFiles::finish(uint64_t frames, bool diedAway) {
 		bool const there = sounded && wav.failed().empty();
 		files += there;
 		state.told.push_back({.name = track.name, .file = there ? track.file : "", .stereo = wav.stereo(), .peak = wav.peak(),
-		                      .clipped = wav.peak() == INT32_MAX, .missing = wav.failed(),
+		                      .clipped = wav.clipped(), .missing = wav.failed(),
 		                      .cutOff = !diedAway && there && wav.soundsUntil() + TrackWav::kBlock >= frames});
 	}
 	if (files == 0) {
