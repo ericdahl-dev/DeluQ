@@ -179,6 +179,9 @@ bool TrackWav::writeAll(uint8_t const* bytes, size_t count, uint64_t at) {
 void TrackWav::fail(char const* why) {
 	failed_ = why;
 	remove();
+	if (files_.exists(path_)) {
+		failed_ += "; a broken file of it is left";
+	}
 }
 void TrackWav::remove() {
 	if (fd_ >= 0) {

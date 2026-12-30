@@ -421,6 +421,7 @@ public:
 	std::string refuses;               ///< Part of the name of files whose samples don't fit
 	std::string cantSync;              ///< ... that can't be synced
 	bool cantRename = false;
+	bool cantRemove = false;
 	std::string log;                   ///< w: samples written; s: a file synced; r: the folder renamed; f: a folder synced
 	std::function<void()> atEach = [] {};
 	int create(std::string const& path) override {
@@ -452,7 +453,11 @@ public:
 		files_.syncFolder(path);
 	}
 	int truncate(int fd, uint64_t bytes) override { return files_.truncate(fd, bytes); }
-	void remove(std::string const& path) override { files_.remove(path); }
+	void remove(std::string const& path) override {
+		if (!cantRemove) {
+			files_.remove(path);
+		}
+	}
 
 private:
 	[[nodiscard]] bool has(int fd, std::string const& name) { return !name.empty() && names_[fd].find(name) != std::string::npos; }
@@ -509,6 +514,19 @@ TEST(TrackFiles, AFileThatCantBeWrittenIsToldOfByItsTrackAndTheOthersAreThere) {
 			UNSIGNED_LONGLONGS_EQUAL_TEXT(result.frames, audio.left.size(), name.c_str());
 		}
 	}
+}
+
+TEST(TrackFiles, AHalfWrittenFileThatCantBeRemovedIsToldOf) {
+	auto wanted = options(everything(true));
+	putTheSample(wanted);
+	wanted = options(everything(true));
+	WatchedDisk disk;
+	disk.refuses = "PAD";
+	disk.cantRemove = true;
+	wanted.files = &disk;
+	auto const result = run(wanted);
+	CHECK_FALSE(result.ok);
+	CHECK_TEXT(result.error.find("PAD (the disk is full, or a write failed; a broken file of it is left)") != std::string::npos, result.error.c_str());
 }
 
 TEST(TrackFiles, AnExportThatFailsOrIsStoppedLeavesNothing) {
