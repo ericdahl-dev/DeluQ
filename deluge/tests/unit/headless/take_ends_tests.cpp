@@ -373,26 +373,31 @@ TEST(TakeEnds, TheArrangersZoomIsTheOneAtTheTakesEnd) {
 }
 
 // The take ends, as the player stops, while the song's file is written: its place in the arrangement is written already, its
-// clip not yet.
+// clip not yet. The file is written a cluster at a time, so a big clip stands between the two.
 TEST(TakeEnds, ATakeThatEndsAsItsSongIsWrittenHasItsLength) {
 	if (noRealCard()) {
 		return;
 	}
+	std::string rows;
+	for (int note = 0; note < 100; note++) {
+		std::vector<std::pair<int, int>> notes;
+		for (int i = 0; i < 64; i++) {
+			notes.push_back({6 * i, 3});
+		}
+		rows += SongFile::row(note, notes);
+	}
+	SongFile song = aTune(putWav("SINE300", 2, sine(300)), 88200);
+	song.synth("type=\"sine\"", "", rows); // it has no place in the arrangement, so it isn't heard
 	int inTheMiddle = 0;
 	int all = 0;
-	for (int at = -1; at < std::min(all, 200); at += 1 + (at >= 0 ? 3 : 0)) {
+	for (int at = -1; at < all; at++) {
 		std::string const when = "transfer " + std::to_string(at);
 		MainLoop loop;
-		loadSong(aTune(putWav("SINE300", 2, sine(300)), 88200));
+		loadSong(song);
 		int transfers = 0;
 		bool ended = false;
-		// Not from inside a render, nor before the song's own file is written
 		host_card::setBeforeOwnTransfer([&] {
-			Output& track = *audioClip().output;
-			if (!track.recordingInArrangement || getCurrentUI() != &saveSongUI || AudioEngine::audioRoutineLocked) {
-				return;
-			}
-			if (transfers++ == at) {
+			if (Output::SongWrite::writing() && !AudioEngine::audioRoutineLocked && transfers++ == at) {
 				playbackHandler.endPlayback();
 				ended = true;
 			}

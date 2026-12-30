@@ -62,6 +62,7 @@ LiveInputBuffer* getOrCreateLiveInputBuffer(OscType /*inputType*/, bool /*mayCre
 void getReverbParamsFromSong(Song* /*song*/) {
 	unbuiltFirmware();
 }
+Error refusedTake = Error::NONE; // only a take there is no recorder for sets it, and getNewRecorder() is unbuilt here
 bool isSampleBeingRecorded(Sample const* /*sample*/) {
 	unbuiltFirmware();
 }
