@@ -1700,7 +1700,7 @@ a bounce made from that card.
 
 ## Warble LFOs and envelopes 2 to 4
 
-Two parts of the Deluge's firmware that work differently from before, also in songs you already have. (Tested on a PC; **not
+Parts of the Deluge's firmware that work differently from before, also in songs you already have. (Tested on a PC; **not
 yet tried on the Push or the board.**)
 
 **An LFO whose shape is WARBLER** swings further than it did. Before, the faster it ran the less it moved; now it moves about as
@@ -1715,6 +1715,10 @@ is now closer to how it sounds there. The WARBLE modulation effect is unchanged.
 **Envelopes 3 and 4 now release** when you let go of a note, as envelopes 1 and 2 do. Before, they stayed at their sustain level
 until the note had faded out. And envelopes 2 to 4 now release with their RELEASE at 50 too: very slowly, where they used to
 hold. A sound that has one of these patched to something, and a volume release long enough to hear it, ends differently.
+
+**A sound whose low-pass filter is all the way open** is a hair brighter at the very top: nothing below 8 kHz changes, and the
+part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
+open it took off a little there.
 
 ## The physical synth's exciters
 
