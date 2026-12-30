@@ -11,8 +11,11 @@
 // - otherwise, the longest session clip's loop, played as the song starts at boot (session).
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
+#include "track_files.h"
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace master_record {
 class Files;
@@ -30,10 +33,13 @@ struct Options {
 	/// The WAV file written: 44.1 kHz, stereo, 24-bit PCM (master_record::WavFile: a hidden .<name>.part beside it
 	/// while it is written, renamed when finished, synced to the disk).
 	std::string out;
+	/// In place of out: a folder, which must not be there yet, for the song's tracks, each a WAV of its own (track_files.h).
+	std::string tracks;
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.
 	double bars = 0;
 	/// Seconds rendered after the song's end with the song stopped.
-	double tailSeconds = 0;
+	/// None given: none for a mix; for tracks, until they have died away (kMaxTracksTail at most).
+	std::optional<double> tailSeconds;
 	/// Where the snapshot of the card is made (removed again once the engine has it open).
 	std::string tempDir = "/tmp";
 	/// Where the WAV goes; null uses the file system.
@@ -48,12 +54,19 @@ struct Result {
 	uint64_t frames = 0;     ///< Frames written to the WAV file: songFrames and the tail
 	int32_t peak = 0;        ///< The loudest sample written, of either channel, as a magnitude of the 32-bit ring
 	double wallSeconds = 0;  ///< How long the render took (load to last frame)
+	/// With Options::tracks and no arrangement: false if the loops hadn't met after kMostBarsToMeet bars.
+	bool loopsMeet = true;
+	std::vector<TrackFile> tracks; ///< With Options::tracks: what became of each
 };
 
 /// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's
 /// 4 GB, about 4 h 30 min, fails before it renders).
 constexpr double kMaxBars = 10000;
 constexpr double kMaxTailSeconds = 600;
+/// The longest a song without an arrangement is for its tracks, in bars, should its loops not meet sooner.
+constexpr int32_t kMostBarsToMeet = 64;
+/// How long its tracks may go on dying away, in seconds.
+constexpr double kMaxTracksTail = 60;
 /// What's wrong with the options' numbers (bars and tail: 0 or more, finite, at most the limits above), or "".
 std::string badNumbers(Options const& options);
 

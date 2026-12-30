@@ -319,5 +319,8 @@ endforeach ()
 # timer (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered
 # while a bounce takes them (../bounce, Dex liw2iywv). No sound card, and no share sync.
 set(bounce_host_SOURCES ${headless_host_SOURCES})
-list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_clock.cpp) # the last: no sound card
+list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_clock.cpp track_outputs.cpp) # the last two: no sound card
 deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})
+# In track_outputs.cpp's place, ../bounce/track_files.cpp: a song's tracks in files. HAZE's return is taken from around the
+# engine's call of it.
+target_link_options(HostBounceProfile INTERFACE "LINKER:--wrap=_ZN6hosted4haze7returnsERNS0_4PartEPijRKNS0_6MomentE")
