@@ -23,11 +23,13 @@
 #include "hid/led/indicator_leds.h"
 #include "hid/led/pad_leds.h"
 #include "io/debug/log.h"
+#include "model/clip/audio_clip.h" // DeluQ patch 0120
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h" // DeluQ patch 0027
 #include "replace_file.h" // DeluQ patch 0068: deluge/hosted
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "model/settings/runtime_feature_settings.h"
+#include "model/song/clip_iterators.h" // DeluQ patch 0120
 #include "model/song/song.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/flash_storage.h"
@@ -181,6 +183,7 @@ gotError:
 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
 
 	bool anyErrorMovingTempFiles = false;
+	String filePathBefore, alternatePathBefore; // DeluQ patch 0120: from the loop below, for the lambda
 	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
 
 	// Go through each AudioFile we have a record of in RAM.
@@ -205,6 +208,16 @@ gotError:
 						anyErrorMovingTempFiles = true;
 						D_PRINTLN("rename failed.  %d %s %s", result, sample.tempFilePathForRecording.get(),
 						          audioFile->filePath.get());
+						// DeluQ patch 0120: it stays in TEMP, and that is its place from now on: the song names it there, and
+						// no other is written over it
+						sample.filePath.set(&sample.tempFilePathForRecording);
+						sample.tempFilePathForRecording.clear();
+						filePathBefore.set(&sample.filePath);
+						for (AudioClip* clip : AudioClips::everywhere(currentSong)) {
+							if (clip->sampleHolder.audioFile == audioFile) {
+								clip->sampleHolder.filePath.set(&sample.filePath);
+							}
+						}
 					}
 				}
 			}
@@ -453,7 +466,7 @@ gotError:
 		AudioFile* audioFile = (AudioFile*)audioFileManager.audioFiles.getElement(i);
 		// DeluQ patch 0099: a recording gets its collected name before it is copied. If the copy fails it has the one it had
 		// back, or the next try takes it for collected, and the song names a file that isn't there
-		String filePathBefore, alternatePathBefore;
+		// DeluQ patch 0120: declared above
 		filePathBefore.set(&audioFile->filePath);
 		alternatePathBefore.set(&audioFile->loadedFromAlternatePath);
 		if (!saveAudioFile(audioFile)) {
@@ -566,7 +579,8 @@ gotError:
 	MIDIDeviceManager::writeDevicesToFile();
 
 	// DeluQ patch 0055: the song is as its file now. DeluQ patch 0070: unless that names a recording that isn't there
-	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
+	// DeluQ patch 0120: which one left in TEMP is
+	if (hosted::song_file::saved != nullptr && !SampleRecorder::isATakeMissing()) {
 		hosted::song_file::saved();
 	}
 	close();

@@ -115,9 +115,14 @@ any more:
   the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
   one first, so on a card with no room for both it stays stereo. It also stays as it was recorded if the sample browser or a
   kit has it before it is finished. If the card fills up during a recording, the screen shows a card error: an audio clip plays what was
-  written, in time, and is silent for the rest of it. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  written, in time, and is silent for the rest of it. One the card gives no file at all plays from memory until you load another song,
+  and each save says that the song lacks it. If memory runs out the recording ends, and the screen says "Insufficient RAM".
+  Only one audio track at a time can record the same track: a second one is told "Track is already being recorded", and the first goes on.
+  An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
   is saved, a folder the sample browser doesn't open, so take it from there with a computer. No later recording is written
-  over it, after a restart or in another song either; so the takes of songs you never saved add up there, on the card's
+  over it, after a restart or in another song either. If it can't be moved as the song is saved, because another file has its
+  name, say, the screen says "Song saved, but error moving temp files": the recording stays in that folder, and the song plays
+  it from there, so don't delete that one (the shared folder doesn't get it). Otherwise the takes of songs you never saved add up there, on the card's
   room, until you delete them with a computer. If the power goes just as
   the save moves a recording out of there, the next start finishes the move. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
@@ -1224,9 +1229,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
-  presses. `SAVED WITHOUT A RECORDING` means the song is saved, but one of its audio clip recordings couldn't be moved to
-  its place in `SAMPLES/CLIPS`, because another file has its name, say. The recording is still in `SAMPLES/CLIPS/TEMP`:
-  copy it from there with a computer; no later recording is written over it. Not tried on the Push yet.
+  presses. `SAVED WITHOUT A RECORDING` means the song is saved, but the card failed one of its audio clip recordings, which
+  has no file, or lacks its rest. Not tried on the Push yet.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.

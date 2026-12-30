@@ -195,4 +195,31 @@ inline int finishMoves(std::string const& temporary, std::string const& folder) 
 	return finished;
 }
 
+/// f_rename() of a file that has no other copy, a recording that is moved: it writes the new entry before it takes the old one
+/// away, and flushes both last. So where the card failed in between or at the flush the file has its new name already, and it is
+/// moved. The old name goes too then, or at the next start if the card still fails.
+inline FRESULT renameFile(std::string const& from, std::string const& to) {
+	FRESULT const result = f_rename(from.c_str(), to.c_str());
+	if (result != FR_DISK_ERR) { // done, or refused with nothing written
+		return result;
+	}
+	static FIL file;
+	auto const startOf = [](std::string const& path) {
+		DWORD start = 0;
+		if (f_open(&file, path.c_str(), FA_READ) == FR_OK) {
+			start = file.obj.sclust;
+			f_close(&file);
+		}
+		return start;
+	};
+	DWORD const start = startOf(to);
+	FILINFO info;
+	if (start == 0 || (f_stat(from.c_str(), &info) != FR_NO_FILE && startOf(from) != start)) {
+		return result;
+	}
+	auto const folderOf = [](std::string const& path) { return path.substr(0, path.rfind('/')); };
+	finishMoves(folderOf(from), folderOf(to));
+	return FR_OK;
+}
+
 } // namespace hosted

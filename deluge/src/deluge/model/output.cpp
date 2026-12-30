@@ -508,11 +508,11 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
 	newClip->setPos(modelStackWithTimelineCounter, 0, false);
 	setActiveClip(modelStackWithTimelineCounter);
 
-	newClip->beginLinearRecording(modelStackWithTimelineCounter, 0);
+	Error const error = newClip->beginLinearRecording(modelStackWithTimelineCounter, 0); // DeluQ patch 0119: the caller says it
 
 	recordingInArrangement = true;
 
-	return Error::NONE;
+	return error; // DeluQ patch 0119
 }
 
 void Output::endAnyArrangementRecording(Song* song, int32_t actualEndPosInternalTicks, uint32_t timeRemainder) {

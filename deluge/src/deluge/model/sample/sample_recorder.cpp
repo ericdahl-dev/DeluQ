@@ -25,6 +25,7 @@
 #include "memory/general_memory_allocator.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
+#include "model/song/clip_iterators.h" // DeluQ patch 0119
 #include "model/song/song.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/stem_export/stem_export.h"
@@ -425,27 +426,24 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	// One given up is still open too, until its recorder deletes it: by the name it has then
 	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
 	    || recorder->file->inner().obj.fs == nullptr) {
-		return f_rename(from, to);
+		return hosted::renameFile(from, to); // DeluQ patch 0120
 	}
 	// DeluQ patch 0101: from here on, as the audio routine runs while the card is waited for, and may give the take up
-	bool const was = recorder->inASavedSong;
+	// DeluQ patch 0120: also if it can't be moved, as the song names it where it is then
 	recorder->inASavedSong = recorder->status != RecorderStatus::ABORTED;
 	FSIZE_t const written = f_tell(&recorder->file->inner());
 	if (!recorder->file->close()) {
 		recorder->hadCardError = true;
 		return FR_DISK_ERR;
 	}
-	FRESULT const result = f_rename(from, to);
+	FRESULT const result = hosted::renameFile(from, to); // DeluQ patch 0120
 	if (result == FR_OK) {
 		recorder->filePathCreated.set(to);
-	}
-	else {
-		recorder->inASavedSong = was; // DeluQ patch 0101
 	}
 	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
 	if (!opened || !opened->lseek(written)) {
 		recorder->hadCardError = true;
-		return FR_DISK_ERR;
+		return result; // DeluQ patch 0120: moved or not all the same. That its rest is lost isATakeMissing() says
 	}
 	recorder->file = opened.value();
 	return result;
@@ -468,6 +466,12 @@ bool SampleRecorder::isATakeMissing() {
 		    && recorder->sample != nullptr
 		    && (recorder->hadCardError || recorder->sample->filePath.isEmpty()
 		        || !recorder->sample->tempFilePathForRecording.isEmpty())) {
+			return true;
+		}
+	}
+	// DeluQ patch 0119: a clip plays such a take from memory
+	for (AudioClip* clip : AudioClips::everywhere(currentSong)) {
+		if (clip->sampleHolder.audioFile != nullptr && clip->sampleHolder.audioFile->filePath.isEmpty()) {
 			return true;
 		}
 	}
@@ -610,6 +614,7 @@ aborted:
 			auto created = StorageManager::createFile(filePathCreated.get(), false);
 			if (!created) {
 				filePathCreated.clear();
+				error = created.error(); // DeluQ patch 0119
 				goto gotError;
 			}
 			else {
@@ -886,6 +891,7 @@ Error SampleRecorder::finalizeRecordedFile() {
 	// DeluQ patch 0100: first the recording as it was made is finished, whatever becomes of the altered one below: a power cut
 	// or a full card in the middle of that left its header up to 5 seconds behind
 	bool headerIsRight = true;
+	Error truncated = Error::NONE; // DeluQ patch 0119
 	// If we made the file too long, because we then compensated for button latency and are throwing away the last
 	// little bit, then truncate it
 	if (capturedTooMuch) {
@@ -893,7 +899,7 @@ Error SampleRecorder::finalizeRecordedFile() {
 		uint32_t correctLength =
 		    sample->audioDataStartPosBytes
 		    + sample->audioDataLengthBytes; // These were written to in totalSampleLengthNowKnown().
-		Error error = truncateFileDownToSize(correctLength);
+		truncated = truncateFileDownToSize(correctLength); // DeluQ patch 0119
 	}
 
 	auto closed = this->file->close();
@@ -989,9 +995,10 @@ Error SampleRecorder::finalizeRecordedFile() {
 	}
 
 	// DeluQ patch 0044: the header, or the altered sound, was written past the file system, after the file was closed
-	disk_ioctl(0, CTRL_SYNC, nullptr);
+	bool const flushed = disk_ioctl(0, CTRL_SYNC, nullptr) == RES_OK;
 
-	return Error::NONE;
+	// DeluQ patch 0119: a file whose header, end or flush the card failed is no good recording, though it may play
+	return headerIsRight && flushed && truncated == Error::NONE ? Error::NONE : Error::SD_CARD;
 }
 
 // DeluQ patch 0100: a new file, open, with this many bytes of the card its own already; or none, and false. The card's count of
@@ -1169,6 +1176,7 @@ doFinishCapturing:
 				}
 				else if (error != Error::NONE) { // RAM error
 					D_PRINTLN("couldn't allocate RAM");
+					ranOutOfMemory = true; // DeluQ patch 0119
 					abort();
 					return;
 				}
