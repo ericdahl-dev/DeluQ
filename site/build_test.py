@@ -6,6 +6,8 @@ build itself fails on a Coming list it can't read. Needs markdown-it-py (site/re
     python3 site/build_test.py
 """
 
+import html
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -367,6 +369,35 @@ class PrivateAddresses(unittest.TestCase):
             (site / "llms.txt").write_text("nothing private here")
             (site / "logo.png").write_bytes(b"\x89PNG 10.0.0.1.")
             self.assertEqual(build.site_private_addresses(site), ["manual/index.html: 192.168.50.20"])
+
+
+class HomeSearchText(unittest.TestCase):
+    """The home page's title and description fit a search result, and name what people search for."""
+
+    def setUp(self):
+        self.home = (build.SITE / "index.html").read_text()
+
+    def find(self, pattern):
+        found = re.findall(pattern, self.home, re.S)
+        self.assertEqual(len(found), 1, pattern)
+        return html.unescape(found[0]).replace("\xa0", " ")
+
+    def test_title_fits_and_names_the_hardware(self):
+        title = self.find(r"<title>(.*?)</title>")
+        self.assertLessEqual(len(title), 60)
+        for name in ("DeluQ", "Synthstrom Deluge", "Arduino UNO Q", "Push 2"):
+            self.assertIn(name, title)
+        self.assertEqual(self.find(r'<meta property="og:title" content="(.*?)">'), title)
+
+    def test_description_fits(self):
+        description = self.find(r'<meta name="description" content="(.*?)">')
+        self.assertLessEqual(len(description), 160)
+        self.assertIn("Unofficial", description)
+
+    def test_heading_names_the_deluge_and_the_board(self):
+        heading = self.find(r"<h1[^>]*>(.*?)</h1>")
+        for name in ("Synthstrom Deluge", "Arduino UNO Q"):
+            self.assertIn(name, heading)
 
 
 if __name__ == "__main__":
