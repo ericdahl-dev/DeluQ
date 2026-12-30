@@ -155,16 +155,16 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-# (They run at once, so in any order; HeadlessTests is its three parts, Streaming32K and Card32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K Card32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
+# (They run at once, so in any order; HeadlessTests is its three parts, Streaming32K, Takes32K and Card32K.)
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K Takes32K Card32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
 check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 5 ]'
+check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
 # Shuffled: the parts (their own card images, card-1 to card-3) all run with -s and one seed, the runs on the 32 KiB cards
 # not, and no run is added. The seed is new for each run, and HEADLESS_SEED sets it. Seeds are as CppUTest takes them
 # (a number above 0); anything else stops the run before it builds.
@@ -172,7 +172,7 @@ seeds() { grep -E '^HeadlessTests card=[^ ]*/card-[123]\.img ' "$T/runs" | sed -
 check parts-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img .* -s [0-9]+( |\$)" "$T/runs")" = 3 ]'
 check parts-share-one-seed '[ "$(seeds | wc -l)" = 1 ]'
 check other-runs-not-shuffled '! grep -E "card32k" "$T/runs" | grep -q -- " -s [0-9]"'
-check shuffling-adds-no-run '[ "$(grep -c "^HeadlessTests" "$T/runs")" = 5 ]'
+check shuffling-adds-no-run '[ "$(grep -c "^HeadlessTests" "$T/runs")" = 6 ]'
 first=$(seeds)
 pc again
 check seed-new-each-run '[ -n "$(seeds)" ] && [ "$(seeds)" != "$first" ]'

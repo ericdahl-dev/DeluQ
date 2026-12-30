@@ -21,6 +21,7 @@
 #include "model/sample/sample_cluster.h"
 #include "model/sample/sample_cluster_array.h"
 #include "storage/audio/audio_file.h"
+#include "take_end.h" // DeluQ patch 0121: deluge/hosted
 #include "util/container/array/ordered_resizeable_array.h"
 #include "util/container/array/ordered_resizeable_array_with_multi_word_key.h"
 #include "util/fixedpoint.h"
@@ -152,6 +153,11 @@ public:
 	uint32_t waveTableCycleSize{0}; // In case this later gets used for a WaveTable
 
 	SampleClusterArray clusters;
+
+	/// DeluQ patch 0121: an audio clip's recording: how its take ended, for a song saved before that
+	hosted::TakeEnd takeEnd;
+	/// DeluQ patch 0128: a recording that the card failed: what isn't in its file is in memory only
+	bool cardLacksSome{false};
 
 protected:
 #if ALPHA_OR_BETA_VERSION

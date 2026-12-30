@@ -470,10 +470,30 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, song);
 
+	Clip* const activeBefore = activeClip; // DeluQ patch 0129
 	Clip* newClip = createNewClipForArrangementRecording(modelStack);
 	if (!newClip) {
 		return Error::INSUFFICIENT_RAM;
 	}
+
+	// DeluQ patch 0129 begin: an audio track's recorder can be refused: asked for before the arrangement has the clip, which goes
+	// again then. An empty one was left there, and the next try from the same place played it and recorded nothing
+	Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED); // before the current clip changes
+	bool const isAudio = newClip->type == ClipType::AUDIO;
+	if (isAudio) {
+		Error const refused = newClip->beginLinearRecording(modelStack->addTimelineCounter(newClip), 0);
+		if (refused != Error::NONE) {
+			song->deleteClipObject(newClip, false, InstrumentRemoval::NONE);
+			if (activeBefore != nullptr) { // the new one may have been it since it was made
+				setActiveClip(modelStack->addTimelineCounter(activeBefore));
+			}
+			else {
+				pickAnActiveClipIfPossible(modelStack);
+			}
+			return refused;
+		}
+	}
+	// DeluQ patch 0129 end
 
 	// We can only insert the ClipInstance after the call to createNewClipForArrangementRecording(), because that ends
 	// up calling Song::getClipWithOutput(), which searches through ClipInstances for this Output!
@@ -496,8 +516,7 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
 	// another ClipInstance in. Oh and also, this sets the ClipInstance's Clip to the new Clip we created, above
 	clipInstance->length = 1;
 
-	Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
-	if (action) {
+	if (action) { // DeluQ patch 0129: made above
 		action->recordClipExistenceChange(song, &song->arrangementOnlyClips, newClip, ExistenceChangeType::CREATE);
 		action->recordClipInstanceExistenceChange(this, clipInstance, ExistenceChangeType::CREATE);
 	}
@@ -508,7 +527,8 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
 	newClip->setPos(modelStackWithTimelineCounter, 0, false);
 	setActiveClip(modelStackWithTimelineCounter);
 
-	Error const error = newClip->beginLinearRecording(modelStackWithTimelineCounter, 0); // DeluQ patch 0119: the caller says it
+	// DeluQ patch 0119: the caller says it. DeluQ patch 0129: an audio clip has begun
+	Error const error = isAudio ? Error::NONE : newClip->beginLinearRecording(modelStackWithTimelineCounter, 0);
 
 	recordingInArrangement = true;
 

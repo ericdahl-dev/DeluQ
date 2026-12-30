@@ -984,6 +984,53 @@ ClipTake recordAClip(char const* songName) {
 }
 } // namespace
 
+// How an audio clip's take ended is in its file's header (engine patch 0121), and the header in the file's first sector. A cut
+// leaves a take that goes on, or one that is over, all of it there: for a song saved amid an overdub, the old recording or the
+// new one.
+TEST(PowerCut, ATakesEndIsThereWithAllOfItOrNotAtAll) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadAStereoSong(SongFile(120).audioClip(putWav("BEFORE", 1, sine(300)), 0, 44100, 192, "isArmedForRecording=\"1\"",
+	                                        "mode=\"Looper/FX\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+	sampled_song::MainLoop loop;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.5);
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	save("CUTDUB");
+	Recording recording;
+	session.toggleClipStatus(&clip, nullptr, false, 0); // its pad: it ends with its bar's half
+	loop.run(1);
+	CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
+	recording.stop();
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(0.2);
+	std::string const path = clip.sampleHolder.filePath.get();
+	std::string const whole = soundOf(Recording::finished(path), "at the end");
+	int goesOn = 0, over = 0;
+	recording.eachCut([&](std::string const& when) {
+		std::string const wav = recording.read(path).text;
+		size_t const at = wav.find("dluq");
+		if (wav.empty()) { // nothing of it was saved yet, 5 s being what may be lost
+			goesOn++;
+			return;
+		}
+		CHECK_TEXT(at != std::string::npos && at < 512, when.c_str());
+		if (numberAt(wav, at + 12) == 0) {
+			goesOn++;
+			return;
+		}
+		over++;
+		CHECK_EQUAL_TEXT(1, numberAt(wav, at + 12), when.c_str());
+		CHECK_EQUAL_TEXT(192, numberAt(wav, at + 24), when.c_str());
+		CHECK_TEXT(soundOf(wav, when) == whole, when.c_str());
+	});
+	CHECK(goesOn > 0 && over > 0);
+}
+
 // A song's recording is moved out of TEMP as the song is saved. Cut in the middle of that, the card has two names for one
 // recording. Whoever then deleted the one in TEMP, to tidy up, freed the other's clusters for the next file to write over.
 // The next start leaves it the name it was to get (hosted::finishMoves()).

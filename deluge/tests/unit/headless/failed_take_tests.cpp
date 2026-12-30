@@ -9,7 +9,9 @@
 #include "gui/views/session_view.h"
 #include "hid/display/display.h"
 #include "host_card.h"
+#include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
+#include "model/clip/clip_instance.h"
 #include "model/output.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h"
@@ -168,8 +170,8 @@ TEST(FailedTake, ASecondTakeOfATrackIsRefusedAndTheFirstGoesOn) {
 	CHECK_FALSE(clip.isEmpty());
 	CHECK_EQUAL(2 * 44100, static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples);
 	std::string const wav = readCardFile(static_cast<Sample*>(clip.sampleHolder.audioFile)->tempFilePathForRecording.get());
-	CHECK_EQUAL(2 * 44100 * 6, number(wav, 40));
-	CHECK_EQUAL(44 + 2 * 44100 * 6, wav.size());
+	CHECK_EQUAL(2 * 44100 * 6, number(wav, soundAt(wav) - 4));
+	CHECK_EQUAL(soundAt(wav) + 2 * 44100 * 6, wav.size());
 }
 
 // Memory is too short for the second recorder, however far it gets.
@@ -408,7 +410,8 @@ TEST(FailedTake, ATakeWhoseNameIsTakenIsInTheSongWhereItIs) {
 		if (amidIt) {
 			loop.run(0.2);
 			stop(loop);
-			CHECK_COMPARE(number(readCardFile(temporary), 40), >, 44100 * 6 / 2);
+			std::string const wav = readCardFile(temporary);
+			CHECK_COMPARE(number(wav, soundAt(wav) - 4), >, 44100 * 6 / 2);
 		}
 		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
 		loop.run(0.2);
@@ -450,7 +453,7 @@ TEST(FailedTake, ASongSavedAsTheCardFailsNamesItsTakeWhereItIs) {
 	std::string const temporary = sample.tempFilePathForRecording.get();
 	CHECK(!temporary.empty());
 	std::string const whole = readCardFile(temporary);
-	CHECK_EQUAL(44 + 2 * 44100 * 6, whole.size());
+	CHECK_EQUAL(soundAt(whole) + 2 * 44100 * 6, whole.size());
 	int saves = 0, inTemp = 0;
 	for (int at = -1, all = 0; at < all; at++) {
 		std::string const when = "access " + std::to_string(at);
@@ -534,11 +537,189 @@ TEST(FailedTake, ASongSavedAmidATakeAsTheCardFailsNamesItWhereItIs) {
 			std::string const has = named("AMIDFAIL");
 			CHECK_TEXT(isThere(has), (when + ": the song names " + has).c_str());
 			std::string const wav = readCardFile(has);
-			CHECK_COMPARE_TEXT(number(wav, 40), >, 44100 * 6 / 2, when.c_str());
-			CHECK_EQUAL_TEXT(44 + number(wav, 40), wav.size(), when.c_str());
+			CHECK_COMPARE_TEXT(number(wav, soundAt(wav) - 4), >, 44100 * 6 / 2, when.c_str());
+			CHECK_EQUAL_TEXT(soundAt(wav) + number(wav, soundAt(wav) - 4), wav.size(), when.c_str());
 			takes.push_back(has);
 		}
 	}
 	CHECK_COMPARE(saves, >, 3);
 	forget(takes);
+}
+
+// The card fails a write in the middle of a take, which has its file and its name by then. The clip plays all of it from memory.
+// Once the recorder was gone nobody knew that the card lacks its rest: each save after that said all was well.
+TEST(FailedTake, ATakeWhoseRestTheCardLacksIsToldOfAtEachSave) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "mix");
+	loadSong(song);
+	SampleRecorder::millisecondsBetweenSaves = 100;
+	record();
+	loop.run(0.7);
+	AudioClip& clip = audioClip(1);
+	CHECK_FALSE(clip.recorder->sample->tempFilePathForRecording.isEmpty());
+	{
+		CardFailsOnce const card(0);
+		for (int i = 0; i < 100 && !clip.recorder->hadCardError; i++) {
+			loop.run(0.01);
+		}
+	}
+	CHECK(clip.recorder->hadCardError);
+	endWithTheBar(clip);
+	loop.run(2.5);
+	stop(loop);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+	CHECK_FALSE(clip.isEmpty());
+	for (int times = 0; times < 2; times++) {
+		display->cancelPopup();
+		CHECK(save("NOREST"));
+		CHECK_TEXT(isTold("error moving temp files"), told().c_str());
+		CHECK_EQUAL(0, savedCalls);
+	}
+	// Without the take it is a song as any
+	char memory[MODEL_STACK_MAX_SIZE];
+	clip.clear(nullptr, setupModelStackWithTimelineCounter(memory, currentSong, &clip), true, true);
+	display->cancelPopup();
+	CHECK(save("NOREST"));
+	CHECK_FALSE(isTold("error moving temp files"));
+	CHECK_EQUAL(1, savedCalls);
+}
+
+// Collect Media as soon as a take is over, its rest still on its way to a slow card: the copy lacked it, and nothing said so.
+TEST(FailedTake, ATakeThatHasJustEndedIsCollected) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "specificTrack");
+	loadSong(song);
+	record();
+	loop.run(1);
+	AudioClip& clip = audioClip(1);
+	endWithTheBar(clip);
+	while (clip.getCurrentlyRecordingLinearly()) {
+		loop.run(0.0005);
+	}
+	CHECK(AudioEngine::firstRecorder != nullptr); // or this shows nothing
+	CHECK(AudioEngine::firstRecorder->status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING);
+	display->cancelPopup();
+	CHECK(save("JUSTENDED", true));
+	CHECK_FALSE_TEXT(isTold("collect again"), told().c_str());
+	std::string const path = clip.sampleHolder.audioFile->filePath.get();
+	std::string name = path.substr(std::strlen("SAMPLES/"));
+	std::replace(name.begin(), name.end(), '/', '_');
+	std::string const collected = "SONGS/JUSTENDED/" + name;
+	CHECK_TEXT(isThere(collected), collected.c_str());
+	stop(loop);
+	std::string const wav = readCardFile(collected);
+	CHECK_EQUAL(2 * 44100 * 6, number(wav, soundAt(wav) - 4));
+	CHECK_EQUAL(soundAt(wav) + 2 * 44100 * 6, wav.size());
+}
+
+// Collected in the middle of a take the folder can't have it, which is said.
+TEST(FailedTake, ATakeThatGoesOnIsNotCollectedAndToldOf) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "mix");
+	loadSong(song);
+	record();
+	loop.run(1);
+	display->cancelPopup();
+	CHECK(save("GOESON", true));
+	CHECK_TEXT(isTold("collect again"), told().c_str());
+	CHECK_EQUAL(1, savedCalls); // the song itself has it
+	endWithTheBar(audioClip(1));
+	loop.run(2);
+	stop(loop);
+	display->cancelPopup();
+	CHECK(save("GOESON", true));
+	CHECK_FALSE_TEXT(isTold("collect again"), told().c_str());
+}
+
+// The refused take left an empty clip in the arrangement, which the next try there found and played.
+TEST(FailedTake, ARefusedTakeLeavesNothingInTheArranger) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "specificTrack");
+	toRecord(song, "specificTrack");
+	loadSong(song);
+	std::vector<Output*> const tracks{audioClip(1).output, audioClip(2).output};
+	Clip* const synth = currentSong->sessionClips.getClipAtIndex(0);
+	ClipInstance* const tone = synth->output->clipInstances.getElement(synth->output->clipInstances.insertAtKey(0));
+	tone->clip = synth;
+	tone->length = 4 * 384;
+	auto const recordThere = [&](double seconds) {
+		display->cancelPopup();
+		currentSong->lastClipInstanceEnteredStartPos = 0;
+		playbackHandler.recording = RecordingMode::OFF;
+		record();
+		loop.run(seconds);
+	};
+	for (Output* const track : tracks) {
+		track->armedForRecording = true;
+	}
+	recordThere(0.5);
+	CHECK_TEXT(isTold("already being recorded"), told().c_str());
+	int const refused = tracks[0]->recordingInArrangement ? 1 : 0;
+	CHECK(tracks[1 - refused]->recordingInArrangement);
+	CHECK_FALSE(tracks[refused]->recordingInArrangement);
+	CHECK_EQUAL(0, tracks[refused]->clipInstances.getNumElements());
+	CHECK_EQUAL(1, currentSong->arrangementOnlyClips.getNumElements());
+	POINTERS_EQUAL(&audioClip(1 + refused), tracks[refused]->getActiveClip());
+	stop(loop);
+	CHECK_EQUAL(0, tracks[refused]->clipInstances.getNumElements());
+
+	// The other one doesn't record any more: now it is this one's
+	tracks[1 - refused]->armedForRecording = false;
+	recordThere(1);
+	CHECK(tracks[refused]->recordingInArrangement);
+	stop(loop);
+	CHECK_EQUAL(1, tracks[refused]->clipInstances.getNumElements());
+	CHECK_FALSE(static_cast<AudioClip*>(tracks[refused]->clipInstances.getElement(0)->clip)->isEmpty());
+	// Undone, it is gone again, and the first try's isn't there either
+	while (actionLogger.revert(BEFORE)) {}
+	CHECK_EQUAL(0, tracks[refused]->clipInstances.getNumElements());
+	CHECK_EQUAL(0, currentSong->arrangementOnlyClips.getNumElements());
+	currentSong->lastClipInstanceEnteredStartPos = -1;
+}
+
+// Refused at the bar, in the audio routine, which drew the popup. It is said by the card routine, whose turn comes later.
+TEST(FailedTake, ARefusalIsDrawnOutsideTheAudioRoutine) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "specificTrack");
+	song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	               "mode=\"Player\" inputChannel=\"specificTrack\" outputRecordingIndex=\"0\"", false);
+	loadSong(song);
+	record();
+	loop.run(0.5);
+	CHECK(audioClip(1).getCurrentlyRecordingLinearly());
+	session.toggleClipStatus(&audioClip(2), nullptr, false, 0);
+	display->cancelPopup();
+	loop.run(1.4);
+	CHECK_FALSE(currentSong->isClipActive(&audioClip(2)));
+	sdRoutineLock = true; // the card routine isn't let in, as while the card is waited for
+	loop.run(0.2);
+	bool const launched = currentSong->isClipActive(&audioClip(2));
+	bool const toldAtOnce = isTold("already being recorded");
+	sdRoutineLock = false;
+	CHECK(launched);
+	CHECK_FALSE(audioClip(2).getCurrentlyRecordingLinearly());
+	CHECK_FALSE(toldAtOnce);
+	loop.run(0.1);
+	CHECK_TEXT(isTold("already being recorded"), told().c_str());
+	stop(loop);
 }

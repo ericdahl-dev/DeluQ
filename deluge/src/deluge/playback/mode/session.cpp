@@ -2164,6 +2164,11 @@ bool Session::endPlayback() {
 
 		clip->cancelAnyArming();
 		if (currentSong->isClipActive(clip)) {
+			// DeluQ patch 0121 begin
+			if (clip->type == ClipType::AUDIO) {
+				static_cast<AudioClip*>(clip)->stopRecordingWithTheSong();
+			}
+			// DeluQ patch 0121 end
 			clip->expectNoFurtherTicks(currentSong);
 		}
 	}

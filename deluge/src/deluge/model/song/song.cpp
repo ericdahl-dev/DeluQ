@@ -1210,6 +1210,11 @@ void Song::writeToFile() {
 	// with.
 	Output::SongWrite writing(this);
 
+	// DeluQ patch 0121 begin
+	for (AudioClip* clip : AudioClips::everywhere(this)) {
+		clip->itsSongIsAboutToBeWritten();
+	}
+	// DeluQ patch 0121 end
 	setupClipIndexesForSaving();
 	Serializer& writer = GetSerializer();
 	writer.reset();

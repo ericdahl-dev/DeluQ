@@ -83,6 +83,7 @@
 #include <new>
 #include <numeric>
 #include <ranges>
+#include <utility> // DeluQ patch 0129
 
 namespace params = deluge::modulation::params;
 
@@ -2308,8 +2309,18 @@ LiveInputBuffer* getOrCreateLiveInputBuffer(OscType inputType, bool mayCreate) {
 }
 
 bool createdNewRecorder;
+Error refusedTake = Error::NONE; // DeluQ patch 0129
 
 void doRecorderCardRoutines() {
+
+	// DeluQ patch 0129 begin
+	if (Error const refused = std::exchange(refusedTake, Error::NONE); refused == Error::ABORTED_BY_USER) {
+		display->displayPopup("Track is already being recorded");
+	}
+	else if (refused != Error::NONE) {
+		display->displayError(refused);
+	}
+	// DeluQ patch 0129 end
 
 	SampleRecorder** prevPointer = &firstRecorder;
 	int32_t count = 0;

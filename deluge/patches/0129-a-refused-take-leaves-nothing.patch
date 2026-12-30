@@ -1,0 +1,134 @@
+Subject: A refused take leaves nothing behind, and is told of outside the audio routine
+Purpose: A second take of a track that is being recorded is refused, and so is one there is no memory for. In the arranger the refused
+  one left an empty clip in the arrangement: tried again from the same place, that was played and nothing recorded. Now the recorder is
+  asked for first, and the arrangement stays as it was. And a take refused at the bar was told of from the audio routine, which drew the
+  popup: the card routine says it now, some milliseconds later
+Why not host-side: the arrangement gets its clip, and the take is refused, inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main leaves the empty clip too, by reading
+Files: none
+Ticket: 3mj7qj9p
+Test: HeadlessTests, FailedTake (deluge/tests/unit/headless/failed_take_tests.cpp): ARefusedTakeLeavesNothingInTheArranger and
+  ARefusalIsDrawnOutsideTheAudioRoutine
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index dc4ef1596d731fa148413da3186b18ed80e71571..5ae6cb7a098086fb35084d3b9f496e716d9444ba 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -287,10 +287,12 @@ Error AudioClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack,
+ 		// DeluQ patch 0119: an Output has one recorder, and this one's has another's: said here, as no Error has the words
+ 		if (inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
+ 		    && outputRecordingFrom->hasRecorder()) {
+-			display->displayPopup("Track is already being recorded");
++			// DeluQ patch 0129: by the card routine, as this can be the audio routine's
++			AudioEngine::refusedTake = Error::ABORTED_BY_USER;
+ 			return Error::ABORTED_BY_USER; // which displayError() says nothing of
+ 		}
+-		return Error::INSUFFICIENT_RAM;
++		AudioEngine::refusedTake = Error::INSUFFICIENT_RAM; // DeluQ patch 0129: likewise
++		return Error::ABORTED_BY_USER;
+ 	}
+ 	recorder->autoDeleteWhenDone = true;
+ 	recorder->allowNormalization = shouldNormalize;
+diff --git a/deluge/src/deluge/model/output.cpp b/deluge/src/deluge/model/output.cpp
+index 00aac454fc0c4a453dcbd68343eceda3d3f3ab44..e71bfe93410ef0308d9e1518c9a9ce8db08f2a0d 100644
+--- a/deluge/src/deluge/model/output.cpp
++++ b/deluge/src/deluge/model/output.cpp
+@@ -470,11 +470,31 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
+ 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+ 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, song);
+ 
++	Clip* const activeBefore = activeClip; // DeluQ patch 0129
+ 	Clip* newClip = createNewClipForArrangementRecording(modelStack);
+ 	if (!newClip) {
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
+ 
++	// DeluQ patch 0129 begin: an audio track's recorder can be refused: asked for before the arrangement has the clip, which goes
++	// again then. An empty one was left there, and the next try from the same place played it and recorded nothing
++	Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED); // before the current clip changes
++	bool const isAudio = newClip->type == ClipType::AUDIO;
++	if (isAudio) {
++		Error const refused = newClip->beginLinearRecording(modelStack->addTimelineCounter(newClip), 0);
++		if (refused != Error::NONE) {
++			song->deleteClipObject(newClip, false, InstrumentRemoval::NONE);
++			if (activeBefore != nullptr) { // the new one may have been it since it was made
++				setActiveClip(modelStack->addTimelineCounter(activeBefore));
++			}
++			else {
++				pickAnActiveClipIfPossible(modelStack);
++			}
++			return refused;
++		}
++	}
++	// DeluQ patch 0129 end
++
+ 	// We can only insert the ClipInstance after the call to createNewClipForArrangementRecording(), because that ends
+ 	// up calling Song::getClipWithOutput(), which searches through ClipInstances for this Output!
+ 	int32_t i = clipInstances.insertAtKey(newPos); // Can't fail, we checked above.
+@@ -496,8 +516,7 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
+ 	// another ClipInstance in. Oh and also, this sets the ClipInstance's Clip to the new Clip we created, above
+ 	clipInstance->length = 1;
+ 
+-	Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
+-	if (action) {
++	if (action) { // DeluQ patch 0129: made above
+ 		action->recordClipExistenceChange(song, &song->arrangementOnlyClips, newClip, ExistenceChangeType::CREATE);
+ 		action->recordClipInstanceExistenceChange(this, clipInstance, ExistenceChangeType::CREATE);
+ 	}
+@@ -508,7 +527,8 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
+ 	newClip->setPos(modelStackWithTimelineCounter, 0, false);
+ 	setActiveClip(modelStackWithTimelineCounter);
+ 
+-	Error const error = newClip->beginLinearRecording(modelStackWithTimelineCounter, 0); // DeluQ patch 0119: the caller says it
++	// DeluQ patch 0119: the caller says it. DeluQ patch 0129: an audio clip has begun
++	Error const error = isAudio ? Error::NONE : newClip->beginLinearRecording(modelStackWithTimelineCounter, 0);
+ 
+ 	recordingInArrangement = true;
+ 
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
+index b81aaa74f4a8765f569d5624504f0d164c8cde15..eb581091849970291cfe84dd9ebf3e2507cbbf86 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.cpp
++++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
+@@ -83,6 +83,7 @@
+ #include <new>
+ #include <numeric>
+ #include <ranges>
++#include <utility> // DeluQ patch 0129
+ 
+ namespace params = deluge::modulation::params;
+ 
+@@ -2308,9 +2309,19 @@ LiveInputBuffer* getOrCreateLiveInputBuffer(OscType inputType, bool mayCreate) {
+ }
+ 
+ bool createdNewRecorder;
++Error refusedTake = Error::NONE; // DeluQ patch 0129
+ 
+ void doRecorderCardRoutines() {
+ 
++	// DeluQ patch 0129 begin
++	if (Error const refused = std::exchange(refusedTake, Error::NONE); refused == Error::ABORTED_BY_USER) {
++		display->displayPopup("Track is already being recorded");
++	}
++	else if (refused != Error::NONE) {
++		display->displayError(refused);
++	}
++	// DeluQ patch 0129 end
++
+ 	SampleRecorder** prevPointer = &firstRecorder;
+ 	int32_t count = 0;
+ 	while (true) {
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.h b/deluge/src/deluge/processing/engines/audio_engine.h
+index 82659858c6743d5fb8bc12519133c5bb2aa892c3..c3a64eaebb00d2deb875724dccdb0bcdbf9aab8e 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.h
++++ b/deluge/src/deluge/processing/engines/audio_engine.h
+@@ -288,6 +288,10 @@ extern int32_t reverbPan;
+ extern SampleRecorder* firstRecorder;
+ // Whether any SampleRecorder still refers to this Sample (i.e. is still recording or finishing writing it)
+ bool isSampleBeingRecorded(Sample const* sample);
++/// DeluQ patch 0129: why a take was just refused, for doRecorderCardRoutines() to say: Error::NONE, or no memory, or
++/// ABORTED_BY_USER if the track has a recorder already. A popup is drawn where it is asked for, and a take can begin in the
++/// audio routine
++extern Error refusedTake;
+ extern Metronome metronome;
+ extern RMSFeedbackCompressor mastercompressor;
+ extern uint32_t timeLastSideChainHit;

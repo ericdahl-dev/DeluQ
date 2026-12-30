@@ -94,6 +94,12 @@ TEST(UnplayableSamples, ARefusedFileSaysItCantBePlayed) {
 	CHECK_TRUE(unplayable::take(text, sizeof text));
 	STRCMP_EQUAL("CAN'T PLAY: Wide.wav", text);
 }
+TEST(UnplayableSamples, AnOverdubThatWasCutOffSaysItIsNotFinished) {
+	unplayable::note("A/Over.wav", unplayable::Why::UNFINISHED);
+	char text[64];
+	CHECK_TRUE(unplayable::take(text, sizeof text));
+	STRCMP_EQUAL("NOT FINISHED: Over.wav", text);
+}
 TEST(UnplayableSamples, OneFileTriedAgainCountsOnce) {
 	for (int i = 0; i < 4; i++) {
 		unplayable::note("A/Kick.wav", unplayable::Why::MISSING);

@@ -76,7 +76,7 @@ index 24f6beb8e1195ec883f0441fc0438e5756ac5b8a..bece873c7ec78092c5500ff293eda2ad
  	};
  	renderChannel(sample, l);
 diff --git a/deluge/src/deluge/dsp/filter/lpladder.cpp b/deluge/src/deluge/dsp/filter/lpladder.cpp
-index f57ecf07a877d0e42ddff6f6fbe4fde4f2984a5b..5788ae42629a364e1c3d01c6ef88b3a3dd0888c6 100644
+index 1fdbec44bd08fd718df408f5e6f83b9d04427e68..63388403477e609fa5180c0eba01460fdefa77a7 100644
 --- a/deluge/src/deluge/dsp/filter/lpladder.cpp
 +++ b/deluge/src/deluge/dsp/filter/lpladder.cpp
 @@ -302,6 +302,7 @@ template <size_t kStages, size_t kIncrement>
@@ -158,7 +158,7 @@ index f57ecf07a877d0e42ddff6f6fbe4fde4f2984a5b..5788ae42629a364e1c3d01c6ef88b3a3
  }
  
  /// For FourStepSaturated: the cold ladders' tanh, of the input less what's fed back
-@@ -678,6 +701,7 @@ template <size_t kStages>
+@@ -680,6 +703,7 @@ template <size_t kStages>
  	std::array<float, 4> fedBack{};
  	std::ranges::copy(feedbacks<kStages>(gain * resonanceGain() / -64), fedBack.begin());
  	const float in = (gain + static_cast<float>(morph) * 0x1p-31f) / 64;
@@ -166,7 +166,7 @@ index f57ecf07a877d0e42ddff6f6fbe4fde4f2984a5b..5788ae42629a364e1c3d01c6ef88b3a3
  	for (LpLadderState* state : {&l, &r}) {
  		for (q31_t& stage : state->stages) {
  			stage = std::clamp<q31_t>(stage, -(1 << 29), 1 << 29);
-@@ -686,6 +710,10 @@ template <size_t kStages>
+@@ -688,6 +712,10 @@ template <size_t kStages>
  	const FourStepSaturated<kStages, ColdSaturation> block{
  	    oneStep<kStages>(m, 1.f / 16, {}), Argon<float>::Load(fedBack.data()), {tanhLines(), Argon<float>{in}}};
  	block.render(sample, numFrames, l.stages, r.stages);
