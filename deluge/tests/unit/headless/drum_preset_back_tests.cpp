@@ -1,7 +1,9 @@
 // The browser that loads a synth preset into a kit's row (its scene button held, and SYNTH), left with Back: the row has the
 // drum it had, in every clip of the kit, each clip with its own sound for it and its automation. The browser loads each
 // preset as its cursor comes to it, the one it opens on too. And left with a preset chosen, the drum from before is gone.
-// Engine patch 0103. Needs the card image (HEADLESS_CARD).
+// Engine patch 0103. While it is open it loads nothing but that row's drum: the buttons of the track's types and a long press
+// of Load change no track, and a folder that can't be read leaves the drum there was (engine patch 0117). Needs the card
+// image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/views/instrument_clip_view.h"
@@ -25,6 +27,7 @@ using namespace sampled_song;
 
 namespace {
 namespace params = deluge::modulation::params;
+constexpr char const* kFolder = "SYNTHS/ZZDZ";
 
 /// A synth's preset whose filter is this far open.
 std::string synthPreset(char const* cutoff) {
@@ -112,7 +115,8 @@ TEST_GROUP(DrumPresetBack) {
 		}
 		host_audio::stop();
 		changeRootUI(&sessionView);
-		for (char const* path : {"SYNTHS/ZZDA.XML", "SYNTHS/ZZDB.XML", "SYNTHS/ZZDC.XML", "SONGS/ZZDRUM.XML", "SONGS/ZZDSAVED.XML"}) {
+		for (char const* path : {"SYNTHS/ZZDA.XML", "SYNTHS/ZZDB.XML", "SYNTHS/ZZDC.XML", "SONGS/ZZDRUM.XML", "SONGS/ZZDSAVED.XML",
+		                         kFolder}) {
 			f_unlink(path);
 		}
 	}
@@ -140,6 +144,11 @@ TEST_GROUP(DrumPresetBack) {
 		}
 		CHECK(clip(1)->noteRows.getElement(row)->drum != was);
 	}
+	static void tap(deluge::hid::Button button) {
+		getCurrentUI()->buttonAction(button, true, false);
+		getCurrentUI()->buttonAction(button, false, false);
+		host_main::run(0.05);
+	}
 	static void press(deluge::hid::Button button) {
 		getCurrentUI()->buttonAction(button, true, false);
 		getCurrentUI()->buttonAction(button, false, false);
@@ -152,6 +161,24 @@ TEST_GROUP(DrumPresetBack) {
 			all.push_back(drum);
 		}
 		return all;
+	}
+	/// Both clips have the kit, and each of their rows a drum that is in it.
+	void inTheKit(char const* where) const {
+		std::vector<Drum*> const has = drums();
+		for (int i : {1, 2}) {
+			POINTERS_EQUAL_TEXT(kit, clip(i)->output, where);
+			for (int row = 0; row < clip(i)->noteRows.getNumElements(); row++) {
+				CHECK_TEXT(std::find(has.begin(), has.end(), clip(i)->noteRows.getElement(row)->drum) != has.end(), where);
+			}
+		}
+	}
+	/// The browser's cursor turned to the folder kFolder, and that then gone from the card.
+	static void toTheFolderThenGone() {
+		for (int i = 0; i < 60 && std::string(loadInstrumentPresetUI.getCurrentFileItem()->filename.get()) != "ZZDZ"; i++) {
+			turn(1);
+		}
+		CHECK(loadInstrumentPresetUI.getCurrentFileItem()->isFolder);
+		CHECK(f_unlink(kFolder) == FR_OK);
 	}
 	/// The file a save of the song writes now.
 	static std::string saved() {
@@ -276,4 +303,135 @@ TEST(DrumPresetBack, AChosenPresetReplacesTheDrumInEveryClip) {
 	press(deluge::hid::button::BACK);
 	CHECK(drums() == has);
 	LONGS_EQUAL(0x40000000, cutoff(clip(2)));
+}
+
+// The buttons that change a track's type, on the Push too. One press alone, and two, as the second starts from what the first did.
+TEST(DrumPresetBack, TheTypeButtonsChangeNothingForARow) {
+	if (!card) {
+		return;
+	}
+	using namespace deluge::hid::button;
+	struct Press {
+		char const* name;
+		std::vector<deluge::hid::Button> buttons;
+	};
+	playbackHandler.endPlayback();
+	for (bool notes : {true, false}) { // a kit with no notes may be changed for another
+		if (!notes) {
+			for (int i : {1, 2}) {
+				for (int row = 0; row < 3; row++) {
+					clip(i)->noteRows.getElement(row)->notes.empty();
+				}
+			}
+		}
+		std::vector<Drum*> const had = drums();
+		for (bool arranger : {false, true}) {
+			currentSong->lastClipInstanceEnteredStartPos = arranger ? 0 : -1;
+			std::string const before = saved();
+			for (auto const& [name, buttons] :
+			     {Press{"SYNTH", {SYNTH}}, {"KIT", {KIT}}, {"MIDI", {MIDI}}, {"CV", {CV}}, {"MIDI, SYNTH", {MIDI, SYNTH}}}) {
+				for (int row : {0, 2}) { // the MIDI drum's row opens among the folders, with no preview
+					std::string const where = std::string(name) + " in row " + std::to_string(row) + (arranger ? ", arranger" : "")
+					                          + (notes ? "" : ", no notes");
+					browseFor(row);
+					Drum* const preview = clip(1)->noteRows.getElement(row)->drum;
+					for (deluge::hid::Button button : buttons) {
+						tap(button);
+						POINTERS_EQUAL_TEXT(&loadInstrumentPresetUI, getCurrentUI(), where.c_str());
+						inTheKit(where.c_str());
+						POINTERS_EQUAL_TEXT(preview, clip(1)->noteRows.getElement(row)->drum, where.c_str());
+					}
+					press(BACK);
+					CHECK_TEXT(drums() == had, where.c_str());
+					same(before, saved());
+				}
+			}
+		}
+		currentSong->lastClipInstanceEnteredStartPos = -1;
+	}
+	browseFor(0);
+	turn(1);
+	tap(MIDI);
+	press(SELECT_ENC); // and a sound can still be chosen
+	inTheKit("chosen");
+	STRCMP_EQUAL("ZZDB", static_cast<SoundDrum*>(clip(2)->noteRows.getElement(0)->drum)->drumName.c_str());
+	LONGS_EQUAL(3, drums().size());
+}
+
+// Whatever else took the kit from the clip meanwhile, Back takes no drum from what is there now.
+TEST(DrumPresetBack, BackWithTheKitGoneFromTheClipLeavesTheKitWhole) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	browseFor(0);
+	turn(1);
+	Drum* const preview = clip(2)->noteRows.getElement(0)->drum;
+	CHECK(loadInstrumentPresetUI.performLoad() == Error::NONE); // the preset for the whole track
+	CHECK(clip(1)->output != kit);
+	tap(deluge::hid::button::BACK);
+	POINTERS_EQUAL(kit, clip(2)->output);
+	std::vector<Drum*> const has = drums();
+	CHECK(std::find(has.begin(), has.end(), preview) != has.end());
+	POINTERS_EQUAL(preview, clip(2)->noteRows.getElement(0)->drum);
+	LONGS_EQUAL(0x30000000, cutoff(clip(2)));
+	STRCMP_EQUAL("ZZDB", static_cast<SoundDrum*>(preview)->drumName.c_str());
+	saved();
+}
+
+// For a track a long press of Load offers Clone, a second track's sound from the same file. A row has a drum of its own already.
+TEST(DrumPresetBack, ALongPressChoosesAsAShortOneDoes) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	std::vector<Drum*> const had = drums();
+	browseFor(0);
+	turn(1);
+	getCurrentUI()->buttonAction(deluge::hid::button::SELECT_ENC, true, false);
+	host_main::run(0.6);
+	if (getCurrentUI() != &loadInstrumentPresetUI) { // the menu that offers Clone
+		getCurrentUI()->buttonAction(deluge::hid::button::SELECT_ENC, true, false);
+	}
+	getCurrentUI()->buttonAction(deluge::hid::button::SELECT_ENC, false, false);
+	host_main::run(0.05);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+	inTheKit("chosen");
+	LONGS_EQUAL(had.size(), drums().size());
+	POINTERS_EQUAL(clip(1)->noteRows.getElement(0)->drum, clip(2)->noteRows.getElement(0)->drum);
+	STRCMP_EQUAL("ZZDB", static_cast<SoundDrum*>(clip(2)->noteRows.getElement(0)->drum)->drumName.c_str());
+}
+
+TEST(DrumPresetBack, AFolderThatCantBeReadLeavesTheDrumThereWas) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	std::string const before = saved();
+	std::vector<Drum*> const had = drums();
+	CHECK(f_mkdir(kFolder) == FR_OK);
+	browseFor(0);
+	toTheFolderThenGone();
+	CHECK(clip(1)->noteRows.getElement(0)->drum != had[0]);
+	press(deluge::hid::button::SELECT_ENC);
+	CHECK(drums() == had);
+	same(before, saved());
+}
+TEST(DrumPresetBack, AFolderThatCantBeReadLeavesTheTracksSoundThereWas) {
+	if (!card) {
+		return;
+	}
+	auto* const synth = static_cast<Instrument*>(clip(0)->output);
+	synth->name.set("ZZD0");
+	synth->dirPath.set("SYNTHS");
+	synth->editedByUser = true;
+	currentSong->setCurrentClip(clip(0));
+	CHECK(f_mkdir(kFolder) == FR_OK);
+	loadInstrumentPresetUI.setupLoadInstrument(OutputType::SYNTH, synth, clip(0));
+	CHECK(openUI(&loadInstrumentPresetUI));
+	turn(1);
+	STRCMP_EQUAL("ZZDA", clip(0)->output->name.get());
+	toTheFolderThenGone();
+	press(deluge::hid::button::SELECT_ENC);
+	STRCMP_EQUAL("ZZD0", clip(0)->output->name.get());
 }

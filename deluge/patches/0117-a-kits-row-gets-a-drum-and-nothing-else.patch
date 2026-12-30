@@ -1,0 +1,65 @@
+Subject: The browser for a kit's row loads that row's drum, and nothing else
+Purpose: The browser that loads a synth preset into a kit's row is the one that loads a track's preset. In it the SYNTH, KIT, MIDI and
+  CV buttons, and Clone in the menu a long press of Load opens, gave the clip another instrument in place of its kit, and Back
+  then took the previewed drum out of that instrument as if it were the kit, which can crash. Now for a row the buttons do nothing,
+  a long press chooses as a short one does, and Back takes a drum from no instrument but the kit that has it. And where a
+  folder can't be read, which closes the browser, for a track's preset too, what was there before the browser comes back, as
+  nothing was chosen.
+Why not host-side: the browser's handling of its buttons, its timer and its folders is the firmware's own
+Upstream: not proposed (for Eric to raise): a real Deluge has the same buttons, menu and folders, by reading
+Files: none
+Ticket: gb8f5p9l
+Test: HeadlessTests, DrumPresetBack (deluge/tests/unit/headless/drum_preset_back_tests.cpp): TheTypeButtonsChangeNothingForARow,
+  BackWithTheKitGoneFromTheClipLeavesTheKitWhole, ALongPressChoosesAsAShortOneDoes, AFolderThatCantBeReadLeavesTheDrumThereWas and
+  AFolderThatCantBeReadLeavesTheTracksSoundThereWas
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index a997760b38535b52651e190d7d9330e7282e21a0..5764223f40c7ba59c5ff6b4ecddf90f8e599d932 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -332,7 +332,8 @@ void LoadInstrumentPresetUI::enterKeyPress() {
+ 
+ 		if (error != Error::NONE) {
+ 			display->displayError(error);
+-			close(); // Don't use goBackToSoundEditor() because that would do a left-scroll
++			// DeluQ patch 0117: as Back does: nothing was chosen, so no preview stays
++			exitAction(); // Don't use goBackToSoundEditor() because that would do a left-scroll
+ 			return;
+ 		}
+ 	}
+@@ -421,6 +422,12 @@ doChangeOutputType:
+ ActionResult LoadInstrumentPresetUI::timerCallback() {
+ 	if (currentUIMode == UI_MODE_HOLDING_BUTTON_POTENTIAL_LONG_PRESS) {
+ 
++		// DeluQ patch 0117: the menu's Clone is for a whole Instrument, and a kit's row gets a drum of its own anyway:
++		// letting go chooses, as after a short press
++		if (loadingSynthToKitRow) {
++			return ActionResult::DEALT_WITH;
++		}
++
+ 		if (sdRoutineLock) {
+ 			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // The below needs to access the card.
+ 		}
+@@ -473,6 +480,10 @@ void LoadInstrumentPresetUI::changeOutputType(OutputType newOutputType) {
+ 	if (newOutputType == outputTypeToLoad) {
+ 		return;
+ 	}
++	// DeluQ patch 0117: a kit's row gets a synth's preset, nothing else, and the Clip keeps its kit
++	if (loadingSynthToKitRow) {
++		return;
++	}
+ 
+ 	// Switching to/from a kit requires the target clip and output to be empty.
+ 	// Arranger browsing replaces an output without a target clip; the current clip may belong to another track.
+@@ -545,6 +556,11 @@ void LoadInstrumentPresetUI::revertToInitialDrum() {
+ 		return;
+ 	}
+ 	Kit* kit = static_cast<Kit*>(instrumentToReplace);
++	// DeluQ patch 0117: only from the kit that has the previewed drum: any other Instrument isn't ours to change
++	if (kit->type != OutputType::KIT || kit->getDrumIndex(soundDrumToReplace) < 0) {
++		replacedDrum = false;
++		return;
++	}
+ 	// First the rows with a ParamManager of their own backed up, then any made since the preview, which clone one
+ 	for (bool ownParams : {true, false}) {
+ 		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
