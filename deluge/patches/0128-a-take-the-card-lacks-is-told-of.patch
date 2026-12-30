@@ -1,0 +1,117 @@
+Subject: A take that the card lacks, or a collected song does, is told of at each save
+Purpose: The card can fail after a take got its file. The clip plays all of it from memory, but once its recorder was gone nobody knew
+  that the file lacks the rest: each save after that said all was well. The recording remembers it now. And Collect Media passed over a
+  take whose rest was still being written, though it was over and playing, without a word: it writes the rest first now. One that
+  still goes on can't be collected, which the screen says
+Why not host-side: the recorder that knows goes, and the files are copied, inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main says nothing either, by reading
+Files: none
+Ticket: 3mj7qj9p
+Test: HeadlessTests, FailedTake (deluge/tests/unit/headless/failed_take_tests.cpp): ATakeWhoseRestTheCardLacksIsToldOfAtEachSave,
+  ATakeThatHasJustEndedIsCollected and ATakeThatGoesOnIsNotCollectedAndToldOf
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index f45e2e1caa4077fe9da3ac9505f2c9619ba8db14..5640a3caa5a658435c00bfe5e0f7217f2c9d3afc 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -183,6 +183,7 @@ gotError:
+ 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
+ 
+ 	bool anyErrorMovingTempFiles = false;
++	bool aTakeGoesOn = false; // DeluQ patch 0128: so it isn't collected
+ 	String filePathBefore, alternatePathBefore; // DeluQ patch 0120: from the loop below, for the lambda
+ 	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
+ 
+@@ -228,8 +229,10 @@ gotError:
+ 			if (collectingSamples || !audioFile->loadedFromAlternatePath.isEmpty()) {
+ 				// DeluQ patch 0101: a take still being recorded isn't whole yet: the song has it where it is, and the next
+ 				// collecting copies it
++				// DeluQ patch 0128: one that is over is, once its rest is written
+ 				if (collectingSamples && audioFile->type == AudioFileType::SAMPLE
+-				    && AudioEngine::isSampleBeingRecorded(static_cast<Sample*>(audioFile))) {
++				    && !SampleRecorder::finishWriting(*static_cast<Sample*>(audioFile))) {
++					aTakeGoesOn = true; // DeluQ patch 0128
+ 					return true;
+ 				}
+ 
+@@ -568,6 +571,11 @@ gotError:
+ 	if (anyErrorMovingTempFiles) {
+ 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
+ 	}
++	// DeluQ patch 0128 begin
++	else if (aTakeGoesOn) {
++		display->displayPopup("Recording goes on: collect again after it");
++	}
++	// DeluQ patch 0128 end
+ 	// Update all of these
+ 	currentSong->name.set(&enteredText);
+ 	currentSong->dirPath.set(&currentDir);
+diff --git a/deluge/src/deluge/model/sample/sample.h b/deluge/src/deluge/model/sample/sample.h
+index f61306c25e868deedcb22ae6377112ae13268647..1077e981a7e71cd9cdad59b9f90fc4b6d360f941 100644
+--- a/deluge/src/deluge/model/sample/sample.h
++++ b/deluge/src/deluge/model/sample/sample.h
+@@ -156,6 +156,8 @@ public:
+ 
+ 	/// DeluQ patch 0121: an audio clip's recording: how its take ended, for a song saved before that
+ 	hosted::TakeEnd takeEnd;
++	/// DeluQ patch 0128: a recording that the card failed: what isn't in its file is in memory only
++	bool cardLacksSome{false};
+ 
+ protected:
+ #if ALPHA_OR_BETA_VERSION
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index c81129f87cea3ad2726558d150de6df75ed6f3fd..2b5142b31f6fc1e77aab1f8c8db42600ff9bd747 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -59,6 +59,7 @@ extern uint8_t currentlyAccessingCard;
+ SampleRecorder::~SampleRecorder() {
+ 	D_PRINTLN("~SampleRecorder()");
+ 	if (sample != nullptr) {
++		sample->cardLacksSome = sample->cardLacksSome || hadCardError; // DeluQ patch 0128
+ 		detachSample();
+ 	}
+ 	// Only set when recording from a specific track
+@@ -490,10 +491,29 @@ bool SampleRecorder::isATakeMissing() {
+ 		if (clip->sampleHolder.audioFile != nullptr && clip->sampleHolder.audioFile->filePath.isEmpty()) {
+ 			return true;
+ 		}
++		// DeluQ patch 0128: or one that has its file, without its rest
++		if (clip->sampleHolder.audioFile != nullptr && static_cast<Sample*>(clip->sampleHolder.audioFile)->cardLacksSome) {
++			return true;
++		}
+ 	}
+ 	return false;
+ }
+ 
++// DeluQ patch 0128
++bool SampleRecorder::finishWriting(Sample const& sample) {
++	SampleRecorder* recorder = AudioEngine::firstRecorder;
++	while (recorder != nullptr && recorder->sample != &sample) {
++		recorder = recorder->next;
++	}
++	if (recorder == nullptr) {
++		return true;
++	}
++	while (recorder->status == RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
++		recorder->cardRoutine(); // a cluster at a time. If the card fails, isATakeMissing() says so
++	}
++	return recorder->status >= RecorderStatus::COMPLETE;
++}
++
+ // Returns error if one occurred just now - not if one was already noted before
+ Error SampleRecorder::cardRoutine() {
+ 
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
+index 2bf2a4167a0795ae12f2a85ca290f2ea8ca11ade..53ea5a7e102d69d1d729c471c4b65aca1bf8e7c1 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.h
++++ b/deluge/src/deluge/model/sample/sample_recorder.h
+@@ -79,6 +79,9 @@ public:
+ 	// DeluQ patch 0101: whether some audio clip's take has no file, or one still in TEMP, or one the card has failed: a song just
+ 	// saved lacks it, or its rest. DeluQ patch 0119: also one that is over, and never got a file
+ 	static bool isATakeMissing();
++	// DeluQ patch 0128: writes the rest of a recording that is over, so that its file can be copied. False if it still goes on. Not
++	// from inside the card routine
++	static bool finishWriting(Sample const& sample);
+ 
+ 	SampleRecorder* next;
+ 

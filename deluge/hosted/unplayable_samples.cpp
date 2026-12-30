@@ -74,7 +74,9 @@ bool take(char* text, size_t size) {
 		std::memcpy(shown, name, kMaxName - 3);
 		std::strcpy(shown + kMaxName - 3, "...");
 	}
-	char const* const label = (firstWhy == Why::MISSING) ? "MISSING" : "CAN'T PLAY";
+	char const* const label = firstWhy == Why::MISSING      ? "MISSING"
+	                          : firstWhy == Why::UNFINISHED ? "NOT FINISHED"
+	                                                        : "CAN'T PLAY";
 	if (total > 1) {
 		std::snprintf(text, size, "%s: %s +%d", label, shown, static_cast<int>(total - 1));
 	}

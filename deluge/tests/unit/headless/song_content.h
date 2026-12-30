@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <iomanip>
 #include <sstream>
@@ -36,6 +37,19 @@ inline std::string readCardFile(std::string const& path) {
 	CHECK_EQUAL(FR_OK, f_read(&file, text.data(), text.size(), &read));
 	CHECK_EQUAL(FR_OK, f_close(&file));
 	return text;
+}
+/// Where a WAV file's sound starts. An audio clip's recording has a chunk of DeluQ's before it (deluge/hosted/take_end.h).
+inline size_t soundAt(std::string const& wav) {
+	for (size_t at = 12; at + 8 <= wav.size();) {
+		uint32_t size = 0;
+		std::memcpy(&size, wav.data() + at + 4, sizeof size);
+		if (wav.compare(at, 4, "data") == 0) {
+			return at + 8;
+		}
+		at += 8 + size + size % 2;
+	}
+	FAIL("a WAV with no sound");
+	return 0;
 }
 /// A WAV file's format.
 struct SampleFormat {

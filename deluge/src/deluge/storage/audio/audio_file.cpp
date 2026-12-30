@@ -271,6 +271,16 @@ doSetupWaveTable:
 				break;
 			}
 
+			// DeluQ patch 0121: how a take ended, that an audio clip of DeluQ's has of it
+			case hosted::TakeEnd::kName: {
+				char data[hosted::TakeEnd::kBytes];
+				if (type == AudioFileType::SAMPLE && bytesCurrentChunkNotRoundedUp >= sizeof data
+				    && reader->readBytes(data, sizeof data) == Error::NONE) {
+					((Sample*)this)->takeEnd = hosted::TakeEnd::read(data, kMaxSequenceLength);
+				}
+				break;
+			}
+
 			// Serum wavetable chunk - "clm "
 			case charsToIntegerConstant('c', 'l', 'm', ' '): {
 				char data[7];

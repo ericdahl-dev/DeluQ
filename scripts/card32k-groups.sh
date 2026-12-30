@@ -8,7 +8,7 @@
 #              45 tests in ten groups never ran in CI until 2026-12-26. Not Stress, which is scripts/stress.sh's.
 # Usage: scripts/card32k-groups.sh streaming|rest
 cd "$(dirname "$0")/.." || exit 2
-STREAMING_32K="SampleStreaming SampledSynth AudioClip LinkClock AudioClipRecording ClipExport WavFiles PowerCut"
+STREAMING_32K="SampleStreaming SampledSynth AudioClip LinkClock AudioClipRecording ClipExport WavFiles PowerCut SavedMidway TakeEnds FailedTake"
 case ${1:-} in
 streaming) printf '%s\n' $STREAMING_32K ;;
 rest)

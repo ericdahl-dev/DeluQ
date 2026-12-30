@@ -291,9 +291,9 @@ TEST(AudioClipRecording, ATakeGivenUpStaysOnTheCardIfASavedSongHasIt) {
 		CHECK(samples < 2 * 44100);
 		CHECK_EQUAL(2 * 44100, (int)again.sampleHolder.endPos); // the bar's
 		std::string const wav = readCardFile(again.sampleHolder.filePath.get());
-		CHECK_EQUAL(44 + samples * 6, wav.size());
+		CHECK_EQUAL(soundAt(wav) + samples * 6, wav.size());
 		uint32_t inItsHeader = 0;
-		std::memcpy(&inItsHeader, wav.data() + 40, 4);
+		std::memcpy(&inItsHeader, wav.data() + soundAt(wav) - 4, 4);
 		CHECK_EQUAL(samples * 6, inItsHeader);
 		Heard const heard = playedAlone(loop);
 		SOUNDS_AS(441, heard, 0.1, samples / 44100.0 - 0.1);
@@ -1197,7 +1197,7 @@ TEST(AudioClipRecording, AResampleThatIsHeldAsItIsFinishedStaysAsItWasMade) {
 		POINTERS_EQUAL(held ? sample.clusters.getElement(1)->cluster : nullptr, holder.clustersForStart[1]);
 		std::string const wav = readCardFile(sample.filePath.get());
 		LONGS_EQUAL(channels, wav.at(22));
-		LONGS_EQUAL(44 + sample.lengthInSamples * 3 * channels, wav.size());
+		LONGS_EQUAL(soundAt(wav) + sample.lengthInSamples * 3 * channels, wav.size());
 	}
 	playbackHandler.endPlayback();
 	loop.run(0.1);

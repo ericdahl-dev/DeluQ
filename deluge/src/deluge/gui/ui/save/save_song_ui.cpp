@@ -183,6 +183,7 @@ gotError:
 	int32_t dirPathLengthNew = newSongAlternatePath.getLength();
 
 	bool anyErrorMovingTempFiles = false;
+	bool aTakeGoesOn = false; // DeluQ patch 0128: so it isn't collected
 	String filePathBefore, alternatePathBefore; // DeluQ patch 0120: from the loop below, for the lambda
 	SampleRecorder::giveFilesToAll(); // DeluQ patch 0101: a take that has only just begun is moved, and named, as any
 
@@ -228,8 +229,10 @@ gotError:
 			if (collectingSamples || !audioFile->loadedFromAlternatePath.isEmpty()) {
 				// DeluQ patch 0101: a take still being recorded isn't whole yet: the song has it where it is, and the next
 				// collecting copies it
+				// DeluQ patch 0128: one that is over is, once its rest is written
 				if (collectingSamples && audioFile->type == AudioFileType::SAMPLE
-				    && AudioEngine::isSampleBeingRecorded(static_cast<Sample*>(audioFile))) {
+				    && !SampleRecorder::finishWriting(*static_cast<Sample*>(audioFile))) {
+					aTakeGoesOn = true; // DeluQ patch 0128
 					return true;
 				}
 
@@ -568,6 +571,11 @@ gotError:
 	if (anyErrorMovingTempFiles) {
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
 	}
+	// DeluQ patch 0128 begin
+	else if (aTakeGoesOn) {
+		display->displayPopup("Recording goes on: collect again after it");
+	}
+	// DeluQ patch 0128 end
 	// Update all of these
 	currentSong->name.set(&enteredText);
 	currentSong->dirPath.set(&currentDir);

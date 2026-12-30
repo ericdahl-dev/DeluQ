@@ -2822,6 +2822,11 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
 
 			clip->originalLength =
 			    ticksLong; // Reset this. After tempoless recording, actual original length is irrelevant
+			// DeluQ patch 0121 begin
+			if (clip->type == ClipType::AUDIO) {
+				static_cast<AudioClip*>(clip)->takeSetTheTempo(*currentSong);
+			}
+			// DeluQ patch 0121 end
 
 			if (nextPendingOverdub) {
 				nextPendingOverdub->copyBasicsFrom(clip); // Copy this again, in case it's changed since it was created
