@@ -1732,6 +1732,13 @@ hold. A sound that has one of these patched to something, and a volume release l
 part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
 open it took off a little there.
 
+**A mono, legato or auto synth with a ladder low-pass** (12 dB, 24 dB or drive) keeps its filter right when a new note takes over
+from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
+the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.
+
+**A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a filter that is
+driven past full scale now clips softly where it crackled.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
