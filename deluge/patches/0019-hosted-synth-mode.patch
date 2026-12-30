@@ -21,11 +21,12 @@ Upstream: not proposed (it hosts synths that are not the Deluge's; a real Deluge
 Files: none
 Ticket: d28dpwb5
 Test: BounceTests, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail (deluge/tests/unit/bounce): a song whose synth has
-  hostedEngine="fm1-8p" bounces to four sounding chords and a release after the song's end (fails without the
-  patch: a plain FM sine plays and stops with the notes). HeadlessTests, Fm18pSound and Fm18pPresets (the endings
-  and the card's presets), HostedCull (the culler with FM1-8P, 303 and other sounds: crashes if hasActiveVoices()
-  counts a hosted engine); InstrumentTests, SongRoundTripTests' Fm18p and hosted tests (save and load, the menu, a
-  plain FM synth untouched); none of these compiles without the patch.
+  hostedEngine="fm1-8p" bounces to four sounding chords and a release after the song's end (fails without the patch:
+  a plain FM sine plays and stops with the notes). HeadlessTests, Fm18pSound and Fm18pPresets (the endings and the
+  card's presets), HostedCull (the culler with FM1-8P, 303 and other sounds: crashes if hasActiveVoices() counts a
+  hosted engine), HostedEffects (hosted_effects_tests.cpp: the delay and the modulation effects run for a hosted
+  sound, which upstream's plan of the effects asks its voices about); InstrumentTests, SongRoundTripTests' Fm18p and
+  hosted tests (save and load, the menu, a plain FM synth untouched); none of these compiles without the patch.
 
 diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
 index 538a7a39f71bf784d60b75cd58c6bf5a1983ab00..80cbdaac2e594188393fc7f29089ae3769a5387b 100644
