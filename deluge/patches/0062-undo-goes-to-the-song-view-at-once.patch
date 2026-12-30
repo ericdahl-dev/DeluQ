@@ -36,18 +36,10 @@ index a9e560674893bb8832e5929734456a7b7a8125ae..958a04e5c79ca439c405fd32395f41b7
  
  	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
 diff --git a/deluge/src/deluge/io/midi/midi_follow.cpp b/deluge/src/deluge/io/midi/midi_follow.cpp
-index 9b7180d857743597e184764f31a1e5f4451c9785..fc1cb71fad1f4cc62af32d479035e7e15ce811bc 100644
+index 138c35eea76ce702f1584757fcd9a32d96f3b572..f7b6d158fb66c05895d93a2f03414943b5098d3a 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.cpp
 +++ b/deluge/src/deluge/io/midi/midi_follow.cpp
-@@ -26,6 +26,7 @@
- #include "gui/views/view.h"
- #include "hid/display/display.h"
- #include "io/midi/midi_device.h"
-+#include "io/midi/midi_device_manager.h" // DeluQ patch 0062: cable argument for internal note-offs
- #include "io/midi/midi_engine.h"
- #include "io/midi/midi_takeover.h"
- #include "model/clip/clip_instance.h"
-@@ -725,9 +726,15 @@ void MidiFollow::clearStoredClips() {
+@@ -731,9 +731,15 @@ void MidiFollow::clearStoredClips() {
  /// removes a specific clip pointer from the clipForLastNoteReceived array
  /// if a clip is deleted, it should be removed from this array to ensure note off's don't get sent
  /// to delete clips
@@ -65,10 +57,10 @@ index 9b7180d857743597e184764f31a1e5f4451c9785..fc1cb71fad1f4cc62af32d479035e7e1
  		}
  	}
 diff --git a/deluge/src/deluge/io/midi/midi_follow.h b/deluge/src/deluge/io/midi/midi_follow.h
-index 7fb31257e602527a4de08d44d2ac319f9d35b9e9..6353d0ee741e27802b759e70ce1894491170442f 100644
+index be08f17908a66cda0b5bee0ef0a26804418df64b..c1113aef43f9576f7c60e8de3d0681b1f7cd398a 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.h
 +++ b/deluge/src/deluge/io/midi/midi_follow.h
-@@ -61,7 +61,8 @@ public:
+@@ -63,7 +63,8 @@ public:
  	                        ModelStack* modelStack);
  
  	void clearStoredClips();

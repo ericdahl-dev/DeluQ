@@ -11,7 +11,7 @@ Test: HeadlessTests, Haze.IsSavedWithTheSongAndLoaded, ASongWithoutItHasNoneOfIt
   AnOddFileIsReadAsWellAsItCanBe (deluge/tests/unit/headless/haze_song_tests.cpp)
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad..9373876ef8efbb9f145d29ed00b2878a489cbf31 100644
+index 5013546c8b295ea7eab3dd6f7ba1d1bcaad535e4..2db4d8903af9f4692fd1359e989b1ca4465ee0e6 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -30,6 +30,7 @@
@@ -22,7 +22,7 @@ index d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad..9373876ef8efbb9f145d29ed00b2878a
  #include "hid/display/oled.h"
  #include "hid/led/indicator_leds.h"
  #include "hid/led/pad_leds.h"
-@@ -1511,6 +1512,9 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1512,6 +1513,9 @@ weAreInArrangementEditorOrInClipInstance:
  	}
  	// DeluQ patch 0003 end
  
@@ -32,7 +32,7 @@ index d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad..9373876ef8efbb9f145d29ed00b2878a
  	// Scale stuff
  	writer.writeOpeningTag("scales");
  	writer.writeTag("userScale", userScaleNotes.toBits());
-@@ -2070,6 +2074,8 @@ unknownTag:
+@@ -2071,6 +2075,8 @@ unknownTag:
  			}
  			// DeluQ patch 0003 end
  
@@ -41,7 +41,7 @@ index d1d9b9ffa3d0d5eed186502c69248d62d7ef34ad..9373876ef8efbb9f145d29ed00b2878a
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -2561,6 +2567,8 @@ skipInstance:
+@@ -2563,6 +2569,8 @@ skipInstance:
  	if (!globalEffectable.bindPresetValues(&paramManager)) {
  		return Error::INSUFFICIENT_RAM;
  	}

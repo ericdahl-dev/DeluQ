@@ -11,10 +11,10 @@ Test: HeadlessTests, AudioClipRecording.OneWithNoClockYetIsGivenUpWithItsClip an
   (deluge/tests/unit/headless/audio_clip_recording_tests.cpp). Both freeze without the patch
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 958a04e5c79ca439c405fd32395f41b71ab56078..2ce6bda7e35a176e2f3371eb02453c6002871b88 100644
+index 48b43572f52214e4bbf6a5d428788da23a26edcf..f40d7d33fd00e0c36cabb093f38f0569bbee34e4 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1950,6 +1950,20 @@ void SessionView::removeClip(Clip* clip) {
+@@ -1957,6 +1957,20 @@ void SessionView::removeClip(Clip* clip) {
  		return;
  	}
  

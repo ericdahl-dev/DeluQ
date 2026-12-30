@@ -34,18 +34,18 @@ index 79c6a172dac1ab89e9880bd635395cca1ccaa4e0..c09e95ee300ca502e9dba15d81a56ebe
  	}
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7..118cafe51be6d4102b7c809cdc7cf8f359cda747 100644
+index 181a80f167ea94af829526c989ce42a8d154bdb9..0c1c463bd4252c4753f563a072c637405680894b 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -53,6 +53,7 @@
- #include "modulation/patch/patcher.h"
+@@ -55,6 +55,7 @@
  #include "playback/playback_handler.h"
  #include "processing/engines/audio_engine.h"
+ #include "processing/sound/effects_plan.h"
 +#include "processing/sound/sound_drum.h" // DeluQ patch 0056
  #include "processing/sound/sound_instrument.h"
  #include "processing/sound/synth_mode_traits.h"
  #include "storage/audio/audio_file_manager.h"
-@@ -2539,6 +2540,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
+@@ -2640,6 +2641,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
  	if (arpNote == nullptr) {
  		return;
  	}
@@ -61,7 +61,7 @@ index 0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7..118cafe51be6d4102b7c809cdc7cf8f3
  	for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
  		if (arpNote->noteCodeOnPostArp[n] == ARP_NOTE_NONE) {
  			break;
-@@ -5650,6 +5660,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
+@@ -5964,6 +5974,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
  			it++;
  		}
  	}

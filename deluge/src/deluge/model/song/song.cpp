@@ -38,6 +38,7 @@
 #include "hid/matrix/matrix_driver.h"
 #include "io/midi/device_specific/specific_midi_device.h"
 #include "io/midi/midi_engine.h"
+#include "io/midi/midi_follow.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action.h" // DeluQ patch 0087
 #include "model/action/action_logger.h"
@@ -2546,6 +2547,7 @@ skipInstance:
 	AudioEngine::logAction("aaa4.2");
 
 	resolveLoadedDistortionModes();
+	resolveLoadedWarbles();
 	setupPatchingForAllParamManagers();
 	AudioEngine::logAction("aaa4.3");
 
@@ -3674,6 +3676,7 @@ void Song::addOutput(Output* output, bool atStart) {
 		*prevPointer = output;
 		output->next = nullptr;
 	}
+	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 
 	if (output->soloingInArrangementMode) {
 		anyOutputsSoloingInArrangement = true;
@@ -3729,6 +3732,7 @@ int32_t Song::removeOutputFromMainList(
 	}
 
 	*prevPointer = output->next;
+	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 
@@ -3915,6 +3919,8 @@ traverseClips:
 
 	// Put the newInstrument into the master list
 	*prevPointer = newOutput;
+
+	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 }
 
@@ -4238,6 +4244,89 @@ void Song::resolveLoadedDistortionModes(ModControllableAudio* only) {
 			}
 		}
 	}
+}
+
+namespace {
+/// Calls visit(sound) for only, if it's a sound, or without only for every synth and kit row in the song
+template <typename Visit>
+PLACE_SDRAM_TEXT void visitSounds(Song& song, ModControllableAudio* only, Visit const& visit) {
+	if (only != nullptr) {
+		if (Sound* sound = only->asSound(); sound != nullptr) {
+			visit(*sound);
+		}
+		return;
+	}
+	for (Output* list : {song.firstOutput, static_cast<Output*>(song.firstHibernatingInstrument)}) {
+		for (Output* output = list; output != nullptr; output = output->next) {
+			if (output->type == OutputType::SYNTH) {
+				visit(*static_cast<SoundInstrument*>(output));
+			}
+			else if (output->type == OutputType::KIT) {
+				for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
+					if (drum->type == DrumType::SOUND) {
+						visit(*static_cast<SoundDrum*>(drum));
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Calls visit(sound, paramManager, effectiveLength) for every ParamManager of each sound visitSounds() visits which
+/// has old warbles: the backed up ones, and without only each Clip's and each kit row's
+template <typename Visit>
+PLACE_SDRAM_TEXT void visitLegacyWarbleParams(Song& song, ModControllableAudio* only, Visit const& visit) {
+	auto visitIfLegacy = [&](Sound* sound, ParamManager& paramManager, int32_t effectiveLength) {
+		if (sound != nullptr && sound->legacyWarbles != 0 && paramManager.containsAnyMainParamCollections()) {
+			visit(*sound, paramManager, effectiveLength);
+		}
+	};
+	for (int32_t i = 0; i < song.backedUpParamManagers.getNumElements(); i++) {
+		auto* backedUp = static_cast<BackedUpParamManager*>(song.backedUpParamManagers.getElementAddress(i));
+		if (only == nullptr || backedUp->modControllable == only) {
+			visitIfLegacy(backedUp->modControllable->asSound(), backedUp->paramManager, kMaxSequenceLength);
+		}
+	}
+	// A preset just read has only backed up ones, and the Clip it's for may have no output yet
+	if (only != nullptr) {
+		return;
+	}
+	for (InstrumentClip* clip : InstrumentClips::everywhere(&song)) {
+		if (clip->output->type == OutputType::SYNTH) {
+			visitIfLegacy(static_cast<SoundInstrument*>(clip->output), clip->paramManager, clip->loopLength);
+		}
+		else if (clip->output->type == OutputType::KIT) {
+			for (int32_t i = 0; i < clip->noteRows.getNumElements(); i++) {
+				NoteRow* noteRow = clip->noteRows.getElement(i);
+				if (noteRow->drum != nullptr && noteRow->drum->type == DrumType::SOUND) {
+					visitIfLegacy(static_cast<SoundDrum*>(noteRow->drum), noteRow->paramManager,
+					              noteRow->loopLengthIfIndependent != 0 ? noteRow->loopLengthIfIndependent
+					                                                    : clip->loopLength);
+				}
+			}
+		}
+	}
+}
+} // namespace
+
+PLACE_SDRAM_TEXT void Song::resolveLoadedWarbles(ModControllableAudio* only) {
+	bool anyLegacy = false;
+	visitSounds(*this, only, [&](Sound& sound) { anyLegacy |= sound.legacyWarbles != 0; });
+	if (!anyLegacy) {
+		return;
+	}
+	const uint32_t tickInverse = divideByTimePerTimerTick;
+	// Clip values are offsets from the baselines, so they're all detached before any baseline changes, and bound again
+	// after, which gives a clip like the preset no offset again
+	visitLegacyWarbleParams(*this, only, [&](Sound& sound, ParamManager& paramManager, int32_t effectiveLength) {
+		ModControllableAudio::detachPresetValues(&paramManager);
+		sound.convertLegacyWarbles(paramManager, tickInverse, effectiveLength);
+	});
+	visitSounds(*this, only, [&](Sound& sound) { sound.convertLegacyWarblePresets(tickInverse); });
+	visitLegacyWarbleParams(*this, only, [](Sound& sound, ParamManager& paramManager, int32_t /*effectiveLength*/) {
+		sound.bindPresetValues(&paramManager);
+	});
+	visitSounds(*this, only, [](Sound& sound) { sound.legacyWarbles = 0; });
 }
 
 // Returns NULL if couldn't find one.
@@ -5803,6 +5892,7 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
 	newOutput->next = oldOutput->next;
 	*prevPointer = newOutput;
+	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	// DeluQ patch 0051: no row of the arranger keeps it
 	if (this == currentSong) {
 		arrangerView.trackReplaced(oldOutput, newOutput);

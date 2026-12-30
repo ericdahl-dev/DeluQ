@@ -13,28 +13,30 @@ Test: HeadlessTests, NotesAtOnce (deluge/tests/unit/headless/notes_at_once_tests
   128 samples, sooner with it, and it is off by default. VoiceBenchTests, AChordsStartIsTimedRenderByRender
 
 diff --git a/deluge/src/deluge/model/voice/voice.cpp b/deluge/src/deluge/model/voice/voice.cpp
-index c16e3ad7c7c245b78a91cbbdce0571a53fd8f1a8..849ca146a1bed0f9ccead16e076cfcffc5ab677e 100644
+index 3b1806e65c3a048fd9b2c43ee5eef45431f6678e..dc5f5a9d366aecf5fd70db0c96d34b537ca7408e 100644
 --- a/deluge/src/deluge/model/voice/voice.cpp
 +++ b/deluge/src/deluge/model/voice/voice.cpp
-@@ -886,7 +886,9 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
+@@ -906,8 +906,10 @@ bool Voice::hpfIsOpen() const {
  	// avoids the cpu spike at note on
  	if (justCreated == false) {
  		justCreated = true;
+-		sourcesMissed = sourcesChanged;
 -		return true;
 +		if (!soundsAtOnce) { // DeluQ patch 0018
++			sourcesMissed = sourcesChanged;
 +			return true;
 +		} // DeluQ patch 0018
  	}
+ 	sourcesChanged |= std::exchange(sourcesMissed, 0);
  	GeneralMemoryAllocator::get().checkStack("Voice::render");
- 
 diff --git a/deluge/src/deluge/model/voice/voice.h b/deluge/src/deluge/model/voice/voice.h
-index 315dd59a194a553f22dc9094f7972b95e17aec46..2a4e8cb259c690ae77cc18337e1b4c1cf755e150 100644
+index 74aa60a8c89ef088c4f1778810ab027f06d42453..6b612a3290b752144aff463b958692bbb2adc734 100644
 --- a/deluge/src/deluge/model/voice/voice.h
 +++ b/deluge/src/deluge/model/voice/voice.h
-@@ -101,6 +101,9 @@ public:
- 	int32_t overrideAmplitudeEnvelopeReleaseRate;
- 
+@@ -103,6 +103,9 @@ public:
  	bool justCreated{false};
+ 	/// The sources changed in the render the voice sat out when created, still to be patched
+ 	uint32_t sourcesMissed{0};
 +	/// DeluQ patch 0018: whether a voice sounds from the render its note starts in, not from the next one, for a host
 +	/// that can afford it. False is upstream's behavior. May be changed at any time: it applies to voices started after.
 +	static inline bool soundsAtOnce{false};
