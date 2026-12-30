@@ -2617,7 +2617,7 @@ This makes the folder that `--tracks` makes, with all that is in it, and more:
 what a track's file has: the track's effects, not reverb, HAZE or the song's effects. It loops without a click: its last 5 ms fade into what the clip played just before
 its start. A free-running oscillator held across the end changes its phase there.
 
-**How long.** As long as the clip. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
+**How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
 back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
 several times. The list says how many times round.
 
