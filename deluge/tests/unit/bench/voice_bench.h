@@ -8,6 +8,7 @@
 // render (AudioEngine::renderAudio()) is timed alone at a fixed block, paced to real time. The timing is the host's own
 // (CLOCK_MONOTONIC around each call), never the engine's estimate of its load.
 #pragma once
+#include "model/mod_controllable/filters/filter_config.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,15 @@ char const* nameOf(Scenario scenario);
 std::vector<Scenario> allScenarios();
 /// raw, and it with each filter by itself: lp12, lp24, lp24-res, lpdrive, lpdrive-res, svf, hp, hp-res
 std::vector<Scenario> filterScenarios();
+
+/// A change of filter in held notes: the voice's low-pass and high-pass before and after.
+struct FilterSwitch {
+	char const* name;
+	FilterMode lpfFrom, hpfFrom;
+	FilterMode lpfTo, hpfTo;
+	int32_t resonance; ///< on the knob, 0 to 50
+};
+std::vector<FilterSwitch> filterSwitches();
 
 enum class Mode { Realtime, Offline };
 enum class Limits {
@@ -150,6 +160,18 @@ public:
 	};
 	/// soundsAtOnce: Voice::soundsAtOnce (engine patch 0018) while it is measured, put back after.
 	NoteOnCost noteOnCost(Scenario scenario, int voices, size_t block, bool soundsAtOnce, int chords = 200);
+
+	/// What a change of filter in held notes costs: `voices` two-saw voices held on one filter, then on another, `times`
+	/// times over, at this resonance (0 to 50). The first render after a change sets the filter up and fades it in.
+	struct SwitchCost {
+		double firstUs = 0, firstP99Us = 0, firstWorstUs = 0; ///< the first render after the change
+		double secondUs = 0;                                  ///< the median of the next one
+		double steadyUs = 0;                                  ///< and of those from 1024 frames on, the fade over
+		double budgetUs = 0;                                  ///< a render's own time
+		int running = 0;  ///< voices on the filter changed to, at the end (the fewest after any change)
+		std::string note; ///< why it stopped short
+	};
+	SwitchCost switchCost(FilterSwitch const& change, int voices, size_t block, int times = 60);
 
 	/// For the CPU the firmware's thread is pinned to (the bench's own: the caller pins), the host's description.
 	static std::string hostDescription();

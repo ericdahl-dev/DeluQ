@@ -11,8 +11,9 @@
 #   MODE=dx7    the DX7 synth on each of its engines, and a wavetable synth: the offline curve, then a ramp to a limit
 #               (up to 160 voices, no time cap), halving to 2 voices and confirming the edge with 3 x 60 s, limits as is
 #               and lifted, under whatever governor there is (bench-board.sh's: performance).
-#   MODE=filters  the offline curve of raw, and of it with each filter by itself; then what a chord's start
-#               costs, and a coarse ramp, lifted, of voices with both filters and with a resonant low-pass.
+#   MODE=filters  raw, and it with each filter by itself: the offline curve, then renders of 1 to 5, 15 to 17, 31 to 33 and
+#               125 to 128 frames; the first render after a change of filter in held notes; what a chord's start costs;
+#               and a coarse ramp, lifted, of voices with both filters and with a resonant low-pass.
 #
 # Env: VOICEBENCH (the program), OUT (the folder, made if missing), MODE (short), COMMIT (the source's commit, for
 #   env.txt), BENCH_ARGS (more VoiceBench options, e.g. --allow-ordinary on a PC without real-time rights),
@@ -65,7 +66,10 @@ if [ "$MODE" = short ]; then
 	PASSES="offline|$OFFLINE
 realtime|--limits both --from 8 --step 8 --to 0 --time-cap 120 --no-bisect --confirm-runs 0 --seconds 5"
 elif [ "$MODE" = filters ]; then
-	PASSES="offline|--scenario filters $OFFLINE
+	# The odd lengths are those a tick cuts a render to, around where a filter changes its way of running.
+	PASSES="offline|--scenario filters --mode offline --voices 16,64 --block 32,128 --seconds 1 --settle 1
+lengths|--scenario filters --mode offline --voices 16 --block 1,2,3,4,5,15,16,17,31,32,33,125,126,127,128 --seconds 0.2 --settle 0.5
+switch|--scenario raw --limits lifted --mode switch --voices 16 --block 1,16,128
 note-on|--scenario filtered,lp24-res --limits lifted --mode note-on --voices 4,8,16 --block 32,128
 realtime|--scenario filtered,lp24-res --limits lifted --from 64 --step 16 --to 256 --time-cap 0 --no-bisect --confirm-runs 0 --seconds 5"
 elif [ "$MODE" = dx7 ]; then

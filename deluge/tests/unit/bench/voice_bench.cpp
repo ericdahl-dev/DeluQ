@@ -624,7 +624,7 @@ Row Bench::run(StepOptions const& options) {
 		// and LFOs would run); no direness (held at 0), no culling, no scheduler.
 		AudioEngine::audioRoutineLocked = true;
 		AudioEngine::cpuDireness = 0;
-		size_t const block = std::clamp<size_t>(options.block, 4, SSI_TX_BUFFER_NUM_SAMPLES);
+		size_t const block = std::clamp<size_t>(options.block, 1, SSI_TX_BUFFER_NUM_SAMPLES);
 		double const blockSeconds = (double)block / kSampleRate;
 		size_t const blocks = (size_t)(options.measureSeconds / blockSeconds);
 		for (size_t k = 0; k < blocks; k++) {
@@ -787,6 +787,116 @@ Bench::NoteOnCost Bench::noteOnCost(Scenario scenario, int voices, size_t block,
 		cost.p99Us[k] = percentile(took[k], 0.99);
 	}
 	cost.steadyUs = percentile(steady, 0.5);
+	host_main::run(kSlice);
+	return cost;
+}
+
+std::vector<FilterSwitch> filterSwitches() {
+	using enum FilterMode;
+	std::vector<FilterSwitch> switches;
+	// A little resonance, where the plain ladders run four samples at once, and a lot, where they saturate
+	for (int32_t const resonance : {5, 40}) {
+		switches.push_back({"lp12 to lp24", TRANSISTOR_12DB, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"lp24 to lpdrive", TRANSISTOR_24DB, OFF, TRANSISTOR_24DB_DRIVE, OFF, resonance});
+		switches.push_back({"lpdrive to svf", TRANSISTOR_24DB_DRIVE, OFF, SVF_BAND, OFF, resonance});
+		switches.push_back({"svf to lp24", SVF_BAND, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"off to lp24", OFF, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"off to lp24 and hp", OFF, OFF, TRANSISTOR_24DB, HPLADDER, resonance});
+	}
+	return switches;
+}
+
+Bench::SwitchCost Bench::switchCost(FilterSwitch const& change, int voices, size_t block, int times) {
+	constexpr size_t kFadeFrames = 1024; // a filter fades in over some 700
+	SwitchCost cost;
+	block = std::clamp<size_t>(block, 1, SSI_TX_BUFFER_NUM_SAMPLES);
+	cost.budgetUs = 1e6 * (double)block / kSampleRate;
+	cost.running = voices;
+	// Raw's own synths, and their settings put back after
+	Setup& setup = impl_->setupFor(Scenario::Raw);
+	if (!impl_->ensure(setup, voices)) {
+		cost.note = "couldn't set up the scenario";
+		return cost;
+	}
+	cullingLifted = true;
+	allOff(setup, setup.capacity);
+	host_main::run(kSlice);
+	auto const setModes = [&](FilterMode lpf, FilterMode hpf) {
+		for (SoundInstrument* const synth : setup.synths) {
+			synth->lpfMode = lpf;
+			synth->hpfMode = hpf;
+		}
+	};
+	std::vector<std::array<int32_t, 4>> were;
+	constexpr std::array<int, 4> kParams{params::LOCAL_LPF_FREQ, params::LOCAL_LPF_RESONANCE, params::LOCAL_HPF_FREQ,
+	                                     params::LOCAL_HPF_RESONANCE};
+	std::array<int32_t, 4> const knobs{25, change.resonance, 10, change.resonance};
+	for (InstrumentClip* const clip : setup.synthClips) {
+		auto& were4 = were.emplace_back();
+		for (size_t i = 0; i < kParams.size(); i++) {
+			were4[i] = clip->paramManager.getPatchedParamSet()->params[kParams[i]].getCurrentValue();
+			setParam(clip->paramManager, kParams[i], getParamFromUserValue(kParams[i], knobs[i]));
+		}
+	}
+	setModes(change.lpfFrom, change.hpfFrom);
+	for (int voice = 0; voice < voices; voice++) { // the notes start with the params as they now are
+		noteOn(setup, voice);
+		if ((voice + 1) % kNoteOnsAtATime == 0) {
+			host_main::run(kStaggerSeconds);
+		}
+	}
+	host_main::run(kSlice);
+	std::vector<double> first, second, steady;
+	{
+		host_realtime::FirmwareThread const realtime;
+		AudioEngine::audioRoutineLocked = true;
+		auto const render = [&] {
+			AudioEngine::cpuDireness = 0;
+			double const t0 = now();
+			AudioEngine::renderAudio(block);
+			double const us = (now() - t0) * 1e6;
+			AudioEngine::audioSampleTimer += block;
+			AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // nothing to play
+			return us;
+		};
+		for (int k = 0; k < times && !host_stop::requested(); k++) {
+			setModes(change.lpfFrom, change.hpfFrom);
+			for (int before = 0; before < 4; before++) {
+				render();
+			}
+			setModes(change.lpfTo, change.hpfTo);
+			first.push_back(render());
+			int lpf = 0, hpf = 0;
+			heldVoices(setup, &lpf, &hpf);
+			cost.running = std::min({cost.running, change.lpfTo == FilterMode::OFF ? voices : lpf,
+			                         change.hpfTo == FilterMode::OFF ? voices : hpf});
+			second.push_back(render());
+			for (size_t frames = 2 * block; frames < kFadeFrames; frames += block) {
+				render();
+			}
+			for (int held = 0; held < 4; held++) {
+				steady.push_back(render());
+			}
+			timespec const rest{.tv_sec = 0, .tv_nsec = 2'000'000}; // the other threads' turn: this one is real-time
+			clock_nanosleep(CLOCK_MONOTONIC, 0, &rest, nullptr);
+		}
+		AudioEngine::audioRoutineLocked = false;
+	}
+	allOff(setup, setup.capacity);
+	setModes(FilterMode::OFF, FilterMode::OFF);
+	for (size_t clip = 0; clip < setup.synthClips.size(); clip++) {
+		for (size_t i = 0; i < kParams.size(); i++) {
+			setParam(setup.synthClips[clip]->paramManager, kParams[i], were[clip][i]);
+		}
+	}
+	cullingLifted = false;
+	if (!first.empty()) {
+		cost.firstUs = percentile(first, 0.5);
+		cost.firstP99Us = percentile(first, 0.99);
+		cost.firstWorstUs = *std::max_element(first.begin(), first.end());
+		cost.secondUs = percentile(second, 0.5);
+		cost.steadyUs = percentile(steady, 0.5);
+	}
 	host_main::run(kSlice);
 	return cost;
 }

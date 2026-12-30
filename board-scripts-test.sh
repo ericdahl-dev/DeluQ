@@ -382,7 +382,9 @@ for m in short full dx7 filters; do
 		grep -- '--limits both' "$B/args" | grep -q -- '--to 160 .*--confirm-runs 3 --confirm-seconds 60' || bad="$bad; no top and confirm runs"
 		grep -- '--limits both' "$B/args" | grep -q -- '--time-cap 0' || bad="$bad; the ramp has a time cap" ;;
 	filters)
-		[ "$(grep -c -- '--scenario filters ' "$B/args")" = 1 ] || bad="$bad; not each filter in the offline pass"
+		[ "$(grep -c -- '--scenario filters ' "$B/args")" = 2 ] || bad="$bad; not each filter in the two offline passes"
+		grep -- '--scenario filters ' "$B/args" | grep -q -- '--block 1,2,3,4,5,15,16,17,31,32,33,125,126,127,128 ' || bad="$bad; no odd lengths"
+		grep -q -- '--mode switch' "$B/args" || bad="$bad; no changes of filter"
 		grep -- '--limits lifted' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no ramp of the filtered voices"
 		grep -- '--mode note-on' "$B/args" | grep -q -- '--scenario filtered,lp24-res ' || bad="$bad; no chords' starts" ;;
 	*) ! grep -q 'dx7\|wavetable\|--scenario all' "$B/args" || bad="$bad; plays more than raw, filtered and fm" ;;
