@@ -452,8 +452,8 @@ int main(int argc, char** argv) {
 		usage("--from and --step must be positive, and an open ramp (--to 0) needs a --time-cap");
 	}
 	for (size_t b : o.blocks) {
-		if (b < 4 || b > 128) {
-			usage("--block sizes are 4 to 128 frames");
+		if (b < 1 || b > 128) {
+			usage("--block sizes are 1 to 128 frames");
 		}
 	}
 	if (o.mode == Mode::Offline) {
