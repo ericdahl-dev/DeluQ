@@ -302,6 +302,7 @@ template <size_t kStages, size_t kIncrement>
 	using Saturated = TanhFromLines<kTanhShift>;
 	auto stateWeight = [](float weight, size_t i) { return toFixed(-weight, kSum * static_cast<float>(1 << i)); };
 
+	const q31_t fourth = state.stages[3]; // DeluQ patch 0126: not the 12dB ladder's to change
 	const float gain = inputGain();
 	const std::array<float, kStages> feedback = feedbacks<kStages>(gain * resonanceGain());
 	const q31_t in = toFixed(gain + static_cast<float>(morph) * 0x1p-31f, kSum);
@@ -316,7 +317,8 @@ template <size_t kStages, size_t kIncrement>
 	}
 	auto [s0, s1, s2, s3] = state.stages; // Not in an array, so they stay in registers
 
-	q31_t x = Saturated{lines, accumulate(fedBack, *sample, in)} >> 3;
+	// DeluQ patch 0125: less what the lines give for 0, or with enough resonance the ladder would sound by itself from silence
+	q31_t x = (Saturated{lines, accumulate(fedBack, *sample, in)} - kTanhOfNothing) >> 3;
 	const Lookahead<kStages> lookahead{feedback, m};
 	const q31_t moves = toFixed(m, 0x1p31f);
 	const q31_t next = toFixed(-lookahead.input, kSum / 2);
@@ -349,7 +351,7 @@ template <size_t kStages, size_t kIncrement>
 		q31_t out;
 		if constexpr (kStages == 4) {
 			const q31_t four = halvingStage(s3, three, moves);
-			x = saturated >> 3;
+			x = (saturated - kTanhOfNothing) >> 3; // DeluQ patch 0125
 			fromStates = accumulate(fromStates, s2, next2);
 			s3 = halvingStageNext(s3, four);
 			out = four << 4;
@@ -357,7 +359,7 @@ template <size_t kStages, size_t kIncrement>
 		else {
 			// The 12dB ladder's last stage is an allpass
 			out = ((three << 2) - two) << 2;
-			x = saturated >> 3;
+			x = (saturated - kTanhOfNothing) >> 3; // DeluQ patch 0125
 		}
 		*sample = out;
 		sample += kIncrement;
@@ -373,7 +375,7 @@ template <size_t kStages, size_t kIncrement>
 	}
 	*sample = out;
 	state.stages = {halvingStageNext(s0, one), halvingStageNext(s1, two) << 1, halvingStageNext(s2, three) << 2,
-	                s3 << 3};
+	                kStages == 4 ? s3 << 3 : fourth}; // DeluQ patch 0126
 }
 
 /// The drive ladder, with a tanh on what it feeds back and another on the way out
@@ -587,27 +589,49 @@ template <size_t kStages, bool kStereo>
 		const float gain = inputGain();
 		const Block block{oneStep<kStages>(m, gain, feedbacks<kStages>(gain * resonanceGain()))};
 		const size_t inFours = numFrames & ~3;
+		// DeluQ patch 0126: with three stages a block leaves something where the 24dB ladders have their fourth
+		const std::array<q31_t, 2> fourths{l.stages[3], r.stages[3]};
 		if constexpr (kStereo) {
 			block.renderStereo(sample, inFours, l.stages, r.stages);
 		}
 		else {
 			block.renderMono(sample, inFours, l.stages);
 		}
+		if constexpr (kStages == 3) { // DeluQ patch 0126
+			l.stages[3] = fourths[0];
+			r.stages[3] = fourths[1];
+		}
 		sample += inFours * (kStereo ? 2 : 1);
 		numFrames -= inFours;
 	}
+	if (numFrames == 0) { // DeluQ patch 0126
+		return;
+	}
 	const q31_t moves = toFixed(m, 0x1p31f);
+	// DeluQ patch 0126: a quarter as loud, so that a loud sound fits all the way through and only clips as it comes out, as in
+	// a block of four. The 12dB ladder's fourth stage stays as it is
+	constexpr int32_t kRoom = 2;
+	auto eachStage = [&](auto change) {
+		for (size_t i = 0; i < kStages; i++) {
+			l.stages[i] = change(l.stages[i]);
+			if constexpr (kStereo) {
+				r.stages[i] = change(r.stages[i]);
+			}
+		}
+	};
+	eachStage([](q31_t stage) { return stage >> kRoom; });
 	for (; numFrames != 0; numFrames--) {
-		*sample = runLinear<kStages>(*sample, l, moves);
+		*sample = lshiftAndSaturate<1 + kRoom>(runLinear<kStages>(*sample >> kRoom, l, moves));
 		sample++;
 		if constexpr (kStereo) {
-			*sample = runLinear<kStages>(*sample, r, moves);
+			*sample = lshiftAndSaturate<1 + kRoom>(runLinear<kStages>(*sample >> kRoom, r, moves));
 			sample++;
 		}
 	}
+	eachStage([](q31_t stage) { return lshiftAndSaturate<kRoom>(stage); });
 }
 
-/// A sample of one, directly
+/// A sample of one, directly, at half its level (DeluQ patch 0126)
 template <size_t kStages>
 [[gnu::always_inline]] inline q31_t LpLadderFilter::runLinear(q31_t input, LpLadderState& state, q31_t moves) const {
 	auto& stages = state.stages;
@@ -623,7 +647,7 @@ template <size_t kStages>
 	x = runStage(stages[0], x, moves);
 	x = runStage(stages[1], x, moves);
 	const q31_t last = runStage(stages[2], x, moves);
-	return (kStages == 4 ? runStage(stages[3], last, moves) : 2 * last - x) << 1;
+	return kStages == 4 ? runStage(stages[3], last, moves) : 2 * last - x; // DeluQ patch 0126: the caller doubles it
 }
 
 /// For FourStepSaturated: the cold ladders' tanh, of the input less what's fed back
@@ -633,8 +657,9 @@ struct ColdSaturation {
 	const int32_t* lines;
 	Argon<float> input;
 	[[gnu::always_inline]] void operator()(q31_t& left, q31_t& right, const q31_t*) const {
-		const TanhFromLines<> saturatedL{lines, left};
-		const TanhFromLines<> saturatedR{lines, right};
+		// DeluQ patch 0125: 1 less goes in, as in DriveSaturation
+		const TanhFromLines<> saturatedL{lines, left - 1};
+		const TanhFromLines<> saturatedR{lines, right - 1};
 		left = saturatedL;
 		right = saturatedR;
 	}
@@ -676,6 +701,7 @@ template <size_t kStages>
 	std::array<float, 4> fedBack{};
 	std::ranges::copy(feedbacks<kStages>(gain * resonanceGain() / -64), fedBack.begin());
 	const float in = (gain + static_cast<float>(morph) * 0x1p-31f) / 64;
+	const std::array<q31_t, 2> fourths{l.stages[3], r.stages[3]}; // DeluQ patch 0126: as in renderLinear()
 	for (LpLadderState* state : {&l, &r}) {
 		for (q31_t& stage : state->stages) {
 			stage = std::clamp<q31_t>(stage, -(1 << 29), 1 << 29);
@@ -684,6 +710,10 @@ template <size_t kStages>
 	const FourStepSaturated<kStages, ColdSaturation> block{
 	    oneStep<kStages>(m, 1.f / 16, {}), Argon<float>::Load(fedBack.data()), {tanhLines(), Argon<float>{in}}};
 	block.render(sample, numFrames, l.stages, r.stages);
+	if constexpr (kStages == 3) { // DeluQ patch 0126
+		l.stages[3] = fourths[0];
+		r.stages[3] = fourths[1];
+	}
 }
 
 template <bool kSaturate, bool kOversample>

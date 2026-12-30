@@ -52,10 +52,12 @@ public:
 	enum class Output { LOW, HIGH, LOW_AND_HIGH, LOW_AND_BAND, HIGH_AND_BAND };
 	[[nodiscard]] Output output() const {
 		constexpr q31_t kInaudible = 1 << 11; // -120dB
-		if (c_band >= kInaudible) {
+		// DeluQ patch 0132: a part is there upside down when a cable takes the morph past its knob's end
+		auto audible = [](q31_t part) { return part >= kInaudible || part <= -kInaudible; };
+		if (audible(c_band)) {
 			return c_high == 0 ? Output::LOW_AND_BAND : Output::HIGH_AND_BAND;
 		}
-		return c_high < kInaudible ? Output::LOW : c_low < kInaudible ? Output::HIGH : Output::LOW_AND_HIGH;
+		return !audible(c_high) ? Output::LOW : !audible(c_low) ? Output::HIGH : Output::LOW_AND_HIGH;
 	}
 
 private:

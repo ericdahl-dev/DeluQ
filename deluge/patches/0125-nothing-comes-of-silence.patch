@@ -1,0 +1,94 @@
+Subject: A resonant filter makes no sound of its own from silence
+Purpose: Upstream's quicker tanh (ffd08bb5) gives 1024 for 0, not 0. The drive ladder and the state variable filter take it off
+  again, the plain ladders didn't. With a lot of resonance the 24 dB low-pass began to whistle on silence in renders of 16 frames
+  or more, up to its full level within some 25 ms, and the 12 dB low-pass and the high-pass hummed too quietly to hear. Now nothing
+  comes of nothing in all of them. It costs one instruction a sample.
+Why not host-side: it is inside the engine's filters
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: qu4eiy24
+Test: InstrumentTests, FilterLengths (deluge/tests/unit/instruments/filter_lengths_tests.cpp): SilenceStaysSilenceAtTheMostResonance
+
+diff --git a/deluge/src/deluge/dsp/filter/hpladder.cpp b/deluge/src/deluge/dsp/filter/hpladder.cpp
+index 30f305c22a8527d594d7ce0579c94a4398bfd997..24f6beb8e1195ec883f0441fc0438e5756ac5b8a 100644
+--- a/deluge/src/deluge/dsp/filter/hpladder.cpp
++++ b/deluge/src/deluge/dsp/filter/hpladder.cpp
+@@ -204,7 +204,8 @@ struct HpLadderFilter::Saturation {
+ 			return AntialiasedTanhFromLines{lines, sum, last}.half() >> 2;
+ 		}
+ 		last = sum;
+-		return kSaturation == 1 ? TanhFromLines<>{lines, sum} >> 4 : signed_saturate<32 - kDown>(sum) << kDown;
++		// DeluQ patch 0125: 1 less goes in, or the ladder would sound by itself from silence
++		return kSaturation == 1 ? TanhFromLines<>{lines, sum - 1} >> 4 : signed_saturate<32 - kDown>(sum) << kDown;
+ 	}
+ 	/// At the antialiased tanh's scale, whichever it was
+ 	[[gnu::always_inline]] void finish(HPLadderState& state) const {
+diff --git a/deluge/src/deluge/dsp/filter/ladder_components.h b/deluge/src/deluge/dsp/filter/ladder_components.h
+index 124f24333f300a0ce1d5ac5d9b7b62700270fa2e..fee0ae6ef251cd7d41cef15c392c5c7bf1e932d4 100644
+--- a/deluge/src/deluge/dsp/filter/ladder_components.h
++++ b/deluge/src/deluge/dsp/filter/ladder_components.h
+@@ -91,6 +91,10 @@ struct TanhFromLines {
+ 	}
+ };
+ 
++/// DeluQ patch 0125: what TanhFromLines gives for 0, the rise of the line there. A filter that feeds back a lot sounds by
++/// itself from that, so it has to come off again: here, or with 1 less going in where there's no kShift
++inline constexpr q31_t kTanhOfNothing = 1024;
++
+ /// TanhFromLines averaged over the way from the last input to this one, for less aliasing: of the tanh at about a fifth
+ /// and four fifths of the way, which is as good as a cubic through it
+ struct AntialiasedTanhFromLines {
+@@ -106,7 +110,8 @@ struct AntialiasedTanhFromLines {
+ 		last = input;
+ 	}
+ 	/// Half the tanh, so with 1 as 2^30
+-	[[gnu::always_inline]] q31_t half() const { return (early >> 2) + (late >> 2); }
++	/// DeluQ patch 0125: less what the lines give for 0, twice a quarter of kTanhOfNothing
++	[[gnu::always_inline]] q31_t half() const { return (early >> 2) + (late >> 2) - (kTanhOfNothing >> 1); }
+ };
+ 
+ /// To fixed point, with `one` as 1. The value has to fit: nothing here saturates
+diff --git a/deluge/src/deluge/dsp/filter/lpladder.cpp b/deluge/src/deluge/dsp/filter/lpladder.cpp
+index a25df140b0b3187b2afc8915876c68aad5286c45..f57ecf07a877d0e42ddff6f6fbe4fde4f2984a5b 100644
+--- a/deluge/src/deluge/dsp/filter/lpladder.cpp
++++ b/deluge/src/deluge/dsp/filter/lpladder.cpp
+@@ -316,7 +316,8 @@ template <size_t kStages, size_t kIncrement>
+ 	}
+ 	auto [s0, s1, s2, s3] = state.stages; // Not in an array, so they stay in registers
+ 
+-	q31_t x = Saturated{lines, accumulate(fedBack, *sample, in)} >> 3;
++	// DeluQ patch 0125: less what the lines give for 0, or with enough resonance the ladder would sound by itself from silence
++	q31_t x = (Saturated{lines, accumulate(fedBack, *sample, in)} - kTanhOfNothing) >> 3;
+ 	const Lookahead<kStages> lookahead{feedback, m};
+ 	const q31_t moves = toFixed(m, 0x1p31f);
+ 	const q31_t next = toFixed(-lookahead.input, kSum / 2);
+@@ -349,7 +350,7 @@ template <size_t kStages, size_t kIncrement>
+ 		q31_t out;
+ 		if constexpr (kStages == 4) {
+ 			const q31_t four = halvingStage(s3, three, moves);
+-			x = saturated >> 3;
++			x = (saturated - kTanhOfNothing) >> 3; // DeluQ patch 0125
+ 			fromStates = accumulate(fromStates, s2, next2);
+ 			s3 = halvingStageNext(s3, four);
+ 			out = four << 4;
+@@ -357,7 +358,7 @@ template <size_t kStages, size_t kIncrement>
+ 		else {
+ 			// The 12dB ladder's last stage is an allpass
+ 			out = ((three << 2) - two) << 2;
+-			x = saturated >> 3;
++			x = (saturated - kTanhOfNothing) >> 3; // DeluQ patch 0125
+ 		}
+ 		*sample = out;
+ 		sample += kIncrement;
+@@ -633,8 +634,9 @@ struct ColdSaturation {
+ 	const int32_t* lines;
+ 	Argon<float> input;
+ 	[[gnu::always_inline]] void operator()(q31_t& left, q31_t& right, const q31_t*) const {
+-		const TanhFromLines<> saturatedL{lines, left};
+-		const TanhFromLines<> saturatedR{lines, right};
++		// DeluQ patch 0125: 1 less goes in, as in DriveSaturation
++		const TanhFromLines<> saturatedL{lines, left - 1};
++		const TanhFromLines<> saturatedR{lines, right - 1};
+ 		left = saturatedL;
+ 		right = saturatedR;
+ 	}

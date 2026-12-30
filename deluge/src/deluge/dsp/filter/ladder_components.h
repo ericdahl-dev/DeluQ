@@ -91,6 +91,10 @@ struct TanhFromLines {
 	}
 };
 
+/// DeluQ patch 0125: what TanhFromLines gives for 0, the rise of the line there. A filter that feeds back a lot sounds by
+/// itself from that, so it has to come off again: here, or with 1 less going in where there's no kShift
+inline constexpr q31_t kTanhOfNothing = 1024;
+
 /// TanhFromLines averaged over the way from the last input to this one, for less aliasing: of the tanh at about a fifth
 /// and four fifths of the way, which is as good as a cubic through it
 struct AntialiasedTanhFromLines {
@@ -106,7 +110,8 @@ struct AntialiasedTanhFromLines {
 		last = input;
 	}
 	/// Half the tanh, so with 1 as 2^30
-	[[gnu::always_inline]] q31_t half() const { return (early >> 2) + (late >> 2); }
+	/// DeluQ patch 0125: less what the lines give for 0, twice a quarter of kTanhOfNothing
+	[[gnu::always_inline]] q31_t half() const { return (early >> 2) + (late >> 2) - (kTanhOfNothing >> 1); }
 };
 
 /// To fixed point, with `one` as 1. The value has to fit: nothing here saturates

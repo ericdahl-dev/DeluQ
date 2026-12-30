@@ -204,7 +204,8 @@ struct HpLadderFilter::Saturation {
 			return AntialiasedTanhFromLines{lines, sum, last}.half() >> 2;
 		}
 		last = sum;
-		return kSaturation == 1 ? TanhFromLines<>{lines, sum} >> 4 : signed_saturate<32 - kDown>(sum) << kDown;
+		// DeluQ patch 0125: 1 less goes in, or the ladder would sound by itself from silence
+		return kSaturation == 1 ? TanhFromLines<>{lines, sum - 1} >> 4 : signed_saturate<32 - kDown>(sum) << kDown;
 	}
 	/// At the antialiased tanh's scale, whichever it was
 	[[gnu::always_inline]] void finish(HPLadderState& state) const {
@@ -236,10 +237,14 @@ template <int kSaturation, bool kStereo>
 	const q31_t normalize = hpfDivideByProcessedResonance;
 	const int32_t* const lines = tanhLines();
 
+	// DeluQ patch 0126: without saturation it runs a quarter as loud, so that a loud sound fits all the way through and only
+	// clips as it comes out, as in renderLinear()
+	constexpr int32_t kRoom = kSaturation == 0 ? 2 : 0;
+
 	auto renderChannel = [&](q31_t* sample, HPLadderState& state) __attribute__((always_inline)) {
-		q31_t hpf1 = state.hpfHPF1.memory >> 1;
-		q31_t hpf3 = state.hpfHPF3.memory >> 1;
-		q31_t lpf1 = state.hpfLPF1.memory >> 1;
+		q31_t hpf1 = state.hpfHPF1.memory >> (1 + kRoom);
+		q31_t hpf3 = state.hpfHPF3.memory >> (1 + kRoom);
+		q31_t lpf1 = state.hpfLPF1.memory >> (1 + kRoom);
 		Saturation<kSaturation> saturate{state};
 
 		auto firstStage = [&](q31_t input) __attribute__((always_inline)) {
@@ -250,9 +255,9 @@ template <int kSaturation, bool kStereo>
 
 		q31_t fedBack = multiply(hpf3, toFixed(fromHPF3, kSum * 2));
 		fedBack = accumulate(fedBack, lpf1, toFixed(fromLPF1, kSum * 2));
-		q31_t a = saturate(lines, accumulate(fedBack, firstStage(*sample), in));
+		q31_t a = saturate(lines, accumulate(fedBack, firstStage(*sample >> kRoom), in));
 		for (q31_t* const last = sample + (numFrames - 1) * kIncrement; sample != last; sample += kIncrement) {
-			const q31_t input = sample[kIncrement];
+			const q31_t input = sample[kIncrement] >> kRoom; // DeluQ patch 0126
 			fedBack = multiply(hpf3, nextHPF3);
 			const q31_t third = halvingStage(hpf3, a, moves);
 			fedBack = accumulate(fedBack, lpf1, nextLPF1);
@@ -264,14 +269,23 @@ template <int kSaturation, bool kStereo>
 			const q31_t out = multiply(a, normalize);
 			lpf1 = halvingStageNext(lpf1, fourth);
 			a = saturate(lines, sum);
-			*sample = out << 7;
+			*sample = kSaturation == 0 ? lshiftAndSaturate<7 + kRoom>(out) : out << 7; // DeluQ patch 0126
 		}
 		const q31_t third = halvingStage(hpf3, a, moves);
 		const q31_t fourth = halvingStage(lpf1, a - (third << 1), moves);
-		*sample = multiply(a, normalize) << 7;
-		state.hpfHPF1.memory = hpf1 << 1;
-		state.hpfHPF3.memory = halvingStageNext(hpf3, third) << 1;
-		state.hpfLPF1.memory = halvingStageNext(lpf1, fourth) << 1;
+		// DeluQ patch 0126
+		*sample = kSaturation == 0 ? lshiftAndSaturate<7 + kRoom>(multiply(a, normalize)) : multiply(a, normalize) << 7;
+		if constexpr (kSaturation == 0) { // DeluQ patch 0126
+			state.hpfHPF1.memory = lshiftAndSaturate<1 + kRoom>(hpf1);
+			state.hpfHPF3.memory = lshiftAndSaturate<1 + kRoom>(halvingStageNext(hpf3, third));
+			state.hpfLPF1.memory = lshiftAndSaturate<1 + kRoom>(halvingStageNext(lpf1, fourth));
+			saturate.last = lshiftAndSaturate<kRoom>(saturate.last);
+		}
+		else {
+			state.hpfHPF1.memory = hpf1 << 1;
+			state.hpfHPF3.memory = halvingStageNext(hpf3, third) << 1;
+			state.hpfLPF1.memory = halvingStageNext(lpf1, fourth) << 1;
+		}
 		saturate.finish(state);
 	};
 	renderChannel(sample, l);
