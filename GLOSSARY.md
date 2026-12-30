@@ -241,6 +241,11 @@ reverb and one for HAZE's return, all from one render, equally long. The tracks 
 reverb.
 _Avoid_: stems (the firmware's own export, which renders each by itself).
 
+**Loop** (of a clip, in an export)
+A WAV of one clip of the song view as it sounds once it has gone round before (`clip_loops.h`, `--clips`). It lasts a whole
+number of **rounds**, each the clip's own length, until all in the clip comes round together (`clip_rounds.h`).
+_Avoid_: stem, sample, pattern.
+
 **Offline codec**
 The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
 engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes

@@ -2,6 +2,7 @@
 //   deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) --out <file.wav>
 //                [--bars <n>] [--tail <seconds>] [--temp <dir>]
 //   deluq-bounce ... --tracks <folder> ...   in place of --out: a WAV a track, in a folder it makes (track_files.h)
+//   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h)
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
 // and the exit status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
@@ -19,7 +20,7 @@ namespace {
 int usage(char const* why) {
 	std::fprintf(stderr,
 	             "deluq-bounce: %s\nusage: deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) "
-	             "(--out <file.wav> | --tracks <folder>) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
+	             "(--out <file.wav> | --tracks <folder> [--clips]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
 	             why);
 	return 2;
 }
@@ -37,6 +38,10 @@ int main(int argc, char** argv) {
 	bounce::Options options;
 	for (int i = 1; i < argc; i++) {
 		std::string const arg = argv[i];
+		if (arg == "--clips") {
+			options.clips = true;
+			continue;
+		}
 		if (i + 1 >= argc) {
 			return usage(("no value for " + arg).c_str());
 		}
@@ -78,6 +83,9 @@ int main(int argc, char** argv) {
 	if (options.card.empty() || options.out.empty() == options.tracks.empty() || options.song.empty() == options.songFile.empty()) {
 		return usage("--card, one of --out or --tracks, and one of --song or --song-file are needed");
 	}
+	if (options.clips && options.tracks.empty()) {
+		return usage("--clips goes with --tracks");
+	}
 	if (std::string const bad = bounce::badNumbers(options); !bad.empty()) {
 		return usage(bad.c_str());
 	}
@@ -94,10 +102,24 @@ int main(int argc, char** argv) {
 	if (!result.loopsMeet) {
 		std::printf("  the loops don't meet within %d bars: the files end there\n", (int)bounce::kMostBarsToMeet);
 	}
+	if (!result.noTracks.empty()) {
+		std::printf("  no tracks: %s\n", result.noTracks.c_str());
+	}
+	if (result.loops) {
+		std::fputs(bounce::loopsAsText(*result.loops).c_str(), stdout);
+	}
+	for (auto const& sample : result.lostSamples) {
+		std::printf("  not on the card, or can't be played, so silent: %s\n", sample.c_str());
+	}
 	int status = 0;
 	if (!result.ok) {
 		std::fprintf(stderr, "deluq-bounce: %s\n", result.error.c_str());
 		status = 1;
+	}
+	else if (result.loops) {
+		std::printf("exported %s in %.2f s: %llu frames a track (%.3f s), and the loops above -> %s\n",
+		            options.songFile.empty() ? options.song.c_str() : options.songFile.c_str(), result.wallSeconds,
+		            (unsigned long long)result.frames, (double)result.frames / 44100, options.tracks.c_str());
 	}
 	else {
 		double const seconds = (double)result.frames / 44100;

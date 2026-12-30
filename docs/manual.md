@@ -2562,7 +2562,8 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
   3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
-  Bars and loops are counted at the song's saved tempo; tempo automation isn't followed.
+  Bars and loops are counted at the song's saved tempo. An arrangement that changes the tempo ends where its last clip does (or
+  the bars given), to within a few hundredths of a second.
 - **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
   button stops it), so reverb and delay ring out. Without it, the file ends exactly at the song's end.
 - **The length is exact:** the number of frames is the song's length to the sample, however busy the board is. A busy
@@ -2599,8 +2600,8 @@ scripts/bounce.sh --tracks [--tail <seconds>] [--card <card.img>] <song> [<folde
 the song. `EXPORTS` isn't synced: its files stay in the shared folder and never go onto the card.
 
 - **The files:** `01 BASS.WAV`, `02 DRUMS.WAV` and so on, numbered as the columns of the song view. A track that makes no
-  sound has none, so its number is missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`. A kit is one
-  file for now. MIDI tracks have none.
+  sound has none, and neither has a MIDI or CV track, so those numbers are missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`. A kit is one
+  file for now.
 - **What is in a track's file:** what the track adds to the mix, with its own effects, delay, volume, pan and ducking. Without
   reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
 - **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
@@ -2616,8 +2617,48 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 - **While it runs** the folder is hidden (`.<name>.deluq-tracks`). It gets its name once every file is on the disk. A
   folder of that name that is there already is never touched: it says so and stops. What a power cut leaves is removed by the
   next export.
+- **Samples that are missing** from the card, or that the engine can't play, are named, and the exit status is 1: the files are there, and silent
+  where those samples would sound.
 - **When a file fails,** a full disk for instance, the line says which track is `MISSING` and why, the other files are there, and the exit
   status is 1. A track too loud for its file is marked `CLIPPED`: turn it down and export again.
+
+### Every clip as a loop
+
+Built and tested on a PC; **not yet tried on the board,** and nobody has opened the files in another program.
+
+```
+scripts/bounce.sh --clips [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+```
+
+This makes the folder that `--tracks` makes, with all that is in it, and more:
+
+- **`Clips/01 BASS - SECTION 1.WAV`** and so on: a WAV for every clip of the song view, by its track's number and name and its section, which counts
+  from 1 as the [Master knob](#the-master-knob) does. A second clip of the track in that section ends in `CLIP 2`. The names stay the same from one
+  export to the next, unless you move, add or rename tracks, or move the clip to another section. It doesn't matter whether a clip is on, off,
+  soloed or waiting to start. Clips that are only in the arrangement aren't here: the tracks' own files have those.
+- **`CLIPS.TXT`:** the list of them, with what isn't in a loop as the clip plays it. The command prints the same.
+- **`CLIPS.JSON`:** the same for other programs, with each file's exact length in beats and the song's tempo.
+
+**What a loop is.** The clip as it sounds once it has gone round before: the echoes and the release of its last notes are in its start. It has
+what a track's file has: the track's effects, not reverb, HAZE or the song's effects. It loops without a click: its last 5 ms fade into what the clip played just before
+its start. A free-running oscillator held across the end changes its phase there.
+
+**How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
+back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
+several times. The list says how many times round.
+
+**Its length in samples** is the exact one to the nearest sample. In a program that plays loops by the beat nothing adds up. One that repeats the file as it is, sample after sample,
+drifts by up to half a sample each time round: for a bar at 97 BPM that is 13 ms in an hour.
+
+**The clips of a section play together** while they are rendered, so a kick ducks the bass as it does in the song. Tracks without a clip in the section are
+silent: what isn't ducked for that reason is told of.
+
+**What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
+an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
+minute. The loop then has one round of it as it fell.
+
+**Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
+render. A minute of loops takes the room that a minute of a track does.
 
 ## Known limits and quirks
 
@@ -2775,8 +2816,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **Exporting a song's tracks from the Push,** each drum of a kit as a file, and clips as loops. Until then:
-  [every track as a file of its own](#every-track-as-a-file-of-its-own), with a command.
+- **Exporting a song from the Push,** each drum of a kit as a file, and a set for Ableton Live. Until then, with a command:
+  [every track as a file of its own](#every-track-as-a-file-of-its-own) and [every clip as a loop](#every-clip-as-a-loop).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
 ### Features for later
