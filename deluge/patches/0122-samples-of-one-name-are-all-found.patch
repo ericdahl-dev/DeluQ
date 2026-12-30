@@ -1,0 +1,70 @@
+Subject: Samples of one name are all found in the list of those in memory
+Purpose: Several samples in memory can have one name, as when a recording is deleted and the next gets its name. Of three or more, one
+  could be missed as it was looked for in the list: when its memory was taken for something else it stayed there, and the next save,
+  which goes through the list, froze (E339). Every one of the name is looked at now.
+Why not host-side: the list and its search are the firmware's own
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same search, by reading
+Files: none
+Ticket: gauw3bur
+Test: HeadlessTests, SamplesOfOneName (deluge/tests/unit/headless/samples_of_one_name_tests.cpp)
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file_vector.cpp b/deluge/src/deluge/storage/audio/audio_file_vector.cpp
+index 7d10178926f9291c6494b20407bd0b61a54620ae..0526b7d2cff47322fa8174310727acc92eb94b3b 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_vector.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_vector.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "storage/audio/audio_file_vector.h"
+ #include "storage/audio/audio_file.h"
++#include <string.h> // DeluQ patch 0122
+ 
+ #pragma GCC diagnostic push
+ // This is supported by GCC and other compilers should error (not warn), so turn off for this file
+@@ -34,31 +35,22 @@ int32_t AudioFileVector::searchForExactObject(AudioFile* audioFile) {
+ 		return -1;
+ 	}
+ 
+-	AudioFile* foundAudioFile = (AudioFile*)getElement(i);
+-
+-	// If object doesn't match, then we were looking for a Sample and got a Wavetable, or vice versa. So check
+-	// neighbours.
+-	if (foundAudioFile != audioFile) {
+-		if (i > 0) {
+-			i--;
+-			foundAudioFile = (AudioFile*)getElement(i);
+-			if (foundAudioFile == audioFile) {
+-				goto gotIt;
+-			}
+-			i++; // Put it back.
+-		}
+-		i++; // Increment it (again). It's gotta be there... Except, some bugs?
+-
+-		if (i >= getNumElements()) {
+-			return -1;
+-		}
+-		foundAudioFile = (AudioFile*)getElement(i);
+-		if (foundAudioFile != audioFile) {
+-			return -1;
++	// DeluQ patch 0122 begin: if object doesn't match, it's another of that name: a Wavetable for a Sample, or the Sample of a
++	// recording since deleted, of which there can be any number. They stand together, in any order. Only one neighbor on each side
++	// was looked at, and a file whose memory was taken stayed in the list
++	auto const hasTheName = [&](int32_t index) { // by the vector's own copy, which its order is of
++		auto const* const element = static_cast<NamedThingVectorElement*>(getElementAddress(index));
++		return strcasecmp(element->name.get(), audioFile->filePath.get()) == 0;
++	};
++	while (i > 0 && hasTheName(i - 1)) {
++		i--;
++	}
++	for (; i < getNumElements() && hasTheName(i); i++) {
++		if (getElement(i) == audioFile) {
++			return i;
+ 		}
+ 	}
+-
+-gotIt:
+-	return i;
++	return -1; // It's gotta be there... Except, some bugs?
++	// DeluQ patch 0122 end
+ }
+ #pragma GCC diagnostic pop
+\ No newline at end of file

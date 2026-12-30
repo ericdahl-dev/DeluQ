@@ -136,11 +136,7 @@ const uint32_t mutePadActionUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITION
 
 const uint32_t verticalScrollUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
 
-<<<<<<< ours
-constexpr int32_t kNumNonGlobalParamsForAutomation = 86;
-=======
-constexpr int32_t kNumNonGlobalParamsForAutomation = 84 + 8; // DeluQ patch 0020: and the eight hosted controls
->>>>>>> theirs
+constexpr int32_t kNumNonGlobalParamsForAutomation = 86 + 8; // DeluQ patch 0020: and the eight hosted controls
 constexpr int32_t kNumGlobalParamsForAutomation = 40;
 
 // synth and kit rows FX - sorted in the order that Parameters are scrolled through on the display

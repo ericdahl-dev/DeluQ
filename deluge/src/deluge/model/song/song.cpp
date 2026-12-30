@@ -2654,7 +2654,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
 			AudioEngine::routineWithClusterLoading();
 		}
 		if (clip->type == ClipType::AUDIO) {
-			((AudioClip*)clip)->loadSample(mayActuallyReadFiles);
+			((AudioClip*)clip)->loadSample(this, mayActuallyReadFiles); // DeluQ patch 0121
 		}
 	}
 }
@@ -2671,7 +2671,7 @@ void Song::loadCrucialSamplesOnly() {
 
 	for (AudioClip* clip : AudioClips::everywhere(this)) {
 		if (clip->isActiveOnOutput()) {
-			clip->loadSample(true);
+			clip->loadSample(this, true); // DeluQ patch 0121
 		}
 	}
 }
@@ -5891,15 +5891,11 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
 	newOutput->next = oldOutput->next;
 	*prevPointer = newOutput;
-<<<<<<< ours
 	trackStateChanged(); // Tracks renumbered
-=======
-	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	// DeluQ patch 0051: no row of the arranger keeps it
 	if (this == currentSong) {
 		arrangerView.trackReplaced(oldOutput, newOutput);
 	}
->>>>>>> theirs
 
 	// Migrate all ClipInstances from oldInstrument to newInstrument
 	newOutput->clipInstances.swapStateWith(&oldOutput->clipInstances);

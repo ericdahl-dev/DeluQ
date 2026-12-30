@@ -50,7 +50,7 @@ public:
 	                       int32_t noteRowIndexStart = 0, int32_t noteRowIndexEnd = 2147483647, int32_t xStart = 0,
 	                       int32_t xEnd = kDisplayWidth, bool allowBlur = true, bool drawRepeats = false) override;
 	Error claimOutput(ModelStackWithTimelineCounter* modelStack) override;
-	void loadSample(bool mayActuallyReadFile);
+	void loadSample(Song* song, bool mayActuallyReadFile); // DeluQ patch 0121: the song it is in
 	bool wantsToBeginLinearRecording(Song* song) override;
 	bool isAbandonedOverdub() override;
 	void finishLinearRecording(ModelStackWithTimelineCounter* modelStack, Clip* nextPendingLoop,
@@ -105,6 +105,17 @@ public:
 	String outputNameWhileLoading; // Only valid while loading
 	bool endsAreInTheFile = false; // DeluQ patch 0101: until its sample is loaded: saved amid the take it has
 	bool waitsForItsTake = false;  // DeluQ patch 0101: only while loading, too: its recording goes on in the song that plays
+	// DeluQ patch 0121 begin: likewise until its sample is loaded: what its song, saved amid the take, couldn't know yet
+	enum class Take : uint8_t {
+		NOTHING_MORE,
+		LOOP,        // It is as many rounds long as were recorded
+		ARRANGEMENT, // It and its place in the arrangement are as long as the take
+		SETS_TEMPO,  // The song's tempo and its length come from the take's
+	};
+	Take take = Take::NOTHING_MORE;
+	int32_t takeRound = 0; // LOOP's, in ticks
+	String overdubPath;    // An overdub in place, if it became whole; the sample is what the clip had before
+	// DeluQ patch 0121 end
 
 	WaveformRenderData renderData;
 	// TODO: For looping without monitoring we'll need a second recorder plus maybe a second sample player?
@@ -135,6 +146,11 @@ protected:
 	bool cloneOutput(ModelStackWithTimelineCounter* modelStack) override;
 
 private:
+	// DeluQ patch 0121 begin
+	Error loadOverdub(Song* song, bool mayActuallyReadFile);
+	void becomeAsLongAsItsTake(Song* song);
+	int32_t getLengthToWrite() const override;
+	// DeluQ patch 0121 end
 	AudioClip* nextClipInSection;
 	void removeClipFromSection(AudioClip* clip);
 	void detachAudioClipFromOutput(Song* song, bool shouldRetainLinksToOutput, bool shouldTakeParamManagerWith = false);
