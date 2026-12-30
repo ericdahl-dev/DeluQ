@@ -336,20 +336,26 @@ void playFromTheTop(bool arrangement) {
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 }
 
-// The song's length in time: what its ticks take at its tempo. Where the arrangement changes that, only playing it tells: then until
-// it is there, to within a few thousandths of a second. take: the next frames; false if it stopped first.
+// Plays the song for this many frames, which its ticks take at its tempo. Where the arrangement changes the tempo only playing it tells: then
+// until it is there, a few hundredths of a second late at most, and frames is what that took. take: the next frames; false if it stopped first.
 bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frames)> const& take) {
-	constexpr uint64_t kAtATime = 64;
 	if (currentPlaybackMode != &arrangement
 	    || !currentSong->paramManager.getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_TEMPO].isAutomated()) {
 		return take(frames);
 	}
 	uint64_t const most = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
-	for (frames = 0; frames < most && playbackHandler.isEitherClockActive() && playbackHandler.getCurrentInternalTickCount() < ticks;
-	     frames += kAtATime) {
-		if (!take(kAtATime)) {
+	frames = 0;
+	while (frames < most && playbackHandler.isEitherClockActive()) {
+		int64_t const left = ticks - playbackHandler.getCurrentInternalTickCount();
+		if (left <= 0) {
+			break;
+		}
+		// Part of what is left at the tempo there is now, as it may get faster.
+		uint64_t const now = std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000);
+		if (!take(now)) {
 			return false;
 		}
+		frames += now;
 	}
 	return true;
 }

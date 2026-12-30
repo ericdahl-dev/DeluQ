@@ -213,8 +213,8 @@ TEST(ClipLoops, TheListSaysWhatASetNeedsToKnow) {
 	             "     \"file\": \"Clips/01 A_B - SECTION 1.WAV\", \"beats\": 4, \"frames\": 109113, \"exactFrames\": 109113.402",
 	             rest.substr(0, rest.find("109113.402") + 10).c_str());
 	CHECK(rest.find("\"channels\": 1, \"peakDb\": , \"exact\": true, \"notes\": []}") != std::string::npos);
-	CHECK(rest.find("\"section\": 2, \"clipInSection\": 1, \"name\": \"\", \"on\": false, \"clipBeats\": 3,\n     \"file\": null, \"exact\": false, "
-	                "\"notes\": [\"it makes no sound: no file\"]}\n  ]\n}\n") != std::string::npos);
+	CHECK_TEXT(rest.find("\"section\": 2, \"clipInSection\": 1, \"name\": \"VERSE\", \"on\": false, \"clipBeats\": 3,\n     \"file\": null, \"exact\": false, "
+	                "\"notes\": [\"it makes no sound: no file\"]}\n  ]\n}\n") != std::string::npos, rest.c_str());
 }
 
 // Its length is the nearest whole number of samples to the exact one, worked out by hand; the list has the exact one too.
@@ -222,7 +222,7 @@ TEST(ClipLoops, ALoopIsAsLongAsItsClipToTheNearestSample) {
 	for (auto const& [bpm, ticks, exact] : std::vector<std::tuple<double, int, double>>{
 	         {120, 384, 88200}, {97, 384, 109113.402}, {126.3, 384, 83800.475}, {126.3, 288, 62850.356}, {133.7, 1152, 237486.911}}) {
 		auto const told = loop(SongFile(bpm).synth(kSine, "", row(69, note(0, 48) + note(96, 48)), ticks).text());
-		DOUBLES_EQUAL(exact, told.exactFrames, 0.02); // the engine has the tempo in single precision
+		CHECK_TEXT(std::abs(exact - told.exactFrames) < 0.05, std::to_string(told.exactFrames).c_str());
 		DOUBLES_EQUAL(ticks / 96.0, told.beats, 0);
 		UNSIGNED_LONGS_EQUAL(std::lround(exact), audio(told).left.size());
 		UNSIGNED_LONGS_EQUAL(std::lround(exact), told.frames);

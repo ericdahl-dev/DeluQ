@@ -592,13 +592,13 @@ TEST(TrackFiles, WhatAPowerCutLeftIsRemovedByTheNextExport) {
 	fs::path const busy = share / (".BUSY" + ending);
 	fs::path const others = share / (".MINE" + ending);
 	fs::copy(cut, left);
-	fs::copy(cut, busy);
 	fs::create_directory(others);
 	std::ofstream(others / "01 LEAD.WAV") << "RIFF";
 	std::string const kept = ".KEPT" + ending;
 	CHECK(run(options(everything(true), kept.c_str())).ok);
 	CHECK_FALSE(fs::exists(left));
 	fs::copy(cut, left);
+	fs::copy(cut, busy);
 	int const held = ::open(busy.c_str(), O_RDONLY | O_DIRECTORY);
 	CHECK_EQUAL(0, ::flock(held, LOCK_EX | LOCK_NB));
 	fs::remove_all(share / "SONG");
