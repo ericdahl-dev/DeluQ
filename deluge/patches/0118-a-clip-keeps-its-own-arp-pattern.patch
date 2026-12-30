@@ -1,0 +1,67 @@
+Subject: A preset with no whole arpeggiator pattern leaves the clip its own
+Purpose: Since patch 0105 a preset brings the order its arpeggiator plays the notes in, with PATTERN as its note mode. A preset
+  from before there was one, or with one cut short, has none to bring, and the clip got the random one that every instrument starts
+  with. Now the clip keeps its own pattern then, and a preset with a whole one brings it as before.
+Why not host-side: what a clip takes from its new instrument is in the firmware's own function
+Upstream: local-only (goes with patch 0105)
+Files: none
+Ticket: gb8f5p9l
+Test: HeadlessTests, PresetKeeps.APresetWithoutAWholePatternLeavesTheClipItsOwn (deluge/tests/unit/headless/preset_keeps_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index f0e1a65b9379906658ee70d881a50a5c6e3ef9df..8d43a9cf2257f07e67c4447611b3a20e20caa181 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -2260,11 +2260,19 @@ Error InstrumentClip::setAudioInstrument(Instrument* newInstrument, Song* song,
+ 	}
+ 
+ 	// Arp stuff, so long as not a Kit (but remember, Sound/Synth is the only other option in this function)
++	// DeluQ patch 0118: a preset with no whole note pattern leaves the Clip its own
++	auto const ownNotePattern = arpSettings.notePattern;
++	bool notePatternIsGiven = true;
+ 	if (newInstrument->type == OutputType::SYNTH) {
+ 		arpSettings.cloneFrom(&((SoundInstrument*)newInstrument)->defaultArpSettings);
++		notePatternIsGiven = ((SoundInstrument*)newInstrument)->defaultArpSettings.notePatternIsGiven;
+ 	}
+ 	else if (newInstrument->type == OutputType::KIT) {
+ 		arpSettings.cloneFrom(&((Kit*)newInstrument)->defaultArpSettings);
++		notePatternIsGiven = ((Kit*)newInstrument)->defaultArpSettings.notePatternIsGiven;
++	}
++	if (!notePatternIsGiven) {
++		arpSettings.notePattern = ownNotePattern;
+ 	}
+ 
+ 	if (shouldSetupPatching) {
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index c8239458ff03449fcf3ba5c61849c789de5bc8e1..6dad0e99fa8b91849a2beb7658630ef74c49f01f 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -1658,6 +1658,7 @@ void ArpeggiatorSettings::cloneFrom(ArpeggiatorSettings const* other) {
+ 	syncLevel = other->syncLevel;
+ 	mpeVelocity = other->mpeVelocity;
+ 	notePattern = other->notePattern; // DeluQ patch 0105
++	notePatternIsGiven = true;        // DeluQ patch 0118
+ 	// Automatable params
+ 	rate = other->rate;
+ 	gate = other->gate;
+@@ -1763,6 +1764,7 @@ bool ArpeggiatorSettings::readCommonTagsFromFile(Deserializer& reader, char cons
+ 	}
+ 	else if (!strcmp(tagName, "notePattern")) {
+ 		int len = reader.readTagOrAttributeValueHexBytes((uint8_t*)notePattern.data(), notePattern.size());
++		notePatternIsGiven = (len == static_cast<int>(notePattern.size())); // DeluQ patch 0118
+ 	}
+ 	else if (!strcmp(tagName, "syncLevel")) {
+ 		if (songToConvertSyncLevel) {
+diff --git a/deluge/src/deluge/modulation/arpeggiator.h b/deluge/src/deluge/modulation/arpeggiator.h
+index 7cd1c3d95261811d3f00bad7ecba696f08cd7e1d..4deb08797cd4a76342a5ec8c36a7f89d5ca33630 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.h
++++ b/deluge/src/deluge/modulation/arpeggiator.h
+@@ -128,6 +128,8 @@ public:
+ 
+ 	// Order for the pattern note mode
+ 	std::array<int8_t, PATTERN_MAX_BUFFER_SIZE> notePattern;
++	// DeluQ patch 0118: from a file, whole, or from other settings; else it is the constructor's random one
++	bool notePatternIsGiven{false};
+ 
+ 	// Temporary flags
+ 	bool flagForceArpRestart{false};

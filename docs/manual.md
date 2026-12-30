@@ -1178,8 +1178,8 @@ song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from 
 two clips.
 
 A preset whose arpeggiator has PATTERN as its note mode brings the order it plays the notes in, and a clip you duplicate keeps its
-order. Undo out of the preset browser gives each clip its own arpeggiator settings back, also where clips share a sound. Not yet
-tried on the Push or the board.
+order. A preset that has no such order, or not a whole one, leaves the clip its own. Undo out of the preset browser gives each clip
+its own arpeggiator settings back, also where clips share a sound. Not yet tried on the Push or the board.
 
 You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
@@ -1188,8 +1188,10 @@ shares its original sound with another clip. Not yet tried on the Push or the bo
 
 In the browser that puts a preset on a kit's row (the row's scene button held, and SYNTH), Undo brings back the drum the row had,
 in every clip of that kit, each clip with its own sound for it, its automation, and the drum's part of the HAZE send. The browser
-loads each preset as you come to it. Only choosing one (a press of the Master button) keeps it, and it then replaces the drum in
-every clip of the kit. Not yet tried on the Push or the board.
+loads each preset as you come to it. Only choosing one (a press of the Master button, long or short) keeps it, and it then
+replaces the drum in every clip of the kit. SYNTH, KIT, MIDI and CV do nothing while it is open: they change a track, and this is one row of it.
+If a folder on the card can't be read, the browser closes, here and for a track's presets, and what was there before it
+comes back. Not yet tried on the Push or the board.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)

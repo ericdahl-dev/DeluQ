@@ -128,6 +128,8 @@ public:
 
 	// Order for the pattern note mode
 	std::array<int8_t, PATTERN_MAX_BUFFER_SIZE> notePattern;
+	// DeluQ patch 0118: from a file, whole, or from other settings; else it is the constructor's random one
+	bool notePatternIsGiven{false};
 
 	// Temporary flags
 	bool flagForceArpRestart{false};

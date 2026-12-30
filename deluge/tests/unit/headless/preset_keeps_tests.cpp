@@ -280,6 +280,44 @@ TEST(PresetKeeps, ASynthsPresetPlaysThePatternItWasSavedWith) {
 	STRCMP_EQUAL(kOtherPattern, patternOf(clip(1)->arpSettings).c_str());
 }
 
+// A preset from before there were patterns, or with one cut short, has no order to give: the clip plays on in its own.
+TEST(PresetKeeps, APresetWithoutAWholePatternLeavesTheClipItsOwn) {
+	if (!card) {
+		return;
+	}
+	std::string const whole = arpeggiator(kPresetsPattern);
+	std::string const attribute = std::string(" notePattern=\"") + kPresetsPattern + "\"";
+	std::string none = whole;
+	none.erase(none.find(attribute), attribute.size());
+	int file = 0;
+	for (auto const& [name, arp] : {std::pair<char const*, std::string>{"none", none}, {"short", arpeggiator("00000201")},
+	                                {"half a byte short", arpeggiator("0000020100000000000000000000000")},
+	                                {"empty", arpeggiator("")}, {"no arpeggiator", ""}}) {
+		put("SONGS/ZZPATT.XML", twoPatterns());
+		loadSong("SONGS/ZZPATT.XML");
+		std::string const preset = "ZZAR" + std::to_string(file++);
+		put("SYNTHS/" + preset + ".XML",
+		    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" earliestCompatibleFirmware=\"4.1.0-alpha\" "
+		    "polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n"
+		    "<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n<defaultParams volume=\"0x4CCCCCA8\">\n</defaultParams>\n"
+		        + arp + "</sound>\n");
+		InstrumentClip* const of = clip(0);
+		of->output->name.set(("ZZAQ" + preset).c_str()); // the browser opens beside it
+		static_cast<Instrument*>(of->output)->dirPath.set("SYNTHS");
+		static_cast<Instrument*>(of->output)->editedByUser = true;
+		up(of);
+		loadInstrumentPresetUI.setupLoadInstrument(OutputType::SYNTH, static_cast<Instrument*>(of->output), of);
+		CHECK(openUI(&loadInstrumentPresetUI));
+		for (int i = 0; i < 20 && of->output->name.get() != preset; i++) {
+			getCurrentUI()->selectEncoderAction(1);
+		}
+		STRCMP_EQUAL_TEXT(preset.c_str(), of->output->name.get(), name);
+		press(deluge::hid::button::SELECT_ENC);
+		CHECK_TEXT((of->arpSettings.noteMode == ArpNoteMode::PATTERN) == !arp.empty(), name);
+		STRCMP_EQUAL_TEXT(kFirstPattern, patternOf(of->arpSettings).c_str(), name);
+	}
+}
+
 TEST(PresetKeeps, ADuplicatedClipPlaysItsPattern) {
 	if (!card) {
 		return;

@@ -332,7 +332,8 @@ void LoadInstrumentPresetUI::enterKeyPress() {
 
 		if (error != Error::NONE) {
 			display->displayError(error);
-			close(); // Don't use goBackToSoundEditor() because that would do a left-scroll
+			// DeluQ patch 0117: as Back does: nothing was chosen, so no preview stays
+			exitAction(); // Don't use goBackToSoundEditor() because that would do a left-scroll
 			return;
 		}
 	}
@@ -421,6 +422,12 @@ doChangeOutputType:
 ActionResult LoadInstrumentPresetUI::timerCallback() {
 	if (currentUIMode == UI_MODE_HOLDING_BUTTON_POTENTIAL_LONG_PRESS) {
 
+		// DeluQ patch 0117: the menu's Clone is for a whole Instrument, and a kit's row gets a drum of its own anyway:
+		// letting go chooses, as after a short press
+		if (loadingSynthToKitRow) {
+			return ActionResult::DEALT_WITH;
+		}
+
 		if (sdRoutineLock) {
 			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // The below needs to access the card.
 		}
@@ -471,6 +478,10 @@ ActionResult LoadInstrumentPresetUI::timerCallback() {
 
 void LoadInstrumentPresetUI::changeOutputType(OutputType newOutputType) {
 	if (newOutputType == outputTypeToLoad) {
+		return;
+	}
+	// DeluQ patch 0117: a kit's row gets a synth's preset, nothing else, and the Clip keeps its kit
+	if (loadingSynthToKitRow) {
 		return;
 	}
 
@@ -545,6 +556,11 @@ void LoadInstrumentPresetUI::revertToInitialDrum() {
 		return;
 	}
 	Kit* kit = static_cast<Kit*>(instrumentToReplace);
+	// DeluQ patch 0117: only from the kit that has the previewed drum: any other Instrument isn't ours to change
+	if (kit->type != OutputType::KIT || kit->getDrumIndex(soundDrumToReplace) < 0) {
+		replacedDrum = false;
+		return;
+	}
 	// First the rows with a ParamManager of their own backed up, then any made since the preview, which clone one
 	for (bool ownParams : {true, false}) {
 		for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
