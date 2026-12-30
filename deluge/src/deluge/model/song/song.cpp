@@ -201,6 +201,8 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
 	anyClipsSoloing = false;
 	anyOutputsSoloingInArrangement = false;
 
+	sectionToReturnToAfterSongEnd = REALLY_OUT_OF_RANGE; // DeluQ patch 0123: none, until the session first plays
+
 	firstOutput = nullptr;
 	firstHibernatingInstrument = nullptr;
 	hibernatingMIDIInstrument = nullptr;
@@ -220,6 +222,9 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
 	reverbSidechainVolume = getParamFromUserValue(params::STATIC_SIDECHAIN_VOLUME, -1);
 	reverbSidechainShape = -601295438;
 	reverbSidechainSync = SYNC_LEVEL_8TH;
+	// DeluQ patch 0123: and the times, those of a new sound's (SideChain::SideChain()), for a song file with none
+	reverbSidechainAttack = getParamFromUserValue(params::STATIC_SIDECHAIN_ATTACK, 7);
+	reverbSidechainRelease = getParamFromUserValue(params::STATIC_SIDECHAIN_RELEASE, 28);
 	model = deluge::dsp::Reverb::Model::MUTABLE;
 
 	// setup base compressor gain to match 1.0
@@ -2608,6 +2613,8 @@ readClip:
 			else {
 				newClip = new (memory) AudioClip();
 			}
+			// DeluQ patch 0123: as long as a new song's, for a file that gives it no length
+			newClip->loopLength = increaseMagnitude(kDefaultClipLength, insideWorldTickMagnitude);
 
 			Error error = newClip->readFromFile(reader, this);
 			if (error != Error::NONE) {

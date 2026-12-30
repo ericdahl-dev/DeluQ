@@ -59,6 +59,7 @@ DxPatch::DxPatch() {
 	// pitch_mod = 0;
 	eg_mod = 127;
 	random_detune = 0;
+	lfo_phase = 0; // DeluQ patch 0127: runs on from here, unless the patch restarts it with each note
 
 	setEngineMode(0);
 }
@@ -223,6 +224,7 @@ DxVoice::DxVoice() {
 		phase[op] = 0;
 		gain_out[op] = 0;
 	}
+	fb_buf_[0] = fb_buf_[1] = 0; // DeluQ patch 0127: a note's feedback is its own, not the last one's in this memory
 }
 
 // TODO: recalculate Scale() using logfreq

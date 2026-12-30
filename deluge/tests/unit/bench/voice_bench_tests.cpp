@@ -398,32 +398,39 @@ TEST(VoiceBenchSmoke, TheFirmwaresThreadIsRealtimeBetweenTheSlicesToo) {
 }
 
 // Limits lifted: each time the engine looks for the codec's place, as it does at the start of every render, its culling is
-// off. As is, and once a lifted step is over, looking changes nothing. (That a flag set there stops the culls is the
-// firmware's own: AudioEngine::cullVoices().)
+// off, from the first such look to the last. Not in the moment before the step and the one after it, which the bench runs
+// for a fixed time, while the step's own is by the clock on the wall: so what part of the looks they are depends on how busy
+// the machine is, and isn't asked. As is, and once a lifted step is over, looking changes nothing. (That a flag set there
+// stops the culls is the firmware's own: AudioEngine::cullVoices().)
 TEST(VoiceBenchSmoke, LiftedLimitsTurnCullingOffAtEveryRendersStart) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-	auto const looksWithCullingOff = [](Limits limits) {
+	/// Whether culling was off, a look at a time
+	auto const looksOf = [](Limits limits) {
 		StepOptions o = smoke(Scenario::Raw);
 		o.limits = limits;
 		ByHand byHand;
-		int looks = 0;
-		int off = 0;
+		std::vector<bool> off;
 		{
 			SimulatedTime const time([&] {
 				byHand.card.takePeriod();
 				bool const before = std::exchange(AudioEngine::bypassCulling, false);
 				getTxBufferCurrentPlace();
-				looks++;
-				off += AudioEngine::bypassCulling ? 1 : 0;
+				off.push_back(AudioEngine::bypassCulling);
 				AudioEngine::bypassCulling = before;
 			});
 			bench().run(o);
 		}
-		CHECK(looks > 1000);
-		return (double)off / looks;
+		return off;
 	};
-	CHECK(looksWithCullingOff(Limits::Lifted) > 0.9); // all but the moment before the step and the one after it
-	DOUBLES_EQUAL(0, looksWithCullingOff(Limits::AsIs), 0);
+	std::vector<bool> const lifted = looksOf(Limits::Lifted);
+	auto const first = std::ranges::find(lifted, true);
+	auto const last = std::find(lifted.rbegin(), lifted.rend(), true).base();
+	CHECK(last - first > 100); // the step's shortest, a tenth of a second to settle and one to measure, is some 270
+	CHECK(std::all_of(first, last, [](bool off) { return off; }));
+	CHECK(last != lifted.end()); // and on again once it is over
+	std::vector<bool> const asIs = looksOf(Limits::AsIs);
+	CHECK(asIs.size() > 100);
+	CHECK(std::ranges::find(asIs, true) == asIs.end());
 }
 
 int main(int argc, char** argv) {

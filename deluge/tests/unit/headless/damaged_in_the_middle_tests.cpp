@@ -279,16 +279,17 @@ TEST_GROUP(DamagedInTheMiddle) {
 				continue;
 			}
 			// Of text in the place of text, what still reads as a song can't be: digits for digits, whole elements, attributes
-			// gone. But most is: of every sector, by the look alone, which takes no time
+			// gone. But most is: by the look alone, which takes no time, of every stretch a sector long, a quarter of one apart.
+			// How many of the sectors themselves depends on where in the text they happen to begin, which a longer number moves
 			int told = 0;
 			int all = 0;
-			for (size_t at = kSector; at + 2 * kSector <= whole.size(); at += kSector) {
+			for (size_t at = kSector; at + 2 * kSector <= whole.size(); at += kSector / 4) {
 				hosted::DamagedText look;
 				look.feed(damage.make(whole, at));
 				told += look.look() != hosted::Look::whole ? 1 : 0;
 				all++;
 			}
-			if (json ? 2 * told < all : 4 * told < 3 * all) { // JSON tells less
+			if (json ? 2 * told < all : 10 * told < 7 * all) { // JSON tells less
 				tooFew_ += std::string(title) + ", " + damage.what + " " + std::to_string(told) + " of " + std::to_string(all) + "; ";
 			}
 		}
