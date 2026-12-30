@@ -13,10 +13,12 @@
 #include "hid/display/display.h"
 #include "io/midi/midi_engine.h"
 #include "model/action/action_logger.h"
+#include "model/instrument/kit.h"
 #include "model/song/song.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_drum.h"
 #include "serial_ports.h"
 #include "storage/storage_manager.h"
 #include "util/misc.h"
@@ -36,6 +38,7 @@ extern std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> renderingMemory;
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
 extern volatile int voices_started_this_render;
+extern bool reverbRunning;
 } // namespace AudioEngine
 
 class KnownStart final : public TestPlugin {
@@ -103,6 +106,7 @@ private:
 	static void ringOut() {
 		AudioEngine::killAllVoices();
 		AudioEngine::voices_started_this_render = 0;
+		emptyTheEchoes();
 		bool silent = false;
 		for (int block = 0; block < 30 * kSampleRate / 128 && !silent; block++) {
 			AudioEngine::renderAudio(128);
@@ -112,6 +116,27 @@ private:
 			}
 		}
 		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // to no codec
+	}
+	/// Nothing is left in the reverb or in any delay. A reverb runs until 12 s of the sample clock after what was last sent to
+	/// it, and the renders here don't move that: its tail ends as a small number for ever, so no wait ends it. A delay with
+	/// a lot of feedback never ends either, and between two echoes it is silent.
+	static void emptyTheEchoes() {
+		AudioEngine::reverb.clear();
+		AudioEngine::reverbRunning = false;
+		AudioEngine::timeThereWasLastSomeReverb = AudioEngine::audioSampleTimer - 12 * kSampleRate;
+		currentSong->globalEffectable.delay.discardBuffers();
+		for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+			if (output->type == OutputType::KIT) {
+				for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
+					if (drum->type == DrumType::SOUND) {
+						static_cast<SoundDrum*>(drum)->delay.discardBuffers();
+					}
+				}
+			}
+			if (output->type != OutputType::MIDI_OUT && output->type != OutputType::CV) {
+				static_cast<ModControllableAudio*>(output->toModControllable())->delay.discardBuffers();
+			}
+		}
 	}
 	/// The engine reckons that it has the time to start a voice, and to render those that sound. It goes by how full the
 	/// codec's ring is, which a card that stopped may leave nearly empty, and by what the last renders took, which the
