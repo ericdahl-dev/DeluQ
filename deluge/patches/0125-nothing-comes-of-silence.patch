@@ -1,8 +1,8 @@
 Subject: A resonant filter makes no sound of its own from silence
 Purpose: Upstream's quicker tanh (ffd08bb5) gives 1024 for 0, not 0. The drive ladder and the state variable filter take it off
-  again, the plain ladders didn't. With a lot of resonance the 24 dB low-pass began to whistle on silence in renders of 16 frames
-  or more, up to its full level within some 25 ms, and the 12 dB low-pass and the high-pass hummed too quietly to hear. Now nothing
-  comes of nothing in all of them. It costs one instruction a sample.
+  again, the plain ladders didn't. With a lot of resonance the 24 dB low-pass and the high-pass began to whistle on silence, at
+  their full level within some 10 to 25 ms in renders of 16 frames or more, and the 12 dB low-pass hummed too quietly to hear. Now
+  nothing comes of nothing in all of them. It costs an instruction or two a sample, only where a filter saturates.
 Why not host-side: it is inside the engine's filters
 Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
 Files: none
@@ -49,7 +49,7 @@ index 124f24333f300a0ce1d5ac5d9b7b62700270fa2e..fee0ae6ef251cd7d41cef15c392c5c7b
  
  /// To fixed point, with `one` as 1. The value has to fit: nothing here saturates
 diff --git a/deluge/src/deluge/dsp/filter/lpladder.cpp b/deluge/src/deluge/dsp/filter/lpladder.cpp
-index a25df140b0b3187b2afc8915876c68aad5286c45..f57ecf07a877d0e42ddff6f6fbe4fde4f2984a5b 100644
+index a25df140b0b3187b2afc8915876c68aad5286c45..1fdbec44bd08fd718df408f5e6f83b9d04427e68 100644
 --- a/deluge/src/deluge/dsp/filter/lpladder.cpp
 +++ b/deluge/src/deluge/dsp/filter/lpladder.cpp
 @@ -316,7 +316,8 @@ template <size_t kStages, size_t kIncrement>
@@ -80,15 +80,13 @@ index a25df140b0b3187b2afc8915876c68aad5286c45..f57ecf07a877d0e42ddff6f6fbe4fde4
  		}
  		*sample = out;
  		sample += kIncrement;
-@@ -633,8 +634,9 @@ struct ColdSaturation {
+@@ -633,6 +634,9 @@ struct ColdSaturation {
  	const int32_t* lines;
  	Argon<float> input;
  	[[gnu::always_inline]] void operator()(q31_t& left, q31_t& right, const q31_t*) const {
--		const TanhFromLines<> saturatedL{lines, left};
--		const TanhFromLines<> saturatedR{lines, right};
 +		// DeluQ patch 0125: 1 less goes in, as in DriveSaturation
-+		const TanhFromLines<> saturatedL{lines, left - 1};
-+		const TanhFromLines<> saturatedR{lines, right - 1};
++		left -= 1;
++		right -= 1;
+ 		const TanhFromLines<> saturatedL{lines, left};
+ 		const TanhFromLines<> saturatedR{lines, right};
  		left = saturatedL;
- 		right = saturatedR;
- 	}

@@ -658,8 +658,10 @@ struct ColdSaturation {
 	Argon<float> input;
 	[[gnu::always_inline]] void operator()(q31_t& left, q31_t& right, const q31_t*) const {
 		// DeluQ patch 0125: 1 less goes in, as in DriveSaturation
-		const TanhFromLines<> saturatedL{lines, left - 1};
-		const TanhFromLines<> saturatedR{lines, right - 1};
+		left -= 1;
+		right -= 1;
+		const TanhFromLines<> saturatedL{lines, left};
+		const TanhFromLines<> saturatedR{lines, right};
 		left = saturatedL;
 		right = saturatedR;
 	}
