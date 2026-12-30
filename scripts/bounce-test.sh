@@ -20,11 +20,12 @@ while [ \$# -gt 0 ]; do
 	case \$1 in
 	--card) echo scribble >> "\$2" 2> /dev/null ;;
 	--out) out=\$2 ;;
+	--tracks) out=; mkdir "\$2" ;;
 	esac
 	shift 2
 done
 [ -e "$T/fail" ] && { echo "deluq-bounce: SONGS/X.XML isn't on the card" >&2; exit 1; }
-echo RIFF > "\$out"
+[ -z "\$out" ] || echo RIFF > "\$out"
 echo "bounced: 105840 frames"
 EOF
 chmod +x "$T/deluq-bounce"
@@ -63,6 +64,15 @@ b MINE.XML "$T/run/here.wav" 2.5
 b --tail 3 --card "$T/card.img" OTHER
 [ $rc = 0 ] && has '--tail 3' && has "--card $T/card.img" && has '--temp /tmp' && ok "--tail, --card" ||
 	bad "options: $(cat "$T/args")"
+
+# The tracks: a folder in EXPORTS, named for the song and the time; the tail is left to deluq-bounce, unless one is given.
+b --tracks HEADLESS
+set -- "$T"/share/EXPORTS/HEADLESS-*
+[ $rc = 0 ] && [ -d "$1" ] && basename "$1" | grep -Eq '^HEADLESS-[0-9]{8}-[0-9]{6}$' && has "--tracks $1" && ! has '--out' && ! has '--tail' &&
+	ok "--tracks: a folder EXPORTS/<song>-YYYYMMDD-HHMMSS" || bad "--tracks: $rc $(cat "$T/args" "$T/said")"
+b --tracks --tail 3 HEADLESS mine 8
+[ $rc = 0 ] && has "--tracks $T/share/EXPORTS/mine" && has '--tail 3' && has '--bars 8' &&
+	ok "--tracks with a folder's name, a tail and bars" || bad "--tracks with all: $(cat "$T/args")"
 
 # The priority it runs at: nice 19, no real-time rights, on BOUNCE_CPUS.
 [ "$(cat "$T/nice")" = 19 ] && ok "nice 19" || bad "nice $(cat "$T/nice")"

@@ -1,6 +1,9 @@
 // deluq-bounce: the offline bounce as a program (bounce.h), which scripts/bounce.sh runs.
 //   deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) --out <file.wav>
 //                [--bars <n>] [--tail <seconds>] [--temp <dir>]
+//   deluq-bounce ... --tracks <folder> ...   in place of --out: a WAV a track, in a folder it makes (track_files.h)
+// Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
+// and the exit status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
 // <seconds> s (<x> real time) -> <out>". Exit status: 0 bounced; 1 it failed (the reason on stderr, no WAV left);
 // 2 bad arguments.
@@ -16,7 +19,7 @@ namespace {
 int usage(char const* why) {
 	std::fprintf(stderr,
 	             "deluq-bounce: %s\nusage: deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) "
-	             "--out <file.wav> [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
+	             "(--out <file.wav> | --tracks <folder>) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
 	             why);
 	return 2;
 }
@@ -50,6 +53,9 @@ int main(int argc, char** argv) {
 		else if (arg == "--out") {
 			options.out = value;
 		}
+		else if (arg == "--tracks") {
+			options.tracks = value;
+		}
 		else if (arg == "--temp") {
 			options.tempDir = value;
 		}
@@ -59,21 +65,35 @@ int main(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--tail") {
-			if (!number(value, options.tailSeconds)) {
+			double seconds = 0;
+			if (!number(value, seconds)) {
 				return usage("--tail takes seconds, 0 or more");
 			}
+			options.tailSeconds = seconds;
 		}
 		else {
 			return usage(("unknown option " + arg).c_str());
 		}
 	}
-	if (options.card.empty() || options.out.empty() || options.song.empty() == options.songFile.empty()) {
-		return usage("--card, --out and one of --song or --song-file are needed");
+	if (options.card.empty() || options.out.empty() == options.tracks.empty() || options.song.empty() == options.songFile.empty()) {
+		return usage("--card, one of --out or --tracks, and one of --song or --song-file are needed");
 	}
 	if (std::string const bad = bounce::badNumbers(options); !bad.empty()) {
 		return usage(bad.c_str());
 	}
 	auto const result = bounce::run(options);
+	for (auto const& track : result.tracks) {
+		if (track.file.empty()) {
+			std::printf("  %s: %s\n", track.name.c_str(), track.missing.empty() ? "silent, no file" : ("MISSING, " + track.missing).c_str());
+			continue;
+		}
+		std::printf("  %s: %s, peak %.1f dBFS%s%s\n", track.file.c_str(), track.stereo ? "stereo" : "mono",
+		            20 * std::log10((double)track.peak / 2147483647.0), track.clipped ? ", CLIPPED: too loud for a file" : "",
+		            track.cutOff ? ", CUT OFF: it still sounds at the end" : "");
+	}
+	if (!result.loopsMeet) {
+		std::printf("  the loops don't meet within %d bars: the files end there\n", (int)bounce::kMostBarsToMeet);
+	}
 	int status = 0;
 	if (!result.ok) {
 		std::fprintf(stderr, "deluq-bounce: %s\n", result.error.c_str());
@@ -86,7 +106,8 @@ int main(int argc, char** argv) {
 		            options.songFile.empty() ? options.song.c_str() : options.songFile.c_str(),
 		            (unsigned long long)result.frames, seconds, result.lengthRule.c_str(),
 		            result.frames > result.songFrames ? ", with the tail" : "", peak, result.wallSeconds,
-		            result.wallSeconds > 0 ? seconds / result.wallSeconds : 0.0, options.out.c_str());
+		            result.wallSeconds > 0 ? seconds / result.wallSeconds : 0.0,
+		            (options.tracks.empty() ? options.out : options.tracks).c_str());
 	}
 	std::fflush(nullptr);
 	std::_Exit(status); // the firmware's global objects are never destroyed (as deluq_main.cpp)

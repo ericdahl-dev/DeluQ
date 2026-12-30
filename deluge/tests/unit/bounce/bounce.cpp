@@ -8,6 +8,8 @@
 #include "gui/ui/ui.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
+#include "model/clip/instrument_clip.h"
+#include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "model/voice/voice.h"
@@ -26,6 +28,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <numeric>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -40,6 +43,8 @@ namespace {
 constexpr int kSnapshotTries = 5;
 // No frame taken for this long (wall time) while frames are asked for: the engine has stopped rendering.
 constexpr double kStallSeconds = 20;
+// The tracks have died away once nothing was louder than -72 dBFS for this long: longer than an echo of a bar takes to come.
+constexpr uint64_t kQuietSeconds = 5;
 
 std::string snapshotOf; // the card the process's snapshot is of, once made
 
@@ -251,6 +256,47 @@ int32_t longestClip() {
 	return longest;
 }
 
+// A clip's loop and those of its rows that have a length of their own, in ticks: there and back is twice the way.
+void loopsOf(Clip& clip, std::vector<int64_t>& loops) {
+	auto const add = [&](int32_t ticks, SequenceDirection direction) {
+		loops.push_back(int64_t(ticks) * (direction == SequenceDirection::PINGPONG ? 2 : 1));
+	};
+	add(clip.loopLength, clip.sequenceDirectionMode);
+	if (clip.type != ClipType::INSTRUMENT) {
+		return;
+	}
+	auto& rows = static_cast<InstrumentClip&>(clip).noteRows;
+	for (int32_t i = 0; i < rows.getNumElements(); i++) {
+		NoteRow& row = *rows.getElement(i);
+		if (!row.hasNoNotes()) {
+			add(row.loopLengthIfIndependent != 0 ? row.loopLengthIfIndependent : clip.loopLength,
+			    row.sequenceDirectionMode == SequenceDirection::OBEY_PARENT ? clip.sequenceDirectionMode : row.sequenceDirectionMode);
+		}
+	}
+}
+
+// How long the clips that are on in the song view play until all their loops start together again, kMostBarsToMeet bars at
+// most; meet: whether they did. 0: nothing is on.
+int32_t untilTheLoopsMeet(bool& meet) {
+	std::vector<int64_t> loops;
+	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		if (currentSong->isClipActive(clip)) {
+			loopsOf(*clip, loops);
+		}
+	}
+	int64_t const most = int64_t(kMostBarsToMeet) * currentSong->timeSignature.barLength(currentSong->getBarLength());
+	int64_t together = loops.empty() ? 0 : 1;
+	for (int64_t const loop : loops) {
+		together = std::lcm(together, std::max<int64_t>(loop, 1));
+		if (together > most) {
+			meet = false;
+			return int32_t(most);
+		}
+	}
+	return int32_t(together);
+}
+
 // Takes this many frames, running the firmware's main loop until they're taken. False if it stopped first.
 bool takeFrames(uint64_t frames, host_audio_offline::Sink const& sink, std::string& why) {
 	host_audio_offline::take(frames, sink);
@@ -273,13 +319,77 @@ bool takeFrames(uint64_t frames, host_audio_offline::Sink const& sink, std::stri
 	}
 	return true;
 }
+
+// The arrangement, or the session as the song starts at boot. No count-in.
+void playFromTheTop(bool arrangement) {
+	currentSong->lastClipInstanceEnteredStartPos = arrangement ? 0 : -1;
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+}
+
+// The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
+// untilQuiet, until nothing has sounded for kQuietSeconds.
+void renderTracks(Options const& options, bool arrangement, uint64_t tailFrames, bool untilQuiet, Result& result) {
+	TrackFiles tracks(options.files != nullptr ? *options.files : master_record::posixFiles());
+	if (result.error = tracks.open(options.tracks); !result.error.empty()) {
+		return;
+	}
+	readsStuck = false;
+	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
+		tracks.take(ahead, frames);
+		return takeFrames(ahead + frames, nullptr, result.error);
+	};
+	double const started = now();
+	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
+	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
+	playFromTheTop(arrangement);
+	bool ok = render(result.songFrames, ahead);
+	if (playbackHandler.isEitherClockActive()) {
+		playbackHandler.endPlayback();
+	}
+	uint64_t rendered = result.songFrames;
+	uint64_t const most = result.songFrames + tailFrames;
+	auto const diedAway = [&] {
+		return untilQuiet && rendered >= std::max(tracks.soundsUntil(), result.songFrames) + kQuietSeconds * 44100;
+	};
+	while (ok && rendered < most && !diedAway()) {
+		uint64_t const more = untilQuiet ? std::min<uint64_t>(most - rendered, 44100) : most - rendered;
+		ok = render(more);
+		rendered += more;
+	}
+	host_audio_offline::take(0, nullptr);
+	if (ok && readsStuck) {
+		ok = false;
+		result.error = "the card's reads never ended";
+	}
+	if (ok) {
+		// Died away: the files end with the last sound.
+		bool const quiet = diedAway();
+		result.frames = quiet ? std::max(tracks.soundsUntil(), result.songFrames) : rendered;
+		result.error = tracks.finish(result.frames, quiet);
+		result.tracks = tracks.tracks();
+		for (TrackFile const& track : result.tracks) {
+			result.peak = std::max(result.peak, track.peak);
+			if (result.error.empty() && !track.missing.empty()) {
+				result.error = "missing: ";
+			}
+			else if (!track.missing.empty()) {
+				result.error += ", ";
+			}
+			if (!track.missing.empty()) {
+				result.error += track.name + " (" + track.missing + ")";
+			}
+		}
+	}
+	result.wallSeconds = now() - started;
+	result.ok = result.error.empty();
+}
 } // namespace
 
 std::string badNumbers(Options const& options) {
 	if (!std::isfinite(options.bars) || options.bars < 0 || options.bars > kMaxBars) {
 		return "bars: 0 (the song's own length) to " + std::to_string((int)kMaxBars);
 	}
-	if (!std::isfinite(options.tailSeconds) || options.tailSeconds < 0 || options.tailSeconds > kMaxTailSeconds) {
+	if (double const tail = options.tailSeconds.value_or(0); !std::isfinite(tail) || tail < 0 || tail > kMaxTailSeconds) {
 		return "tail: 0 to " + std::to_string((int)kMaxTailSeconds) + " seconds";
 	}
 	return "";
@@ -288,6 +398,10 @@ std::string badNumbers(Options const& options) {
 Result run(Options const& options) {
 	Result result;
 	if (result.error = badNumbers(options); !result.error.empty()) {
+		return result;
+	}
+	if (options.tracks.empty() == options.out.empty()) {
+		result.error = "either a WAV for the mix or a folder for the tracks";
 		return result;
 	}
 	if (!startOn(options.card, options.tempDir, result.error)) {
@@ -317,6 +431,14 @@ Result run(Options const& options) {
 		ticks = end;
 		arrangement = true;
 	}
+	else if (!options.tracks.empty()) {
+		ticks = untilTheLoopsMeet(result.loopsMeet);
+		if (ticks == 0) {
+			result.error = "the song has no arrangement, and no clip is on in the song view";
+			return result;
+		}
+		result.lengthRule = result.loopsMeet ? "loops meet" : "64 bars, the loops don't meet";
+	}
 	else {
 		result.lengthRule = "clip loop";
 		ticks = longestClip();
@@ -326,9 +448,15 @@ Result run(Options const& options) {
 		result.error = "the song has no length (no clips, and no bars given)";
 		return result;
 	}
-	uint64_t const tailFrames = (uint64_t)(options.tailSeconds * 44100 + 0.5);
+	bool const untilQuiet = !options.tracks.empty() && !options.tailSeconds; // the tail ends by itself
+	uint64_t const tailFrames = untilQuiet ? (uint64_t)(kMaxTracksTail * 44100) : (uint64_t)(options.tailSeconds.value_or(0) * 44100 + 0.5);
 	if (result.songFrames + tailFrames > master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame) {
 		result.error = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
+		return result;
+	}
+
+	if (!options.tracks.empty()) {
+		renderTracks(options, arrangement, tailFrames, untilQuiet, result);
 		return result;
 	}
 
@@ -350,10 +478,8 @@ Result run(Options const& options) {
 		writeFailed = !wav.write(frames, count, 2) || writeFailed;
 	};
 
-	// From the top: the arrangement, or the session as the song starts at boot. No count-in.
-	currentSong->lastClipInstanceEnteredStartPos = arrangement ? 0 : -1;
 	double const started = now();
-	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	playFromTheTop(arrangement);
 	bool ok = takeFrames(result.songFrames, sink, result.error);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();

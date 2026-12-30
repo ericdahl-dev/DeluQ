@@ -3,6 +3,11 @@
 # deluge/tests/unit/bounce), beside the live engine (Dex liw2iywv). Run it on the board (or any Linux host with
 # deluq-bounce built for it). docs/manual.md, "Bounce".
 #   bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]
+#   bounce.sh --tracks [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+# --tracks: a folder with a WAV for each track that sounds, the reverb's and HAZE's, in place of the mix. A bare name goes in
+#   $DELUQ_SHARE/EXPORTS; left out, EXPORTS/<song>-YYYYMMDD-HHMMSS. It must not be there yet, and shows once it is whole. A
+#   song without an arrangement lasts until the loops of the clips that are on meet, 64 bars at most. With no --tail, the
+#   files go on until all has died away, 60 seconds at most.
 # <song>: a song file on this host (e.g. ~/deluq-share/SONGS/MYSONG.XML: copied into the bounce's snapshot of the
 #   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
 #   (in SONGS).
@@ -21,7 +26,7 @@
 # Exit status: 0 bounced (deluq-bounce's line says how long and how loud); 1 it failed (no WAV left); 2 bad arguments.
 usage() {
 	echo "bounce.sh: $1" >&2
-	echo "usage: bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]" >&2
+	echo "usage: bounce.sh [--tracks] [--tail <seconds>] [--card <card.img>] <song> [<out.wav, or folder>] [<bars>]" >&2
 	exit 2
 }
 # number <text>: whether it's a plain decimal number (digits, at most one point).
@@ -31,10 +36,12 @@ atMost() { awk -v n="$1" -v m="$2" 'BEGIN { exit !(n + 0 <= m + 0) }'; }
 
 card=${DELUQ_CARD:-$HOME/deluq-kiosk/card.img}
 share=${DELUQ_SHARE:-$HOME/deluq-share}
-tail=0
+tail=''
+kind=--out
 while [ $# -gt 0 ]; do
 	case $1 in
 	--tail) [ $# -ge 2 ] && number "$2" && atMost "$2" 600 || usage "--tail takes seconds, at most 600"; tail=$2; shift 2 ;;
+	--tracks) kind=--tracks; shift ;;
 	--card) [ $# -ge 2 ] || usage "--card takes a card image"; card=$2; shift 2 ;;
 	--) shift; break ;;
 	-*) usage "unknown option $1" ;;
@@ -62,10 +69,13 @@ else
 fi
 
 name=$(basename "$songValue"); name=${name%.*}
+stamp=$(date +%Y%m%d-%H%M%S)
+if [ $kind = --tracks ]; then folder=$share/EXPORTS; default=$name-$stamp
+else folder=$share/RECORDINGS; default=$name-bounce-$stamp.WAV; tail=${tail:-0}; fi
 case $out in
-'') out=$share/RECORDINGS/$name-bounce-$(date +%Y%m%d-%H%M%S).WAV ;;
+'') out=$folder/$default ;;
 */*) ;;
-*) out=$share/RECORDINGS/$out ;;
+*) out=$folder/$out ;;
 esac
 mkdir -p "$(dirname "$out")" || exit 1
 
@@ -78,8 +88,9 @@ fi
 
 # Lowest priority, no real-time rights, off the cores asked for.
 ulimit -r 0 2> /dev/null || true
-set -- nice -n 19 "$bin" --card "$card" "$songArgs" "$songValue" --out "$out" --bars "$bars" --tail "$tail" \
+set -- nice -n 19 "$bin" --card "$card" "$songArgs" "$songValue" "$kind" "$out" --bars "$bars" \
 	--temp "${BOUNCE_TEMP:-/tmp}"
+[ -z "$tail" ] || set -- "$@" --tail "$tail"
 command -v ionice > /dev/null && set -- ionice -c 3 "$@"
 command -v taskset > /dev/null && set -- taskset -c "${BOUNCE_CPUS:-0}" "$@"
 exec "$@"
