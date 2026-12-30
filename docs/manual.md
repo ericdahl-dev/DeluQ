@@ -1481,6 +1481,9 @@ bank again and save. Not yet tried on the board.
 depth of 50 the vibrato used to get weaker, down to none at 99; now it gets deeper all the way. Not yet tried on the
 board.
 
+A DX7 sound's vibrato now starts at the same place in its swing each time you load the song or the preset. It used to
+start where the last sound had left it, except in the first song after the engine started. Not yet tried on the board.
+
 **Connecting:**
 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and

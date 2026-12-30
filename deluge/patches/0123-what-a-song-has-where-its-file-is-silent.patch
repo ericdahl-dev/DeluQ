@@ -1,0 +1,47 @@
+Subject: What a song has where its file says nothing is the same at every load
+Purpose: Song's constructor left out the attack and release that the reverb is ducked with, and the section that playing returns to
+  after the song's end; and a clip had no length until the reader found one. A file without them got whatever the memory held: zeros
+  as the engine starts, and the values of the song before at a later load. A new song saved that too. Now the times are those that every
+  sound starts with (7 and 28, SideChain::SideChain()). With zeros, a reverb told to duck by hand never moved, unless a track that
+  sent to it had given it its own times before; there is no section to return to until the session first plays; and a clip with no length is as long as a new
+  song's first. With zeros, such a clip divided by its length. No firmware writes a song without these tags, so no song saved by one
+  changes.
+Why not host-side: the song is made and read inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same constructor, by reading
+Files: none (a new song's reverb compressor is saved with the attack and release above in place of what the memory held)
+Ticket: igp99y1w
+Test: HeadlessTests, UnsetSongValues (deluge/tests/unit/headless/unset_song_values_tests.cpp): ASongThatSaysLittle,
+  AnOldFirmwaresSong, AReverbDuckedByHandWithNoTimes and ClipsWithNoLength
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index e825aa9e69ed799bfe5d5150ce56695173f72b17..3459804ed010cb4321b374882cdac4350a9777e2 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -202,6 +202,8 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
+ 	anyClipsSoloing = false;
+ 	anyOutputsSoloingInArrangement = false;
+ 
++	sectionToReturnToAfterSongEnd = REALLY_OUT_OF_RANGE; // DeluQ patch 0123: none, until the session first plays
++
+ 	firstOutput = nullptr;
+ 	firstHibernatingInstrument = nullptr;
+ 	hibernatingMIDIInstrument = nullptr;
+@@ -221,6 +223,9 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
+ 	reverbSidechainVolume = getParamFromUserValue(params::STATIC_SIDECHAIN_VOLUME, -1);
+ 	reverbSidechainShape = -601295438;
+ 	reverbSidechainSync = SYNC_LEVEL_8TH;
++	// DeluQ patch 0123: and the times, those of a new sound's (SideChain::SideChain()), for a song file with none
++	reverbSidechainAttack = getParamFromUserValue(params::STATIC_SIDECHAIN_ATTACK, 7);
++	reverbSidechainRelease = getParamFromUserValue(params::STATIC_SIDECHAIN_RELEASE, 28);
+ 	model = deluge::dsp::Reverb::Model::MUTABLE;
+ 
+ 	// setup base compressor gain to match 1.0
+@@ -2609,6 +2614,8 @@ readClip:
+ 			else {
+ 				newClip = new (memory) AudioClip();
+ 			}
++			// DeluQ patch 0123: as long as a new song's, for a file that gives it no length
++			newClip->loopLength = increaseMagnitude(kDefaultClipLength, insideWorldTickMagnitude);
+ 
+ 			Error error = newClip->readFromFile(reader, this);
+ 			if (error != Error::NONE) {

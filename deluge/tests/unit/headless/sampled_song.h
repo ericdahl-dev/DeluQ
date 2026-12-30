@@ -60,16 +60,21 @@ inline void loadSong(SongFile const& song) {
 	writeCardFile("SONGS/DELUQTST.XML", text.data(), text.size());
 	loadSong("SONGS/DELUQTST.XML");
 }
-/// Saves the song now loaded, as the save-song UI writes it, and loads that. The file saved.
-inline std::string saveAndLoadAgain() {
+/// Saves the song now loaded, as the save-song UI writes it. The file saved, SONGS/DELUQTS2.XML.
+inline std::string saveOnly() {
 	char const* const path = "SONGS/DELUQTS2.XML";
 	f_unlink(path);
 	CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
 	currentSong->writeToFile();
 	CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n")
 	      == Error::NONE);
-	loadSong(path);
 	return readCardFile(path);
+}
+/// The same, and loads that.
+inline std::string saveAndLoadAgain() {
+	std::string const saved = saveOnly();
+	loadSong(std::string("SONGS/DELUQTS2.XML"));
+	return saved;
 }
 
 /// The loaded song, playing, rendered offline. While one exists nothing else renders.

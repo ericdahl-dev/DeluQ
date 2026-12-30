@@ -65,7 +65,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
   list(REMOVE_ITEM found_TESTS ${ordered_TESTS})
   # simulated_time.cpp: simulated time (../firmware/simulated_time.h), for idle_tests.cpp.
-  add_executable(HeadlessTests ${deluq_SOURCES} ../firmware/simulated_time.cpp known_start.cpp ${found_TESTS} ${ordered_TESTS})
+  add_executable(HeadlessTests ${deluq_SOURCES} ../firmware/simulated_time.cpp known_start.cpp filled_memory.cpp ${found_TESTS} ${ordered_TESTS})
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile Surface Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
@@ -73,7 +73,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   # pad_latency_tests.cpp: the measurement's own song.
   target_compile_definitions(HeadlessTests PRIVATE PAD_LATENCY_SONG="${CMAKE_CURRENT_LIST_DIR}/pad_latency/SONGS/PADTEST.XML")
   # known_start.cpp: a voice start that the machine held up isn't what one costs.
-  target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections "LINKER:--wrap=_ZN11AudioEngine12voiceStartedEj")
+  # filled_memory.cpp: the blocks the firmware is given, filled with a byte of the test's choice.
+  target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections "LINKER:--wrap=_ZN11AudioEngine12voiceStartedEj"
+    "LINKER:--wrap=_ZN12MemoryRegion5allocEjbPv")
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one
   # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It

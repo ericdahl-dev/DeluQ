@@ -1,0 +1,31 @@
+Subject: A DX7 sound starts from nothing, not from what its memory held
+Purpose: The LFO of a DX7 patch runs on from note to note, unless the patch restarts it with each. Where it began was never set: at the
+  start of its cycle for a song loaded as the engine starts, and wherever the last sound in that memory had left it for one loaded
+  later, so the same song's vibrato came at other moments from one load to the next. Now it begins at the start of its cycle at every
+  load. And a note's feedback took its first two samples from the last note in the same memory: a difference 60 dB below the note.
+Why not host-side: both are members of the firmware's own DX7 code
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same constructors, by reading
+Files: none
+Ticket: igp99y1w
+Test: HeadlessTests, UnsetSongValues.ADx7Synth (deluge/tests/unit/headless/unset_song_values_tests.cpp)
+
+diff --git a/deluge/src/deluge/dsp/dx/dx7note.cpp b/deluge/src/deluge/dsp/dx/dx7note.cpp
+index 0c59636738c12c55f58fedc29d038b7cca9e52f5..d245f7cf90fa783e8fe65ad7c6403ce4c64a323e 100644
+--- a/deluge/src/deluge/dsp/dx/dx7note.cpp
++++ b/deluge/src/deluge/dsp/dx/dx7note.cpp
+@@ -59,6 +59,7 @@ DxPatch::DxPatch() {
+ 	// pitch_mod = 0;
+ 	eg_mod = 127;
+ 	random_detune = 0;
++	lfo_phase = 0; // DeluQ patch 0127: runs on from here, unless the patch restarts it with each note
+ 
+ 	setEngineMode(0);
+ }
+@@ -223,6 +224,7 @@ DxVoice::DxVoice() {
+ 		phase[op] = 0;
+ 		gain_out[op] = 0;
+ 	}
++	fb_buf_[0] = fb_buf_[1] = 0; // DeluQ patch 0127: a note's feedback is its own, not the last one's in this memory
+ }
+ 
+ // TODO: recalculate Scale() using logfreq
