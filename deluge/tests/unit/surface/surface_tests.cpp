@@ -1703,6 +1703,7 @@ TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
 TEST(SurfaceMix, ATurnAndASelectSayWhichTrackTheStripShowed) {
 	Core core;
 	PanelPeer panel;
+	core.selectable(true); // a key selects only once the engine says a track can be
 	core.tracks(twoTracks());
 	core.columns(2);
 	uint8_t const outputs[] = {7, 4};
