@@ -1,16 +1,28 @@
-// A session as a player has it, from a seed, in simulated time and without a sound card: songs of synths, a kit, hosted
-// synths and (on a card of large clusters) audio clips, each played, stopped, launched, muted, soloed, cloned, deleted,
-// recorded into, undone and redone, at changing tempos. Where the song view fuzz (song_view_fuzz_tests.cpp) checks the
-// clips after each press, this one checks what a player is left with at the end of each song:
+// A session as a player has it, from a seed, in simulated time and without a sound card: songs of synths, a kit, every
+// hosted synth and (on a card of large clusters) audio clips, each played, stopped, launched, muted, soloed, cloned,
+// deleted, recorded into, resampled, undone and redone, at changing tempos, with spells in a clip's view: notes put in and
+// taken out, the clip's length, gold knobs (automation, when it records), presets, the kind of track, the keyboard.
+// Where the song view fuzz (song_view_fuzz_tests.cpp) checks the clips after each press, this one checks what a player
+// is left with at the end of each song:
 //   - no freeze, error code or crash on the way (the firmware's failure hook and SIGSEGV),
 //   - nothing sounds and no voice is left once all is stopped,
-//   - the song saved, loaded and saved again is the same file.
+//   - the engine's memory is whole: every block ends as it starts, and the empty ones are the ones on record,
+//   - the song saved and loaded is the same song: every value a save writes, but for the view's and the moment's,
+//   - it plays the same after that save and load as before (loudness, a tenth of a second at a time),
+//   - edits in a clip's view, all undone, leave the song as it was,
+//   - and over many songs the memory a small song is left with doesn't keep growing.
+//
+// The session runs in a process of its own (this program again, with a copy of the card), so that a stop, a crash or a
+// freeze there fails one test here and the rest of HeadlessTests goes on.
 //
 // Each song has random numbers of its own, from the seed and its number, so one that fails can be run alone and cut short:
 //   WILD_SEED=7 WILD_SONG=12 WILD_STEPS=9   only song 12 of seed 7, and only its first 9 steps
 // A stop prints exactly that line for the step it stopped at, the doings so far and a trace. Without WILD_SEED it is seed 1,
-// two songs: a few seconds, for CI. WILD_SONGS says how many songs (by hand: thousands), WILD_STEPS caps the steps of each.
+// two songs: a few seconds, for CI. WILD_SONGS says how many songs (by hand: thousands), WILD_STEPS caps the steps of each,
+// WILD_NO leaves checks out by name ("hangs render undo leak", to get past a known fault to the next), WILD_LIMIT is how
+// many seconds the session may take (240).
 #include "sampled_song.h"
+#include "song_changes.h"
 #include "simulated_main_loop.h"
 #include "command_path_engine.h"
 #include "gui/ui/root_ui.h"
@@ -19,10 +31,20 @@
 #include "hid/buttons.h"
 #include "host_failure.h"
 #include "processing/engines/audio_engine.h"
+#include "gui/views/arranger_view.h"
+#include "memory/general_memory_allocator.h"
+#include "model/action/action_logger.h"
+#include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstring>
 #include <execinfo.h>
+#include <fcntl.h>
+#include <filesystem>
+#include <malloc.h>
+#include <poll.h>
 #include <random>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace sampled_song;
@@ -60,6 +82,57 @@ int fromEnv(char const* name, int otherwise) {
 	return value != nullptr ? std::atoi(value) : otherwise;
 }
 
+bool leftOut(char const* check) {
+	char const* const no = std::getenv("WILD_NO");
+	return no != nullptr && std::strstr(no, check) != nullptr;
+}
+
+/// The memory in use: the engine's own (its allocator's regions but the one of samples that can be given up) and the C
+/// heap's (the hosted synths'). Stops if a region isn't whole.
+struct Memory {
+	uint64_t engine = 0;
+	uint64_t heap = 0;
+};
+Memory memoryNow() {
+	Memory memory;
+	GeneralMemoryAllocator& allocator = GeneralMemoryAllocator::get();
+	for (int r = 0; r < NUM_MEMORY_REGIONS; r++) {
+		MemoryRegion& region = allocator.regions[r];
+		if (region.start == 0 || region.end <= region.start) {
+			continue;
+		}
+		int32_t empties = 0;
+		for (uint32_t at = region.start + 8;;) {
+			uint32_t const header = *reinterpret_cast<uint32_t*>(at - 4);
+			uint32_t const size = header & SPACE_SIZE_MASK;
+			uint32_t const itsEnd = at + size;
+			if (itsEnd > region.end || itsEnd < at) {
+				stop(("memory region " + std::to_string(r) + ": a block runs past the region's end").c_str());
+			}
+			if (*reinterpret_cast<uint32_t*>(itsEnd) != header) {
+				stop(("memory region " + std::to_string(r) + ": a block's end isn't as its start says").c_str());
+			}
+			if ((header & SPACE_TYPE_MASK) == SPACE_HEADER_EMPTY) {
+				empties++;
+			}
+			else if (r != MEMORY_REGION_STEALABLE) {
+				memory.engine += size;
+			}
+			if (itsEnd == region.end) {
+				break;
+			}
+			at = itsEnd + 8;
+		}
+		if (empties != region.emptySpaces.getNumElements()) {
+			stop(("memory region " + std::to_string(r) + ": " + std::to_string(empties) + " empty blocks, but "
+			      + std::to_string(region.emptySpaces.getNumElements()) + " on record")
+			         .c_str());
+		}
+	}
+	memory.heap = mallinfo2().uordblks;
+	return memory;
+}
+
 class Session {
 public:
 	void aSong(unsigned seed, int number, int stepCap) {
@@ -77,8 +150,8 @@ public:
 		if (upTo(2) == 0) {
 			aKit(song);
 		}
-		for (char const* engine : {"fm1-8p", "m24"}) {
-			if (upTo(3) == 0) {
+		for (char const* engine : {"fm1-8p", "m24", "303", "mini", "drum", "rxl"}) {
+			if (upTo(4) == 0) {
 				song.hosted(std::string("hostedEngine=\"") + engine + "\"", SongFile::row(40 + upTo(24), {{0, 90}, {192, 60}}));
 			}
 		}
@@ -105,7 +178,19 @@ public:
 		allStops();
 		backToTheSongView(true);
 		nothingSounds();
-		savesTheSame();
+		memoryNow();
+		Heard const before = leftOut("render") ? Heard{} : played();
+		Values const saved = savesTheSame();
+		if (!leftOut("render")) {
+			playsTheSame(before, played());
+		}
+		if (!leftOut("undo")) {
+			editsUndoneLeave(saved);
+		}
+		memoryNow();
+		if (!leftOut("leak")) {
+			noLeak(number);
+		}
 	}
 
 private:
@@ -161,6 +246,9 @@ private:
 		for (double const sample : heard.left) {
 			loudest = std::max(loudest, std::abs(sample));
 		}
+		if (leftOut("hangs")) {
+			return;
+		}
 		if (loudest > 0.001) {
 			stop(("a note hangs: sound at " + std::to_string(loudest) + " of full scale, 3 s after all was stopped").c_str());
 		}
@@ -168,11 +256,28 @@ private:
 			stop(("voices left 3 s after all was stopped: " + std::to_string(AudioEngine::getNumVoices())).c_str());
 		}
 	}
-	/// What a save keeps, a load and a second save keep too.
-	void savesTheSame() {
-		std::string const first = saveAndLoadAgain();
+	/// The song as a save would write it, value by value, but for what is only the view or the moment (the picture of the
+	/// pads, scroll and zoom, the clip selected, tracks armed while Record is held: song_changes.cpp has the list).
+	using Values = std::vector<std::pair<std::string, std::string>>;
+	static Values theSongNow() {
+		Values values;
+		song_changes::now([&](song_changes::Kind kind, std::string const& where, std::string const& value) {
+			if (kind != song_changes::Kind::view) {
+				values.emplace_back(where, value);
+			}
+		});
+		return values;
+	}
+	/// What the song is, a save and a load keep. The song as loaded.
+	Values savesTheSame() {
+		Values const before = theSongNow();
+		saveAndLoadAgain();
 		loop_.run(0.1);
-		std::string const second = saveOnly();
+		Values after = theSongNow();
+		sameSong(before, after, "before the save: ", "after the load:  ", "the song saved and loaded is another song");
+		return after;
+	}
+	void sameSong(Values const& first, Values const& second, char const* firstIs, char const* secondIs, char const* why) {
 		if (first == second) {
 			return;
 		}
@@ -180,10 +285,124 @@ private:
 		while (at < first.size() && at < second.size() && first[at] == second[at]) {
 			at++;
 		}
-		size_t const from = first.rfind('\n', at) == std::string::npos ? 0 : first.rfind('\n', at) + 1;
-		say("saved first:  " + first.substr(from, first.find('\n', at) - from));
-		say("saved again:  " + second.substr(from, second.find('\n', at) - from));
-		stop("the song saved, loaded and saved again is another file");
+		auto const one = [at](Values const& values) {
+			return at < values.size() ? values[at].first + " = " + values[at].second.substr(0, 200) : std::string("(no more)");
+		};
+		say(firstIs + one(first) + "  (" + std::to_string(first.size()) + " values)");
+		say(secondIs + one(second) + "  (" + std::to_string(second.size()) + " values)");
+		stop(why);
+	}
+
+	/// Two seconds of the song from its start, then all stopped and rung out.
+	Heard played() {
+		jcong = 380116160; // The firmware's random numbers from their start-up value, as sampled_song.h's Playing does
+		press(PLAY, true);
+		press(PLAY, false);
+		Heard heard = loop_.hear(2);
+		allStops();
+		backToTheSongView(true);
+		loop_.run(3);
+		return heard;
+	}
+	/// As loud, a tenth of a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't.
+	void playsTheSame(Heard const& before, Heard const& after) {
+		size_t const window = Heard::at(0.1);
+		for (size_t from = 0; from + window <= before.left.size() && from + window <= after.left.size(); from += window) {
+			double was = 0;
+			double is = 0;
+			for (size_t i = from; i < from + window; i++) {
+				was += before.left[i] * before.left[i];
+				is += after.left[i] * after.left[i];
+			}
+			was = std::sqrt(was / window);
+			is = std::sqrt(is / window);
+			if (std::abs(was - is) > 0.25 * std::max(was, is) + 0.003) {
+				stop(("after a save and a load the song plays differently: at " + std::to_string(from / window * 0.1)
+				      + " s its level was " + std::to_string(was) + " and is " + std::to_string(is))
+				         .c_str());
+			}
+		}
+	}
+
+	/// Edits in a clip's view (notes, its length, gold knobs), then undo until there is nothing left to undo: the song
+	/// is as it was before them.
+	void editsUndoneLeave(Values const& saved) {
+		say("edits, to be undone");
+		for (int spells = 1 + upTo(2); spells > 0; spells--) {
+			int const clips = currentSong->sessionClips.getNumElements();
+			if (clips == 0) {
+				return;
+			}
+			int const row = upTo(clips) - currentSong->songViewYScroll;
+			if (row < 0 || row >= kDisplayHeight) {
+				continue;
+			}
+			tapPad(upTo(16), row);
+			loop_.run(0.1);
+			if (getRootUI() != &sessionView && getCurrentUI() == getRootUI()) {
+				for (int edits = 1 + upTo(6); edits > 0; edits--) {
+					anEdit();
+					loop_.run(0.02);
+				}
+			}
+			backToTheSongView(true);
+			loop_.run(0.1);
+		}
+		int undone = 0;
+		while (actionLogger.firstAction[BEFORE] != nullptr && undone < 400) {
+			tap(BACK);
+			loop_.run(0.02);
+			undone++;
+		}
+		say("undone, " + std::to_string(undone) + " times");
+		backToTheSongView(true);
+		loop_.run(0.1);
+		sameSong(saved, theSongNow(), "before:  ", "undone:  ", "edits in a clip's view, all undone, leave another song");
+	}
+	/// One edit that undo takes back.
+	void anEdit() {
+		switch (upTo(6)) {
+		case 0:
+		case 1:
+		case 2:
+			say("  a note's pad");
+			return tapPad(upTo(16), upTo(kDisplayHeight));
+		case 3: {
+			int const by = upTo(2) == 0 ? 1 : -1;
+			say("  the clip's length, " + std::to_string(by));
+			return with(SHIFT, [&] { getCurrentUI()->horizontalEncoderAction(by); });
+		}
+		default: {
+			int const knob = upTo(2);
+			int const by = (upTo(2) == 0 ? 1 : -1) * (1 + upTo(6));
+			say("  gold knob " + std::to_string(knob) + ", " + std::to_string(by));
+			return getCurrentUI()->modEncoderAction(knob, by);
+		}
+		}
+	}
+
+	/// What a small song is left with, after each song: over many songs it stops growing. Song n against song n/2, so
+	/// that what the first use of something takes for good doesn't count, and a leak of any size shows in the end.
+	void noLeak(int number) {
+		SongFile small(120);
+		small.synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}), 96);
+		loadSong(small);
+		loop_.run(0.3);
+		Memory const now = memoryNow();
+		printf("memory after song %d: engine %llu, heap %llu\n", number, static_cast<unsigned long long>(now.engine),
+		       static_cast<unsigned long long>(now.heap));
+		after_.push_back(now);
+		size_t const n = after_.size() - 1;
+		constexpr uint64_t kSlack = 256 << 10;
+		if (n >= 16 && n % 2 == 0) {
+			Memory const then = after_[n / 2];
+			if (now.engine > then.engine + kSlack || now.heap > then.heap + kSlack) {
+				stop(("memory leaks: a small song after " + std::to_string(n / 2) + " songs left engine "
+				      + std::to_string(then.engine) + " and heap " + std::to_string(then.heap) + " bytes in use, after "
+				      + std::to_string(n) + " songs " + std::to_string(now.engine) + " and " + std::to_string(now.heap))
+				         .c_str());
+			}
+		}
 	}
 
 	void press(deluge::hid::Button button, bool on) { Buttons::buttonAction(button, on, false); }
@@ -223,7 +442,26 @@ private:
 		int const row = itsRow >= 0 && itsRow < kDisplayHeight && upTo(5) != 0 ? itsRow : upTo(kDisplayHeight);
 		constexpr int kStatus = kDisplayWidth;
 		constexpr int kSection = kDisplayWidth + 1;
-		switch (upTo(22)) {
+		if (getRootUI() != &sessionView && getRootUI() != &arrangerView && upTo(3) != 0) {
+			return inAClip();
+		}
+		switch (upTo(28)) {
+		case 22:
+			return aKnob();
+		case 23:
+			say("Shift and Record, resampling");
+			return with(SHIFT, [&] { tap(RECORD); });
+		case 24:
+		case 25: {
+			int const below = currentSong->sessionClips.getNumElements() - currentSong->songViewYScroll;
+			say("a pad on an empty row, a new track");
+			return tapPad(upTo(16), below >= 0 && below < kDisplayHeight ? below : row);
+		}
+		case 26: {
+			int const by = upTo(2) == 0 ? 1 : -1;
+			say("the select encoder, " + std::to_string(by));
+			return getCurrentUI()->selectEncoderAction(by);
+		}
 		case 0:
 		case 1:
 			say("status pad");
@@ -279,6 +517,78 @@ private:
 			return holdAClip(row);
 		}
 	}
+	void aKnob() {
+		if (upTo(3) == 0) {
+			int const button = upTo(8);
+			say("mod button " + std::to_string(button));
+			getCurrentUI()->modButtonAction(button, true);
+			moment();
+			getCurrentUI()->modButtonAction(button, false);
+		}
+		int const knob = upTo(2);
+		int const by = (upTo(2) == 0 ? 1 : -1) * (1 + upTo(8));
+		say("gold knob " + std::to_string(knob) + ", " + std::to_string(by));
+		getCurrentUI()->modEncoderAction(knob, by);
+	}
+	/// In a clip's view: what a player does there.
+	void inAClip() {
+		switch (upTo(16)) {
+		case 0:
+		case 1:
+		case 2:
+		case 3:
+			say("in the clip: a note's pad");
+			return tapPad(upTo(16), upTo(kDisplayHeight));
+		case 4: {
+			int const y = upTo(kDisplayHeight);
+			say("in the clip: a row's audition pad, held");
+			pad(kDisplayWidth + 1, y, true);
+			loop_.run(0.02 * (1 + upTo(10)));
+			return pad(kDisplayWidth + 1, y, false);
+		}
+		case 5:
+		case 6: {
+			int const by = upTo(2) == 0 ? 1 : -1;
+			say("in the clip: its length, " + std::to_string(by));
+			return with(SHIFT, [&] { getCurrentUI()->horizontalEncoderAction(by); });
+		}
+		case 7: {
+			int const by = upTo(2) == 0 ? 1 : -1;
+			say("in the clip: sideways, " + std::to_string(by));
+			getCurrentUI()->horizontalEncoderAction(by);
+			return;
+		}
+		case 8: {
+			int const by = upTo(25) - 12;
+			say("in the clip: up or down, " + std::to_string(by));
+			getCurrentUI()->verticalEncoderAction(by, false);
+			return;
+		}
+		case 9:
+		case 10: {
+			int const by = upTo(2) == 0 ? 1 : -1;
+			say("in the clip: the next preset, " + std::to_string(by));
+			return getCurrentUI()->selectEncoderAction(by);
+		}
+		case 11: {
+			deluge::hid::Button const kinds[] = {SYNTH, KIT, MIDI};
+			int const kind = upTo(3);
+			say("in the clip: another kind of track, " + std::to_string(kind));
+			return tap(kinds[kind]);
+		}
+		case 12:
+			say("in the clip: Keyboard");
+			return tap(KEYBOARD);
+		case 13:
+			say("in the clip: Scale");
+			return tap(SCALE_MODE);
+		case 14:
+			say("in the clip: Play");
+			return tap(PLAY);
+		default:
+			return aKnob();
+		}
+	}
 	/// A clip's pad held, and one or two things meanwhile.
 	void holdAClip(int row) {
 		int const x = upTo(16);
@@ -308,26 +618,102 @@ private:
 
 	std::mt19937 random_;
 	MainLoop loop_;
+	std::vector<Memory> after_; ///< A small song's memory, after each song
 };
 } // namespace
 
-TEST_GROUP(WildSession){};
+// The session itself: only in the process that the test below starts (WILD_INSIDE).
+TEST_GROUP(WildSessionInside){};
 
-TEST(WildSession, APlayersSessionEndsWhole) {
+TEST(WildSessionInside, TheSession) {
+	if (std::getenv("WILD_INSIDE") == nullptr) {
+		return;
+	}
 	mountTheCard();
 	theSeed = static_cast<unsigned>(fromEnv("WILD_SEED", 1));
 	int const only = fromEnv("WILD_SONG", -1);
 	int const songs = fromEnv("WILD_SONGS", 2);
 	int const stepCap = fromEnv("WILD_STEPS", 1000);
-	auto const failureHook = std::exchange(firmware_host::failureHook, [](char const* message) { stop(message); });
-	auto const crashHandler = std::signal(SIGSEGV, stopAtASignal);
+	firmware_host::failureHook = [](char const* message) { stop(message); };
+	std::signal(SIGSEGV, stopAtASignal);
+	std::signal(SIGFPE, stopAtASignal);
+	std::signal(SIGABRT, stopAtASignal);
 	{
 		Session session;
 		for (theSong = only >= 0 ? only : 0; theSong < (only >= 0 ? only + 1 : songs); theSong++) {
 			session.aSong(theSeed, theSong, stepCap);
 		}
 	}
-	std::signal(SIGSEGV, crashHandler);
-	firmware_host::failureHook = failureHook;
 	printf("wild session, seed %u: %d songs\n", theSeed, only >= 0 ? 1 : songs);
+	std::fflush(stdout);
+	_exit(0); // Its work is done: the other tests are the first process's
+}
+
+TEST_GROUP(WildSession){};
+
+// A session in a process of its own, on a copy of the card: however it ends, this process and its card are as they were.
+TEST(WildSession, APlayersSessionEndsWhole) {
+	char const* const card = std::getenv("HEADLESS_CARD");
+	if (card == nullptr) {
+		printf("skipped: no card (HEADLESS_CARD)\n");
+		return;
+	}
+	char program[4096];
+	ssize_t const length = readlink("/proc/self/exe", program, sizeof program - 1);
+	CHECK(length > 0);
+	program[length] = 0;
+	std::string const itsCard = std::string(card) + ".wild";
+	std::error_code failed;
+	std::filesystem::copy_file(card, itsCard, std::filesystem::copy_options::overwrite_existing, failed);
+	CHECK_TEXT(!failed, "the card couldn't be copied for the session");
+	int ends[2];
+	CHECK(pipe(ends) == 0);
+	std::fflush(stdout);
+	pid_t const child = fork();
+	if (child == 0) {
+		dup2(ends[1], STDOUT_FILENO);
+		dup2(ends[1], STDERR_FILENO);
+		close(ends[0]);
+		close(ends[1]);
+		setenv("HEADLESS_CARD", itsCard.c_str(), 1);
+		setenv("WILD_INSIDE", "1", 1);
+		execl(program, program, "-sg", "WildSessionInside", static_cast<char*>(nullptr));
+		_exit(127);
+	}
+	close(ends[1]);
+	std::string said;
+	auto const until = std::chrono::steady_clock::now() + std::chrono::seconds(fromEnv("WILD_LIMIT", 240));
+	bool late = false;
+	for (;;) {
+		auto const left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+		if (left.count() <= 0) {
+			late = true;
+			kill(child, SIGKILL);
+			break;
+		}
+		pollfd wait{ends[0], POLLIN, 0};
+		if (poll(&wait, 1, static_cast<int>(left.count())) <= 0) {
+			continue;
+		}
+		char some[4096];
+		ssize_t const got = read(ends[0], some, sizeof some);
+		if (got <= 0) {
+			break;
+		}
+		said.append(some, static_cast<size_t>(got));
+	}
+	close(ends[0]);
+	int status = 0;
+	waitpid(child, &status, 0);
+	if (!late && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+		size_t const line = said.rfind("wild session, seed");
+		printf("%s", line == std::string::npos ? "" : said.substr(line).c_str());
+		return;
+	}
+	printf("%s\n", said.c_str());
+	size_t const why = said.rfind("WILD SESSION STOP");
+	std::string const reason = late                         ? "the session didn't end in its time (WILD_LIMIT): a freeze?"
+	                           : why != std::string::npos ? said.substr(why, said.find('\n', why) - why)
+	                                                      : "the session's process ended with status " + std::to_string(status);
+	FAIL(reason.c_str());
 }
