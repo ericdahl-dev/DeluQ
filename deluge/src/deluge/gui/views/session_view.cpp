@@ -3313,7 +3313,7 @@ void SessionView::holdGoesWith(Clip const* held) {
 	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
 		return;
 	}
-	if (int32_t const index = currentSong->sessionClips.getIndexForClip(held); index != -1) {
+	if (int32_t const index = currentSong->sessionClips.getIndexForClip(const_cast<Clip*>(held)); index != -1) {
 		selectedClipYDisplay = index - currentSong->songViewYScroll;
 	}
 }
