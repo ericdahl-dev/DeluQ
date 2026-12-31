@@ -717,6 +717,7 @@ void Core::sendStripHeld(Output& out) {
 
 Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	Output out;
+	setupShift_ = helpShown_ = false;
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false;
 	auto const strip = strip_.touched(false);
 	play(strip, panel);
@@ -1124,15 +1125,24 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	// Setup is the host's, a modifier for two combos, and acts on its release: Setup held + Record is the WAV take's
 	// (docs/ux/master-record.md section 2), Setup held + Browse the share sync's (share_sync_request.h). Tapped with
-	// neither, it leaves the Mix page (a view button) and asks for the hint naming both combos.
+	// neither, it leaves the Mix page (a view button) and asks for the hint naming both combos. Tapped with Shift held, it
+	// shows or closes the HDMI screen's help page, and nothing else.
 	if (type == kControlChange && message.data1 == mapping::kSetupCC) {
 		if (message.data2 != 0) {
 			setupHeld_ = true;
 			setupUsed_ = recordForwarded_ || browseForwarded_; // with the Deluge's Record or LOAD held, Setup does nothing
+			setupShift_ = shiftHeld();
+			if (setupShift_) {
+				panel.command(command_path::ShiftUsed{}); // else its release would latch the Deluge's Shift
+			}
 			return out;
 		}
 		bool const tapped = setupHeld_ && !setupUsed_;
 		setupHeld_ = setupUsed_ = false;
+		if (std::exchange(setupShift_, false)) {
+			helpShown_ = helpShown_ != tapped;
+			return out;
+		}
 		if (tapped && keysShown()) { // a view button: it leaves the Mix page, and the Device page
 			showMix(false);
 			showDevice(false);

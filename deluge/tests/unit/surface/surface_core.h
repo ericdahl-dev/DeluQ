@@ -205,6 +205,9 @@ public:
 	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
 	/// (take::Take::setupLed()), not the core.
 	bool setupHeld() const { return setupHeld_; }
+	/// Whether the HDMI screen shows its help page (hdmi_help.h): Shift + Setup, tapped, shows and closes it, and leaves
+	/// everything else as it is. Closed when the Push is gone, as nothing else could close it.
+	bool helpShown() const { return helpShown_; }
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
@@ -441,6 +444,8 @@ private:
 	// host's too; Browse held and forwarded to the Deluge (its LOAD).
 	bool setupHeld_ = false;
 	bool setupUsed_ = false;
+	bool setupShift_ = false; ///< Shift was held as Setup was pressed
+	bool helpShown_ = false;
 	bool recordOwned_ = false;
 	bool recordForwarded_ = false;
 	bool browseEaten_ = false;

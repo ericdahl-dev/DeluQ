@@ -247,10 +247,12 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	}
 
 	// The overlays: the engine's state now, not the song shown.
-	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
+	v.help = help::pageOf(snapshot.dashboard.help) != nullptr ? snapshot.dashboard.help : help::View::none;
+	bool const helping = v.help != help::View::none;
+	v.panel = !helping && panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);
 	v.frames = snapshot.frames;
-	bool const covered = v.panel || v.banner;
+	bool const covered = v.panel || v.banner || helping;
 
 	// The meters, from each publish of the dashboard (ten times a second).
 	if (dashboards_ != snapshot.dashboards) {
@@ -278,6 +280,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 			v.message = Message::starting;
 			v.load = v.underruns = v.output = none;
 			v.panel = false;
+			v.help = help::View::none;
 			v.banner.reset();
 			return;
 		}
@@ -334,7 +337,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 			start_.begin(now);
 		}
 		starting_ = starting;
-		bool const needed = view_.message == Message::notRunning || view_.banner || view_.panel || view_.wav.state != 0;
+		bool const needed = view_.message == Message::notRunning || view_.help != help::View::none || view_.banner || view_.panel || view_.wav.state != 0;
 		if (start_.step(now, starting, needed)) {
 			view_.start = startBuild_;
 		}
@@ -555,6 +558,24 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 void drawFrozen(Canvas const& s) {
 	s.fill(kFrozenRect, color::white);
 	s.text(24, 115, "HAZE FROZEN", 5, color::black, color::white);
+}
+
+/// The popup's banner, over the strips' tops or in the help page's title's place.
+void drawBanner(Canvas const& s, Banner const& b) {
+	s.fill(kBannerRect, color::white);
+	s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
+	s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+}
+
+/// The help page's rows (docs/ux/hdmi-help-page.md): a control, and what it does.
+void drawHelp(Canvas const& s, help::Page const& page) {
+	int y = 290;
+	for (help::Row const& row : page.shown()) {
+		s.text(24, y, row.control, 5, color::white);
+		s.text(714, y, row.does, 5, color::text);
+		y += 56;
+	}
+	s.text(24, 1034, "SHIFT + SETUP: BACK TO THE TRACKS", 4, color::dim);
 }
 
 void drawPlay(Canvas const& s, mix::Play play) {
@@ -832,9 +853,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 
 	// The mix area: a message, or the strips; another layout, and all of it is drawn again (section 12).
 	Plan const plan = planFor(view.places);
-	std::string const mixKey = format("%d/%d/%d", int(view.message), view.message == Message::none ? view.places : 0,
-	                                  int(plan.kind))
-	                           + (view.start ? "/start/" + *view.start : "");
+	bool const playable = view.message == Message::none || view.message == Message::noSong;
+	help::Page const* const helpPage = playable && !view.start ? help::pageOf(view.help) : nullptr;
+	std::string const mixKey = helpPage ? format("help/%d", int(view.help)) // Whatever the tracks do under it
+	                                    : format("%d/%d/%d", int(view.message),
+	                                             view.message == Message::none ? view.places : 0, int(plan.kind))
+	                                          + (view.start ? "/start/" + *view.start : "");
 	size_t const headerRects = changed.size();
 	bool const whole = mixKey_ != mixKey;
 	if (whole) {
@@ -853,6 +877,26 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 				s.center(0, 900, kWidth, "ENGINE STARTING", 6, color::dim);
 			}
 			changed.push_back(kMixRegion);
+		}
+		return changed;
+	}
+	if (helpPage) {
+		if (whole) {
+			drawHelp(s, *helpPage);
+			changed.push_back(kMixRegion);
+		}
+		// The title, or the banner while there is one
+		if (due(view.banner ? format("banner %d ", view.banner->scale) + view.banner->text : "title")) {
+			clear(kBannerRect);
+			if (view.banner) {
+				drawBanner(s, *view.banner);
+			}
+			else {
+				s.text(24, 194, helpPage->title, 8, color::white);
+			}
+			if (!whole) {
+				changed.push_back(kBannerRect);
+			}
 		}
 		return changed;
 	}
@@ -1003,10 +1047,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 		}
 		else {
-			Banner const& b = *view.banner;
-			s.fill(kBannerRect, color::white);
-			s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
-			s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+			drawBanner(s, *view.banner);
 		}
 		changed.push_back(*overlay);
 	}
