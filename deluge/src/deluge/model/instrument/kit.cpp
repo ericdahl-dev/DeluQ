@@ -49,6 +49,7 @@
 #include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include <cstring>
+#include "util/exceptions.h" // DeluQ patch 0144
 
 namespace params = deluge::modulation::params;
 
@@ -364,7 +365,9 @@ doReadDrum:
 
 	if (paramManager.containsAnyMainParamCollections()) {
 		compensateInstrumentVolumeForResonance(&paramManager, song);
-		song->backUpParamManager(this, clip, &paramManager, true);
+		if (!song->backUpParamManager(this, clip, &paramManager, true)) {
+			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
+		}
 	}
 
 	return Error::NONE;
@@ -378,9 +381,14 @@ Error Kit::readDrumFromFile(Deserializer& reader, Song* song, Clip* clip, DrumTy
 		return Error::INSUFFICIENT_RAM;
 	}
 
-	Error error = newDrum->readFromFile(
-	    reader, song, clip,
-	    readAutomationUpToPos); // Will create and "back up" a new ParamManager if anything to read into it
+	Error error;
+	try { // DeluQ patch 0144: so that the drum goes too
+		error = newDrum->readFromFile(
+		    reader, song, clip,
+		    readAutomationUpToPos); // Will create and "back up" a new ParamManager if anything to read into it
+	} catch (deluge::exception) {
+		error = Error::INSUFFICIENT_RAM;
+	}
 	if (error != Error::NONE) {
 		void* toDealloc = dynamic_cast<void*>(newDrum);
 		newDrum->~Drum();
