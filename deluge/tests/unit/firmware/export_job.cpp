@@ -23,6 +23,8 @@ namespace fs = std::filesystem;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double kRate = 44100;
+/// What the exporter adds to the folder's name if the WAVs are there, but not all of the lists and the set (export_folder.h).
+constexpr char const* kIncomplete = " INCOMPLETE";
 
 double secondsSince(Clock::time_point then) {
 	return std::chrono::duration<double>(Clock::now() - then).count();
@@ -369,10 +371,10 @@ std::pair<Phase, Why> ExportJob::run() {
 	// A folder that is there, by the same date and time, is never written into.
 	std::string const name = export_files::inAFileName(order_.song).substr(0, 80) + "-" + order_.stamp; // a long name leaves the time whole
 	std::string folder = name;
-	for (int n = 2; fs::exists(fs::path(exports) / folder, error); n++) {
+	for (int n = 2; fs::exists(fs::path(exports) / folder, error) || fs::exists(fs::path(exports) / (folder + kIncomplete), error); n++) {
 		folder = name + "-" + std::to_string(n);
 	}
-	std::string const whole = (fs::path(exports) / folder).string();
+	std::string whole = (fs::path(exports) / folder).string();
 
 	Child child;
 	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--progress", "--temp", temp.path()})) {
@@ -437,6 +439,15 @@ std::pair<Phase, Why> ExportJob::run() {
 	}
 	child.read(std::chrono::milliseconds(0), hear); // what it said last
 
+	bool incomplete = false;
+	if (!fs::is_directory(whole, error) && fs::is_directory(whole + kIncomplete, error)) {
+		whole += kIncomplete;
+		folder += kIncomplete;
+		incomplete = true;
+		if (std::ranges::find(check, Kind::missing, &Thing::kind) == check.end()) {
+			check.push_back({Kind::missing, "THE LISTS OR THE SET"}); // it ended before it could say what
+		}
+	}
 	// It gives the folder its name last. If it was asked to end just after that, the export is whole, and stays.
 	if (fs::is_directory(whole, error)) {
 		fs::remove(fs::path(whole) / export_files::kMark, error); // killed before it could
@@ -444,6 +455,7 @@ std::pair<Phase, Why> ExportJob::run() {
 		change([&](State& state) {
 			state.folder = folder;
 			state.check = check;
+			state.incomplete = incomplete;
 			state.done = 1;
 			count(whole, state);
 		});

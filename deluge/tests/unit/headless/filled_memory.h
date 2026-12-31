@@ -3,6 +3,8 @@
 // never set (unset_song_values_tests.cpp).
 #pragma once
 
+#include <cstdint>
+
 namespace filled_memory {
 /// What each new block of the firmware's allocator is filled with, but for the blocks it may steal back (the sample
 /// clusters): nothing, and they are as they come; zeros; or noise, the same from one With to the next.
@@ -15,5 +17,16 @@ public:
 	~With();
 	With(With const&) = delete;
 	With& operator=(With const&) = delete;
+};
+
+/// While it lives, the firmware's requests for memory are counted, and refused from the one after this many on; those for sample
+/// clusters aside.
+class RefusedAfter {
+public:
+	explicit RefusedAfter(uint32_t given);
+	~RefusedAfter();
+	RefusedAfter(RefusedAfter const&) = delete;
+	RefusedAfter& operator=(RefusedAfter const&) = delete;
+	[[nodiscard]] static uint32_t requests();
 };
 } // namespace filled_memory

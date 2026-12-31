@@ -90,6 +90,31 @@ def meter_height(db, pixels):
     return math.floor((min(max(db, METER_BOTTOM_DB), METER_TOP_DB) - METER_BOTTOM_DB) * pixels / 54 + 0.5)
 
 
+def fader_height(position, pixels):
+    """The fader mark's height on a meter this tall for a volume knob position, 0 to 128: the Push's curve
+    (push-mix-page.md section 13), 40 x log10(position / 102) dB. 0, silence, is the bottom."""
+    return meter_height(40 * math.log10(position / 102), pixels) if position else 0
+
+
+# The fader mark beside each template's meter: its width, and its rows above and below the middle one
+FADER = {"wide": (18, 17), "full": (10, 9), "half": (10, 9), "quarter": (8, 7), "mini": (6, 5)}
+
+
+def fader_mark(s, x, y, w, h, t, mode, quiet):
+    """A left-pointing triangle, 2 px right of the meter x, y, w, h, its tip on the volume's row; never under the
+    meter's bottom row, so its lowest rows stay clear of the name key. WHITE; DIM when the track is dimmed."""
+    if t.get("volume") is None:
+        return
+    mark_w, half = FADER[mode]
+    middle = min(y + h - fader_height(t["volume"], h), y + h - 1)
+    left = x + w + 2
+    s.faders.append((left, middle - half, mark_w, 2 * half + 1))
+    inset, s.box = s.box, (s.box[0] - GAP // 2, s.box[1], s.box[2] + GAP, s.box[3])  # it may use the strip's edge
+    for d in range(-half, half + 1):
+        s.fill(left + abs(d), middle + d, mark_w - abs(d), 1, DIM if quiet else WHITE)
+    s.box = inset
+
+
 def width(text, scale):
     return push.width(text, scale)
 
@@ -134,6 +159,7 @@ class Screen:
         self.texts = []   # (x, y, text, scale, color, on): every string drawn, for the test
         self.strip_texts = []  # the same, for the strings drawn inside a strip
         self.meters = []  # x, y, w, h of every meter drawn
+        self.faders = []  # x, y, w, h of every fader mark drawn
         self.box = None   # while a strip draws: nothing may fall outside it
         self.cover = None  # the bottom edge of the banner or panel: a string it would cut in two isn't drawn
 
@@ -366,6 +392,7 @@ def strip(s, i, t, columns, rows, mode, any_solo, places=None):
             s.center(x, mid + 4, w, "METER", 4, DIM)
     else:
         meter(s, x + mx - 4, y + my, mw, mh, t, mode)
+        fader_mark(s, x + mx - 4, y + my, mw, mh, t, mode, quiet)
         hold = t.get("hold", t.get("db"))
         py, pscale = tp["peak"]
         text = peak_text(hold)
@@ -557,6 +584,8 @@ ROWS = [("TR-808", "KIT", 0, -4.2, -3), ("SUB BASS", "SYNTH", 14, -11, -9), ("SY
         ("MIDI 3", "MIDI", 128, None, None), ("LEAD VOX", "AUDIO", 150, -14, -8), ("CV 1", "CV", 172, None, None)]
 MORE = ["HATS", "CLAP", "PERC LOOP", "ARP", "STRINGS", "BRASS", "FX RISER", "NOISE", "BELL", "PLUCK", "ORGAN",
         "CHOIR", "GTR DI", "BASS DI", "ROOM MIC", "SUB 2"]
+# The volume knob's position of each of ROWS, 0 to 128 (102 shows 40), as push_mix_page.tracks(); MIDI and CV have none
+VOLUMES = [102, 96, 102, 87, 72, None, 92, None]
 
 
 def tracks(n):
@@ -570,7 +599,8 @@ def tracks(n):
             hue = (i * 37) % 192
             db = None if kind == "MIDI" else -6 - (i * 7) % 30
             hold = None if db is None else db + 2
-        out.append(dict(number=i + 1, name=name, kind=kind, hue=hue, db=db, hold=hold))
+        volume = VOLUMES[i] if i < len(ROWS) else None if kind == "MIDI" else (i * 29) % 129
+        out.append(dict(number=i + 1, name=name, kind=kind, hue=hue, db=db, hold=hold, volume=volume))
     return out
 
 

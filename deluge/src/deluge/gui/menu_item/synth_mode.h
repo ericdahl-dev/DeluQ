@@ -77,6 +77,9 @@ public:
 						if (error == Error::NONE) {
 							error = drum_error;
 						}
+						if (error == Error::NONE && soundDrum->hosted_.kind() != engine) {
+							error = Error::INSUFFICIENT_RAM; // DeluQ patch 0145
+						}
 					}
 				}
 			}
@@ -88,6 +91,10 @@ public:
 			                                                  soundEditor.getCurrentModelStack(modelStackMemory));
 			// DeluQ patch 0019: the option's engine, then the option the sound really has: FM, had the engine not been made
 			soundEditor.currentSound->hosted_.set(engine);
+			// DeluQ patch 0145: and why, as FM came up without a word
+			if (error == Error::NONE && soundEditor.currentSound->hosted_.kind() != engine) {
+				error = Error::INSUFFICIENT_RAM;
+			}
 			readCurrentValue();
 		}
 		cables_refused_ = error != Error::NONE;
@@ -138,7 +145,8 @@ private:
 		       || (soundEditor.currentSound != nullptr && soundEditor.currentSound->synthMode == ::SynthMode::PHYSICAL);
 	}
 
-	// Whether the last switch into the physical mode left out the cables, showing why
+	// Whether the last switch into the physical mode left out the cables, showing why. DeluQ patch 0145: or into a hosted
+	// engine's left out the engine
 	bool cables_refused_ = false;
 };
 } // namespace deluge::gui::menu_item
