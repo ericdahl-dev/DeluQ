@@ -12,7 +12,7 @@ Ticket: cw4n2xyt
 Test: HeadlessTests, TakeEnds (deluge/tests/unit/headless/take_ends_tests.cpp): AnUndoInATakeAfterATempoChangeLeavesTheTakeItsRounds
 
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..4210a1f956f41fc7b22e46402af273eafa8fde26 100644
+index e889bb5bd3c66c61a7dc32fe22af45ac73722fa3..c29193ddf1e039839015574108e70a495a46527d 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
 +++ b/deluge/src/deluge/model/action/action_logger.cpp
 @@ -37,6 +37,7 @@
@@ -23,7 +23,7 @@ index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..4210a1f956f41fc7b22e46402af273ea
  #include "model/consequence/consequence_note_array_change.h"
  #include "model/consequence/consequence_param_change.h"
  #include "model/consequence/consequence_performance_view_press.h"
-@@ -1064,6 +1065,31 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
+@@ -1068,6 +1069,31 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
  	}
  }
  
@@ -83,10 +83,10 @@ index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..4c7069b4c7ab49c6e2a195387eaec0bc
  			action->recordAudioClipSampleChange(this);
  		}
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 0835b9d7801abcf90240315d2424bb0963ed19cb..edab25c9de7d1583c535ab1518ba110f63d53e5c 100644
+index 0bc270b7eac381572fc492af9c1c7c4a01700389..6a9c859e0644fff705c3bda0d55f4860d43414f0 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -918,7 +918,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
+@@ -936,7 +936,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
  			// consequence - pointer pointing to it!
  			if (true || type != ClipType::AUDIO) {
  				D_PRINTLN("getting new action");
