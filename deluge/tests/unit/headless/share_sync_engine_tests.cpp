@@ -29,6 +29,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <numeric>
 #include <sstream>
 #include <string>
@@ -644,6 +645,45 @@ TEST(ShareSyncEngine, ASaveWaitingWhenTheEngineStopsIsExported) {
 	CHECK(share_sync_engine::savesWaiting());
 	instance.stop();
 	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+}
+
+// The share hangs for good as the engine stops: the stop goes on without it, to save the take and the settings, and the
+// save reaches the share at the next start.
+TEST(ShareSyncEngine, AShareThatHangsDoesntKeepTheEngineFromStopping) {
+	if (!cardIn()) {
+		return;
+	}
+	// The share's one thread, held at a flush by a sync of another share.
+	fs::create_directories(share / "other");
+	std::promise<void> letGo;
+	std::shared_future<void> const free = letGo.get_future().share();
+	auto hung = std::make_unique<share_sync::Sync>(
+	    share_sync::Options{.shareRoot = (share / "other").string(),
+	                        .flushCardHere = [free] { return free.wait(), true; },
+	                        .writeCard = false,
+	                        .writeShare = false,
+	                        .ownShareThread = true});
+	CHECK_FALSE(hung->run(std::chrono::seconds(2), std::chrono::seconds(60)));
+	std::string logged;
+	share_sync_engine::configure({.shareRoot = share.string(),
+	                              .log = [&logged](std::string const& line) { logged += line + "\n"; },
+	                              .quietSeconds = 0,
+	                              .stopCallSeconds = 0.2});
+	saveSongTo("SONGS/SHARE-SAVE.XML");
+	CHECK(share_sync_engine::savesWaiting());
+	auto const from = std::chrono::steady_clock::now();
+	share_sync_engine::finishWaiting();
+	bool const soon = std::chrono::steady_clock::now() - from < std::chrono::seconds(20);
+	letGo.set_value();
+	hung.reset();
+	CHECK(share_sync::Sync::waitForShare(std::chrono::seconds(60)));
+	CHECK(soon);
+	CHECK(logged.find("doesn't answer") != std::string::npos);
+	CHECK_FALSE(share_sync_engine::busy());
+	CHECK_FALSE(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+	share_sync_engine::atStart();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == readCard("SONGS/SHARE-SAVE.XML"));
 }
 
 // A save lost to the export that should have followed it (the power went), of the same size and FAT time as the version the
