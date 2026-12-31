@@ -126,8 +126,26 @@ void XMLSerializer::writeAttribute(char const* name, char const* value, bool onN
 	}
 
 	write(name);
+	// DeluQ patch 0147: a value with a double quote in it goes between single quotes, which every reader of these files
+	// takes; one with both kinds has its double quotes written as single ones, since the readers know no escape. Any
+	// other value is written as it was, to the byte.
+	bool const hasDouble = strchr(value, '"') != nullptr;
+	if (hasDouble && strchr(value, '\'') == nullptr) {
+		write("='");
+		write(value);
+		write("'");
+		return;
+	}
 	write("=\"");
-	write(value);
+	if (hasDouble) {
+		for (char const* at = value; *at != 0; at++) {
+			char const one[2] = {*at == '"' ? '\'' : *at, 0};
+			write(one);
+		}
+	}
+	else {
+		write(value);
+	}
 	write("\"");
 }
 

@@ -3,6 +3,10 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "engine_status.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include <vector>
 #include "headless_song.h"
@@ -341,4 +345,22 @@ TEST(EngineStatus, NoMenuOverTheView) {
 	engine_status::Status status{};
 	engine_status::collect(status);
 	CHECK_FALSE(status.menu);
+}
+
+// Which view is up, for the HDMI screen's help page.
+TEST(EngineStatus, SaysWhichViewIsUp) {
+	using engine_status::RootView;
+	bootOnce();
+	RootUI* const before = getRootUI();
+	engine_status::Status status{};
+	auto const with = [&](RootUI* root) {
+		setRootUILowLevel(root);
+		engine_status::collect(status);
+		return status.rootView;
+	};
+	bool const right = with(&sessionView) == RootView::song && with(&arrangerView) == RootView::arranger
+	                   && with(&instrumentClipView) == RootView::clip && with(&audioClipView) == RootView::clip
+	                   && with(&automationView) == RootView::automation;
+	setRootUILowLevel(before);
+	CHECK_TRUE(right);
 }

@@ -33,5 +33,10 @@ expect pass "just outside the private ranges" "172.15.0.1 172.32.0.1 100.63.0.1 
 expect pass "a version number" "macOS 10.15.7"
 if sh "$CHECK" "$tmp/missing.md" > /dev/null 2>&1; then echo "FAIL: a missing file passes"; failed=1; else echo "ok: a missing file fails"; fi
 
+# The failure message names the file and line, and doesn't print the address.
+printf 'ok\nssh me@192.168.77.88\n' > "$tmp/doc.md"
+said=$(sh "$CHECK" "$tmp/doc.md" 2>&1)
+case $said in *192.168.77.88*) echo "FAIL: the message prints the address"; failed=1 ;; *"doc.md:2: "*) echo "ok: the message gives the line, not the address" ;; *) echo "FAIL: the message has no line number: $said"; failed=1 ;; esac
+
 [ $failed = 0 ] && echo "address-check-test: all passed" || echo "address-check-test: FAILED"
 exit $failed

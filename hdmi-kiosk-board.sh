@@ -219,7 +219,7 @@ desktop_files() {
 # The shared memory of the layouts before version 6 (3: before the HDMI screen's dashboard; 4: before the WAV take;
 # 5: before the tracks' volumes),
 # left by an older engine: nothing reads them now. Only those names; an engine still running keeps its mapping. The layouts from
-# 6 to 15 (the engine is at 16 now, surface/hdmi_shm.h) are not cleaned: they stay in /dev/shm, which is memory, until the board reboots.
+# 6 to 17 (the engine is at 18 now, surface/hdmi_shm.h) are not cleaned: they stay in /dev/shm, which is memory, until the board reboots.
 stale_mirror() {
 	for old in $ROOT/dev/shm/deluq-hdmi-mirror-3 $ROOT/dev/shm/deluq-hdmi-mirror-4 $ROOT/dev/shm/deluq-hdmi-mirror-5; do
 		if [ -e "$old" ]; then

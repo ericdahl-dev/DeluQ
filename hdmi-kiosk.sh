@@ -43,13 +43,13 @@
 #                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
 #                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
 #                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-17) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-18) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
 set -e
 cd "$(dirname "$0")"
-BOARD=arduino@192.168.3.74
+. ./board-env.sh
 CARD_TOOLS="card-settings.py card-swap.py card-pace.py"
 # build <targets...>: cross-builds them in the devvm (deluge-cross, build-cross-main, as headless-run.sh), stripped, and
 # for deluq the card image too.
@@ -234,7 +234,9 @@ share)
 	if [ "${DELUQ_SHARE_GUEST:-1}" = 1 ]; then
 		ssh $BOARD 'DELUQ_SHARE_GUEST=1 sh ~/deluq-kiosk/share-board.sh install' < /dev/null
 	else
-		ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
+		[ -n "${SECRETS_HOST:-}" ] || { [ ! -r "$HOME/.config/deluq/secrets-host" ] || IFS= read -r SECRETS_HOST < "$HOME/.config/deluq/secrets-host"; }
+		[ -n "${SECRETS_HOST:-}" ] || { echo "SECRETS_HOST isn't set: put the machine that has Doppler as user@host in the environment (SECRETS_HOST=user@host), or on one line in ~/.config/deluq/secrets-host" >&2; exit 1; }
+		ssh "$SECRETS_HOST" \
 			'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
 			ssh $BOARD 'DELUQ_SHARE_GUEST=0 sh ~/deluq-kiosk/share-board.sh install --password-stdin'
 	fi

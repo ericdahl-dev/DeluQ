@@ -4,7 +4,7 @@
 #   deluq-bounce  the program scripts/bounce.sh runs (bounce_main.cpp).
 #   BounceTests   bounce.h through its interface: songs on a read-only card in, WAV files out.
 if (DELUGE_HOST_MAIN_LOOP)
-  add_library(BounceCore OBJECT bounce.cpp clip_loops.cpp clip_rounds.cpp export_folder.cpp live_set.cpp
+  add_library(BounceCore OBJECT bounce.cpp clip_loops.cpp clip_rounds.cpp export_folder.cpp export_progress.cpp live_set.cpp
     live_set_xml.cpp track_files.cpp track_tap.cpp track_wav.cpp ../firmware/master_record.cpp)
   target_link_libraries(BounceCore PUBLIC HostCommon)
   set_target_properties(BounceCore PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

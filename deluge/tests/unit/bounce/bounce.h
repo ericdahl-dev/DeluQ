@@ -14,6 +14,7 @@
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
 #include "clip_loops.h"
+#include "export_lines.h"
 #include "master_record.h"
 #include "track_files.h"
 #include <cstdint>
@@ -77,6 +78,8 @@ struct Result {
 	std::vector<TrackFile> tracks; ///< With Options::tracks: what became of each
 	std::string noTracks;          ///< With Options::clips: why there are no tracks' files, if so
 	std::optional<ClipLoops> loops; ///< With Options::clips
+	std::string lacks; ///< With Options::clips: the lists and the set that couldn't be written, for a folder that is INCOMPLETE
+	std::optional<export_lines::Why> failed; ///< With Options::tracks: there is no folder, and why
 };
 
 /// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's
