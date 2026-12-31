@@ -273,9 +273,18 @@ public:
 		writeAttribute(name, std::to_string(number).c_str(), onNewLine);
 	}
 	void writeAttribute(char const* name, char const* value, bool onNewLine) override {
-		attribute(name, onNewLine);
-		text += value;
-		text += '"';
+		// Engine patch 0147's rule: a value with a double quote goes between single ones; one with both kinds has its double quotes
+		// written as single ones, for the readers know no escape.
+		std::string_view const all(value);
+		bool const hasDouble = all.find('"') != std::string_view::npos;
+		bool const single = hasDouble && all.find('\'') == std::string_view::npos;
+		attribute(name, onNewLine, single ? '\'' : '"');
+		size_t const from = text.size();
+		text += all;
+		if (hasDouble && !single) {
+			std::replace(text.begin() + ptrdiff_t(from), text.end(), '"', '\'');
+		}
+		text += single ? '\'' : '"';
 		turn();
 	}
 	void writeAttributeHex(char const* name, int32_t number, int32_t numChars, bool onNewLine) override {
@@ -335,7 +344,7 @@ public:
 	}
 
 private:
-	void attribute(char const* name, bool onNewLine) {
+	void attribute(char const* name, bool onNewLine, char quote = '"') {
 		if (onNewLine) {
 			text += '\n';
 			printIndents();
@@ -343,7 +352,7 @@ private:
 		else {
 			text += ' ';
 		}
-		(text += name) += "=\"";
+		((text += name) += '=') += quote;
 	}
 	void hex(uint32_t number, int32_t digits) { // as intToHex(): upper case, the lowest digits
 		for (int32_t at = digits - 1; at >= 0; at--) {

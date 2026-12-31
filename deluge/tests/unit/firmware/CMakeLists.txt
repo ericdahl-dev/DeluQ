@@ -306,7 +306,9 @@ function(deluge_headless_profile name)
     "LINKER:--wrap=_ZN10MidiFollow10removeClipEP4ClipP10ModelStack"
     "LINKER:--wrap=_ZN6deluge3gui10LoadSongUI28queueLoadNextSongIfAvailableEa"
     "LINKER:--wrap=_Z13GetSerializerv" "LINKER:--wrap=_ZN3Kit12getDrumIndexEP4Drum"
-    # And MIDI Start and Continue do nothing while an export has the song stopped (export_command_engine.cpp).
+    # And MIDI Start and Continue, and the commands learned to a note, do nothing while an export has the song stopped
+    # (export_command_engine.cpp).
+    "LINKER:--wrap=_ZN15PlaybackHandler24offerNoteToLearnedThingsER9MIDICablebii"
     "LINKER:--wrap=_ZN15PlaybackHandler20startMessageReceivedEv"
     "LINKER:--wrap=_ZN15PlaybackHandler23continueMessageReceivedEv")
 endfunction()

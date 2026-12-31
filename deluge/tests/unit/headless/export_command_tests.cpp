@@ -7,20 +7,28 @@
 #include "command_path_engine.h"
 #include "export_command.h"
 #include "export_command_engine.h"
+#include "gui/context_menu/stem_export/done_stem_export.h"
+#include "gui/views/session_view.h"
 #include "host_audio.h"
 #include "host_main.h"
+#include "io/midi/midi_device_manager.h"
+#include "io/midi/midi_engine.h"
 #include "load_question.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "playback/playback_handler.h"
+#include "util/misc.h"
 #include "push_on_link.h"
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -64,6 +72,9 @@ TEST_GROUP(ExportCommand) {
 	std::unique_ptr<PushOnLink> push;
 	export_command::Said said;
 	uint32_t seen = 0;
+	std::atomic<uint64_t> free{1'000'000'000}; ///< On the share's disk
+	std::atomic<bool> diskWaits{false};        ///< Whoever asks for that waits: the job's thread
+	std::vector<LearnedMIDI> learnedBefore;
 
 	void setup() override {
 		if (!card) {
@@ -87,6 +98,10 @@ TEST_GROUP(ExportCommand) {
 		if (!card) {
 			return;
 		}
+		diskWaits = false;
+		for (size_t i = 0; i < learnedBefore.size(); i++) {
+			midiEngine.globalMIDICommands[i] = learnedBefore[i];
+		}
 		export_command::shutDown();
 		push.reset();
 		if (playbackHandler.isEitherClockActive()) {
@@ -103,7 +118,12 @@ TEST_GROUP(ExportCommand) {
 		export_job::Limits limits;
 		limits.look = 5ms;
 		limits.roomEvery = 10ms;
-		limits.freeBytes = [](std::string const&) { return 1'000'000'000; };
+		limits.freeBytes = [this](std::string const&) {
+			while (diskWaits) {
+				std::this_thread::sleep_for(1ms);
+			}
+			return free.load();
+		};
 		export_command::configure({.places = {.exporter = (root / "exporter").string(),
 		                                      .card = std::getenv("HEADLESS_CARD"),
 		                                      .exports = exports.string(),
@@ -158,6 +178,25 @@ TEST_GROUP(ExportCommand) {
 		playbackHandler.playButtonPressed(0);
 		host_main::run(0.05);
 		CHECK(playbackHandler.isEitherClockActive());
+	}
+	/// This note, on the DIN port's first channel, is learned to the command.
+	void learn(GlobalMIDICommand command, int note) {
+		if (learnedBefore.empty()) {
+			learnedBefore.assign(std::begin(midiEngine.globalMIDICommands), std::end(midiEngine.globalMIDICommands));
+		}
+		LearnedMIDI& learned = midiEngine.globalMIDICommands[util::to_underlying(command)];
+		learned.cable = &MIDIDeviceManager::dinMIDIPorts;
+		learned.channelOrZone = 0;
+		learned.noteOrCC = uint8_t(note);
+	}
+	static void midiNote(int note) {
+		bool thru = false;
+		playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, true, 0, note, 100, &thru);
+		playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, false, 0, note, 64, &thru);
+	}
+	bool songsLeft() {
+		std::error_code error;
+		return fs::exists(root / "songs") && !fs::is_empty(root / "songs", error);
 	}
 	void sendStart(bool stopsTheSong) {
 		export_command::look(said, seen);
@@ -335,14 +374,149 @@ TEST(ExportCommand, TheExporterItselfExportsTheSongAsItIs) {
 	CHECK(until([&] { return page().page().title.find("EXPORT") != std::string::npos && page().atTheEnd(); }));
 }
 
-// Without an exporter the page has no way in: New and Record do what they do.
-TEST(ExportCommand, WithoutAnExporterTheWayInDoesNothing) {
+// Without an exporter the page has no way in, and New and Record are the Deluge's SAVE and RECORD: in song view they start its own
+// stem export. With one, they don't.
+TEST(ExportCommand, NewAndRecordStartTheDelugesOwnExportOnlyWithoutAnExporter) {
 	if (!card) {
 		return;
 	}
-	button(kNew, true);
-	tap(kRecord);
-	button(kNew, false);
-	until([] { return false; }, 300ms);
+	host_main::run(0.1);
+	changeRootUI(&sessionView);
+	auto const ownExportRan = [] { return getCurrentUI() == &deluge::gui::context_menu::doneStemExport; }; // its menu at the end
+	auto const newAndRecord = [&] {
+		button(kNew, true);
+		until([] { return false; }, 50ms);
+		tap(kRecord);
+		until(ownExportRan, 700ms); // New isn't let go as a tap
+		button(kNew, false);
+	};
+	with(std::string(kBegin) + kFinish);
+	CHECK(until([&] { return said.can; }));
+	newAndRecord();
+	CHECK(until([&] { return page().isOpen(); }));
+	CHECK(!ownExportRan());
+	tap(kFirstLower + 7); // CLOSE
+	CHECK(until([&] { return !page().isOpen() && !said.open; }));
+	export_command::shutDown();
+	CHECK(until([&] { return !said.can; }));
+	newAndRecord();
+	CHECK(until(ownExportRan, 60s));
 	CHECK(!page().isOpen());
+	getCurrentUI()->close();
+}
+
+// Names with quotes in them, wherever a song has a name of the player's own: the song written aside is the file that a save
+// writes, to the byte (engine patch 0147), and so it reads back whole.
+TEST(ExportCommand, OddNamesAreWrittenAsideAsASaveWritesThem) {
+	if (!card) {
+		return;
+	}
+	std::string drums, rows;
+	for (char const* const drum : {R"('12" Tom')", R"("Tom's")", "\"PLAIN\""}) {
+		std::string const n = std::to_string(std::count(rows.begin(), rows.end(), '#'));
+		drums += std::string("<sound name=") + drum
+		         + " polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n"
+		           "<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+		rows += "<noteRow drumIndex=\"" + n + "\" noteData=\"0x00000000000000606414\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" "
+		        "volume=\"0x4CCCCCA8\">\n<envelope1 sustain=\"0x7FFFFFFF\" />\n</soundParams>\n</noteRow>\n#";
+	}
+	std::erase(rows, '#');
+	loadSong(SongFile(120)
+	             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}))
+	             .track("<kit presetName='\"BIG\" KIT' presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	                        + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n",
+	                    "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName='\"BIG\" KIT' "
+	                    "instrumentPresetFolder=\"KITS\" isPlaying=\"1\" isSoloing=\"0\" length=\"384\" section=\"0\" "
+	                    "affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+	                        + rows + "</noteRows>\n</instrumentClip>\n")
+	             .audioClip("", 0, 0, 384));
+	LONGS_EQUAL(3, currentSong->sessionClips.getNumElements());
+	for (char const* const name : {"MY \"BASS\"", "\"", "Tom's 12\" kick", "Tom's", "a <b> &amp; \\ c\xC3\xA9", "\"'\"'"}) {
+		for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+			if (output->type != OutputType::KIT) {
+				output->name.set(name);
+			}
+		}
+		for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+			currentSong->sessionClips.getClipAtIndex(i)->name.set(name);
+		}
+		std::string const aside = export_command::songAsItIs();
+		STRCMP_EQUAL_TEXT(saveOnly().c_str(), aside.c_str(), name);
+		STRCMP_CONTAINS_TEXT("name='12\" Tom'", aside.c_str(), name);
+	}
+}
+
+// From the start asked for to the run's end the song is held, however long the job's thread takes to begin and however soon it
+// fails, and then the song's file goes.
+TEST(ExportCommand, TheSongIsHeldAndItsFileKeptUntilThatRunIsOver) {
+	if (!card) {
+		return;
+	}
+	with(std::string(kBegin) + kWait);
+	openThePage("EXPORT");
+	diskWaits = true;
+	until([] { return false; }, 50ms); // the job's thread is asking its disk for the free room by now, and waits
+	sendStart(false);
+	CHECK(until([&] { return export_command::holdsTheSong.load(); }));
+	CHECK(until([&] { return songsLeft(); }));
+	for (int i = 0; i < 20; i++) {
+		until([] { return false; }, 10ms);
+		CHECK(export_command::holdsTheSong.load());
+	}
+	playbackHandler.startMessageReceived();
+	CHECK(!playbackHandler.isEitherClockActive());
+	sendStart(false); // and there is no second one meanwhile
+	uint32_t const refused = said.refused;
+	CHECK(until([&] { return said.refused == refused + 1; }));
+	free = 1; // it fails as it begins, between two looks of the engine's
+	diskWaits = false;
+	std::this_thread::sleep_for(50ms);
+	CHECK(until([&] { return said.job.phase == export_job::Phase::failed; }));
+	CHECK(said.job.why == export_job::Why::full);
+	CHECK(until([&] { return !export_command::holdsTheSong.load() && !songsLeft(); }));
+}
+
+// What a power cut left of a song's file goes as the engine starts.
+TEST(ExportCommand, ASongsFileThatWasLeftGoesAsTheEngineStarts) {
+	if (!card) {
+		return;
+	}
+	fs::create_directory(root / "songs");
+	std::ofstream(root / "songs" / "NIGHT BUS-20261231-143005.XML") << "<song";
+	with(std::string(kBegin) + kFinish);
+	CHECK(until([&] { return !songsLeft(); }));
+}
+
+// The commands a player has learned to notes, CCs or program changes, which would start, record or change the song: none does
+// anything while an export has it stopped. Any other note plays, and afterwards they work again.
+TEST(ExportCommand, LearnedCommandsDontStartTheSongUnderAnExport) {
+	if (!card) {
+		return;
+	}
+	using enum GlobalMIDICommand;
+	std::vector<GlobalMIDICommand> const held{PLAY, PLAYBACK_RESTART, RECORD, LOOP, LOOP_CONTINUOUS_LAYERING, UNDO, REDO, NEXT_SONG};
+	for (size_t i = 0; i < held.size(); i++) {
+		learn(held[i], 100 + int(i));
+	}
+	learn(FILL, 99);
+	with(std::string(kBegin) + kWait);
+	openThePage("EXPORT");
+	tap(kFirstLower);
+	CHECK(until([&] { return said.job.phase == export_job::Phase::working; }));
+	std::string const song = currentSong->name.get();
+	for (size_t i = 0; i < held.size(); i++) {
+		midiNote(100 + int(i));
+		until([] { return false; }, 20ms);
+		CHECK_TEXT(!playbackHandler.isEitherClockActive(), std::to_string(i).c_str());
+		CHECK_TEXT(playbackHandler.recording == RecordingMode::OFF, std::to_string(i).c_str());
+	}
+	STRCMP_EQUAL(song.c_str(), currentSong->name.get());
+	bool thru = false;
+	playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, true, 0, 99, 100, &thru);
+	CHECK(currentSong->isFillModeActive());
+	playbackHandler.noteMessageReceived(MIDIDeviceManager::dinMIDIPorts, false, 0, 99, 64, &thru);
+	CHECK(!currentSong->isFillModeActive());
+	export_command::shutDown();
+	midiNote(100);
+	CHECK(playbackHandler.isEitherClockActive());
 }

@@ -4,6 +4,7 @@
 #include "export_command.h"
 #include "export_files.h"
 #include "extern.h"
+#include "io/midi/midi_engine.h"
 #include "load_question.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
@@ -14,6 +15,7 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/stem_export/stem_export.h"
 #include "song_changes.h"
+#include "util/misc.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -76,6 +78,7 @@ private:
 		}
 	}
 	void work() {
+		export_files::clearSongs(folder_); // what a power cut left, before the first one is written
 		for (;;) {
 			wake_.acquire();
 			if (quit_) {
@@ -116,7 +119,16 @@ Said told;        ///< As it was last said
 bool untold = true;
 std::optional<export_job::Order> waiting; ///< An export whose song's file is being written
 bool cancelWaiting = false;
+uint32_t handedOver = 0; ///< Exports the job was given: the last one's export_job::State::run
+bool fileInUse = false;  ///< The last one's song file, until that run is over
 double choicesAt = -1; ///< When the choices were last reckoned, by the host's clock; -1: they are to be
+
+/// From the start asked for until its run is over: also while the job hasn't said yet that it has begun, and over even if it
+/// ended before anybody saw it work.
+bool underWay() {
+	export_job::Phase const phase = now.job.phase;
+	return waiting || now.job.run != handedOver || phase == export_job::Phase::working || phase == export_job::Phase::canceling;
+}
 
 double seconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -204,8 +216,7 @@ void look() {
 	song.loading = load == load_question::Phase::loading || load == load_question::Phase::armed
 	               || load == load_question::Phase::saving;
 	// The choices cost a walk through the song: only while the page is open and nothing is exported, a few times a second
-	bool const idle = now.job.phase != export_job::Phase::working && now.job.phase != export_job::Phase::canceling && !waiting;
-	if (now.open && idle && (choicesAt < 0 || seconds() - choicesAt > 0.25)) {
+	if (now.open && !underWay() && (choicesAt < 0 || seconds() - choicesAt > 0.25)) {
 		choicesAt = seconds();
 		if (auto found = choices(song.clips); found != song.choices) {
 			song.choices = std::move(found);
@@ -219,7 +230,7 @@ char const* inTheWay(ExportPage const& command) {
 	if (!job || currentSong == nullptr) {
 		return "there is no exporter, or no song";
 	}
-	if (waiting || now.job.phase == export_job::Phase::working || now.job.phase == export_job::Phase::canceling) {
+	if (underWay()) {
 		return "an export is under way";
 	}
 	if (song.recording) {
@@ -312,9 +323,12 @@ void startWaiting() {
 	else if (!job->start(order)) {
 		why = "the job has one under way";
 	}
+	else {
+		handedOver++;
+		fileInUse = true;
+	}
 	if (why != nullptr) {
 		files->done();
-		holdsTheSong.store(false, std::memory_order_release);
 		refuse(why);
 	}
 }
@@ -339,6 +353,8 @@ void shutDown() {
 	job.reset(); // cancels, and waits until the folder is gone
 	files.reset();
 	waiting.reset();
+	handedOver = 0;
+	fileInUse = false;
 	holdsTheSong.store(false, std::memory_order_release);
 	now = {};
 	untold = true;
@@ -348,16 +364,13 @@ void shutDown() {
 void tend() {
 	if (job) {
 		startWaiting();
-		export_job::Phase const before = now.job.phase;
 		job->look(now.job);
-		bool const works = now.job.phase == export_job::Phase::working || now.job.phase == export_job::Phase::canceling;
-		if (!works && !waiting && (before == export_job::Phase::working || before == export_job::Phase::canceling)) {
+		if (fileInUse && !underWay()) {
+			fileInUse = false;
 			files->done();
 			choicesAt = -1;
 		}
-		if (!waiting) {
-			holdsTheSong.store(works, std::memory_order_release);
-		}
+		holdsTheSong.store(underWay(), std::memory_order_release);
 		look();
 	}
 	if (untold || now != told) {
@@ -416,8 +429,9 @@ bool act(ExportPage const& command, bool songIsGone) {
 
 } // namespace command_path
 
-// MIDI Start and Continue, which would start the song under an export that stopped it (docs/ux/push-export-page.md section 3):
-// wrapped at link time (CMakeLists.txt), by the compiler's names for them. Keys on a MIDI keyboard play as ever.
+// MIDI Start and Continue, and what a player has learned to a note, a CC or a program change, which would start the song under an
+// export that stopped it (docs/ux/push-export-page.md section 3): wrapped at link time (CMakeLists.txt), by the compiler's names for
+// them. Keys on a MIDI keyboard play as ever.
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 void realStart(PlaybackHandler* handler) asm("__real__ZN15PlaybackHandler20startMessageReceivedEv");
 void wrappedStart(PlaybackHandler* handler) asm("__wrap__ZN15PlaybackHandler20startMessageReceivedEv");
@@ -432,5 +446,36 @@ void wrappedContinue(PlaybackHandler* handler) {
 	if (!export_command::holdsTheSong.load(std::memory_order_acquire)) {
 		realContinue(handler);
 	}
+}
+namespace {
+/// Whether this command starts the song, records, or makes it another song. Undo and Redo do: they bring a start of playback back too
+/// (ConsequenceBeginPlayback).
+bool isHeld(GlobalMIDICommand command) {
+	switch (command) {
+	case GlobalMIDICommand::PLAYBACK_RESTART:
+	case GlobalMIDICommand::PLAY:
+	case GlobalMIDICommand::RECORD:
+	case GlobalMIDICommand::LOOP:
+	case GlobalMIDICommand::LOOP_CONTINUOUS_LAYERING:
+	case GlobalMIDICommand::UNDO:
+	case GlobalMIDICommand::REDO:
+	case GlobalMIDICommand::NEXT_SONG: return true;
+	default: return false;
+	}
+}
+} // namespace
+bool realOffer(PlaybackHandler* handler, MIDICable& cable, bool on, int32_t channel,
+               int32_t note) asm("__real__ZN15PlaybackHandler24offerNoteToLearnedThingsER9MIDICablebii");
+bool wrappedOffer(PlaybackHandler* handler, MIDICable& cable, bool on, int32_t channel,
+                  int32_t note) asm("__wrap__ZN15PlaybackHandler24offerNoteToLearnedThingsER9MIDICablebii");
+bool wrappedOffer(PlaybackHandler* handler, MIDICable& cable, bool on, int32_t channel, int32_t note) {
+	if (on && export_command::holdsTheSong.load(std::memory_order_acquire)) {
+		for (int32_t c = 0; c < kNumGlobalMIDICommands; c++) {
+			if (isHeld(static_cast<GlobalMIDICommand>(c)) && midiEngine.globalMIDICommands[c].equalsNoteOrCC(&cable, channel, note)) {
+				return true; // used up, and nothing is done
+			}
+		}
+	}
+	return realOffer(handler, cable, on, channel, note);
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

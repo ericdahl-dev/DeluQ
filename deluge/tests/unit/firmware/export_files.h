@@ -4,7 +4,6 @@
 // symbolic link. No firmware.
 #pragma once
 #include <algorithm>
-#include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
 #include <string>
@@ -93,19 +92,14 @@ public:
 	Folder& operator=(Folder const&) = delete;
 	[[nodiscard]] int fd() const { return fd_; }
 	[[nodiscard]] std::vector<std::string> names() const {
+		namespace fs = std::filesystem;
 		std::vector<std::string> all;
-		int const own = fd_ < 0 ? -1 : ::fcntl(fd_, F_DUPFD_CLOEXEC, 0);
-		DIR* const folder = own < 0 ? nullptr : ::fdopendir(own);
-		if (folder == nullptr) {
-			if (own >= 0) {
-				::close(own);
-			}
-			return all;
+		// By its descriptor, so that it is this folder whatever its name leads to by now. Not readdir(): FatFs has a DIR of its own
+		std::error_code error;
+		fs::directory_iterator entry(fd_ < 0 ? fs::path() : fs::path("/proc/self/fd") / std::to_string(fd_), error);
+		for (fs::directory_iterator const end; !error && entry != end; entry.increment(error)) {
+			all.push_back(entry->path().filename().string());
 		}
-		while (dirent64 const* const entry = ::readdir64(folder)) {
-			all.emplace_back(entry->d_name);
-		}
-		::closedir(folder);
 		return all;
 	}
 	/// Removes a file in it: a file itself, no link and no folder.
