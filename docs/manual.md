@@ -3013,7 +3013,8 @@ the page shows the new words.
 song stays stopped and the Push is held:** only `CANCEL` (lower buttons 7 and 8) works, and MIDI Start from outside does
 nothing. Keys on a MIDI keyboard play as ever. `CANCEL` keeps nothing. Stopping the engine service cancels the export first.
 The exporter runs at the lowest priority, on the one processor that isn't the engine's (`DELUQ_EXPORT_CORES` in the engine's
-environment names others).
+environment names others). Its copy of the card, as big as the card, is in `deluq-export-temp` beside the shared folder while it
+works (`DELUQ_EXPORT_TEMP` names another place).
 
 **The end.** The page stays until you close it: the folder's name, the files and their size, or `EXPORTED, BUT CHECK n
 THINGS` with the list (the folder's `REPORT.TXT` has it all), or `EXPORT FAILED` with what to do; then nothing was kept.

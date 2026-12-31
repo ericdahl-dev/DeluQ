@@ -95,8 +95,9 @@ struct Config {
 	/// Empty: no export, and the page has no way in. It needs the Push 2's MIDI and the share, where the finished folders go, in
 	/// EXPORTS. fromEnvironment(): DELUQ_BOUNCE, or the deluq-bounce beside this program if there is one.
 	std::string exporter;
-	/// Where the exporter has its copy of the card, and the song as it is now its file. fromEnvironment(): DELUQ_EXPORT_TEMP, or /tmp.
-	std::string exportTemp = "/tmp";
+	/// Where the exporter has its copy of the card, and the song as it is now its file. fromEnvironment(): DELUQ_EXPORT_TEMP.
+	/// Empty: deluq-export-temp beside the shared folder, on a disk, for the copy is as big as the card and /tmp may be memory.
+	std::string exportTemp;
 	/// The processors the exporter may run on. fromEnvironment(): DELUQ_EXPORT_CORES, numbers with commas, or 3: the one that
 	/// isn't the engine's on the UNO Q. Empty: those of this program.
 	std::vector<int> exportCores;
