@@ -865,7 +865,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing, dim green when stopped. |
 | Record | RECORD | Record, as on the Deluge. Lit red, dim red when not recording. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. Held while the disk is low, the Push's top left corner says how much a WAV file still has, `LEFT 9:12`, or `DISK FULL` ([Limits](#recording-what-you-hear-to-a-wav-file)); not yet tried on the Push. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -1122,6 +1122,7 @@ TRACK n headings and wide strips for 1 to 4 tracks, are **not yet tried on the b
 | Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
 | Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
 | Under that | SELECTED and the name of the track you're on. While HAZE is frozen, HAZE FROZEN on white instead, also in place of a recording's file name ([FREEZE](#freeze)). Not yet tried on the board. |
+| In the session line's place, amber | `DISK LOW: 9 MIN OF WAV`: the disk that holds your WAV files has 10 minutes or less left ([Recording what you hear](#recording-what-you-hear-to-a-wav-file)). Not yet tried on the board. |
 | BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. From bar 1000 it is a step smaller (1070.1), and smaller again from bar 10000, so it always ends well before the BPM and the two never read as one number. |
 | BPM | The tempo, and INT CLOCK or EXT CLOCK. |
 | LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
@@ -2626,13 +2627,22 @@ board with `scp`. The board's storage had about
 
 - **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
   Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
-- **The disk gets low:** DeluQ keeps 32 MB of the disk that holds the takes free, so that your songs and settings can
-  still be saved. A take you start with 10 minutes or less left before that says so in its banner:
-  `WAV STARTED. DISK LOW: 8 MIN LEFT`. A take that reaches the 32 MB stops there and is saved whole; the song plays on. The Push shows
-  a red `DISK FULL` tag with no banner, the HDMI screen `WAV DISK FULL` and `WAV SAVED <time>`. With under 10 seconds left no take
-  starts: `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` (HDMI: `NO WAV STARTED`). The log says
-  `disk low: 10:00 of WAV left` and `disk low: room again` (at 12 minutes). Tested on a PC only: **not yet tried on the Push or the
-  board.**
+- **The disk gets low:** DeluQ keeps 32 MB of the disk that holds the takes free, so that your songs and settings can still be
+  saved, and tells you when there are 10 minutes or less of WAV left before that. All of this is tested on a PC only: **not yet
+  tried on the Push or the board.**
+  - **With no take running,** the Push says `DISK LOW` once at the top left, for 4 seconds, when nothing else is going on
+    there. After that, hold **Setup** to see what is left (`LEFT 9:12`). The HDMI screen says `DISK LOW: 9 MIN OF WAV` in the
+    session line's place for as long as it is low.
+  - **During a take,** `DISK LOW` comes for 4 seconds, and from then on the tag counts down (`LEFT 9:41`) instead of up. The HDMI screen
+    shows both, the time left and the take's length under it. In the last minute the tag is filled amber. With a gap in the
+    take it is amber too, and the HDMI screen says `GAP` beside the time.
+  - **A take you start while it is low** says so in its banner: `WAV STARTED. DISK LOW: 8 MIN LEFT`.
+  - **At the 32 MB the take stops and is saved whole;** the song plays on. The tag says `DISK FULL`, then `SAVED 22:34`, on red, and
+    the HDMI screen `WAV DISK FULL` and `WAV SAVED 22:34`.
+  - **With under 10 seconds left no take starts:** `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` (HDMI: `NO WAV STARTED`, and
+    `DISK FULL: NO WAV` for as long as it is full).
+  - Delete takes to 12 minutes or more, and all of it goes by itself. The log says `disk low: 10:00 of WAV left` and
+    `disk low: room again`.
 - **A write that fails** (a bad disk, or another program filling it): if the file can still be finished, the take is saved with
   what was written, and
   the Push shows a red `WAV FULL` tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).

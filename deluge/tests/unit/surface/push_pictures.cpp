@@ -6,17 +6,18 @@
 
 namespace surface {
 namespace {
-std::string overlayOf(take::Take const* take, double now) {
+std::string overlayOf(take::Take const* take, bool setupHeld, double now) {
 	if (take == nullptr) {
 		return {};
 	}
 	take::View const& view = take->view();
 	std::string const banner = take->banner(now);
-	if (view.state == take::State::idle && banner.empty()) {
+	if (!take::tagShown(view, setupHeld) && banner.empty()) {
 		return {};
 	}
 	return std::to_string(int(view.state)) + "/" + std::to_string(view.gap) + "/" + std::to_string(int(view.error)) + "/"
-	       + take::elapsed(view.frames) + "/" + banner;
+	       + take::elapsed(view.frames) + "/" + std::to_string(int(view.disk)) + "/" + std::to_string(view.left) + "/"
+	       + std::to_string(view.word) + std::to_string(view.saved) + std::to_string(setupHeld) + "/" + banner;
 }
 /// The page with the key of the track a tap would switch marked.
 mix::Page tapped(mix::Page page, engine_status::Status const& status, SwitchHold const& hold) {
@@ -56,7 +57,7 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 }
 
 std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double now) {
-	std::string overlay = overlayOf(in.take, now);
+	std::string overlay = overlayOf(in.take, in.setupHeld, now);
 	bool const page = in.mix || in.device;
 	bool const oledSeen = !page || model_.page().dock;
 	auto const sameHand = [](device::Hand const& a, device::Hand const& b) { return a == b; };
@@ -140,7 +141,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 			drawMasterBox({pixels}, box);
 		}
 		if (!overlay_.empty()) {
-			take::drawTag(pixels, in.take->view());
+			take::drawTag(pixels, in.take->view(), in.setupHeld);
 			if (std::string const banner = in.take->banner(now); !banner.empty()) {
 				take::drawBanner(pixels, banner);
 			}

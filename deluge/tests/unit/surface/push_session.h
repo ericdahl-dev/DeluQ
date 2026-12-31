@@ -116,6 +116,12 @@ public:
 	/// How long Master's value stays up after the last touch or turn, in seconds.
 	static constexpr double kMasterStays = 1.5;
 
+	/// Whether nothing is going on that the word DISK LOW waits for while no take runs (docs/ux/disk-low.md section 4), as
+	/// of the last step: the start screen, a load or its question, a popup, a menu, Setup held, an encoder touched, or a
+	/// button round the display pressed in the last kCalmAfter seconds. Without a Push 2 the first four count.
+	bool calm() const { return calm_; }
+	static constexpr double kCalmAfter = 2.0;
+
 	bool mixShown() const { return core_.mixShown(); }
 	/// As Core's: the Device page shown, and the track encoders touched.
 	bool deviceShown() const { return core_.deviceShown(); }
@@ -185,6 +191,10 @@ private:
 	start_screen::Watch start_;
 	bool startBegun_ = false, startOnDisplay_ = false; ///< Begun, and once more as the first display came
 	bool pressed_ = false;  ///< Anything on the Push 2 pressed, touched or turned yet
+	bool calm_ = false;
+	bool keyPressed_ = false;    ///< A button round the display, since the last step
+	double keyPressedAt_ = -1e9; ///< The step after that
+	bool menu_ = false;          ///< The firmware shows a menu
 	bool wantsScreen_ = false; ///< The firmware shows a popup or an error
 	unsigned display_ = 0; ///< The display's number at the last step
 	export_command::Said export_; ///< As the engine last said it (export_command.h)
