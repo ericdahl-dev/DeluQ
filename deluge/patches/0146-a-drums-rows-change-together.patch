@@ -1,0 +1,92 @@
+Subject: A preset tried for a drum is in every clip of its kit, or in none
+Purpose: A synth preset tried for a kit's row goes to that drum's row in each clip of the kit, and the old sound of each row is kept for
+  Back. With memory short the browser went on without: a row whose old sound got no place to be kept in lost it, its automation too,
+  and one that got no copy of the new one froze the firmware (E101). Now the copies and the places are made before any row is
+  touched. If there is no memory for them, the preset isn't tried and the screen says "Insufficient RAM"
+Why not host-side: the firmware's own browser
+Upstream: not proposed (for Eric to raise): that rows are left without memory for theirs is the same in SynthstromAudible/DelugeFirmware's
+  main, by reading; Back is DeluQ's (patch 0103)
+Files: none
+Ticket: avdzlsq3
+Test: HeadlessTests, DrumPresetBack (deluge/tests/unit/headless/drum_preset_back_tests.cpp): WithMemoryShortTheDrumIsAsItWasToo. It fails
+  without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 2a160385de599052e9758690d55880120bbe4adc..13e4658ba9f019cd9e1233d41d49ba9571991af1 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -1195,6 +1195,31 @@ giveUsedError:
+ 	return Error::NONE;
+ }
+ 
++// DeluQ patch 0146 begin
++/// Whether there was memory for all of a drum's rows to change to another: a copy of its ParamManager is then backed up for each clip
++/// but the browser's, and there is room to back up the old ones.
++static bool prepareRowsFor(SoundDrum* newDrum, ParamManagerForTimeline& paramManager, SoundDrum* oldDrum, Kit* kit,
++                           InstrumentClip* browsersClip) {
++	int32_t rows = 1;
++	for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
++		if (oldDrum == nullptr || clip->output != kit || clip == browsersClip
++		    || clip->getNoteRowForDrum(oldDrum) == nullptr) {
++			continue;
++		}
++		ParamManagerForTimeline copy;
++		if (copy.cloneParamCollectionsFrom(&paramManager, false, true) != Error::NONE) {
++			return false;
++		}
++		currentSong->backUpParamManager(newDrum, clip, &copy);
++		if (currentSong->getBackedUpParamManagerForExactClip(newDrum, clip) == nullptr) {
++			return false;
++		}
++		rows++;
++	}
++	return currentSong->backedUpParamManagers.ensureEnoughSpaceAllocated(rows);
++}
++// DeluQ patch 0146 end
++
+ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
+ 	FileItem* currentFileItem = getCurrentFileItem();
+ 	Kit* kitToLoadFor = static_cast<Kit*>(instrumentToReplace);
+@@ -1233,12 +1258,21 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
+ 	// out of the backups first - setDrum() backs up the old ParamManager, which can move the backups around
+ 	ParamManagerForTimeline paramManager;
+ 	if (!currentSong->getBackedUpParamManagerPreferablyWithClip(newDrum, instrumentClipToLoadFor, &paramManager)) {
++		error = Error::FILE_CORRUPTED;
++	}
++	// DeluQ patch 0146: before any row is touched, all that the rows will need: the other clips' rows a copy of the new drum's
++	// ParamManager each, and the old drum's a place each to be kept in for Back. Going on without lost the sound that
++	// clip had for it, and its automation, or froze (E101)
++	else if (!prepareRowsFor(newDrum, paramManager, oldDrum, kitToLoadFor, instrumentClipToLoadFor)) {
++		error = Error::INSUFFICIENT_RAM;
++	}
++	if (error != Error::NONE) {
+ 		currentSong->deleteBackedUpParamManagersForModControllable(newDrum);
+ 		void* toDealloc = dynamic_cast<void*>(newDrum);
+ 		newDrum->~SoundDrum();
+ 		delugeDealloc(toDealloc);
+ 		display->removeLoadingAnimation();
+-		return Error::FILE_CORRUPTED;
++		return error;
+ 	}
+ 
+ 	kitToLoadFor->addDrum(newDrum);
+@@ -1252,7 +1286,7 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
+ 	noteRow->setDrum(newDrum, kitToLoadFor, modelStackWithNoteRow, instrumentClipToLoadFor, &paramManager, true);
+ 
+ 	// The same Drum is shared by NoteRows in every Clip of this Kit - move all of them onto the new drum, otherwise
+-	// they'd be left pointing at the old one once it's deleted. They clone their ParamManager from the row above.
++	// they'd be left pointing at the old one once it's deleted. DeluQ patch 0146: prepareRowsFor() has a ParamManager for each.
+ 	for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+ 		if (oldDrum == nullptr || clip->output != kitToLoadFor) {
+ 			continue;
+@@ -1267,7 +1301,9 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
+ 			    setupModelStackWithTimelineCounter(otherModelStackMemory, currentSong, clip)
+ 			        ->addNoteRow(clip->getNoteRowId(thisNoteRow, i), thisNoteRow);
+ 			thisNoteRow->stopCurrentlyPlayingNote(otherModelStackWithNoteRow);
+-			thisNoteRow->setDrum(newDrum, kitToLoadFor, otherModelStackWithNoteRow, instrumentClipToLoadFor, nullptr,
++			ParamManagerForTimeline itsOwn; // DeluQ patch 0146
++			currentSong->getBackedUpParamManagerForExactClip(newDrum, clip, &itsOwn);
++			thisNoteRow->setDrum(newDrum, kitToLoadFor, otherModelStackWithNoteRow, instrumentClipToLoadFor, &itsOwn,
+ 			                     true);
+ 		}
+ 	}

@@ -95,12 +95,15 @@ std::string ExportFolder::open(std::string const& folder) {
 
 bool ExportFolder::add(std::string const& name) {
 	added_.push_back(pathOf(name));
-	return files_.makeFolder(added_.back());
+	bool const made = files_.makeFolder(added_.back());
+	failed_ |= !made;
+	return made;
 }
 
 bool ExportFolder::write(std::string const& name, std::string const& text) {
 	int const fd = files_.create(pathOf(name));
 	if (fd < 0) {
+		failed_ = true;
 		return false;
 	}
 	bool ok = true;
@@ -111,6 +114,10 @@ bool ExportFolder::write(std::string const& name, std::string const& text) {
 	}
 	ok = ok && files_.sync(fd) == 0;
 	files_.close(fd);
+	if (!ok) {
+		failed_ = true;
+		files_.remove(pathOf(name));
+	}
 	return ok;
 }
 
@@ -126,6 +133,14 @@ std::string ExportFolder::publish() {
 	files_.syncFolder(beside(folder_).string());
 	::close(std::exchange(held_, -1));
 	return "";
+}
+
+std::string ExportFolder::publishIncomplete() {
+	fs::path const wanted = folder_;
+	for (int i = 1; i == 1 || files_.exists(folder_.string()); i++) {
+		folder_ = wanted.string() + " INCOMPLETE" + (i > 1 ? " " + std::to_string(i) : "");
+	}
+	return publish();
 }
 
 std::vector<Column> columns() {

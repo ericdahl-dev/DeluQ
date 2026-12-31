@@ -1065,10 +1065,16 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
 	}
 }
 
-// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is; null if it has gone
+// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is. Null if it has gone, or isn't
+// found within so many steps back: this is called as a take's round ends, in the audio routine, and the history may be long
 Action* ActionLogger::whatBeganRecordingOf(Clip const* clip) {
-	for (Action* action = firstAction[BEFORE]; action != nullptr; action = action->nextAction) {
-		for (Consequence* consequence = action->firstConsequence; consequence != nullptr; consequence = consequence->next) {
+	int32_t stepsLeft = 256;
+	for (Action* action = firstAction[BEFORE]; action != nullptr && stepsLeft-- > 0; action = action->nextAction) {
+		if (action->type != ActionType::RECORD) {
+			continue; // No recording begins in another
+		}
+		for (Consequence* consequence = action->firstConsequence; consequence != nullptr && stepsLeft-- > 0;
+		     consequence = consequence->next) {
 			if (consequence->type == Consequence::CLIP_BEGIN_LINEAR_RECORD
 			    && static_cast<ConsequenceClipBeginLinearRecord*>(consequence)->clip == clip) {
 				return action;

@@ -238,7 +238,8 @@ void JsonDeserializer::skipUntilChar(char endChar) {
 }
 
 // A non-destructive (to the fileClusterBuffer contents) routine to read into a String object.
-// Returns memory error. If error, caller must deal with the fact that the end-character hasn't been reached.
+// Returns memory error, and reports it, as few callers look at what this returns. DeluQ patch 0144: the end-character has been
+// passed then too, so that the reader knows where it is.
 Error JsonDeserializer::readStringUntilChar(String* string, char endChar) {
 
 	int32_t newStringPos = 0;
@@ -258,6 +259,9 @@ Error JsonDeserializer::readStringUntilChar(String* string, char endChar) {
 			fileReadBufferCurrentPos = bufferPosNow;
 
 			if (error != Error::NONE) {
+				reportError(error); // DeluQ patch 0144: a name or a path that is left empty is lost with the next save
+				skipUntilChar(endChar);
+				readState = JsonState::ValueRead;
 				return error;
 			}
 

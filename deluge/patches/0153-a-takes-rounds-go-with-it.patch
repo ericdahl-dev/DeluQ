@@ -12,7 +12,7 @@ Ticket: cw4n2xyt
 Test: HeadlessTests, TakeEnds (deluge/tests/unit/headless/take_ends_tests.cpp): AnUndoInATakeAfterATempoChangeLeavesTheTakeItsRounds
 
 diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..84740bf6f70f940ef588b8f99a73358512a85c42 100644
+index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..4210a1f956f41fc7b22e46402af273eafa8fde26 100644
 --- a/deluge/src/deluge/model/action/action_logger.cpp
 +++ b/deluge/src/deluge/model/action/action_logger.cpp
 @@ -37,6 +37,7 @@
@@ -23,14 +23,20 @@ index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..84740bf6f70f940ef588b8f99a733585
  #include "model/consequence/consequence_note_array_change.h"
  #include "model/consequence/consequence_param_change.h"
  #include "model/consequence/consequence_performance_view_press.h"
-@@ -1064,6 +1065,25 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
+@@ -1064,6 +1065,31 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
  	}
  }
  
-+// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is; null if it has gone
++// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is. Null if it has gone, or isn't
++// found within so many steps back: this is called as a take's round ends, in the audio routine, and the history may be long
 +Action* ActionLogger::whatBeganRecordingOf(Clip const* clip) {
-+	for (Action* action = firstAction[BEFORE]; action != nullptr; action = action->nextAction) {
-+		for (Consequence* consequence = action->firstConsequence; consequence != nullptr; consequence = consequence->next) {
++	int32_t stepsLeft = 256;
++	for (Action* action = firstAction[BEFORE]; action != nullptr && stepsLeft-- > 0; action = action->nextAction) {
++		if (action->type != ActionType::RECORD) {
++			continue; // No recording begins in another
++		}
++		for (Consequence* consequence = action->firstConsequence; consequence != nullptr && stepsLeft-- > 0;
++		     consequence = consequence->next) {
 +			if (consequence->type == Consequence::CLIP_BEGIN_LINEAR_RECORD
 +			    && static_cast<ConsequenceClipBeginLinearRecord*>(consequence)->clip == clip) {
 +				return action;
