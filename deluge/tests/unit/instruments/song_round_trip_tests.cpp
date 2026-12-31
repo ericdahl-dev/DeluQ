@@ -969,6 +969,63 @@ TEST(SongRoundTripTests, ASongWithAudioThatMemoryRunsOutForIsRefused) {
 	CHECK(refused > 0);
 }
 
+// One piece of memory after another refused as a song with a synth, a kit and audio is read: once, and from there on for good. The
+// song is refused, or it is whole. A kit's drum names ended in an exception that nothing caught, and the engine restarted; a
+// row's parameters, a name or an audio clip's file that got no memory were left out without a word, and the next save lost
+// them (engine patch 0144).
+TEST(SongRoundTripTests, ASongIsLoadedWholeOrNotAtAll) {
+	Instruments world;
+	world.drum->drumName = "A name that is longer than a string holds in itself";
+	world.audio_clip->sampleHolder.filePath.set("SAMPLES/CLIPS/A TAKE.WAV");
+	std::string const saved = save(*world.song);
+	std::string whole;
+	{
+		std::string text = saved;
+		Song* const loaded = load(text);
+		whole = save(*loaded);
+		loaded->~Song();
+		delugeDealloc(loaded);
+	}
+	CHECK(whole.find("A TAKE.WAV") != std::string::npos);
+	for (size_t const failures : {size_t{1}, size_t{1} << 20}) {
+		size_t refused = 0;
+		for (size_t n = 0;; n++) {
+			std::string const when = std::format("{} refused from piece {}", failures, n);
+			parameter_test::resetAllocator();
+			size_t const before = parameter_test::liveAllocations();
+			parameter_test::failAllocationsAfter(n, failures);
+			std::string text = saved;
+			Song* loaded = nullptr;
+			Error error = Error::NONE;
+			try {
+				error = load(text, &loaded);
+			} catch (deluge::exception) {
+				FAIL((when + ": an exception").c_str());
+			}
+			bool const enough = parameter_test::allocationAttempts() <= n;
+			parameter_test::resetAllocator();
+			if (loaded != nullptr) {
+				std::string const is = save(*loaded);
+				loaded->~Song();
+				delugeDealloc(loaded);
+				size_t const at = std::ranges::mismatch(whole, is).in1 - whole.begin();
+				if (is != whole) {
+					size_t const from = at < 80 ? 0 : at - 80;
+					FAIL((when + ": not whole:\n" + whole.substr(from, 160) + "\nbut\n" + is.substr(from, 160)).c_str());
+				}
+			}
+			LONGS_EQUAL_TEXT(before, parameter_test::liveAllocations(), when.c_str());
+			if (enough) {
+				CHECK(error == Error::NONE);
+				break;
+			}
+			CHECK_TEXT(error == Error::NONE || error == Error::INSUFFICIENT_RAM, when.c_str());
+			refused += error == Error::INSUFFICIENT_RAM ? 1 : 0;
+		}
+		CHECK(refused > 10);
+	}
+}
+
 // A new audio clip with a new track, as the song view makes one (SessionView::createNewAudioClip()), with one piece of memory
 // refused in turn: it is not made, or it has its parameters. It froze (E051), as the track was made without any.
 TEST(SongRoundTripTests, AnAudioClipIsMadeWithItsParametersOrNotAtAll) {

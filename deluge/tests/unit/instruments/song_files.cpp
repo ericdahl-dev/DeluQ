@@ -81,7 +81,11 @@ Error readPreset(std::string& text, SoundInstrument& synth) {
 	try {
 		XmlInMemory reader(text);
 		Error const error = reader.openXMLFile(nullptr, "sound");
-		return error != Error::NONE ? error : synth.readFromFile(reader, currentSong, nullptr, 0);
+		if (error != Error::NONE) {
+			return error;
+		}
+		Error const read = synth.readFromFile(reader, currentSong, nullptr, 0);
+		return read != Error::NONE ? read : reader.takeReportedError();
 	} catch (deluge::exception) { // as the loader does
 		return Error::INSUFFICIENT_RAM;
 	}
