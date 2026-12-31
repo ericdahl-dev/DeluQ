@@ -49,7 +49,7 @@ struct Played {
 		core.at(at);
 		see(can);
 	}
-	void see(bool can = true) { core.exportSeen(can, now, job, refused, panel); }
+	void see(bool can = true) { core.exportSeen(can, true, now, job, refused, panel); }
 	void press(uint8_t cc) { core.fromPush({0xB0, cc, 127}, panel); }
 	void release(uint8_t cc) { core.fromPush({0xB0, cc, 0}, panel); }
 	void tap(uint8_t cc) {
@@ -84,8 +84,10 @@ TEST(PushExportCore, NewAndRecordOpenThePageAndRecordNeverReachesTheDeluge) {
 	Played played;
 	played.press(kNew);
 	played.tap(kRecord);
-	CHECK(played.core.exportPage().isOpen());
 	CHECK(played.sent(asked(ExportPage::What::open, export_page::Tracks::arrangement)));
+	CHECK(!played.core.exportPage().isOpen()); // not before the engine has answered, with the song's choices
+	played.see();
+	CHECK(played.core.exportPage().isOpen());
 	CHECK(!played.sent(Verb::press(kRecordButton)));
 	CHECK(!played.sent(Verb::release(kRecordButton)));
 }

@@ -260,8 +260,8 @@ public:
 	/// view buttons close it and do what they do, and nothing else is played; while an export works, only CANCEL is. What it
 	/// asks of the engine goes as command_path::ExportPage.
 	/// can: there is an exporter, so the ways in are there. song, job: as the engine says them (export_command.h).
-	/// refused: its count of starts that yielded no export.
-	Output exportSeen(bool can, export_page::Song const& song, export_job::State const& job, uint32_t refused,
+	/// opened: the engine has the page as open, and so has reckoned the choices. refused: its count of starts that yielded no export.
+	Output exportSeen(bool can, bool opened, export_page::Song const& song, export_job::State const& job, uint32_t refused,
 	                  front_panel::FrontPanel& panel);
 	export_page::ExportPage const& exportPage() const { return export_; }
 	/// New's release reaches the Deluge no sooner than this after its press, once Record was pressed with it: sooner, the
@@ -512,6 +512,9 @@ private:
 	uint32_t exportRefused_ = 0;
 	std::array<uint8_t, 8> exportLights_{}; ///< Its lower buttons' lights as last shown
 	bool exportWasOpen_ = false;
+	/// The way in was pressed, and the engine was told: the page opens once the engine says so, with the song's choices, which it
+	/// reckons only for an open page. The page takes its first choice as it opens.
+	bool exportOpening_ = false;
 	int exportSteps_[2]{};         ///< Of Master and encoder 1, less than a choice
 	std::vector<uint8_t> exportTook_; ///< What was pressed for it: its releases are its own, open or not
 	bool newHeld_ = false;         ///< New, the Deluge's SAVE, is held there

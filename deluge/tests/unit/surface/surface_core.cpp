@@ -1142,17 +1142,22 @@ void Core::openExport(front_panel::FrontPanel& panel) {
 	clipButtonUsed_ = true;
 	heldArrow_ = 0;
 	exportSteps_[0] = exportSteps_[1] = 0;
-	export_.open(now_);
+	exportOpening_ = true; // exportSeen() opens it
 	panel.command(command_path::ExportPage{.what = command_path::ExportPage::What::open, .tracks = 0, .stopsTheSong = false});
 }
 
-Output Core::exportSeen(bool can, export_page::Song const& song, export_job::State const& job, uint32_t refused,
+Output Core::exportSeen(bool can, bool opened, export_page::Song const& song, export_job::State const& job, uint32_t refused,
                         front_panel::FrontPanel& panel) {
 	Output out;
 	auto const upper = upperKeyValues();
 	exportCan_ = can;
 	exportRecording_ = song.recording;
 	export_.see(song, job, now_);
+	if (exportOpening_ && opened) {
+		exportOpening_ = false;
+		export_.open(now_);
+		export_.see(song, job, now_);
+	}
 	if (std::exchange(exportRefused_, refused) != refused) {
 		export_.refused(now_);
 	}

@@ -249,7 +249,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			                        .seconds = choice.seconds,
 			                        .cost = export_page::Cost{export_job::need(choice.fileSeconds), choice.rendered}});
 		}
-		emit(core_.exportSeen(export_.can, song, export_.job, export_.refused, panel_));
+		emit(core_.exportSeen(export_.can, export_.open, song, export_.job, export_.refused, panel_));
 	}
 	if (port_.number != 0) {
 		handshake(now); // after what changed, which the start's own picture of everything holds

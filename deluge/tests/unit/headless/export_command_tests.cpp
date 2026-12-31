@@ -188,8 +188,8 @@ TEST(ExportCommand, NewAndRecordThenExportLeaveTheFinishedFolderInTheShare) {
 	std::string const exported = textOf(exports / folders[0] / "SONG.XML");
 	// Its arguments: the card, the choice, the song's file
 	std::string const arguments = textOf(root / "arguments");
-	CHECK(arguments.find("--of song-view") != std::string::npos);
-	CHECK(arguments.find(std::string("--card ") + std::getenv("HEADLESS_CARD")) != std::string::npos);
+	STRCMP_CONTAINS("--of song-view", arguments.c_str());
+	STRCMP_CONTAINS((std::string("--card ") + std::getenv("HEADLESS_CARD")).c_str(), arguments.c_str());
 	// The song is as it was: not saved, its undo history its own, stopped, and the file aside is gone
 	CHECK(load_question::changed().work);
 	POINTERS_EQUAL(undoBefore, actionLogger.firstAction[BEFORE]);
@@ -197,7 +197,8 @@ TEST(ExportCommand, NewAndRecordThenExportLeaveTheFinishedFolderInTheShare) {
 	CHECK(until([&] { return !fs::exists(root / "songs") || fs::is_empty(root / "songs"); }));
 	// And what was exported is what a save writes now, the unsaved note's length in it
 	STRCMP_EQUAL(saveOnly().c_str(), exported.c_str());
-	// CLOSE, by its key
+	// CLOSE, by its key, once its keys take a press again
+	until([] { return false; }, 450ms);
 	tap(kFirstLower + 7);
 	CHECK(until([&] { return !page().isOpen() && !said.open; }));
 }
@@ -316,7 +317,13 @@ TEST(ExportCommand, TheExporterItselfExportsTheSongAsItIs) {
 	auto const folders = inExports();
 	LONGS_EQUAL(1, folders.size());
 	CHECK(folders[0].starts_with("DELUQTST-"));
-	LONGS_EQUAL(2, said.job.trackFiles);
+	std::string names;
+	for (auto const& entry : fs::recursive_directory_iterator(exports / folders[0])) {
+		names += entry.path().lexically_relative(exports).string() + "\n";
+	}
+	if (said.job.trackFiles != 2) {
+		FAIL(("the folder has:\n" + names + "first choice " + std::to_string(int(said.song.choices.at(0).tracks))).c_str());
+	}
 	LONGS_EQUAL(2, said.job.loopFiles);
 	int wavs = 0, sets = 0;
 	for (auto const& entry : fs::recursive_directory_iterator(exports / folders[0])) {
