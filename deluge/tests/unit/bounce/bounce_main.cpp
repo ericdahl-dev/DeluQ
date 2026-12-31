@@ -5,7 +5,7 @@
 //   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
 //                                              Live with them (live_set.h)
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
-// and the exit status is 1.
+// and the exit status is 1. With no room for the lists or the set, the WAVs are in <folder> INCOMPLETE, and the status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
 // <seconds> s (<x> real time) -> <out>". Exit status: 0 bounced; 1 it failed (the reason on stderr, no WAV left);
 // 2 bad arguments.
