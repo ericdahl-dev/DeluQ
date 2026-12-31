@@ -82,7 +82,7 @@ TEST(DelayTail, ADelayWhoseFeedbackMovesEndsToo) {
 				CHECK(tail.ended);
 				CHECK(tail.blocks < 20 * kSecond);
 				if (depth != 0) {
-					CHECK(tail.atTheEnd < 1 << 10); // and not while anything could be heard
+					CHECK(tail.atTheEnd < 1 << 13); // 78 dB below the sine that came in
 				}
 			}
 		}

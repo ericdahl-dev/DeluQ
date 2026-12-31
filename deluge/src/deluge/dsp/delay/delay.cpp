@@ -27,9 +27,9 @@
 #include <ranges>
 #include <utility> // DeluQ patch 0140
 
-// DeluQ patch 0140: what is under this in the buffer is nothing to repeat: 138 dB below full scale, and what rounding
-// leaves there is less
-constexpr uint32_t kNothingToRepeat = 1 << 8;
+// DeluQ patch 0140: what is under this in the buffer is nothing to repeat: 114 dB below full scale. The high-pass in the
+// loop never settles: it leaves a constant of up to half of this going round
+constexpr uint32_t kNothingToRepeat = 1 << 12;
 
 extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
 
