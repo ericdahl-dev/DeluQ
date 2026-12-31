@@ -1137,6 +1137,9 @@ and 4 letters of the name under it. Up to 8 tracks the row is centered, so the b
   over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
   0, -12, -24 and -36 dB (labeled at the left of the first strip beside tall and wide strips; beside wide strips only
   -24 and -36). A white line holds the peak.
+- **Fader mark:** the small triangle just right of the meter shows where the track's volume is set, as on the Push's Mix
+  page: at the 0 dB cut for a volume of 40, about 4 dB above it at 50, 8 dB below it at 25, and at the bottom at 0. It is
+  gray while the track is dimmed. A track without a volume (MIDI, CV) has none. Not yet tried on the board.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
@@ -2875,7 +2878,7 @@ here works today. The features for later have no plan or date yet.
 ### HDMI screen features
 
 - **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
-  the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
+  the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).

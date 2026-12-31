@@ -19,6 +19,7 @@ struct Track {
 	es::Kind kind = es::Kind::synth;
 	int hue = 0;
 	std::optional<double> db, hold;
+	std::optional<int> volume; ///< The volume knob's position, 0 to 128
 	bool selected = false, solo = false, mute = false, off = false, over = false;
 };
 
@@ -37,6 +38,9 @@ std::vector<Row> const kRows = {
 char const* const kMore[] = {"HATS",  "CLAP",  "PERC LOOP", "ARP",    "STRINGS", "BRASS",   "FX RISER", "NOISE",
                              "BELL",  "PLUCK", "ORGAN",     "CHOIR",  "GTR DI",  "BASS DI", "ROOM MIC", "SUB 2"};
 
+/// The volume of each of kRows (VOLUMES); -1: MIDI and CV have none
+constexpr int kVolumes[] = {102, 96, 102, 87, 72, -1, 92, -1};
+
 std::vector<Track> tracks(int n) {
 	std::vector<Track> out;
 	for (int i = 0; i < n; i++) {
@@ -49,6 +53,9 @@ std::vector<Track> tracks(int n) {
 			t.hue = r.hue;
 			t.db = r.db;
 			t.hold = r.hold;
+			if (kVolumes[i] >= 0) {
+				t.volume = kVolumes[i];
+			}
 		}
 		else {
 			t.name = kMore[(i - 8) % 16];
@@ -61,6 +68,7 @@ std::vector<Track> tracks(int n) {
 			if (t.kind != es::Kind::midi) {
 				t.db = -6 - (i * 7) % 30;
 				t.hold = *t.db + 2;
+				t.volume = (i * 29) % 129;
 			}
 		}
 		out.push_back(t);
@@ -428,6 +436,7 @@ Case straight(std::string_view name, int n, int select, int trackCount) {
 			s.peak = t.hold.value_or(readout::kSilent);
 			s.peakText = decibels(hold);
 			s.levelText = decibels(t.db);
+			s.volume = t.volume;
 			s.over = t.over && !covered;
 		}
 	}
@@ -467,6 +476,8 @@ Case throughModel(std::string_view name) {
 		e.muted = t.mute;
 		e.soloed = t.solo;
 		e.off = t.off;
+		e.hasVolume = t.volume.has_value();
+		e.volume = uint8_t(t.volume.value_or(0));
 		song.anySolo = song.anySolo || t.solo;
 		song.grid[i] = uint8_t(i);
 		if (t.selected) {
