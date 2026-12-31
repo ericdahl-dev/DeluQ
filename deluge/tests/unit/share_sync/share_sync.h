@@ -23,6 +23,7 @@
 // TEMP folders, hidden (dot) files, .bak files, Thumbs.db and desktop.ini (left out, not reported).
 #pragma once
 #include "share_sync_plan.h"
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -125,11 +126,15 @@ public:
 	bool step(std::function<bool()> const& timeUp);
 	/// All of it, at once (start-up, before the song loads).
 	void run();
+	/// The same, as a process ends: given up once one of the share's calls has taken callLimit, or after limit in all. Only
+	/// ownShareThread's calls can be given up. Returns whether it is done; if not, it is only to be destroyed.
+	bool run(std::chrono::milliseconds callLimit, std::chrono::milliseconds limit);
 	bool done() const;
 	/// With ownShareThread, only once it is done: the share's thread may be adding to it.
 	Result const& result() const;
-	/// Waits until all that dropped syncs left to the share's thread is done, their temporary files removed. As a process ends.
-	static void waitForShare();
+	/// Waits until all that dropped syncs left to the share's thread is done, their temporary files removed, or
+	/// the limit is over: false. As a process ends.
+	static bool waitForShare(std::chrono::milliseconds limit);
 
 private:
 	struct State;

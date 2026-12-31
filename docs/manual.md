@@ -1546,8 +1546,9 @@ start where the last sound had left it, except in the first song after the engin
   song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
   if any (tested on a PC, not yet tried on the board).
 - **A slow disk under the folder**, or one that hangs, doesn't hold the instrument up while you play: the copy goes on
-  once the disk answers, and saves wait for it. Only the engine's start and stop wait for the disk (tested on a PC, not
-  yet tried on the board).
+  once the disk answers, and saves wait for it. Only the engine's start waits for it as long as it takes. Its
+  stop gives up on a disk that hangs after 10 seconds, or 45 in all; what was saved last is copied at the next start
+  (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings

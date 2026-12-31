@@ -2282,7 +2282,7 @@ struct SlowShare {
 	}
 	~SlowShare() {
 		shareHangs = false;
-		Sync::waitForShare();
+		CHECK(Sync::waitForShare(std::chrono::seconds(60)));
 		slowBut = 0;
 		shareCallTakesUs = 0;
 	}
@@ -2406,6 +2406,32 @@ TEST(ShareSync, AShareThatHangsHoldsNobodyUp) {
 		sides.sync();
 		checkWork(sides);
 	}
+}
+
+// The engine's stop with a share that hangs for good: it gives the export up and goes on. The thread may outlive the wait.
+TEST(ShareSync, AShareThatHangsForGoodIsGivenUp) {
+	using namespace std::chrono_literals;
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "box save");
+	auto o = sides.options();
+	o.ownShareThread = true;
+	{
+		SlowShare const slow(sides, 0);
+		shareHangs = true;
+		auto const from = std::chrono::steady_clock::now();
+		auto exported = std::make_unique<Sync>(o, std::vector<std::string>{"SONGS/A.XML"});
+		CHECK_FALSE(exported->run(100ms, 60s)); // one call too long
+		CHECK_FALSE(exported->run(60s, 100ms)); // all of it too long
+		exported.reset();
+		CHECK_FALSE(Sync::waitForShare(100ms));
+		CHECK(std::chrono::steady_clock::now() - from < 30s);
+	}
+	STRCMP_EQUAL("base", readFile(sides.share / "SONGS/A.XML").c_str());
+	Sync again(o, {"SONGS/A.XML"}); // and one that has the time is done
+	CHECK(again.run(60s, 60s));
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML").c_str());
 }
 
 // Saved as the export's copy is put into the share, on the other thread: the save is the next export's, and a whole sync

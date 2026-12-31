@@ -897,9 +897,10 @@ struct Sync::State {
 
 	/// A piece was ended early, since what follows it is the other side's. Without a thread for the share it goes on at once.
 	bool handedOver = false;
-	bool away = false;              ///< A piece is on the share's thread: all here but these three is that thread's
+	bool away = false;              ///< A piece is on the share's thread: all here but this and what follows is that thread's
 	std::atomic<bool> back{false};  ///< It is done
 	bool sentNow = false;           ///< In this step
+	std::chrono::steady_clock::time_point sentAt;
 	bool waits = false;             ///< run(): there is nothing else to do
 
 	std::string root(std::string const& path) const { return join(options.shareRoot, path); }
@@ -1086,10 +1087,10 @@ Sync::~Sync() {
 	}
 }
 
-void Sync::waitForShare() {
-	std::promise<void> reached;
-	ShareThread::post([&reached] { reached.set_value(); });
-	reached.get_future().wait();
+bool Sync::waitForShare(std::chrono::milliseconds limit) {
+	auto const reached = std::make_shared<std::promise<void>>(); // the thread's too: it may come to it after we gave up
+	ShareThread::post([reached] { reached->set_value(); });
+	return reached->get_future().wait_for(limit) == std::future_status::ready;
 }
 
 bool Sync::done() const {
@@ -1113,6 +1114,7 @@ bool Sync::step(std::function<bool()> const& timeUp) {
 		}
 		if (s.options.ownShareThread && s.shareNext()) {
 			s.away = s.sentNow = true;
+			s.sentAt = std::chrono::steady_clock::now();
 			s.back.store(false, std::memory_order_relaxed);
 			ShareThread::post([&s] {
 				s.piece();
@@ -1132,6 +1134,19 @@ void Sync::run() {
 	state_->waits = true;
 	step([] { return false; });
 	state_->waits = false;
+}
+
+bool Sync::run(std::chrono::milliseconds callLimit, std::chrono::milliseconds limit) {
+	State& s = *state_;
+	auto const from = std::chrono::steady_clock::now();
+	s.sentAt = from; // one that is away already has its time from here on
+	s.waits = true;
+	step([&] {
+		auto const now = std::chrono::steady_clock::now();
+		return now - from >= limit || (s.away && now - s.sentAt >= callLimit);
+	});
+	s.waits = false;
+	return done();
 }
 
 /// Whether the piece on the share's thread is done. If not, some of the time until then has gone by.

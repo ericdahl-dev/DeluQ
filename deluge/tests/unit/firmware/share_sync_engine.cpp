@@ -370,21 +370,33 @@ void finishWaiting() {
 	}
 	// An export under way is finished; a whole sync (asked for, or start-up's share side, which after a deploy may take
 	// minutes) is dropped: its temporary files go (the card's at the next start), and the next sync does its work again.
-	if (running && runningKind == Kind::exported) {
+	auto const ms = [](double seconds) { return std::chrono::milliseconds(int64_t(seconds * 1000)); };
+	double const until = nowSeconds() + settings.stopSeconds;
+	// Whether the share answered. If not, a save has its mark on the card still (FAT's archive attribute), and the next
+	// start's sync copies it.
+	auto const finish = [&] {
 		syncWriting = true;
-		running->run();
+		bool const done = running->run(ms(settings.stopCallSeconds), ms(std::max(0.0, until - nowSeconds())));
 		syncWriting = false;
-		finishRunning();
+		if (done) {
+			finishRunning();
+			return true;
+		}
+		running.reset();
+		log("FAILED the share doesn't answer: what was saved last is copied at the next start");
+		return false;
+	};
+	if (running && runningKind == Kind::exported && !finish()) {
+		return;
 	}
 	running.reset();
 	if (!saved.empty()) {
 		beginExport();
-		syncWriting = true;
-		running->run();
-		syncWriting = false;
-		finishRunning();
+		if (!finish()) {
+			return;
+		}
 	}
-	share_sync::Sync::waitForShare(); // the temporary files of a dropped one
+	share_sync::Sync::waitForShare(ms(settings.stopCallSeconds)); // the temporary files of a dropped one
 }
 
 share_sync::Result const& lastResult() {
