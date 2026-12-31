@@ -479,6 +479,14 @@ void Arrangement::reversionDone() {
 
 		int32_t i = output->clipInstances.search(actualPos + 1, LESS);
 		ClipInstance* clipInstance = output->clipInstances.getElement(i);
+		// DeluQ patch 0151: the Clip that played, if the arrangement has it here no more, ends as at the end of its instance
+		bool const plays = clipInstance && clipInstance->pos + clipInstance->length > actualPos + 1;
+		Clip* const before = output->getActiveClip();
+		if (hasPlaybackActive() && !output->recordingInArrangement && before && before->activeIfNoSolo
+		    && !(plays && clipInstance->clip == before)) {
+			before->expectNoFurtherTicks(currentSong);
+			before->activeIfNoSolo = false;
+		}
 		if (clipInstance && clipInstance->pos + clipInstance->length > actualPos + 1) {
 			resumeClipInstancePlayback(clipInstance);
 		}
@@ -515,6 +523,7 @@ void Arrangement::rowEdited(Output* output, int32_t startPos, int32_t endPos, Cl
 	if (hasPlaybackActive() && actualPos >= startPos && actualPos < endPos) {
 		if (clipRemoved) {
 			clipRemoved->expectNoFurtherTicks(currentSong);
+			clipRemoved->activeIfNoSolo = false; // DeluQ patch 0151: as at the end of its instance
 		}
 
 		if (clipInstanceAdded) {
