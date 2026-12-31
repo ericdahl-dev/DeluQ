@@ -447,6 +447,20 @@ TEST(PushExportPage, TheEndStaysUntilItIsClosed) {
 	STRCMP_EQUAL("EXPORT NIGHT BUS", failed.page.page().title.c_str());
 }
 
+// The finished WAVs are there, and the lists aren't: neither exported as if all were well, nor failed with nothing kept.
+TEST(PushExportPage, AnIncompleteExportSaysSo) {
+	Opened it = finished("NIGHT BUS-20261231-143005 INCOMPLETE");
+	it.job.incomplete = true;
+	it.isDone(16, 30, 214, {{Kind::missing, "CLIPS.JSON, REPORT.TXT"}});
+	Page const page = it.page.page();
+	STRCMP_EQUAL("EXPORTED, BUT CHECK 1 THING", page.title.c_str());
+	STRCMP_EQUAL("EXPORTS/NIGHT BUS-20261231-143005 INCOMPLETE", page.words[0].text.c_str());
+	STRCMP_EQUAL("MISSING", page.words[1].text.c_str());
+	STRCMP_EQUAL("CLIPS.JSON, REPORT.TXT: COULDN'T BE WRITTEN", page.words[2].text.c_str());
+	// With no REPORT.TXT there, it isn't pointed to.
+	CHECK(std::ranges::none_of(page.words, [](Words const& words) { return words.text.starts_with("THE FOLDER'S REPORT"); }));
+}
+
 TEST(PushExportPage, WhatWasCutOffIsToldOnce) {
 	Opened it = kCases.at("29-power-cut-notice")();
 	it.page.undo(2);

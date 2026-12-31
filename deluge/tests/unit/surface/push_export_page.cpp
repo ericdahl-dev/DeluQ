@@ -266,7 +266,9 @@ Page ExportPage::done() const {
 	if (n > kLines) {
 		page.words.push_back({10, kSayY, 0, 2, color::text, printed("%zu-%zu OF %zu. TURN MASTER FOR MORE", first_ + 1, last, n)});
 	}
-	page.words.push_back({10, kKeyY + 3, 0, 2, color::dim, "THE FOLDER'S REPORT.TXT HAS IT ALL"});
+	if (!job_.incomplete) { // else the report may be what is missing
+		page.words.push_back({10, kKeyY + 3, 0, 2, color::dim, "THE FOLDER'S REPORT.TXT HAS IT ALL"});
+	}
 	return page;
 }
 

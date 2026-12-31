@@ -198,6 +198,7 @@ Song, view, mutes, solos, position and unsaved work are as before. **The song st
 | `CLIPPED` | `TOO LOUD. TURN IT DOWN AND EXPORT AGAIN` | A file |
 | `CUT OFF` | `STILL SOUNDS AFTER A MINUTE` | A track |
 
+- **If the lists or the set couldn't be written,** the finished WAVs are kept, in a folder whose name ends in `INCOMPLETE`: `MISSING` says what isn't there, and the line about REPORT.TXT is left out.
 - With more than three: `1-3 OF 5. TURN MASTER FOR MORE` (10, 121, TEXT). Master moves the list by a line and stops at its ends; pressed, it closes.
 - 10, 143, DIM: `THE FOLDER'S REPORT.TXT HAS IT ALL`. What a loop can't hold (chance, fills, free LFOs) is only there: it is how the song is, and nothing to put right.
 - **The report must begin with the same list,** under the title `CHECK THESE`, so that it is found on the computer later.
