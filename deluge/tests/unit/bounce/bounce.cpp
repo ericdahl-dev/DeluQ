@@ -1,6 +1,7 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
 #include "export_folder.h"
+#include "export_progress.h"
 #include "live_set.h"
 #include "master_record.h"
 #include "host_audio_offline.h"
@@ -315,6 +316,7 @@ bool takeFrames(uint64_t frames, host_audio_offline::Sink const& sink, std::stri
 	double lastMoved = now();
 	while (!host_audio_offline::holding()) {
 		host_main::run(0.002);
+		progress::rendered();
 		if (host_stop::requested()) {
 			why = "stopped";
 			return false;
@@ -367,6 +369,8 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, 
 	TrackFiles tracks(folder);
 	std::string error;
 	readsStuck = false;
+	int64_t const bar = currentSong->timeSignature.barLength(currentSong->getBarLength());
+	progress::begin(export_lines::Step::tracks, uint32_t((ticks + bar - 1) / bar), result.songFrames + tailFrames, result.songFrames);
 	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
 		tracks.take(ahead, frames);
 		return takeFrames(ahead + frames, nullptr, error);
@@ -432,14 +436,18 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 // of it is.
 void renderExport(Options const& options, std::string const& songPath, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
 	double const started = now();
+	using export_lines::Why;
+	result.failed = Why::share;
 	ExportFolder folder(options.files != nullptr ? *options.files : master_record::posixFiles());
 	if (result.error = folder.open(options.tracks); !result.error.empty()) {
 		return;
 	}
+	result.failed = Why::ended;
 	if (result.songFrames > 0) {
 		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, result);
 		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
 			result.error = error;
+			result.failed = result.tracks.empty() || error == TrackFiles::kSilent ? Why::ended : Why::share; // of all it played, nothing could be written
 			return;
 		}
 		result.noTracks = error;
@@ -459,13 +467,21 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 				fullLength.push_back(track.file + (track.wholeKit ? " (the whole kit with its effects, in place of its drums)" : ""));
 			}
 		}
+		progress::begin(export_lines::Step::set);
+		result.failed = Why::share;
 		if (result.error = writeLiveSet(folder, *result.loops, fullLength); !result.error.empty()) {
 			return;
 		}
 	}
+	if (host_stop::requested()) {
+		result.error = "stopped";
+		return;
+	}
+	result.failed = Why::share;
 	if (result.error = folder.publish(); !result.error.empty()) {
 		return;
 	}
+	result.failed.reset();
 	std::string missing;
 	for (std::string const& sample : result.lostSamples) {
 		missing += (missing.empty() ? "samples that aren't on the card, or can't be played: " : ", ") + sample;
@@ -517,6 +533,8 @@ Result run(Options const& options) {
 		result.error = "the clips' loops go in the tracks' folder";
 		return result;
 	}
+	result.failed = export_lines::Why::card;
+	progress::begin(export_lines::Step::song);
 	if (!startOn(options.card, options.tempDir, result.error)) {
 		return result;
 	}
@@ -528,6 +546,7 @@ Result run(Options const& options) {
 		return result;
 	}
 	result.lostSamples = lostSamples;
+	result.failed = export_lines::Why::ended;
 
 	int32_t ticks = 0;
 	bool arrangement = false;
