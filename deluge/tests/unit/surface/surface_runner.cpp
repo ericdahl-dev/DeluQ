@@ -281,18 +281,19 @@ void Runner::run(Options options) {
 			dashboard = [&wavTake, &shown, source = options.dashboard](hdmi::DashboardData& data) {
 				source(data);
 				data.help = shown != nullptr ? hdmi::help::viewOf(shown->core(), data.status) : hdmi::help::View::none;
-				if (wavTake) {
-					take::View const& view = wavTake->view();
-					data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
-					data.wav.frames = view.frames;
-					std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
-					std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
-				}
 				// An export's line (docs/ux/push-export-page.md section 5), as the Push's session has it
 				PushSession::ExportLine const line = shown != nullptr ? shown->exportLine() : PushSession::ExportLine{};
-				data.wav.exportKind = line.kind;
-				data.wav.exportPercent = line.percent;
-				data.wav.exportThings = line.things;
+				data.exporting = {.kind = line.kind, .percent = line.percent, .things = line.things};
+				if (!wavTake) {
+					return;
+				}
+				take::View const& view = wavTake->view();
+				data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
+				data.wav.low = view.disk != free_room::Level::room;
+				data.wav.left = view.disk != free_room::Level::room ? view.left : 0;
+				data.wav.frames = view.frames;
+				std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
+				std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
 			};
 		}
 		EngineFeed feed(options.levels, dashboard); // the one reader of the engine's levels

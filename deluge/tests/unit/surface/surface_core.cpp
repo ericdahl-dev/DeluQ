@@ -613,10 +613,10 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 			drumKey(strip, panel);
 		}
 		else if (auto const what = switching()) {
-			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what, .columns = columns_});
+			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what, .seen = seenIn(strip)});
 		}
 		else {
-			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
+			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip, .seen = seenIn(strip)});
 			// The song was asked for, or HAZE: that track's sound now, the selected one's too
 			if (std::exchange(songAsked_, false) || hazePage_) {
 				resetByTouch_ = touched_;
@@ -1550,7 +1550,8 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			panel.command(command_path::TurnParam{.window = windowLeft_,
 			                                      .strip = message.data1 - mapping::kFirstTrackEncoderCC,
 			                                      .param = mixParam_,
-			                                      .steps = steps});
+			                                      .steps = steps,
+			                                      .seen = seenIn(message.data1 - mapping::kFirstTrackEncoderCC)});
 		}
 	}
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {

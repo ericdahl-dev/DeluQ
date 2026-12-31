@@ -551,6 +551,11 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
+A turn of a column's encoder, its Select, Mute or Solo is for the track you saw in that column. If the columns shift
+before the engine gets to it (it can wait while the card is read or written, and meanwhile a take or Browse adds a
+track, or a load removes the tracks that don't sound), it is dropped: no other track is turned, selected or switched.
+The page shows the columns as they are now; turn or press again. Not yet tried on the Push.
+
 - **Top:** the track's grid number, then its volume, its pan or its send to HAZE, as a number (below). MIDI and CV tracks have neither:
   their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
@@ -2619,7 +2624,15 @@ board with `scp`. The board's storage had about
 
 - **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
   Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
-- **Disk full** (or any write error): if the file can still be finished, the take is saved with what was written, and
+- **The disk gets low:** DeluQ keeps 32 MB of the disk that holds the takes free, so that your songs and settings can
+  still be saved. A take you start with 10 minutes or less left before that says so in its banner:
+  `WAV STARTED. DISK LOW: 8 MIN LEFT`. A take that reaches the 32 MB stops there and is saved whole; the song plays on. The Push shows
+  a red `DISK FULL` tag with no banner, the HDMI screen `WAV DISK FULL` and `WAV SAVED <time>`. With under 10 seconds left no take
+  starts: `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` (HDMI: `NO WAV STARTED`). The log says
+  `disk low: 10:00 of WAV left` and `disk low: room again` (at 12 minutes). Tested on a PC only: **not yet tried on the Push or the
+  board.**
+- **A write that fails** (a bad disk, or another program filling it): if the file can still be finished, the take is saved with
+  what was written, and
   the Push shows a red `WAV FULL` tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
 - **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
   `WAV 4 GB LIMIT`); it doesn't go on in a second file.

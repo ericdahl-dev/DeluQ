@@ -3,8 +3,10 @@
 // the HDMI screen's WAV block. Pure, no I/O: the recorder is behind Control, so SurfaceTests runs it with a fake.
 // On the surface runner's thread.
 #pragma once
+#include "free_room.h"
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -12,7 +14,7 @@
 namespace surface::take {
 
 enum class State : uint8_t { idle, starting, recording, stopping, error }; ///< SharedMirror::recState's numbers
-enum class Error : uint8_t { none, cantCreate, diskFull, sizeCap, cantFinish }; ///< hdmi::WavTake::error's numbers
+enum class Error : uint8_t { none, cantCreate, diskFull, sizeCap, cantFinish, noRoom }; ///< hdmi::WavTake::error's numbers
 
 /// The master recorder, as the take drives it (master_record::Recorder in the engine).
 class Control {
@@ -23,9 +25,10 @@ public:
 		uint64_t frames;    ///< In the file so far
 		uint32_t dropped;   ///< Frames dropped (the disk too slow), in the file as silence
 		uint64_t lastGapAt; ///< Where the last gap begins, in frames
+		std::optional<uint32_t> left; ///< Seconds of WAV left on the disk, whether or not a take runs; or not known
 	};
 	virtual ~Control() = default;
-	/// Starts a file; false if it couldn't be made (status().stopped says so).
+	/// Starts a file; false if it couldn't be made, or the disk has no room (status().stopped says so).
 	virtual bool start() = 0;
 	/// Asks for the file to be finished, and returns at once: status().recording turns false once it is (its frames
 	/// and why it stopped then final). Never waits on the disk: the surface's thread calls it.
@@ -46,6 +49,8 @@ struct View {
 	uint64_t frames = 0;
 	std::string stem;   ///< The file's name without .WAV
 	std::string detail; ///< The HDMI block's line 2 in error
+	free_room::Level disk = free_room::Level::room; ///< The room left on the disk (docs/ux/disk-low.md)
+	uint32_t left = 0;  ///< Seconds of WAV left, while disk isn't room
 };
 
 /// The Setup button's LED with no take under way, or none at all: dim 16, as it always does something, and 127 while
@@ -70,10 +75,12 @@ public:
 
 	static constexpr double kTooSoonSeconds = 1.0;
 	static constexpr double kErrorSeconds = 5.0;
+	static constexpr double kFullSeconds = 10.0; ///< A take that filled the disk: its error, twice as long
 	static constexpr double kGapBannerEverySeconds = 10.0;
 
 private:
 	void show(std::string text, double seconds, double now);
+	void look(Control::Status const& status);
 	void finished(uint64_t frames, Error error, double now);
 	void say(std::string const& line) const;
 	Control& control_;
@@ -81,6 +88,7 @@ private:
 	View view_;
 	double startedAt_ = 0;
 	double errorAt_ = 0;
+	double errorSeconds_ = kErrorSeconds;
 	double gapBannerAt_ = -1e9;
 	uint32_t droppedSeen_ = 0;
 	std::string banner_;

@@ -255,8 +255,8 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	}
 
 	// An export from the Push, in the same place, ahead of the take (docs/ux/push-export-page.md section 5)
-	if (WavTake const& wav = snapshot.dashboard.wav; wav.exportKind >= 1 && wav.exportKind <= 3) {
-		v.exporting = {.kind = ExportBlock::Kind(wav.exportKind), .percent = std::min<int>(wav.exportPercent, 99), .things = wav.exportThings};
+	if (ExportLine const& line = snapshot.dashboard.exporting; line.kind >= 1 && line.kind <= 3) {
+		v.exporting = {.kind = ExportBlock::Kind(line.kind), .percent = std::min<int>(line.percent, 99), .things = line.things};
 	}
 
 	// The overlays: the engine's state now, not the song shown.
@@ -541,7 +541,7 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	int const filled = frozen ? kFrozenRect.y - 64 : 50; // A filled first line ends where HAZE's box begins
-	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
+	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART", "WAV DISK FULL"};
 	if (wav.state == 4) {
 		s.fill(16, 64, 588, filled, color::red);
 		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
