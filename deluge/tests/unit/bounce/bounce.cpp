@@ -1,5 +1,6 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
+#include "clip_rounds.h"
 #include "export_folder.h"
 #include "live_set.h"
 #include "master_record.h"
@@ -10,10 +11,9 @@
 #include "gui/ui/ui.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
-#include "model/clip/instrument_clip.h"
-#include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "model/model_stack.h"
 #include "model/voice/voice.h"
 #include "modulation/params/param_set.h"
 #include "playback/mode/arrangement.h"
@@ -52,6 +52,8 @@ constexpr int kSnapshotTries = 5;
 constexpr double kStallSeconds = 20;
 // The tracks have died away once nothing was louder than -72 dBFS for this long: longer than an echo of a bar takes to come.
 constexpr uint64_t kQuietSeconds = 5;
+
+constexpr char const* kTooLong = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
 
 std::string snapshotOf; // the card the process's snapshot is of, once made
 
@@ -259,31 +261,25 @@ int32_t arrangementEnd() {
 	return end;
 }
 
-int32_t longestClip() {
-	int32_t longest = 0;
-	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
-		longest = std::max(longest, currentSong->sessionClips.getClipAtIndex(i)->loopLength);
-	}
-	return longest;
+int64_t mostTicksToMeet() {
+	return int64_t(kMostBarsToMeet) * currentSong->timeSignature.barLength(currentSong->getBarLength());
 }
 
-// A clip's loop and those of its rows that have a length of their own, in ticks: there and back is twice the way.
-void loopsOf(Clip& clip, std::vector<int64_t>& loops) {
-	auto const add = [&](int32_t ticks, SequenceDirection direction) {
-		loops.push_back(int64_t(ticks) * (direction == SequenceDirection::PINGPONG ? 2 : 1));
-	};
-	add(clip.loopLength, clip.sequenceDirectionMode);
-	if (clip.type != ClipType::INSTRUMENT) {
-		return;
-	}
-	auto& rows = static_cast<InstrumentClip&>(clip).noteRows;
-	for (int32_t i = 0; i < rows.getNumElements(); i++) {
-		NoteRow& row = *rows.getElement(i);
-		if (!row.hasNoNotes()) {
-			add(row.loopLengthIfIndependent != 0 ? row.loopLengthIfIndependent : clip.loopLength,
-			    row.sequenceDirectionMode == SequenceDirection::OBEY_PARENT ? clip.sequenceDirectionMode : row.sequenceDirectionMode);
+// The longest clip's loop. One that is on plays until all its notes have had their turn (clip_rounds.h), within kMostBarsToMeet bars.
+int32_t longestClip() {
+	int64_t longest = 0;
+	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		int64_t ticks = clip->loopLength;
+		if (currentSong->isClipActive(clip)) {
+			for (int64_t const loop : loopsOfNotes(*clip)) {
+				int64_t const together = std::lcm(ticks, std::max<int64_t>(loop, 1));
+				ticks = together <= mostTicksToMeet() ? together : ticks;
+			}
 		}
+		longest = std::max(longest, ticks);
 	}
+	return int32_t(longest);
 }
 
 // How long the clips that are on in the song view play until all their loops start together again, kMostBarsToMeet bars at
@@ -293,10 +289,11 @@ int32_t untilTheLoopsMeet(bool& meet) {
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
 		if (currentSong->isClipActive(clip)) {
-			loopsOf(*clip, loops);
+			std::vector<int64_t> const its = loopsOfNotes(*clip);
+			loops.insert(loops.end(), its.begin(), its.end());
 		}
 	}
-	int64_t const most = int64_t(kMostBarsToMeet) * currentSong->timeSignature.barLength(currentSong->getBarLength());
+	int64_t const most = mostTicksToMeet();
 	int64_t together = loops.empty() ? 0 : 1;
 	for (int64_t const loop : loops) {
 		together = std::lcm(together, std::max<int64_t>(loop, 1));
@@ -338,21 +335,25 @@ void playFromTheTop(bool arrangement) {
 }
 
 // Plays the song for this many frames, which its ticks take at its tempo. Where the arrangement changes the tempo only playing it tells: then
-// until it is there, a few hundredths of a second late at most, and frames is what that took. take: the next frames; false if it stopped first.
-bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frames)> const& take) {
+// until it is there, a few hundredths of a second late at most, and frames is what that took: most at most, or it is an error (why). take: the next
+// frames; false if it stopped first.
+bool takeSong(int32_t ticks, uint64_t& frames, uint64_t most, std::string& why, std::function<bool(uint64_t frames)> const& take) {
 	if (currentPlaybackMode != &arrangement
 	    || !currentSong->paramManager.getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_TEMPO].isAutomated()) {
 		return take(frames);
 	}
-	uint64_t const most = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
 	frames = 0;
-	while (frames < most && playbackHandler.isEitherClockActive()) {
+	while (playbackHandler.isEitherClockActive()) {
 		int64_t const left = ticks - playbackHandler.getCurrentInternalTickCount();
 		if (left <= 0) {
 			break;
 		}
+		if (frames >= most) {
+			why = std::string("its tempo slows down, which makes it ") + kTooLong;
+			return false;
+		}
 		// Part of what is left at the tempo there is now, as it may get faster.
-		uint64_t const now = std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000);
+		uint64_t const now = std::min(std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000), most - frames);
 		if (!take(now)) {
 			return false;
 		}
@@ -361,12 +362,27 @@ bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frame
 	return true;
 }
 
+// The tracks' files are without the song's volume, and the reverb's has it taken off again (track_tap.h). That goes wrong where an automation moves it:
+// what rings is from notes that were sent at another volume than there is now. So then it stands still, in the middle.
+void holdTheSongsVolume() {
+	constexpr int32_t kVolume = deluge::modulation::params::UNPATCHED_VOLUME;
+	UnpatchedParamSet& params = *currentSong->paramManager.getUnpatchedParamSet();
+	if (!params.params[kVolume].isAutomated()) {
+		return;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* const song = currentSong->setupModelStackWithSongAsTimelineCounter(memory);
+	params.deleteAutomationForParamBasicForSetup(song->addParamCollectionSummary(currentSong->paramManager.getUnpatchedParamSetSummary()), kVolume);
+	params.params[kVolume].setCurrentValueBasicForSetup(0);
+}
+
 // The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
 // untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
-std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
+std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, uint64_t mostFrames, Result& result) {
 	TrackFiles tracks(folder);
 	std::string error;
 	readsStuck = false;
+	holdTheSongsVolume();
 	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
 		tracks.take(ahead, frames);
 		return takeFrames(ahead + frames, nullptr, error);
@@ -374,7 +390,7 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, 
 	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
 	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	playFromTheTop(arrangement);
-	bool ok = takeSong(ticks, result.songFrames, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
+	bool ok = takeSong(ticks, result.songFrames, mostFrames - tailFrames, error, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
@@ -428,6 +444,20 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 	return error;
 }
 
+// What an export with loops has beside its WAVs and lacks, for the message; "": it has all.
+std::string whatIsntIn(ExportFolder const& folder, ClipLoops const& loops, bool anyLoop) {
+	std::vector<std::string> names{"Clips", "CLIPS.JSON", "CLIPS.TXT"};
+	if (anyLoop || !folder.has("Clips")) {
+		names.push_back(inAFileName(loops.song) + ".als");
+	}
+	names.emplace_back("REPORT.TXT");
+	std::string lacks;
+	for (std::string const& name : names) {
+		lacks += folder.has(name) ? "" : (lacks.empty() ? "" : ", ") + name;
+	}
+	return lacks;
+}
+
 // The song's export: its tracks, unless there is no length for them, and its clips if they are wanted. The folder is there if anything
 // of it is.
 void renderExport(Options const& options, std::string const& songPath, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
@@ -437,20 +467,24 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		return;
 	}
 	if (result.songFrames > 0) {
-		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, result);
+		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, options.mostFrames, result);
 		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
 			result.error = error;
 			return;
 		}
 		result.noTracks = error;
 	}
+	std::string lacks;
 	if (options.clips) {
-		if (result.error = renderLoops(folder, songPath, result); !result.error.empty()) {
+		// Once the WAVs are there, a disk that is full doesn't cost them: the lists and the set are what isn't there.
+		std::string const error = renderLoops(folder, songPath, result);
+		if (!error.empty() && !folder.failed()) {
+			result.error = error;
 			return;
 		}
 		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });
 		if (!anyLoop && !result.noTracks.empty()) {
-			result.error = "no track and no clip makes a sound";
+			result.error = folder.has("Clips") ? "no track and no clip makes a sound" : error;
 			return;
 		}
 		std::vector<std::string> fullLength;
@@ -459,16 +493,25 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 				fullLength.push_back(track.file + (track.wholeKit ? " (the whole kit with its effects, in place of its drums)" : ""));
 			}
 		}
-		if (result.error = writeLiveSet(folder, *result.loops, fullLength); !result.error.empty()) {
-			return;
+		if (folder.has("Clips")) {
+			writeLiveSet(folder, *result.loops, fullLength);
+		}
+		if (folder.failed()) {
+			lacks = whatIsntIn(folder, *result.loops, anyLoop);
+		}
+		if (!folder.has("Clips")) {
+			result.loops.reset(); // None was rendered
 		}
 	}
-	if (result.error = folder.publish(); !result.error.empty()) {
+	if (result.error = lacks.empty() ? folder.publish() : folder.publishIncomplete(); !result.error.empty()) {
 		return;
 	}
 	std::string missing;
+	if (!lacks.empty()) {
+		missing = "INCOMPLETE: no " + lacks + " (the disk is full, or a write failed). The rest is in " + folder.path();
+	}
 	for (std::string const& sample : result.lostSamples) {
-		missing += (missing.empty() ? "samples that aren't on the card, or can't be played: " : ", ") + sample;
+		missing += (&sample == &result.lostSamples.front() ? (missing.empty() ? "" : "; ") + std::string("samples that aren't on the card, or can't be played: ") : ", ") + sample;
 	}
 	bool alreadyMissing = false;
 	for (TrackFile const& track : result.tracks) {
@@ -517,6 +560,10 @@ Result run(Options const& options) {
 		result.error = "the clips' loops go in the tracks' folder";
 		return result;
 	}
+	if (options.tracksOf != Of::theSong && (options.tracks.empty() || options.bars > 0 || (options.tracksOf == Of::nothing && !options.clips))) {
+		result.error = "what the tracks are of goes with a folder for them, without bars; none of them, with the clips' loops";
+		return result;
+	}
 	if (!startOn(options.card, options.tempDir, result.error)) {
 		return result;
 	}
@@ -540,15 +587,22 @@ Result run(Options const& options) {
 		}
 		ticks = (int32_t)wanted;
 	}
-	else if (int32_t const end = arrangementEnd(); end > 0) {
+	else if (options.tracksOf == Of::nothing) {
+		result.noTracks = "only the clips' loops were asked for";
+	}
+	else if (int32_t const end = arrangementEnd(); end > 0 && options.tracksOf != Of::songView) {
 		result.lengthRule = "arrangement end";
 		ticks = end;
 		arrangement = true;
 	}
+	else if (options.tracksOf == Of::arrangement) {
+		result.error = "the song has no arrangement";
+		return result;
+	}
 	else if (!options.tracks.empty()) {
 		ticks = untilTheLoopsMeet(result.loopsMeet);
 		if (ticks == 0 && options.clips) {
-			result.noTracks = "nothing is on in the song view, and the song has no arrangement";
+			result.noTracks = options.tracksOf == Of::songView ? "nothing is on in the song view" : "nothing is on in the song view, and the song has no arrangement";
 		}
 		else if (ticks == 0) {
 			result.error = "the song has no arrangement, and no clip is on in the song view";
@@ -567,8 +621,8 @@ Result run(Options const& options) {
 	}
 	bool const untilQuiet = !options.tracks.empty() && !options.tailSeconds; // the tail ends by itself
 	uint64_t const tailFrames = untilQuiet ? (uint64_t)(kMaxTracksTail * 44100) : (uint64_t)(options.tailSeconds.value_or(0) * 44100 + 0.5);
-	if (result.songFrames + tailFrames > master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame) {
-		result.error = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
+	if (result.songFrames + tailFrames > options.mostFrames) {
+		result.error = kTooLong;
 		return result;
 	}
 
@@ -597,7 +651,7 @@ Result run(Options const& options) {
 
 	double const started = now();
 	playFromTheTop(arrangement);
-	bool ok = takeSong(ticks, result.songFrames, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
+	bool ok = takeSong(ticks, result.songFrames, options.mostFrames - tailFrames, result.error, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}

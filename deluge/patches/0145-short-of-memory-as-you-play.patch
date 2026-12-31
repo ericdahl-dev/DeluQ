@@ -1,0 +1,153 @@
+Subject: What gets no memory as you play isn't half made
+Purpose: Four faults with memory short, none of them in loading. A new audio clip that the song's list had no room for was freed with its
+  new track in the song, which still had it as its active clip. An audio clip copied to a new track in the grid stayed on the track
+  it was copied from if there was no memory for the new one, and the screen said COPIED, as for any copy that failed. The PATTERN
+  arpeggiator read its notes from an array that had got no memory: it plays them from low to high then, and in their order once there is
+  memory. And a hosted engine (FM1-8P, 303, MINI, DRUM, RXL, M24) chosen as the synth mode without memory for it came up as FM without
+  a word: "Insufficient RAM" says why
+Why not host-side: the firmware's own song view, arpeggiator and menu
+Upstream: not proposed (for Eric to raise): the first three are the same in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: avdzlsq3
+Test: InstrumentTests (deluge/tests/unit/instruments): InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs and
+  AnAudioClipIsCopiedToANewTrackOrNotAtAll; ArpNoteOffTests, APatternThatMemoryIsShortForPlaysTheNotesInTurn;
+  SongRoundTripTests, AnEngineChosenByHandWithoutMemoryForItSaysSo. Each fails without the patch
+
+diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
+index 80cbdaac2e594188393fc7f29089ae3769a5387b..9c6add009fbfa828af32969f98469633c33c213d 100644
+--- a/deluge/src/deluge/gui/menu_item/synth_mode.h
++++ b/deluge/src/deluge/gui/menu_item/synth_mode.h
+@@ -77,6 +77,9 @@ public:
+ 						if (error == Error::NONE) {
+ 							error = drum_error;
+ 						}
++						if (error == Error::NONE && soundDrum->hosted_.kind() != engine) {
++							error = Error::INSUFFICIENT_RAM; // DeluQ patch 0145
++						}
+ 					}
+ 				}
+ 			}
+@@ -88,6 +91,10 @@ public:
+ 			                                                  soundEditor.getCurrentModelStack(modelStackMemory));
+ 			// DeluQ patch 0019: the option's engine, then the option the sound really has: FM, had the engine not been made
+ 			soundEditor.currentSound->hosted_.set(engine);
++			// DeluQ patch 0145: and why, as FM came up without a word
++			if (error == Error::NONE && soundEditor.currentSound->hosted_.kind() != engine) {
++				error = Error::INSUFFICIENT_RAM;
++			}
+ 			readCurrentValue();
+ 		}
+ 		cables_refused_ = error != Error::NONE;
+@@ -138,7 +145,8 @@ private:
+ 		       || (soundEditor.currentSound != nullptr && soundEditor.currentSound->synthMode == ::SynthMode::PHYSICAL);
+ 	}
+ 
+-	// Whether the last switch into the physical mode left out the cables, showing why
++	// Whether the last switch into the physical mode left out the cables, showing why. DeluQ patch 0145: or into a hosted
++	// engine's left out the engine
+ 	bool cables_refused_ = false;
+ };
+ } // namespace deluge::gui::menu_item
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index f40d7d33fd00e0c36cabb093f38f0569bbee34e4..93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -1780,8 +1780,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {
+ 	return clip;
+ }
+ 
++// DeluQ patch 0145: room in the song's list for one more clip, made before the clip and its track are. With none to insert it, the
++// clip was freed with its new track in the song, whose active clip it still was
++static bool roomForAClip() {
++	if (currentSong->sessionClips.ensureEnoughSpaceAllocated(1)) {
++		return true;
++	}
++	display->displayError(Error::INSUFFICIENT_RAM);
++	return false;
++}
++
+ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
+ 	actionLogger.deleteAllLogs();
++	if (!roomForAClip()) { // DeluQ patch 0145
++		return nullptr;
++	}
+ 
+ 	// Allocate memory for audio clip
+ 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(AudioClip));
+@@ -1817,6 +1830,9 @@ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
+ 
+ Clip* SessionView::createNewInstrumentClip(OutputType outputType, int32_t yDisplay) {
+ 	actionLogger.deleteAllLogs();
++	if (!roomForAClip()) { // DeluQ patch 0145
++		return nullptr;
++	}
+ 
+ 	// Allocate memory for instrument clip
+ 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
+@@ -3899,6 +3915,9 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
+ 
+ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, Clip* sourceClip) {
+ 	actionLogger.deleteAllLogs();
++	if (!roomForAClip()) { // DeluQ patch 0145
++		return nullptr;
++	}
+ 
+ 	Clip* newClip = nullptr;
+ 
+@@ -4020,7 +4039,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
+ 			if (targetOutput == nullptr) {
+ 				AudioOutput* newOutput = currentSong->createNewAudioOutput();
+ 				if (!newOutput) {
+-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
++					// DeluQ patch 0145: there is no copy then, as with a synth's clip. It stayed on the track it was copied from
++					currentSong->sessionClips.deleteAtIndex(0);
++					newClip->~Clip();
++					delugeDealloc(newClip);
++					display->displayError(Error::INSUFFICIENT_RAM);
++					return nullptr;
+ 				}
+ 				else {
+ 					// Only a new output takes the source's settings. cloneFrom() copies its baselines too, which would
+@@ -4067,8 +4091,10 @@ void SessionView::gridClonePad(uint32_t sourceX, uint32_t sourceY, uint32_t targ
+ 		return;
+ 	}
+ 
+-	gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip);
+-	display->popupTextTemporary("COPIED");
++	// DeluQ patch 0145: COPIED only if it was; why not has been said
++	if (gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip) != nullptr) {
++		display->popupTextTemporary("COPIED");
++	}
+ }
+ 
+ void SessionView::gridStartSection(uint32_t section, bool instant) {
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index 6dad0e99fa8b91849a2beb7658630ef74c49f01f..bce8b0110b4aa8f49235b137b8bb2f41bd9503ea 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -1293,7 +1293,11 @@ void Arpeggiator::rebuildNotesByPatternIfStale() {
+ 		// insert at the position in the array indicated by the pattern
+ 		error = notesByPattern.insertAtIndex(notesByPatternIndex);
+ 		if (error != Error::NONE) {
+-			continue;
++			// DeluQ patch 0145: with no memory for all of them there are none, and switchNoteOn() does without: the next
++			// index might be past the end. Tried again at the next note
++			notesByPattern.empty();
++			notesByPatternStale = true;
++			return;
+ 		}
+ 		// Save arpNote
+ 		ArpNote* arpNote = (ArpNote*)notes.getElementAddress(i);
+@@ -1345,9 +1349,10 @@ void Arpeggiator::switchNoteOn(ArpeggiatorSettings* settings, ArpReturnInstructi
+ 			arpNote = (ArpNote*)notes.getElementAddress(0);
+ 		}
+ 	}
+-	else if (settings->noteMode == ArpNoteMode::PATTERN) {
++	else if (settings->noteMode == ArpNoteMode::PATTERN
++	         // DeluQ patch 0145: the notes from low to high, below, if there is no memory for the pattern
++	         && (rebuildNotesByPatternIfStale(), whichNoteCurrentlyOnPostArp < notesByPattern.getNumElements())) {
+ 		// Defined-pattern step
+-		rebuildNotesByPatternIfStale();
+ 		ArpJustNoteCode* arpByPatternNote =
+ 		    (ArpJustNoteCode*)notesByPattern.getElementAddress(whichNoteCurrentlyOnPostArp);
+ 		int32_t notesKey = notes.search(arpByPatternNote->noteCode, GREATER_OR_EQUAL);

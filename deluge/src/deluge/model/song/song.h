@@ -340,7 +340,8 @@ public:
 	                                                  ParamManager* stealInto = nullptr);
 	ParamManager* getBackedUpParamManagerPreferablyWithClip(ModControllableAudio* modControllable, Clip* clip,
 	                                                        ParamManager* stealInto = nullptr);
-	void backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
+	// DeluQ patch 0144: false if there was no memory to keep them
+	bool backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
 	                        bool shouldStealExpressionParamsToo = false);
 	void moveInstrumentToHibernationList(Instrument* instrument);
 	void deleteOrHibernateOutputIfNoClips(Output* output);

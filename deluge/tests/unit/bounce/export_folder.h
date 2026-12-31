@@ -24,10 +24,17 @@ public:
 	std::string open(std::string const& folder);
 	/// Makes a folder in it.
 	bool add(std::string const& name);
-	/// Writes a text file in it, onto the disk.
+	/// Writes a text file in it, onto the disk. Whole or not at all.
 	bool write(std::string const& name, std::string const& text);
 	/// Gives it its name; its files must be on the disk. What went wrong, or "".
 	std::string publish();
+	/// As publish(), for one that isn't all there: its name ends in INCOMPLETE, so that nobody takes it for the export.
+	std::string publishIncomplete();
+	/// Something in it couldn't be made or written: add() or write() failed.
+	[[nodiscard]] bool failed() const { return failed_; }
+	[[nodiscard]] bool has(std::string const& name) const { return files_.exists(pathOf(name)); }
+	/// Where it is, or is to be.
+	[[nodiscard]] std::string path() const { return folder_.string(); }
 
 	/// Where a file of this name goes.
 	[[nodiscard]] std::string pathOf(std::string const& name) const { return (hidden_ / name).string(); }
@@ -38,6 +45,7 @@ private:
 	std::filesystem::path folder_;
 	std::filesystem::path hidden_;
 	std::vector<std::string> added_;
+	bool failed_ = false;
 	int held_ = -1; ///< The hidden folder, open and locked
 };
 

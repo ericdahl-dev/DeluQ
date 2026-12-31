@@ -82,13 +82,14 @@ public:
 		if (stopAtTheClips && path.ends_with("Clips")) {
 			host_stop::request();
 		}
-		return files_.makeFolder(path);
+		return (refusesFolder.empty() || !path.ends_with(refusesFolder)) && files_.makeFolder(path);
 	}
 	int sync(int fd) override { return files_.sync(fd); }
 	void syncFolder(std::string const& path) override { files_.syncFolder(path); }
 	int truncate(int fd, uint64_t bytes) override { return files_.truncate(fd, bytes); }
 	void remove(std::string const& path) override { files_.remove(path); }
 	bool stopAtTheClips = false;
+	std::string refusesFolder; ///< The end of its name
 
 private:
 	std::string refuses_;
