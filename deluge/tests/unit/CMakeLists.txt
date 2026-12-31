@@ -134,6 +134,7 @@ add_executable(UnitTests
         launch_control_xl_tests.cpp
         fast_pythag_tests.cpp
         fast_divide_tests.cpp
+        signed_wrap_tests.cpp
         tick_interpolation_tests.cpp
         envelope_curve_tests.cpp
         note_locks_tests.cpp
