@@ -145,7 +145,8 @@ share_sync::Options options(bool songLoaded = true) {
 	        .flushCard = &host_card::flush,
 	        .flushCardHere = &host_card::flushHere,
 	        .holdCardFlushes = &host_card::holdFlushes,
-	        .chunkBytes = 16 * 1024};
+	        .chunkBytes = 16 * 1024,
+	        .ownShareThread = true};
 }
 
 void logResult(share_sync::Result const& result) {
@@ -287,6 +288,7 @@ share_sync::Result atStart() {
 	share_sync::removeCardLeftovers();
 	auto o = options(false);
 	o.writeShare = false;
+	o.ownShareThread = false; // the song waits for it anyway
 	share_sync::Sync sync(o);
 	// A line a second while it takes long (a big new share holds the start-up: the log says why).
 	double next = nowSeconds() + 1;
@@ -382,6 +384,7 @@ void finishWaiting() {
 		syncWriting = false;
 		finishRunning();
 	}
+	share_sync::Sync::waitForShare(); // the temporary files of a dropped one
 }
 
 share_sync::Result const& lastResult() {

@@ -80,6 +80,10 @@ struct Options {
 	/// False: what the plan would copy into the share waits (the start-up sync, before the song loads: the card's
 	/// files go into the share afterwards, in steps). Not counted. The start song (kStartSong) is copied all the same.
 	bool writeShare = true;
+	/// The share's file calls are made on a thread of their own, one for all syncs, so that a slow or hanging disk or
+	/// network share holds nobody up: step() returns while one is under way, and ~Sync() doesn't wait for it. All else
+	/// (the card, and the functions above but flushCardHere) stays on the thread that calls step().
+	bool ownShareThread = false;
 };
 
 /// What a sync did.
@@ -120,11 +124,12 @@ public:
 	/// the sync is done. Returns whether it is done.
 	bool step(std::function<bool()> const& timeUp);
 	/// All of it, at once (start-up, before the song loads).
-	void run() {
-		step([] { return false; });
-	}
+	void run();
 	bool done() const;
+	/// With ownShareThread, only once it is done: the share's thread may be adding to it.
 	Result const& result() const;
+	/// Waits until all that dropped syncs left to the share's thread is done, their temporary files removed. As a process ends.
+	static void waitForShare();
 
 private:
 	struct State;
