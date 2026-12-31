@@ -221,6 +221,18 @@ MIDICableUSBHosted* fromTheSettings(uint16_t vendorId, uint16_t productId) {
 	return MIDIDeviceManager::getOrCreateHostedMIDIDeviceFromDetails(nullptr, vendorId, productId);
 }
 
+/// The device the engine takes for a Launch Control XL now, as it finds the one it lights: connected, and of its IDs.
+MIDICableUSBHosted* connectedLaunchControl() {
+	for (int i = 0; i < MIDIDeviceManager::hostedMIDIDevices.getNumElements(); i++) {
+		auto* device = static_cast<MIDICableUSBHosted*>(MIDIDeviceManager::hostedMIDIDevices.getElement(i));
+		if (device->connectionFlags != 0
+		    && MIDIDeviceLaunchControlXL::matchesVendorProduct(device->vendorId, device->productId)) {
+			return device;
+		}
+	}
+	return nullptr;
+}
+
 /// Whether the engine sent this port ROLI's sysex, which it sends to a LUMI Keys alone, as it was plugged in.
 bool gotLumiSetup(UsbMidiWorld& w, char const* name) {
 	MIDIDeviceManager::slowRoutine();
@@ -247,7 +259,7 @@ TEST(UsbMidiOutInTheFirmware, ALaunchControlXLIsRecognizedByItsFirstPort) {
 	CHECK(first != second);
 	CHECK(first->connectionFlags != 0);
 	CHECK(second->connectionFlags != 0);
-	POINTERS_EQUAL(first, MIDIDeviceLaunchControlXL::findConnected());
+	POINTERS_EQUAL(first, connectedLaunchControl());
 }
 
 // The settings and songs of an earlier DeluQ hold a product ID made from the port's name (0x624e for "Launch Control
@@ -259,10 +271,10 @@ TEST(UsbMidiOutInTheFirmware, WhatAnEarlierDeluQSavedOfASpecialControllerIsStill
 	w.there = {{.address = "hw:4,0,0", .name = "Launch Control XL", .usbId = "1235:0061"}};
 	w.look();
 	POINTERS_EQUAL(learned, hostedByName("Launch Control XL"));
-	POINTERS_EQUAL(learned, MIDIDeviceLaunchControlXL::findConnected());
+	POINTERS_EQUAL(learned, connectedLaunchControl());
 	POINTERS_EQUAL(learned, fromAFile("Launch Control XL", 0x1235, 0x624e));
 	usb_midi_link::service();
-	POINTERS_EQUAL(learned, MIDIDeviceLaunchControlXL::findConnected());
+	POINTERS_EQUAL(learned, connectedLaunchControl());
 }
 
 // SETTINGS/MIDIDevices.XML saved since with the real ID, the settings still with the earlier one: a command learned to the
@@ -320,7 +332,7 @@ TEST(UsbMidiOutInTheFirmware, ANameIsNeverTakenForAnotherDevice) {
 	           {.address = "hw:6,0,0", .name = "Controller 1508", .usbId = "1235:3333"},
 	           {.address = "hw:7,0,0", .name = "Controller 2404", .usbId = "1235:3333"}};
 	w.look();
-	POINTERS_EQUAL(nullptr, MIDIDeviceLaunchControlXL::findConnected());
+	POINTERS_EQUAL(nullptr, connectedLaunchControl());
 	CHECK(hostedByName("Keyboard 43785") != nullptr);
 	CHECK_FALSE(gotLumiSetup(w, "Keyboard 43785"));
 	MIDICableUSBHosted* const one = hostedByName("Controller 1508");
