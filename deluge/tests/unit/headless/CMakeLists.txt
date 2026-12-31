@@ -29,6 +29,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     freeze_tests.cpp
     idle_tests.cpp
     realtime_tests.cpp
+    memory_lock_tests.cpp
     output_meters_song_tests.cpp
     engine_status_tests.cpp
     note_repeat_tests.cpp
