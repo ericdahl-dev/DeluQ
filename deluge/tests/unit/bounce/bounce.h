@@ -23,6 +23,14 @@
 
 namespace bounce {
 
+/// What the tracks' files are of.
+enum class Of : uint8_t {
+	theSong,     ///< Its arrangement if it has one, else the song view
+	arrangement, ///< An error if it has none
+	songView,    ///< The clips that are on, though the song has an arrangement
+	nothing,     ///< No such files: the clips' loops alone
+};
+
 struct Options {
 	/// The card image the song is on. Never written, nor opened for writing: the bounce runs on a snapshot of it.
 	std::string card;
@@ -41,6 +49,7 @@ struct Options {
 	/// With clips: a track in the set that the DeluQ plugin plays as DeluQ does is notes, with the plugin on it (track_notes.h). Else every
 	/// track is audio. The loops are all in the folder in either case.
 	bool withNotes = false;
+	Of tracksOf = Of::theSong; ///< With tracks, and without bars. Of::nothing goes with clips
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.
 	double bars = 0;
 	/// Seconds rendered after the song's end with the song stopped.

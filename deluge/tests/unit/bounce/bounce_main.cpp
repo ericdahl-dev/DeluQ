@@ -5,6 +5,8 @@
 //   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
 //                                              Live with them (live_set.h). With --notes as well: with notes and the DeluQ plugin where
 //                                              that plays them as DeluQ does
+//   deluq-bounce ... --tracks <folder> --of arrangement | song-view | nothing   what the tracks' files are of, in place of the
+//                                              arrangement if there is one, else the song view; nothing: with --clips, the loops alone
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
 // and the exit status is 1. With no room for the lists or the set, the WAVs are in <folder> INCOMPLETE, and the status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
@@ -22,7 +24,7 @@ namespace {
 int usage(char const* why) {
 	std::fprintf(stderr,
 	             "deluq-bounce: %s\nusage: deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) "
-	             "(--out <file.wav> | --tracks <folder> [--clips [--notes]]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
+	             "(--out <file.wav> | --tracks <folder> [--clips [--notes]] [--of <what>]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
 	             why);
 	return 2;
 }
@@ -69,6 +71,13 @@ int main(int argc, char** argv) {
 		}
 		else if (arg == "--temp") {
 			options.tempDir = value;
+		}
+		else if (arg == "--of") {
+			std::string const of = value;
+			if (of != "arrangement" && of != "song-view" && of != "nothing") {
+				return usage("--of takes arrangement, song-view or nothing");
+			}
+			options.tracksOf = of == "arrangement" ? bounce::Of::arrangement : of == "song-view" ? bounce::Of::songView : bounce::Of::nothing;
 		}
 		else if (arg == "--bars") {
 			if (!number(value, options.bars)) {
