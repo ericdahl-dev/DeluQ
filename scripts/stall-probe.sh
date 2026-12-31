@@ -13,7 +13,9 @@
 #                                           that is over PROBE_STOP_US (1500) late, with what ran meanwhile. Changes the
 #                                           tracer's settings and puts every one back, also when interrupted.
 #   stall-probe.sh report <folder>          what the samples say, cause by cause. Runs anywhere (a PC too).
-#   stall-probe.sh all [folder] [--change]  snapshot, watch 420 s, with --change timerlat 300 s, report: under 13 minutes.
+#   stall-probe.sh all [folder] [--change]  snapshot, watch 330 s, with --change timerlat 330 s, report: under 12 minutes.
+#                                           330 s each, because the card's periods bunched every 305 s on the board
+#                                           (docs/audits/hardware-timing.md, item 6): each half sees one such event.
 #
 # Cost while it runs. snapshot: one read of the engine's memory map, which holds the map's lock for a few milliseconds
 # against a thread of the engine that maps or unmaps memory then (not against the audio routine, which doesn't). watch:
@@ -109,6 +111,10 @@ snapshot() {
 		threads | while read -r tid name kind; do
 			echo "$tid $name $kind $(sed 's/^.*) //' "$ROOT/proc/$tid/stat" 2> /dev/null | cut -d' ' -f38) $(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "$ROOT/proc/$tid/status" 2> /dev/null)"
 		done
+		echo "## Wi-Fi: scans asked for and the link (a scan every 300 s is a suspect)"
+		cat "$ROOT/proc/net/wireless" 2> /dev/null
+		grep -rhs -E 'bgscan|autoscan|scan_interval' "$ROOT/etc/wpa_supplicant" "$ROOT/etc/NetworkManager" 2> /dev/null
+		[ -n "$ROOT" ] || journalctl -b --no-pager -o short-precise -n 40 -u wpa_supplicant -u NetworkManager 2> /dev/null | grep -iE 'scan|roam|bgscan|CTRL-EVENT' | tail -20
 		echo "## what the kernel said of its own lateness"
 		{ dmesg 2> /dev/null || cat "$ROOT/var/log/dmesg" 2> /dev/null; } |
 			grep -iE 'hrtimer: interrupt took|RT throttling|rcu.*(stall|detected)|soft lockup|clocksource.*unstable|xhci.*(error|died)|retire_capture|delay: estimated' | tail -20
@@ -128,6 +134,7 @@ sample() {
 	awk -v t="$now" 'NR == 1 { n = NF; next } $2 ~ /^[0-9]+$/ { k = $1; sub(":", "", k); name = $NF; printf "%s irq %s:%s", t, k, name; for (i = 2; i <= n + 1; i++) printf " %s", $i; print "" }' "$ROOT/proc/interrupts" 2> /dev/null
 	awk -v t="$now" '$1 ~ /^(pgmajfault|pgpgout|pgpgin|nr_dirty|nr_writeback|allocstall_normal|allocstall_movable|compact_stall|pgscan_kswapd|pgscan_direct|pswpin|pswpout|thp_fault_alloc|thp_collapse_alloc|nr_tlb_remote_flush|nr_tlb_remote_flush_received)$/ { print t, "vm", $1, $2 }' "$ROOT/proc/vmstat" 2> /dev/null
 	awk -v t="$now" '$1 ~ /^cpu[0-9]/ { print t, "cpu", $1, $7, $8 }' "$ROOT/proc/stat" 2> /dev/null
+	awk -v t="$now" 'NR > 2 { sub(":", " "); print t, "net", $1, $3 + $11 }' "$ROOT/proc/net/dev" 2> /dev/null
 }
 watch() {
 	seconds=$1
@@ -224,6 +231,10 @@ report() {
 			last[k] = $i
 		}
 	}
+	kind == "net" {
+		if (key in packets) { n = $4 - packets[key]; if (n > busiest[key]) { busiest[key] = n; busiestAt[key] = t } }
+		packets[key] = $4
+	}
 	kind == "vm" { if (!(key in vmFirst)) vmFirst[key] = $4; vmLast[key] = $4; if ($4 > vmMax[key]) vmMax[key] = $4 }
 	END {
 		print "== Page faults on the engine (memory not locked, or first touched in the audio routine)"
@@ -245,6 +256,8 @@ report() {
 		print (any ? "  VERDICT network-softirqs-on-engine-cores: YES, " any "." : "  VERDICT network-softirqs-on-engine-cores: no.")
 		print "== Interrupts taken on the engine'"'"'s cores"
 		for (k in onEngine) { split(k, p, SUBSEP); if (p[1] == "irq" && onEngine[k] > 0) printf "  %s %d\n", p[2], onEngine[k] }
+		print "== Packets, busiest second of each interface (compare its second with the worst seconds of waiting above)"
+		for (k in busiest) if (busiest[k] > 0) printf "  %s: %d at %s s\n", k, busiest[k], busiestAt[k]
 		print "== Storage and memory pressure"
 		for (k in vmLast) printf "  %s: +%d (highest %d)\n", k, vmLast[k] - vmFirst[k], vmMax[k]
 		pressure = (vmLast["allocstall_normal"] - vmFirst["allocstall_normal"]) + (vmLast["allocstall_movable"] - vmFirst["allocstall_movable"]) + (vmLast["compact_stall"] - vmFirst["compact_stall"]) + (vmLast["pswpout"] - vmFirst["pswpout"])
@@ -262,8 +275,8 @@ report) report "${2:?folder}" ;;
 all)
 	folder "${2:-}"
 	snapshot
-	watch 420
-	[ "$change" = 1 ] && timerlat 300
+	watch 330
+	[ "$change" = 1 ] && timerlat 330
 	report "$OUT" | tee "$OUT/report.txt"
 	echo "copy $OUT off the board in one piece (tar to stdout over ssh), not while the next test runs"
 	;;

@@ -28,6 +28,8 @@ world() { # world <major faults of the firmware thread> <NET_RX on core 1> <ns w
 	printf '           CPU0       CPU1       CPU2       CPU3\n 55:        %s          0          0          0     GICv3 115 Level     xhci-hcd:usb1\n' "$((100 + $2))" > "$R/proc/interrupts"
 	printf 'pgmajfault %s\nnr_dirty 3\ncompact_stall 0\n' "$1" > "$R/proc/vmstat"
 	printf 'cpu0 1 2 3 4 5 6 7\n' > "$R/proc/stat"
+	mkdir -p "$R/proc/net"
+	printf 'Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n wlan0: 1000 %s 0 0 0 0 0 0 1000 10 0 0 0 0 0 0\n' "$2" > "$R/proc/net/dev"
 }
 mkdir -p "$R/sys/fs/cgroup/system.slice/deluq-engine.service" "$R/sys/kernel/tracing/osnoise" "$R/sys/kernel/tracing/events/osnoise" "$R/run"
 echo 100 > "$R/sys/fs/cgroup/system.slice/deluq-engine.service/cgroup.procs"
@@ -67,6 +69,7 @@ grep -q "deluq_fw(101): 3 from storage (first at 1 s)" "$T/out.txt" || bad="$bad
 grep -q "VERDICT faults-from-storage: YES" "$T/out.txt" || bad="$bad; no verdict on faults"
 grep -q "deluq_fw(101): worst second 2500 us of waiting, at 1 s" "$T/out.txt" || bad="$bad; the 2.5 ms wait isn't found: $(grep waiting "$T/out.txt" | tr '\n' ' ')"
 grep -q "VERDICT network-softirqs-on-engine-cores: YES, 40" "$T/out.txt" || bad="$bad; the 40 packets on core 1 aren't found: $(grep NET "$T/out.txt" | tr '\n' ' ')"
+grep -q "wlan0: 40 at 1 s" "$T/out.txt" || bad="$bad; the busiest second of wlan0 isn't found: $(grep wlan0 "$T/out.txt")"
 grep -q "55:xhci-hcd:usb1 40" "$T/out.txt" || bad="$bad; the interrupt's 40 on core 0 aren't found"
 check faults-waits-and-packets-on-engine-cores-are-named "$bad"
 
