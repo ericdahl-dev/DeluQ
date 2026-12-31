@@ -829,24 +829,27 @@ TEST(SoundRender, AHeldNoteFollowsItsCablesPolarity) {
 }
 
 // The lowest note with the sound and its oscillator transposed all the way down has a phase increment of a few tens,
-// and any pitch modulation at all rounds that to 0 (Voice::adjustPitch()). A pulse is rendered as an oscillator
-// synced to its own cycle, which counts the samples to the next cycle by dividing by that increment: by zero.
-TEST(SoundRender, APulseAtTheLowestPitchWithItsPitchModulatedRenders) {
-	setUpFilteredNote();
-	synth.sources[0].oscType = OscType::SQUARE;
-	patched(params::LOCAL_OSC_A_PHASE_WIDTH, 0x50000000);
-	synth.transpose = -96;
-	synth.sources[0].transpose = -96;
-	PatchCableSet& cables = *params_.getPatchCableSet();
-	cables.patchCables[1].setup(PatchSource::AFTERTOUCH, params::LOCAL_PITCH_ADJUST, 0x08000000);
-	cables.numPatchCables = 2;
-	note_ = 0;
+// and any pitch modulation at all rounds that to 0 (Voice::adjustPitch()). A wave other than the plain square gets its
+// pulse width as an oscillator synced to its own cycle, which counts the samples to the next cycle by dividing by
+// that increment: by zero.
+TEST(SoundRender, AWaveWithPulseWidthAtTheLowestPitchWithItsPitchModulatedRenders) {
+	for (OscType type : {OscType::SAW, OscType::ANALOG_SQUARE, OscType::ANALOG_SAW_2, OscType::SINE, OscType::TRIANGLE}) {
+		setUpFilteredNote();
+		synth.sources[0].oscType = type;
+		patched(params::LOCAL_OSC_A_PHASE_WIDTH, 0x50000000);
+		synth.transpose = -96;
+		synth.sources[0].transpose = -96;
+		PatchCableSet& cables = *params_.getPatchCableSet();
+		cables.patchCables[1].setup(PatchSource::AFTERTOUCH, params::LOCAL_PITCH_ADJUST, 0x08000000);
+		cables.numPatchCables = 2;
+		note_ = 0;
 
-	std::vector<int32_t> out = renderNote([&](int32_t) {
-		for (auto& voice : synth.voices()) {
-			voice->expressionEventImmediate(synth, 0x08000000, util::to_underlying(PatchSource::AFTERTOUCH));
-		}
-	});
+		std::vector<int32_t> out = renderNote([&](int32_t) {
+			for (auto& voice : synth.voices()) {
+				voice->expressionEventImmediate(synth, 0x08000000, util::to_underlying(PatchSource::AFTERTOUCH));
+			}
+		});
 
-	LONGS_EQUAL(2 * kHalf * kBlock, out.size()); // It got here: every block was rendered
+		LONGS_EQUAL(2 * kHalf * kBlock, out.size()); // It got here: every block was rendered
+	}
 }
