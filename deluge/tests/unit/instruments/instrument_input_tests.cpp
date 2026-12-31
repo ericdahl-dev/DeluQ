@@ -1860,6 +1860,7 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInTheSessionAndTheArrangementAl
 		InstrumentClip* const second = world.addSynthClip(); // after the kit's and the audio clip
 		InstrumentClip* const own = world.addArrangementClip();
 		InstrumentClip* const last = world.addArrangementClip();
+		own->section = last->section = 255; // as the arranger marks its own clips
 		int32_t pos = 0;
 		for (Clip* const clip : {static_cast<Clip*>(second), static_cast<Clip*>(last), static_cast<Clip*>(nullptr),
 		                         static_cast<Clip*>(own)}) { // not in the order of the song's own list
