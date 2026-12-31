@@ -93,3 +93,27 @@ index 0835b9d7801abcf90240315d2424bb0963ed19cb..edab25c9de7d1583c535ab1518ba110f
  				if (action) {
  					action->recordClipLengthChange(this, oldLength);
  				}
+diff --git a/deluge/src/deluge/model/consequence/consequence.h b/deluge/src/deluge/model/consequence/consequence.h
+index 643b8132ee8b79293259e3018bf1db44370f98ff..4ed3181c277bc21d1cbdbf5cdc76f0c089f437aa 100644
+--- a/deluge/src/deluge/model/consequence/consequence.h
++++ b/deluge/src/deluge/model/consequence/consequence.h
+@@ -35,6 +35,7 @@ public:
+ 		CLIP_VALUE_CHANGE = 5,
+ 		RESET_PARAM_ENTRY = 6,
+ 		PRESET_PARAM_CHANGE = 7,
++		CLIP_EXISTENCE = 8, // DeluQ patch 0153
+ 	};
+ 
+ 	Consequence();
+diff --git a/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp b/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
+index 512e9a2548bc92ee8f95db6025f9bd0ab5b0ccaf..1edd3cc77889736f50b9ee5df9302c84f3a6b4ae 100644
+--- a/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
++++ b/deluge/src/deluge/model/consequence/consequence_clip_existence.cpp
+@@ -38,6 +38,7 @@ ConsequenceClipExistence::ConsequenceClipExistence(Clip* newClip, ClipArray* new
+ 	clip = newClip;
+ 	clipArray = newClipArray;
+ 	type = newType;
++	Consequence::type = Consequence::CLIP_EXISTENCE; // DeluQ patch 0153
+ }
+ 
+ void ConsequenceClipExistence::prepareForDestruction(int32_t whichQueueActionIn, Song* song) {
