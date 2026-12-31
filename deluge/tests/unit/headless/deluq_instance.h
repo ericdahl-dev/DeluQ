@@ -23,6 +23,7 @@
 #include "host_divide.h"
 #include "host_audio.h"
 #include "host_main.h"
+#include "free_room.h"
 #include "master_record.h"
 #include "pad_latency_run.h"
 #include "sound_card_keeper.h"
@@ -210,6 +211,7 @@ private:
 	bool runnerStarted_ = false;
 	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
 	std::unique_ptr<usb_midi::Out> usbMidi_; ///< USB MIDI out, while it runs
+	std::unique_ptr<free_room::Reader> freeRoom_; ///< The room on the takes' disk, for the recorder; it outlives it
 	/// The WAV take's recorder, fed by the sound card's player (host_audio::setSink()), and the surface's handle on it.
 	std::unique_ptr<master_record::Recorder> recorder_;
 	std::unique_ptr<surface::take::Control> wavControl_;

@@ -50,7 +50,11 @@ std::string shortened(std::string_view name, size_t characters) {
 	return std::string(name.substr(0, characters - digits)) + std::string(name.substr(name.size() - digits));
 }
 
-constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART"};
+constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART", "WAV FULL"};
+/// 8 MIN, or 42 S under a minute.
+std::string amount(uint32_t seconds) {
+	return seconds >= 60 ? std::to_string(seconds / 60) + " MIN" : std::to_string(seconds) + " S";
+}
 } // namespace
 
 std::string elapsed(uint64_t frames) {
@@ -85,11 +89,20 @@ void Take::combo(double now) {
 	switch (view_.state) {
 	case State::idle:
 	case State::error: {
-		view_ = View{.state = State::starting};
+		view_ = View{.state = State::starting, .disk = view_.disk, .left = view_.left};
 		droppedSeen_ = 0;
 		gapBannerAt_ = -1e9;
 		say("master record: start");
 		bool const opened = control_.start();
+		errorSeconds_ = kErrorSeconds;
+		if (!opened && control_.status().stopped == Error::noRoom) {
+			view_.state = State::error;
+			view_.error = Error::noRoom;
+			view_.detail = "NO WAV STARTED";
+			errorAt_ = now;
+			show("DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER", 4, now);
+			return;
+		}
 		view_.stem = stemOf(control_.name());
 		if (!opened) {
 			view_.state = State::error;
@@ -101,6 +114,10 @@ void Take::combo(double now) {
 		}
 		view_.state = State::recording;
 		startedAt_ = now;
+		if (view_.disk != free_room::Level::room) {
+			show("WAV STARTED. DISK LOW: " + amount(view_.left) + " LEFT", 3, now);
+			return;
+		}
 		show("WAV STARTED: " + view_.stem + ".WAV", 1.5, now);
 		return;
 	}
@@ -130,6 +147,7 @@ void Take::finished(uint64_t frames, Error error, double now) {
 	view_.state = State::error;
 	view_.error = error;
 	errorAt_ = now;
+	errorSeconds_ = error == Error::noRoom ? kFullSeconds : kErrorSeconds;
 	if (error == Error::cantFinish) {
 		view_.detail = "NOT SAVED WHOLE";
 		show("WAV NOT SAVED WHOLE", 4, now);
@@ -137,12 +155,30 @@ void Take::finished(uint64_t frames, Error error, double now) {
 	}
 	std::string const t = elapsed(frames);
 	view_.detail = "WAV SAVED " + t;
+	if (error == Error::noRoom) {
+		return; // no banner: it was told of before, and the tag and the HDMI screen say it
+	}
 	show(error == Error::sizeCap ? "4 GB WAV LIMIT: WAV SAVED " + t : "DISK FULL OR WRITE ERROR: WAV SAVED " + t, 4, now);
 }
 
+void Take::look(Control::Status const& status) {
+	// Not known: no warning
+	free_room::Level const disk = status.left ? free_room::levelAfter(view_.disk, *status.left) : free_room::Level::room;
+	view_.left = status.left.value_or(0);
+	if (disk != free_room::Level::room && view_.disk == free_room::Level::room) {
+		say("disk low: " + elapsed(view_.left * kRate) + " of WAV left");
+	}
+	else if (disk == free_room::Level::room && view_.disk != free_room::Level::room) {
+		say(status.left ? "disk low: room again" : "disk low: the room left isn't known now");
+	}
+	view_.disk = disk;
+}
+
 void Take::update(double now) {
+	Control::Status const status = control_.status();
+	look(status);
 	if (view_.state == State::error) {
-		if (now - errorAt_ >= kErrorSeconds) {
+		if (now - errorAt_ >= errorSeconds_) {
 			view_.state = State::idle;
 		}
 		return;
@@ -150,7 +186,6 @@ void Take::update(double now) {
 	if (view_.state != State::recording && view_.state != State::stopping) {
 		return;
 	}
-	Control::Status const status = control_.status();
 	view_.frames = status.frames;
 	if (status.dropped > droppedSeen_) {
 		say("master record: gap, " + std::to_string(status.dropped - droppedSeen_) + " frames dropped");
@@ -179,6 +214,9 @@ uint8_t Take::setupLed(double now, bool held) const {
 		}
 		return ms % 1000 < 500 ? 127 : 16;
 	case State::error:
+		if (now - errorAt_ >= kErrorSeconds) {
+			break; // the second half of a full disk's
+		}
 		return ms % 250 < 125 ? 127 : 0;
 	case State::starting:
 	case State::stopping:

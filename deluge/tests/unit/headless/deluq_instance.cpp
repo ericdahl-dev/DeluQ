@@ -122,7 +122,8 @@ public:
 		        .stopped = surface::take::Error(uint8_t(s.stopped)),
 		        .frames = s.frames,
 		        .dropped = s.dropped,
-		        .lastGapAt = s.lastGapAt};
+		        .lastGapAt = s.lastGapAt,
+		        .left = s.left};
 	}
 	std::string name() override { return recorder_.name(); }
 
@@ -131,6 +132,7 @@ private:
 };
 static_assert(uint8_t(master_record::Stop::sizeCap) == uint8_t(surface::take::Error::sizeCap));
 static_assert(uint8_t(master_record::Stop::cantFinish) == uint8_t(surface::take::Error::cantFinish));
+static_assert(uint8_t(master_record::Stop::noRoom) == uint8_t(surface::take::Error::noRoom));
 
 /// printf onto the end of a string.
 void add(std::string& text, char const* format, ...) {
@@ -281,8 +283,10 @@ Instance::Instance(Config config)
 	// The WAV take (docs/ux/master-record.md): its recorder made (its ring allocated) before the player sees it, and fed
 	// by every card the keeper opens from now on.
 	if (config_.push2Midi && !config_.recordingsFolder.empty()) {
-		recorder_ = std::make_unique<master_record::Recorder>(master_record::Recorder::Options{
+		freeRoom_ = std::make_unique<free_room::Reader>(free_room::Reader::Options{
 		    .folder = config_.recordingsFolder, .log = [this](std::string const& line) { log(line); }});
+		recorder_ = std::make_unique<master_record::Recorder>(master_record::Recorder::Options{
+		    .folder = config_.recordingsFolder, .log = [this](std::string const& line) { log(line); }, .room = freeRoom_.get()});
 		wavControl_ = std::make_unique<RecorderControl>(*recorder_);
 		host_audio::setSink(recorder_.get());
 	}

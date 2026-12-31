@@ -1,6 +1,7 @@
 // The master recorder (master_record.h). Only FrameRing::push() runs on the player's thread; everything else on a
 // writer thread or the thread that starts and stops a recording.
 #include "master_record.h"
+#include "free_room.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -106,6 +107,8 @@ char const* stopText(Stop stop) {
 		return "reached the WAV format's 4 GB limit";
 	case Stop::cantFinish:
 		return "couldn't finish the WAV";
+	case Stop::noRoom:
+		return "32 MB kept free";
 	}
 	return "";
 }
@@ -191,6 +194,7 @@ bool WavFile::create(std::string const& folder, std::string const& name) {
 	path_ = folder + "/" + name;
 	partPath_ = folder + "/." + name + ".part";
 	frames_ = framesAtHeader_ = 0;
+	stopAt_ = UINT64_MAX;
 	stopped_ = Stop::none;
 	fd_ = files_.create(partPath_);
 	if (fd_ < 0 || !writeHeader()) {
@@ -221,7 +225,9 @@ bool WavFile::write(int32_t const* frames, size_t count, size_t stride) {
 	if (fd_ < 0 || stopped_ != Stop::none) {
 		return false;
 	}
-	uint64_t const room = (options_.maxDataBytes - frames_ * kWavBytesPerFrame) / kWavBytesPerFrame;
+	uint64_t const underCap = (options_.maxDataBytes - frames_ * kWavBytesPerFrame) / kWavBytesPerFrame;
+	uint64_t const onDisk = stopAt_ > frames_ ? stopAt_ - frames_ : 0;
+	uint64_t const room = std::min(underCap, onDisk);
 	bool const capped = count >= room;
 	if (capped) {
 		count = (size_t)room;
@@ -253,7 +259,7 @@ bool WavFile::write(int32_t const* frames, size_t count, size_t stride) {
 		return false;
 	}
 	if (capped) {
-		stopped_ = Stop::sizeCap;
+		stopped_ = underCap <= onDisk ? Stop::sizeCap : Stop::noRoom;
 		return false;
 	}
 	if (frames_ - framesAtHeader_ >= options_.headerEveryFrames) {
@@ -517,20 +523,22 @@ bool Recorder::start(std::string_view song) {
 		writer_.join(); // a stop asked for, or stopped by itself (the disk filled): its file finished first
 	}
 	Files& files = *options_.files;
+	uint32_t const reading = options_.room != nullptr ? options_.room->last().number : 0;
+	std::optional<uint64_t> const left = framesLeft(); // the last reading: a press never waits for the disk
+	if (left && *left < (uint64_t)free_room::kFullSeconds * kSampleRate) {
+		stopped_.store(Stop::noRoom);
+		say("master record: refused (disk full)");
+		return false;
+	}
+	roomSeen_.store(reading);
+	endAt_.store(left.value_or(UINT64_MAX));
 	frames_.store(0);
 	gaps_.store(0);
 	lastGapAt_.store(0);
 	silenced_ = 0;
 	stopped_.store(Stop::none);
 	result_ = {};
-	auto const log = [this](std::string const& line) {
-		if (options_.log) {
-			options_.log(line);
-		}
-		else {
-			std::printf("%s\n", line.c_str());
-		}
-	};
+	auto const log = [this](std::string const& line) { say(line); };
 	if (!files.makeFolder(options_.folder)) {
 		stopped_.store(Stop::cantCreate);
 		log("master record: can't make the folder " + options_.folder);
@@ -553,6 +561,7 @@ bool Recorder::start(std::string_view song) {
 		log("master record: can't create " + options_.folder + "/" + name);
 		return false;
 	}
+	wav_.stopAt(endAt_.load());
 	stopping_.store(false);
 	ring_.open();
 	recording_.store(true);
@@ -567,6 +576,7 @@ void Recorder::write() {
 		if (stopping) {
 			ring_.close(); // nothing more after this, so the drain below is everything handed on before stop()
 		}
+		countRoom();
 		uint32_t silence = 0;
 		size_t const count = ring_.pop(chunk_.data(), kChunkFrames, silence);
 		if (count > 0) {
@@ -631,6 +641,57 @@ void Recorder::finished() {
 		std::printf("%s\n", line.c_str());
 	}
 	recording_.store(false, std::memory_order_release);
+	if (options_.room != nullptr) {
+		options_.room->look();
+	}
+}
+
+void Recorder::say(std::string const& line) const {
+	if (options_.log) {
+		options_.log(line);
+	}
+	else {
+		std::printf("%s\n", line.c_str());
+	}
+}
+
+/// The frames a take can still write: by the last reading, less what has been written since a take took it in.
+std::optional<uint64_t> Recorder::framesLeft() const {
+	if (options_.room == nullptr) {
+		return std::nullopt;
+	}
+	free_room::Reader::Reading const reading = options_.room->last();
+	if (recording_.load(std::memory_order_acquire) || reading.number == roomSeen_.load()) {
+		uint64_t const endAt = endAt_.load(), frames = frames_.load();
+		if (endAt == UINT64_MAX) {
+			return std::nullopt;
+		}
+		return endAt > frames ? endAt - frames : 0;
+	}
+	if (!reading.freeBytes) {
+		return std::nullopt;
+	}
+	return free_room::forTakes(*reading.freeBytes) / kWavBytesPerFrame;
+}
+
+/// The writer's: a new reading moves the take's end, nearer at once, further only by a minute or more.
+void Recorder::countRoom() {
+	if (options_.room == nullptr) {
+		return;
+	}
+	free_room::Reader::Reading const reading = options_.room->last();
+	if (reading.number == roomSeen_.load()) {
+		return;
+	}
+	if (reading.freeBytes) { // else it is counted on from the last one that could be read
+		uint64_t const now = wav_.frames() + free_room::forTakes(*reading.freeBytes) / kWavBytesPerFrame;
+		uint64_t const endAt = endAt_.load();
+		if (now < endAt || now - endAt >= (uint64_t)free_room::kRaiseSeconds * kSampleRate) {
+			endAt_.store(now);
+			wav_.stopAt(now);
+		}
+	}
+	roomSeen_.store(reading.number);
 }
 
 void Recorder::requestStop() {
@@ -667,12 +728,14 @@ bool Recorder::toggle() {
 }
 
 Recorder::Status Recorder::status() const {
+	std::optional<uint64_t> const left = framesLeft();
 	return {.recording = recording_.load(std::memory_order_acquire),
 	        .stopped = stopped_.load(std::memory_order_relaxed),
 	        .frames = frames_.load(std::memory_order_relaxed),
 	        .dropped = ring_.dropped(),
 	        .gaps = gaps_.load(std::memory_order_relaxed),
-	        .lastGapAt = lastGapAt_.load(std::memory_order_relaxed)};
+	        .lastGapAt = lastGapAt_.load(std::memory_order_relaxed),
+	        .left = left ? std::optional((uint32_t)std::min<uint64_t>(*left / kSampleRate, UINT32_MAX)) : std::nullopt};
 }
 
 RawTap::RawTap(size_t ringFrames) : ring_(ringFrames), chunk_(kChunkFrames * kCardChannels) {

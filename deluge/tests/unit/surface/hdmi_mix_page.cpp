@@ -523,7 +523,7 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	int const filled = frozen ? kFrozenRect.y - 64 : 50; // A filled first line ends where HAZE's box begins
-	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
+	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART", "WAV DISK FULL"};
 	if (wav.state == 4) {
 		s.fill(16, 64, 588, filled, color::red);
 		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
