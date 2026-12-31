@@ -2622,7 +2622,8 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
 - **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
   of the reverb and the song's effects, exactly, but for a few rounding steps of 24 bits from a kit's drums or a track with a compressor of its own. A kit with effects
-  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
+  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. If the arrangement
+  moves the song's volume, a fade-out for instance, the reverb's file doesn't have that either, as the tracks' haven't: it is as if the volume had stood still. So together they aren't the
   sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
   their loops start together again, 64 bars at most (it says so if they haven't met by then).

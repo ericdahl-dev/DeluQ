@@ -268,6 +268,30 @@ TEST(TrackFiles, TheReverbsFileIsWhatTheReverbAddsToTheMix) {
 	CHECK_TEXT(most < 4 / volume, (std::to_string(most) + " steps off, at a volume of " + std::to_string(volume)).c_str());
 }
 
+// The song's volume falls to nothing as the second bar begins. The files are without that volume, so the reverb rings on in its file as if
+// the volume had stayed, and doesn't end there, nor swell while the volume is low.
+TEST(TrackFiles, TheReverbsFileDoesntHaveTheSongsVolumeThatMoves) {
+	std::string still = SongFile(120).synth("type=\"square\" retrigPhase=\"0\"", "", SongFile::row(69, {{288, 96}, {960, 48}}), 1152).text();
+	replace(still, "<sound presetName=\"0\"", "<sound clipInstances=\"0x000000000000048000000000\" presetName=\"0\"");
+	replace(still, "reverbAmount=\"0x80000000\"", "reverbAmount=\"0x20000000\"", still.find("instrumentPresetName=\"0\""));
+	auto const reverbOf = [&](char const* volume) {
+		std::string song = still;
+		replace(song, "reverbAmount=\"0x80000000\" volume=\"0x00000000\"", std::string("reverbAmount=\"0x80000000\" volume=\"0x") + volume + "\"");
+		auto const result = run(options(song));
+		CHECK_TEXT(result.ok, result.error.c_str());
+		Audio const reverb = read(share / "SONG" / "REVERB.WAV");
+		fs::remove_all(share / "SONG");
+		return reverb;
+	};
+	Audio const wanted = reverbOf("00000000");
+	CHECK(wanted.peak(kBar + 2000, kBar + 8000) > kSounds);
+	// Down at once; and to a low level, where it stays.
+	for (char const* const moves : {"00000000" "00000000" "00000000" "80000000" "00000180", "00000000" "00000000" "00000000" "A0000000" "00000180"}) {
+		Audio const reverb = reverbOf(moves);
+		CHECK_TEXT(reverb.left == wanted.left && reverb.right == wanted.right, moves);
+	}
+}
+
 // The same with the song played from the song view, with nothing arranged.
 TEST(TrackFiles, ASessionsTracksAndHazeAddUpToTheMix) {
 	auto const result = run(options(everything(false)));
