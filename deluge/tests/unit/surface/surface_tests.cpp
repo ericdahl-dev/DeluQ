@@ -1681,6 +1681,28 @@ TEST(SurfaceMix, NoTapAcrossSongs) {
 	}
 }
 
+// Another song that takes the playing one's place ends the latch: the next key picks its track, and doesn't mute it.
+TEST(SurfaceMix, ALatchedMuteEndsWithItsSong) {
+	Core core;
+	PanelPeer panel;
+	core.selectable(true);
+	core.tracks(twoTracks());
+	core.fromPush({0xB0, 112, 127}, panel);
+	for (MidiMessage const press : {MidiMessage{0xB0, 49, 127}, {0xB0, 60, 127}, {0xB0, 60, 0}, {0xB0, 49, 0}}) {
+		core.fromPush(press, panel);
+	}
+	core.tick(1, panel);
+	CHECK(core.switchHold().latched);
+	panel.playing++;
+	Shown const after(core.tick(1.1, panel).toPush);
+	CHECK_EQUAL(123, after.ccs[60]); // Mute, lit only while it is held or latched
+	CHECK_FALSE(core.switchHold().what.has_value());
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SelectTrack{.window = 0, .strip = 0})}));
+}
+
 // Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.
 TEST(SurfaceMix, ATapWhileMuteIsLatchedOnlyEndsTheLatch) {
 	Core core;

@@ -26,6 +26,7 @@
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
 #include "model/favourite/favourite_manager.h"
+#include "model/instrument/kit.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "playback/mode/session.h"
@@ -84,6 +85,22 @@ Step wait(double seconds) {
 }
 Step does(std::function<void()> act) {
 	return {[act = std::move(act)](auto&) { act(); }, [] { return true; }};
+}
+
+/// The Push's key for a track, or for a drum of the kit that is the current clip's.
+Step command(command_path::Command what, std::function<bool()> done) {
+	return {[=](auto&) {
+		        CHECK(command_path::queue().post(what, command_path::queue().song(), serial_ports::picBytesRead()));
+	        },
+	        std::move(done)};
+}
+Step pick(Clip* clip) {
+	int strip = 0; // the song's last track is the first column
+	for (Output const* after = clip->output->next; after != nullptr; after = after->next) {
+		strip++;
+	}
+	return command(command_path::SelectTrack{.window = 0, .strip = strip},
+	               [=] { return currentSong->getCurrentClip() == clip; });
 }
 
 /// Every button of the panel but Play, which ends the wait, one after another.
@@ -172,6 +189,7 @@ TEST_GROUP(SongWaitPresses) {
 	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
 	serial_ports::Plug* pic = nullptr;
 	int loop_ = kLoop;
+	int clips_ = 2;
 	std::optional<SongWaitLoop> player;
 
 	void teardown() override {
@@ -187,15 +205,31 @@ TEST_GROUP(SongWaitPresses) {
 		player.reset();
 		delete pic;
 	}
-	/// Two songs, a synth and an audio clip in each, the first one playing, and this view of its open.
+	/// Two songs, a synth and an audio clip in each, and a kit's of one drum if clips_ is 3, the first one playing, and this
+	/// view of its open.
 	void playIn(UI& view, int loop = kLoop, int clip = 0,
 	            SessionLayoutType layout = SessionLayoutType::SessionLayoutTypeRows) {
 		loop_ = loop;
 		std::string const wav = putWav("PRESS", 0.5, sine(300));
-		std::string const text = SongFile(120)
+		std::string text = SongFile(120)
 		                             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 192}}), loop)
 		                             .audioClip(wav, 0, 22050, loop)
 		                             .text();
+		if (clips_ == 3) {
+			text.insert(text.find("</instruments>"),
+			            "<kit presetName=\"ONE\" presetFolder=\"KITS\">\n<soundSources>\n<sound name=\"DRUM\" "
+			            "polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n"
+			            "<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n</soundSources>\n"
+			            "<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n");
+			text.insert(text.find("</sessionClips>"),
+			            "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"ONE\" "
+			            "instrumentPresetFolder=\"KITS\" isPlaying=\"1\" isSoloing=\"0\" length=\""
+			                + std::to_string(loop)
+			                + "\" section=\"0\" affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n"
+			                  "<noteRows>\n<noteRow drumIndex=\"0\" noteData=\"0x00000000000000606414\">\n<soundParams "
+			                  "oscAVolume=\"0x7FFFFFFF\" volume=\"0x4CCCCCA8\" lpfFrequency=\"0x7FFFFFFF\" />\n</noteRow>\n"
+			                  "</noteRows>\n</instrumentClip>\n");
+		}
 		writeCardFile(kPlays, text.data(), text.size());
 		writeCardFile(kNext, text.data(), text.size());
 		loadSong(kPlays);
@@ -277,8 +311,8 @@ TEST_GROUP(SongWaitPresses) {
 		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
 		CHECK(getRootUI() != nullptr);
 		POINTERS_EQUAL(getRootUI(), getCurrentUI());
-		LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
-		for (int i = 0; i < 2; i++) {
+		LONGS_EQUAL(clips_, currentSong->sessionClips.getNumElements());
+		for (int i = 0; i < clips_; i++) {
 			Clip const* const clip = currentSong->sessionClips.getClipAtIndex(i);
 			CHECK_TRUE(clip->activeIfNoSolo);
 			CHECK_FALSE(clip->soloingInSessionMode);
@@ -291,7 +325,22 @@ TEST_GROUP(SongWaitPresses) {
 			on ? serial_test_peer::press(*pic, uint8_t(BACK)) : serial_test_peer::release(*pic, uint8_t(BACK));
 			settle(3);
 		}
-		LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+		LONGS_EQUAL(clips_, currentSong->sessionClips.getNumElements());
+	}
+	/// The other track picked on the Push in the wait: then everything on the panel, whose presses go to a view of its clip.
+	void pickTheOtherOf(UI& view, int clip) {
+		if (!card) {
+			return;
+		}
+		playIn(view, kLongLoop, clip);
+		command_path::install();
+		settle(10);
+		Steps steps{pick(currentSong->sessionClips.getClipAtIndex(1 - clip)), wait(0.1),
+		            {[](auto&) {}, [] { return command_path::says().selects; }}};
+		for (Step& step : everything()) {
+			steps.push_back(std::move(step));
+		}
+		choose(How::midi, std::move(steps));
 	}
 	Steps held(Button button) { return {press(button), wait(0.2), letGo(button)}; }
 };
@@ -536,6 +585,55 @@ TEST(SongWaitPresses, EverythingAfterThePushsAnswer) {
 		settle(3);
 	}
 	choose(How::pushAnswer, everything());
+}
+
+// A track picked with the Push's keys in the wait is the old song's, which plays on.
+TEST(SongWaitPresses, AnAudioTrackPickedFromAClipView) {
+	pickTheOtherOf(instrumentClipView, 0);
+}
+TEST(SongWaitPresses, AnAudioTrackPickedFromKeyboardView) {
+	pickTheOtherOf(deluge::gui::keyboardScreen, 0);
+}
+TEST(SongWaitPresses, ASynthPickedFromAnAudioClipView) {
+	pickTheOtherOf(audioClipView, 1);
+}
+TEST(SongWaitPresses, ATrackPickedFromAutomationView) {
+	pickTheOtherOf(automationView, 0);
+}
+TEST(SongWaitPresses, ATrackPickedFromSongView) {
+	pickTheOtherOf(sessionView, 0);
+}
+// Chosen in the browser, with LOAD still held: also before the launch is armed.
+TEST(SongWaitPresses, ATrackPickedWithLoadHeld) {
+	if (!card) {
+		return;
+	}
+	playIn(sessionView);
+	command_path::install();
+	settle(10);
+	browse();
+	choose(How::browserLoadHeld, {pick(currentSong->sessionClips.getClipAtIndex(1)), letGo(LOAD),
+	                              pick(currentSong->sessionClips.getClipAtIndex(0))});
+}
+// A kit's drum, with its key.
+TEST(SongWaitPresses, ADrumPicked) {
+	if (!card) {
+		return;
+	}
+	clips_ = 3;
+	playIn(instrumentClipView, kLoop, 2);
+	command_path::install();
+	settle(10);
+	auto* const kit = static_cast<Kit*>(currentSong->sessionClips.getClipAtIndex(2)->output);
+	CHECK(kit->type == OutputType::KIT);
+	kit->selectedDrum = nullptr;
+	int track = 0;
+	for (Output const* o = currentSong->firstOutput; o != kit; o = o->next) {
+		track++;
+	}
+	choose(How::midi, {command(command_path::SelectDrum{.track = track, .drum = 0, .key = 0},
+	                           [=] { return kit->selectedDrum != nullptr && kit->selectedDrum == kit->firstDrum; }),
+	                   command(command_path::LetGoDrum{0}, [] { return true; })});
 }
 
 // The horizontal encoder pressed right after the swap, when the old song's view still gets the presses, and the new song has
