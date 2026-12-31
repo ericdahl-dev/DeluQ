@@ -65,6 +65,7 @@ enum class Why : uint8_t {
 
 struct State {
 	Phase phase = Phase::idle;
+	uint32_t run = 0;          ///< How many have been started
 	// Of the export under way, and the last one
 	std::string song;
 	export_lines::Progress at; ///< The step, and which bar or section

@@ -129,6 +129,20 @@ TEST(ExportJob, ASecondExportDoesntTouchTheFirst) {
 	LONGS_EQUAL(2, inExports().size());
 }
 
+TEST(ExportJob, ALongNameLeavesTheTimeWholeAndEachExportHasANumber) {
+	with(std::string(kBegin) + kFinish);
+	Order wanted = order();
+	wanted.song = std::string(120, 'A') + "/B";
+	job->start(wanted);
+	CHECK(untilIn(Phase::done));
+	STRCMP_EQUAL((std::string(80, 'A') + "-20261231-143005").c_str(), state.folder.c_str());
+	LONGS_EQUAL(1, state.run);
+	wanted.song = "A/B";
+	job->start(wanted);
+	CHECK(until([&] { return state.run == 2 && state.phase == Phase::done; }));
+	STRCMP_EQUAL("A_B-20261231-143005", state.folder.c_str());
+}
+
 TEST(ExportJob, WhatIsntRightIsListedByKind) {
 	with(std::string(kBegin) + "echo 'export check CUTOFF 05 PAD'\necho 'export check SILENT 808 CLAP 3'\necho 'export check MISSING 03 LEAD'\n" + kFinish + "exit 1\n");
 	job->start(order());

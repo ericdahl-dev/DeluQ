@@ -339,6 +339,7 @@ std::pair<Phase, Why> ExportJob::run() {
 	change([&](State& state) {
 		State fresh;
 		fresh.phase = Phase::working;
+		fresh.run = state.run + 1;
 		fresh.song = order_.song;
 		fresh.cleared = state.cleared;
 		fresh.spare = state.spare;
@@ -366,7 +367,7 @@ std::pair<Phase, Why> ExportJob::run() {
 		return End{Phase::failed, Why::memory};
 	}
 	// A folder that is there, by the same date and time, is never written into.
-	std::string const name = export_files::inAFileName(order_.song + "-" + order_.stamp);
+	std::string const name = export_files::inAFileName(order_.song).substr(0, 80) + "-" + order_.stamp; // a long name leaves the time whole
 	std::string folder = name;
 	for (int n = 2; fs::exists(fs::path(exports) / folder, error); n++) {
 		folder = name + "-" + std::to_string(n);
