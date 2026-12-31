@@ -205,7 +205,8 @@ public:
 		bool const render = !leftOut("render");
 		Heard const first = render ? played() : Heard{};
 		Heard const before = render ? played() : Heard{};
-		bool const steady = render && differsAt(first, before) < 0;
+		// Steady: within a third of what counts as a difference after the load.
+		bool const steady = render && differsAt(first, before, 0.1, 0.007) < 0;
 		if (render && !steady) {
 			printf("song %d plays differently from one playing to the next: not compared after the load (WILD_SEED=%u "
 			       "WILD_SONG=%d)\n   ",
@@ -217,10 +218,23 @@ public:
 				printf(" |");
 			}
 			printf("\n");
+			if (std::getenv("WILD_UNSTEADY_STOPS") != nullptr) {
+				stop("the song plays differently from one playing to the next"); // to shorten such a song by its steps
+			}
 		}
 		Values const saved = savesTheSame();
+		Heard const after = render ? played() : Heard{};
+		if (std::getenv("WILD_LEVELS") != nullptr) { // each playing's levels, to see what varies
+			for (Heard const* const one : {&first, &before, &after}) {
+				for (double const level : levels(*one)) {
+					printf(" %.3f", level);
+				}
+				printf(" |");
+			}
+			printf(" levels of song %d, voices %d\n", number, static_cast<int>(AudioEngine::getNumVoices()));
+		}
 		if (steady) {
-			playsTheSame(before, played());
+			playsTheSame(before, after);
 		}
 		if (!leftOut("undo")) {
 			editsUndoneLeave(saved);
@@ -392,11 +406,11 @@ private:
 	}
 	/// As loud, half a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't.
 	/// The first half second where two playings aren't; -1 if in none.
-	static int differsAt(Heard const& one, Heard const& other) {
+	static int differsAt(Heard const& one, Heard const& other, double part = 0.3, double floor = 0.02) {
 		std::vector<double> const was = levels(one);
 		std::vector<double> const is = levels(other);
 		for (size_t i = 0; i < was.size() && i < is.size(); i++) {
-			if (std::abs(was[i] - is[i]) > 0.3 * std::max(was[i], is[i]) + 0.02) {
+			if (std::abs(was[i] - is[i]) > part * std::max(was[i], is[i]) + floor) {
 				return static_cast<int>(i);
 			}
 		}
