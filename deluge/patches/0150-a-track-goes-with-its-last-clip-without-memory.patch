@@ -1,0 +1,57 @@
+Subject: A track can go with its last clip when there is no memory at all
+Purpose: A clip that is deleted backs its parameters up for its track. With no memory for that they are lost, and a track that goes with the
+  clip had none as it stopped auditioning: E170. So deleting clips to make room, as the loader of a song does, froze when memory was
+  shortest. Now the track stops auditioning first, with the clip's parameters. A track deleted by hand, which would be kept in the
+  hibernation list, needs them there: with no room for them it is deleted
+Why not host-side: the firmware's own clips and instruments
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: 7z34f22r
+Test: InstrumentTests (deluge/tests/unit/instruments/instrument_input_tests.cpp): WithNoMemoryAtAllATrackCanStillGoWithItsLastClip, which
+  fails without the patch (E170)
+
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index 0835b9d7801abcf90240315d2424bb0963ed19cb..0bc270b7eac381572fc492af9c1c7c4a01700389 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -27,6 +27,7 @@
+ #include "model/action/action_logger.h"
+ #include "model/clip/audio_clip.h"
+ #include "model/clip/clip_instance.h"
++#include "model/clip/instrument_clip.h" // DeluQ patch 0150
+ #include "model/consequence/consequence_clip_begin_linear_record.h"
+ #include "model/consequence/consequence_output_existence.h"
+ #include "model/output.h"
+@@ -865,6 +866,23 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
+ 
+ 	modelStack->song->deleteBackedUpParamManagersForClip(this);
+ 
++	// DeluQ patch 0150 begin: an output that goes with its last Clip stops its auditioning while it has params, the Clip's. With no
++	// memory to back those up it had none, and froze (E170). To hibernate it needs them: without, it is deleted
++	if (output
++	    && (instrumentRemovalInstruction == InstrumentRemoval::DELETE
++	        || (instrumentRemovalInstruction == InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED
++	            && modelStack->song->getClipWithOutput(output, false, this) == nullptr))) {
++		char stopStackMemory[MODEL_STACK_MAX_SIZE];
++		output->stopAnyAuditioning(setupModelStackWithSong(stopStackMemory, modelStack->song));
++		if (type == ClipType::INSTRUMENT) {
++			int32_t const toBackUp = static_cast<InstrumentClip*>(this)->numParamManagersToBackUp();
++			if (toBackUp != 0 && !modelStack->song->backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
++				instrumentRemovalInstruction = InstrumentRemoval::DELETE;
++			}
++		}
++	}
++	// DeluQ patch 0150 end
++
+ 	if (output) {
+ 
+ 		if (isActiveOnOutput() && playbackHandler.isEitherClockActive()) {
+@@ -883,7 +901,7 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
+ 		}
+ 
+ 		else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {
+-			modelStack->song->deleteOutputThatIsInMainList(oldOutput);
++			modelStack->song->deleteOutputThatIsInMainList(oldOutput, false); // DeluQ patch 0150: stopped above
+ 		}
+ 	}
+ }

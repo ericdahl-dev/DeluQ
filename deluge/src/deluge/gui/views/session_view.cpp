@@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType, 
 		    setupModelStackWithSong(modelStackMemory, currentSong)->addTimelineCounter(clip);
 		Error error = clip->changeInstrument(modelStack, newInstrument, nullptr, InstrumentRemoval::NONE);
 		if (error != Error::NONE) {
-			display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+			// DeluQ patch 0148: the clip has the track it had, and the new one is in no list
+			if (!*instrumentAlreadyInSong) {
+				currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+			}
+			return error;
 		}
 
 		if (newInstrument->type == OutputType::KIT) {
@@ -4046,7 +4050,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, 
 				Error error = newInstrumentClip->changeInstrument(modelStack, (Instrument*)targetOutput, nullptr,
 				                                                  InstrumentRemoval::NONE);
 				if (error != Error::NONE) {
-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+					// DeluQ patch 0148: there is no copy then. It would stay on the track it was copied from
+					currentSong->sessionClips.deleteAtIndex(0);
+					newClip->~Clip();
+					delugeDealloc(newClip);
+					display->displayError(error);
+					return nullptr;
 				}
 
 				if (targetOutput->type == OutputType::KIT) {
