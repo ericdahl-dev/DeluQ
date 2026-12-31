@@ -784,3 +784,44 @@ TEST(SoundRender, PatchedParamsAreNoted) {
 		check(*copy.getPatchCableSet());
 	}
 }
+
+// A hosted engine has no Voice, and is panned all the same: the kit row's or the track's pan is the sound's own
+TEST(SoundRender, AHostedEngineIsPanned) {
+	setUpFilteredNote();
+	params_.getPatchCableSet()->numPatchCables = 0;
+	synth.hosted_.set(hosted::Kind::DRUM);
+	constexpr int32_t kLeft = std::numeric_limits<int32_t>::min();
+	constexpr int32_t kRight = std::numeric_limits<int32_t>::max();
+	auto levels = [&](int32_t pan) {
+		patched(params::LOCAL_PAN, pan);
+		synth.setupPatchingForAllParamManagers(instruments.song);
+		synth.patcher.performInitialPatching(synth, params_);
+		ModelStackWithThreeMainThings* stack = instruments.stack(stack_memory)
+		                                           ->addTimelineCounter(instruments.synth_clip)
+		                                           ->addOtherTwoThingsButNoNoteRow(&synth, &params_);
+		std::array<int16_t, kNumExpressionDimensions> mpe{};
+		synth.noteOnPostArpeggiator(stack->addSoundFlags(), 57, 57, 100, mpe.data(), 0, 0, 0);
+		std::array<double, 2> sums{};
+		for (int32_t block = 0; block < 100; block++) {
+			std::array<StereoSample, kBlock> output{};
+			std::array<int32_t, kBlock> reverb{};
+			synth.render(stack, output, reverb.data(), 0);
+			AudioEngine::audioSampleTimer += kBlock;
+			for (StereoSample sample : output) {
+				sums[0] += std::abs(static_cast<double>(sample.l));
+				sums[1] += std::abs(static_cast<double>(sample.r));
+			}
+		}
+		synth.killAllVoices();
+		return sums;
+	};
+	const auto center = levels(0);
+	CHECK_TRUE(center[0] > 1e6 && center[1] > 1e6);
+	const auto left = levels(kLeft);
+	CHECK_TRUE(left[0] >= 0.9 * center[0]);
+	CHECK_TRUE(left[1] < 1e-3 * center[1]);
+	const auto right = levels(kRight);
+	CHECK_TRUE(right[0] < 1e-3 * center[0]);
+	CHECK_TRUE(right[1] >= 0.9 * center[1]);
+	synth.hosted_.set(hosted::Kind::NONE);
+}
