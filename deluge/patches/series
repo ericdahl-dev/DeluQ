@@ -117,6 +117,8 @@
 0134-a-saved-take-outlives-undo-and-the-card.patch
 0135-a-changed-track-is-recorded-on.patch
 0136-an-overdub-undone-gives-back-all.patch
+0138-select-goes-on-from-the-lane-shown.patch
+0139-an-unset-hosted-control-is-the-presets.patch
 0143-no-second-try-for-an-engines-memory.patch
 0144-a-song-is-loaded-whole-or-not-at-all.patch
 0145-short-of-memory-as-you-play.patch
