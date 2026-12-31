@@ -140,8 +140,9 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | Words, in the bar's place (X+10, 93, 2x, DIM) | When | On |
 |---|---|---|
 | `MIX NOISE` | MIX is all noise | WAVE, FINE, T ATTACK, both VIBs; on MAIN PITCH, DROP, DROPTIME, T DECAY |
-| `MIX TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP; on MAIN N FILTER, N DECAY |
+| `MIX TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP, N WIDTH, N SLOPE; on MAIN N FILTER, N DECAY |
 | `NO DEPTH` | VIB DPTH is off | VIB RATE |
+| `NO GAIN` | EQ GAIN is 0 dB | EQ FREQ |
 | `NO DROP` | DROP is 0 | DROPTIME, on MAIN |
 
 The value stays, DIM, so one sees what will be there. The reason matters here more than on MAIN: the knob that wakes these up, MIX, is on another page, so the words name it. MAIN says it too from now on ([main-mix-noise](push-device-page-2/main-mix-noise.png)).
@@ -209,7 +210,7 @@ What this page wants is the same from the drum's own key, in the middle of a bea
 
 - After a save the drum is the preset just saved: it has its name, as the Deluge does it, its bars are outlines again and the squares in the page keys are gone.
 - With no key held New and Browse are the Deluge's, as now.
-- **The words for it need a place.** `TO SAVE THIS DRUM AS A PRESET:` and `HOLD ITS KEY BELOW AND PRESS NEW` were to stand in TRIM's middle, which has had settings since 2026-12-31 ([trim](push-device-page-2/trim.png)). This build has to find them another, a banner while the key is held, say.
+- **The top line says it** while a drum's key is held: `NEW: SAVE DRUM` at x 362, where `TOUCH: RESET` stands while Delete is held. It is no banner, which would hide the values. TRIM's middle, where the words were to stand at first, has had settings since 2026-12-31 ([trim](push-device-page-2/trim.png)).
 - **Marks that outlast the file:** the sound as loaded is saved with the song while it differs from the edited one, so squares, outlines and Delete are there the next day.
 - **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus. TRIM has room for one of them, column 7, where CHOKE could stand, its groups as positions; the name needs another place. Both need a picture of their own first.
 
