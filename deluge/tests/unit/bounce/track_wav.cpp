@@ -69,6 +69,10 @@ void TrackWav::close(uint64_t frames) {
 		return;
 	}
 	uint64_t const data = frames * frameBytes();
+	if (data > master_record::kMaxWavDataBytes) {
+		fail("longer than the WAV format's 4 GB limit");
+		return;
+	}
 	uint8_t header[master_record::kWavHeaderBytes];
 	master_record::wavHeader(header, uint32_t(data));
 	uint32_t const riff = uint32_t(36 + data + (data & 1)); // a chunk of odd length has a byte more after it

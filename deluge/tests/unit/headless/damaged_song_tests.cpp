@@ -10,12 +10,14 @@
 #include "gui/views/session_view.h"
 #include "hid/display/display.h"
 #include "host_audio.h"
+#include "hosted_slot.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
+#include "popup_text.h"
 #include "room_for_a_song.h"
 #include <algorithm>
 #include <regex>
@@ -227,6 +229,50 @@ TEST(DamagedSong, ItCostsTheSongThatPlaysNothing) {
 			clearPopup();
 		}
 	}
+}
+
+// A song refused because a hosted engine in it gets no memory (engine patch 0112) was read a second time, with room made by
+// deleting the clips that are off, the arrangement and the undo steps of the song that plays. An engine's memory is the
+// host's, which none of that gives back (engine patch 0143).
+TEST(DamagedSong, OneWhoseEngineGetsNoMemoryCostsTheSongThatPlaysNothing) {
+	if (!card) {
+		return;
+	}
+	workOnWhatIsOff();
+	play();
+	Song const* const was = currentSong;
+	std::string const before = asSaved();
+	auto const next = [](char const* engine) {
+		return SongFile(90)
+		    .hosted(std::string("hostedEngine=\"") + engine + "\"", SongFile::row(60, {{0, 48}}))
+		    .text();
+	};
+	struct Case {
+		char const* what;
+		std::string text;
+		hosted::Slot::Lack lack;
+	};
+	for (Case const& c :
+	     {Case{"an engine", next("fm1-8p"), hosted::Slot::Lack::ENGINES},
+	      Case{"the name of a later one", next("later"), hosted::Slot::Lack::TEXTS}}) {
+		put(kNext, c.text);
+		for (bool const byMidi : {false, true}) {
+			hosted::Slot::NoMemoryForTest const none(c.lack);
+			byMidi ? nextSong() : chosenInTheBrowser();
+			popup_text::State const said = popup_text::slot().read();
+			STRCMP_EQUAL_TEXT("Insufficient RAM", said.text.data(), c.what);
+			POINTERS_EQUAL_TEXT(was, currentSong, c.what);
+			CHECK_TEXT(playbackHandler.isEitherClockActive(), c.what);
+			CHECK_EQUAL_TEXT(5, currentSong->sessionClips.getNumElements(), c.what);
+			STRCMP_EQUAL_TEXT(before.c_str(), asSaved().c_str(), c.what);
+			CHECK_TEXT(actionLogger.firstAction[BEFORE] != nullptr, c.what);
+			clearPopup();
+		}
+	}
+	// With memory again it loads
+	put(kNext, next("fm1-8p"));
+	chosenInTheBrowser();
+	STRCMP_EQUAL("ZZDAMB", currentSong->name.get());
 }
 
 namespace {

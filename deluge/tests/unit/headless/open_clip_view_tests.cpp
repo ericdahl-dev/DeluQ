@@ -573,40 +573,66 @@ TEST(OpenClipView, AClipHeldInTheRowsStaysHeld) {
 		}
 	}
 }
-// Below the overdub, the held clip moves up a row as the overdub goes, and the hold with it (engine patch 0152): Save then
-// deletes that clip, and letting go of the pad it was pressed on ends the hold.
+// Below the overdub, the held clip moves up a row as the overdub goes, and the hold with it (engine patch 0152). The loop command
+// then makes an overdub of that clip, below it, which moves it up once more; letting go of the pad it was pressed on ends the hold.
 TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldARowHigher) {
 	if (noRealCard()) {
 		return;
 	}
 	for (Ends const ends : kEveryEnd) {
-		for (bool const deletes : {false, true}) {
-			Player player;
-			anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
-			Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
-			CHECK(currentSong->sessionClips.getClipAtIndex(1)->isPendingOverdub);
-			int const y = -currentSong->songViewYScroll;
-			sessionView.padAction(3, y, 127);
+		std::string const when = "ended by " + std::to_string(int(ends));
+		Player player;
+		anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+		Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+		CHECK(currentSong->sessionClips.getClipAtIndex(1)->isPendingOverdub);
+		int const y = -currentSong->songViewYScroll;
+		sessionView.padAction(3, y, 127);
+		LONGS_EQUAL_TEXT(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW, currentUIMode, when.c_str());
+		isHeld(below);
+		AudioEngine::audioSampleTimer += kSampleRate; // no tap, which would open the clip
+		deleteWhatWaits(player, ends);
+		LONGS_EQUAL_TEXT(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW, currentUIMode, when.c_str());
+		isHeld(below);
+		if (ends == Ends::theLoopCommand) {
+			below->armedForRecording = true;
+			playbackHandler.recording = RecordingMode::NORMAL;
+			playbackHandler.loopCommand(OverDubType::Normal);
+			LONGS_EQUAL(3, currentSong->sessionClips.getNumElements());
+			CHECK(currentSong->sessionClips.getClipAtIndex(0)->isPendingOverdub);
+			POINTERS_EQUAL(below->output, currentSong->sessionClips.getClipAtIndex(0)->output);
+			POINTERS_EQUAL(below, currentSong->sessionClips.getClipAtIndex(1));
 			isHeld(below);
-			AudioEngine::audioSampleTimer += kSampleRate; // no tap, which would open the clip
-			deleteWhatWaits(player, ends);
+			playbackHandler.loopCommand(OverDubType::Normal); // and deletes it again
+			LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
 			isHeld(below);
-			if (deletes) {
-				Clip* const other = currentSong->sessionClips.getClipAtIndex(1);
-				player.tap(SAVE);
-				LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
-				POINTERS_EQUAL(other, currentSong->sessionClips.getClipAtIndex(0));
-				nothingIsHeld();
-				sessionView.padAction(3, y, 0);
-				continue;
-			}
-			sessionView.modEncoderAction(0, 1);
-			player.run(5);
-			sessionView.padAction(3, y, 0);
-			nothingIsHeld();
-			theSongViewIsUp(player);
 		}
+		sessionView.modEncoderAction(0, 1);
+		player.run(5);
+		sessionView.padAction(3, y, 0);
+		nothingIsHeld();
+		theSongViewIsUp(player);
 	}
+}
+// Save then deletes the clip held, not the one in the row it was pressed in.
+TEST(OpenClipView, SaveDeletesTheClipHeldThoughItHasMovedUp) {
+	if (noRealCard()) {
+		return;
+	}
+	Player player;
+	anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+	Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+	Clip* const other = currentSong->sessionClips.getClipAtIndex(2);
+	int const y = -currentSong->songViewYScroll;
+	sessionView.padAction(3, y, 127);
+	isHeld(below);
+	deleteWhatWaits(player, Ends::stop);
+	isHeld(below);
+	player.tap(SAVE);
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+	POINTERS_EQUAL(other, currentSong->sessionClips.getClipAtIndex(0));
+	nothingIsHeld();
+	sessionView.padAction(3, y, 0);
+	nothingIsHeld();
 }
 TEST(OpenClipView, ItsPadPressedInTheRowsDeletesIt) {
 	if (noRealCard()) {

@@ -3,6 +3,7 @@
 // thread no longer spins one core at 100% running the audio routine again and again. The audio itself is played by
 // the codec's player's thread (codec_ring.cpp), which this frees the CPU for.
 #include "CppUTest/TestHarness.h"
+#include "board_only.h"
 #include "boot_once.h"
 #include "card_by_hand.h"
 #include "host_main.h"
@@ -257,7 +258,7 @@ TEST(HeadlessIdleRing, PeriodsTheCardTakesInABunchCullNothing) {
 // afresh, and the first clean one counts. The held notes and the renders a second are always checked; the direness and
 // the fewest queued, worst cases, only with DELUQ_STRICT_TIMING=1.
 TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullInRealTimeOnTheBoard) {
-	if (std::getenv("HEADLESS_AUDIO") == nullptr) {
+	if (board_only::skipped("HeadlessIdleRing.EightHeldVoicesKeepTheRingFullInRealTimeOnTheBoard")) {
 		return;
 	}
 	bootOnce();
