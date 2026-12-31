@@ -681,6 +681,9 @@ size_t Drum::run(int32_t* stereo, size_t frames) {
 			}
 			else {
 				toneEnv_ *= toneDown_;
+				if (More) { // or a driven tone would keep the EQ sounding, and the voice with it
+					toneEnv_ = toneEnv_ < kSilent ? 0.0f : toneEnv_;
+				}
 			}
 			x = toneLevel_ * tone * toneEnv_;
 		}

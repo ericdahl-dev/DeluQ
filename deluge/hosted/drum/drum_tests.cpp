@@ -780,6 +780,20 @@ static void eqTests() {
 		}
 		CHECK(std::fabs(x[static_cast<size_t>(last)]) < 0.0005); // 66 dB under a full hit
 	}
+	{ // nor does it keep a long, driven tone alive: the voice ends when the tone is over, but for the peak's own ring
+		int frames[2];
+		for (int k = 0; k < 2; k++) {
+			Drum e;
+			plain(e, 0, 33);
+			e.setParam(Drum::kDrive, 127);
+			e.setParam(Drum::kEqFreq, 0);
+			e.setParam(Drum::kEqGain, k == 0 ? 64 : 127);
+			e.noteOn(60, 127);
+			frames[k] = framesOf(e, 60 * kRate);
+		}
+		std::printf("a driven tone is over after %.2f s, with a peak %.2f s\n", frames[0] / 44100.0, frames[1] / 44100.0);
+		CHECK(frames[1] < frames[0] + kRate / 4);
+	}
 	{ // over the click too
 		Drum with, without;
 		for (Drum* e : {&with, &without}) {
@@ -900,7 +914,7 @@ static void shapedTests() {
 		all = (all ^ hashOf(x.right)) * 1099511628211ULL;
 	}
 	std::printf("hash of the presets' hits with slope, peak and width: 0x%016llxULL\n", static_cast<unsigned long long>(all));
-	CHECK(all == 0x8c020ff2a620af9fULL);
+	CHECK(all == 0x432446d1b8e9786fULL);
 }
 
 static uint64_t hashOf(const std::vector<double>& x) {

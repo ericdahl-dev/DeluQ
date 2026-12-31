@@ -185,7 +185,7 @@ TEST(DrumHosted, slopePeakAndWidthAreSavedAndEveryBuildMakesTheSameSamples) {
 		CHECK(fresh.loadRecordText(old)); // over a shaped one: nothing of it is left
 		CHECK(play(fresh, 60, 127) == plain);
 	}
-	if (hash != 0xba911284adf01856ULL) {
+	if (hash != 0xc0f8aaa3d619f758ULL) {
 		char text[80];
 		snprintf(text, sizeof text, "the shaped presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
 		FAIL(text);
