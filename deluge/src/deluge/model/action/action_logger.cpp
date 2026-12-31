@@ -469,12 +469,7 @@ void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavi
 	// DeluQ patch 0074: the clip held in the song view, if one is
 	bool const holdsClip = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW);
 	Clip const* const held = holdsClip ? sessionView.getClipForLayout() : nullptr;
-	uint8_t const heldRow = sessionView.selectedClipYDisplay; // DeluQ patch 0152
 	currentSong->deletePendingOverdubs();
-	// DeluQ patch 0152: the scroll is put back below too, so the held clip is looked for in the row it was held in
-	if (held != nullptr && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)) {
-		sessionView.selectedClipYDisplay = heldRow;
-	}
 
 	Animation whichAnimation = Animation::NONE;
 	uint32_t songZoomBeforeTransition = currentSong->xZoom[NAVIGATION_CLIP];

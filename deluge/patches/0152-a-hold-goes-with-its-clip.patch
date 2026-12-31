@@ -1,31 +1,14 @@
 Subject: A clip held in the rows stays held as it moves up
 Purpose: In the song view's rows, a clip held below an overdub that waits to record moves up a row as the overdub is deleted (Stop, the loop
-  command again, the bar's end). The hold stayed with the row, where there is no clip or another one: the gold knobs were still the
+  command again, the bar's end, an undo). The hold stayed with the row, where there is no clip or another one: the gold knobs were still the
   held clip's, but Save, the select encoder and a second pad took the wrong clip or none. The hold now goes with its clip, and ends as
-  the pad that was pressed is let go. An undo, which puts the scroll back as well, looks in the row it was held in, as before
+  the pad that was pressed is let go
 Why not host-side: the clip is deleted, and the rows moved, inside the firmware's own functions
 Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
 Files: none
 Ticket: t7hpgu0s
 Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): AClipHeldInTheRowsBelowIsStillHeldARowHigher
 
-diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
-index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..a5942001f4de4cc723ed7002e72fb549c8f4e223 100644
---- a/deluge/src/deluge/model/action/action_logger.cpp
-+++ b/deluge/src/deluge/model/action/action_logger.cpp
-@@ -469,7 +469,12 @@ void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavi
- 	// DeluQ patch 0074: the clip held in the song view, if one is
- 	bool const holdsClip = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW);
- 	Clip const* const held = holdsClip ? sessionView.getClipForLayout() : nullptr;
-+	uint8_t const heldRow = sessionView.selectedClipYDisplay; // DeluQ patch 0152
- 	currentSong->deletePendingOverdubs();
-+	// DeluQ patch 0152: the scroll is put back below too, so the held clip is looked for in the row it was held in
-+	if (held != nullptr && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)) {
-+		sessionView.selectedClipYDisplay = heldRow;
-+	}
- 
- 	Animation whichAnimation = Animation::NONE;
- 	uint32_t songZoomBeforeTransition = currentSong->xZoom[NAVIGATION_CLIP];
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
 index 5eed547691d047ff9b87b827ac2eafc8fcf328a2..344c91088e721c430510c13e78a53c99dfb368a0 100644
 --- a/deluge/src/deluge/model/song/song.cpp
