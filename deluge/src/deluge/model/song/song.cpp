@@ -6031,6 +6031,12 @@ void Song::leaveCurrentClip() {
 
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
+	// DeluQ patch 0152: another clip held in the rows, whose row may be another below
+	Clip* const held = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	                           && sessionLayout == SessionLayoutType::SessionLayoutTypeRows
+	                       ? sessionView.getClipForLayout()
+	                       : nullptr;
+
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
 		leaveCurrentClip(); // DeluQ patch 0087
@@ -6141,6 +6147,13 @@ lookAtNextOne:
 
 	if (forceClipsAboveToMoveVertically || amountOfStuffAbove > amountOfStuffBelow) {
 		songViewYScroll--;
+	}
+
+	// DeluQ patch 0152: the hold goes where its clip went. Its pad is still the one the finger is on
+	if (held != nullptr && held != clip && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)) {
+		if (int32_t const index = sessionClips.getIndexForClip(held); index != -1) {
+			sessionView.selectedClipYDisplay = index - songViewYScroll;
+		}
 	}
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
