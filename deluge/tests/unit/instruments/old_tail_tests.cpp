@@ -3,6 +3,9 @@
 // both or for the second alone: the second note has to sound the same.
 #include "dsp/filter/filter_set.h"
 #include "instruments.h"
+#include "model/voice/voice.h"
+#include "model/voice/voice_sample.h"
+#include "modulation/patch/patcher.h"
 #include "processing/engines/audio_engine.h"
 #include <algorithm>
 #include <cmath>
