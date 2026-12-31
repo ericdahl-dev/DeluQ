@@ -10,6 +10,7 @@
 #include "push2_frame.h"
 #include "push_device_input.h"
 #include "push_device_page.h"
+#include "push_export_page.h"
 #include "push_haze_page.h"
 #include "push_load_question.h"
 #include "push_mix_page.h"
@@ -50,6 +51,7 @@ public:
 		SwitchHold hold; ///< Mute or Solo held, on any page
 		/// The load question, or its saving or loading: the whole display is its, in place of the OLED and the pages
 		std::optional<load_view::Page> load;
+		std::optional<export_page::Page> exporting; ///< The export page, over every page but the start screen and the load question
 		/// The start screen (start_screen.h), over everything but the take's: the build it names, or none
 		std::optional<std::string> start;
 		std::string unsaved; ///< Round the OLED, the song browser's NOT SAVED line; empty for none
@@ -68,6 +70,7 @@ private:
 	double viewAt_ = 0;     ///< When it last changed
 	SwitchHold hold_;       ///< At the last step
 	std::optional<load_view::Page> load_; ///< At the last step
+	std::optional<export_page::Page> exporting_; ///< At the last step
 	std::optional<std::string> start_;    ///< At the last step
 	bool mix_ = false;  ///< What the last step showed
 	bool device_ = false;

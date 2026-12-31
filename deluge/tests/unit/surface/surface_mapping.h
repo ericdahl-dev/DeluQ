@@ -95,6 +95,10 @@ constexpr uint8_t kShiftCC = 49; ///< The Deluge's SHIFT too
 constexpr uint8_t kBrowseCC = 111;
 /// The load question's (docs/ux/push-everyday.md section 5): Master's button, and Undo.
 constexpr uint8_t kMasterButtonCC = 28;
+/// The export page's (docs/ux/push-export-page.md): New held and Record pressed open it; Play closes it at its end. New is the
+/// Deluge's SAVE and Play its PLAY otherwise.
+constexpr uint8_t kNewCC = 87;
+constexpr uint8_t kPlayCC = 85;
 constexpr uint8_t kUndoCC = 119;
 /// Quantize is the host's: held, the tempo encoder quantizes (command_path::Quantize). With Shift, a press of the tempo
 /// encoder, which clears the tempo's automation. The Deluge's SYNC SCALING, which it once was, has no button: its place is a

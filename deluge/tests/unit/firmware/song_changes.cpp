@@ -201,16 +201,23 @@ private:
 			each(kind, where + std::string(name), std::string(text));
 		}
 		if (++values_ % 32 == 0) {
-			// As a save lets it: with the card's routine locked, so that nothing it asks of the card is done in here. What
-			// it does is no part of the look.
-			bool const locked = sdRoutineLock;
-			sdRoutineLock = true;
-			Adder* const looking = std::exchange(adder, nullptr);
-			host_main::audioRoutineIfDue();
-			adder = looking;
-			sdRoutineLock = locked;
+			sound();
 		}
 	}
+
+protected:
+	/// The audio routine's turn. As a save lets it: with the card's routine locked, so that nothing it asks of the card is done
+	/// in here. What it does is no part of the look.
+	static void sound() {
+		bool const locked = sdRoutineLock;
+		sdRoutineLock = true;
+		Adder* const looking = std::exchange(adder, nullptr);
+		host_main::audioRoutineIfDue();
+		adder = looking;
+		sdRoutineLock = locked;
+	}
+
+private:
 
 	std::vector<std::string> path_;
 	std::string name_;
@@ -219,6 +226,102 @@ private:
 	uint32_t values_ = 0;
 	std::vector<Drum*> drums_; ///< Of the kit written last
 	std::unordered_map<Drum const*, int32_t> drumIndexes_; ///< Of every kit so far, in the file's order
+};
+
+/// Takes what Song::writeToFile() writes and makes the file's text of it, as the firmware's XMLSerializer does (Serializer.cpp),
+/// into memory. The drums' order is the look's (Adder).
+class Writer final : public Adder {
+public:
+	std::string text;
+
+	void writeAttribute(char const* name, int32_t number, bool onNewLine) override {
+		writeAttribute(name, std::to_string(number).c_str(), onNewLine);
+	}
+	void writeAttribute(char const* name, char const* value, bool onNewLine) override {
+		attribute(name, onNewLine);
+		text += value;
+		text += '"';
+		turn();
+	}
+	void writeAttributeHex(char const* name, int32_t number, int32_t numChars, bool onNewLine) override {
+		attribute(name, onNewLine);
+		text += "0x";
+		hex(uint32_t(number), numChars);
+		text += '"';
+		turn();
+	}
+	void writeAttributeHexBytes(char const* name, uint8_t* data, int32_t numBytes, bool onNewLine) override {
+		attribute(name, onNewLine);
+		for (int32_t i = 0; i < numBytes; i++) {
+			hex(data[i], 2);
+		}
+		text += '"';
+		turn();
+	}
+	void writeTagNameAndSeperator(char const* tag) override {
+		text += tag;
+		text += '=';
+	}
+	void write(char const* output) override { text += output; }
+	void writeTag(char const* tag, int32_t number, bool box) override { writeTag(tag, std::to_string(number).c_str(), box, true); }
+	void writeTag(char const* tag, char const* contents, bool /*box*/, bool /*quote*/) override {
+		printIndents();
+		((((text += '<') += tag) += '>') += contents) += "</";
+		(text += tag) += ">\n";
+		turn();
+	}
+	void writeOpeningTag(char const* tag, bool startNewLineAfter, bool /*box*/) override {
+		writeOpeningTagBeginning(tag, false, true);
+		writeOpeningTagEnd(startNewLineAfter);
+	}
+	void writeOpeningTagBeginning(char const* tag, bool /*box*/, bool /*newLineBefore*/) override {
+		printIndents();
+		(text += '<') += tag;
+		indent_++;
+	}
+	void writeOpeningTagEnd(bool startNewLineAfter) override { text += startNewLineAfter ? ">\n" : ">"; }
+	void closeTag(bool /*box*/) override {
+		text += " />\n";
+		indent_--;
+	}
+	void writeClosingTag(char const* tag, bool shouldPrintIndents, bool /*box*/) override {
+		indent_--;
+		if (shouldPrintIndents) {
+			printIndents();
+		}
+		((text += "</") += tag) += ">\n";
+	}
+	void writeArrayStart(char const* tag, bool startNewLineAfter, bool box) override { writeOpeningTag(tag, startNewLineAfter, box); }
+	void writeArrayEnding(char const* tag, bool shouldPrintIndents, bool box) override { writeClosingTag(tag, shouldPrintIndents, box); }
+	void printIndents() override { text.append(size_t(std::max(indent_, 0)), '\t'); }
+	void reset() override {
+		text.clear();
+		indent_ = 0;
+	}
+
+private:
+	void attribute(char const* name, bool onNewLine) {
+		if (onNewLine) {
+			text += '\n';
+			printIndents();
+		}
+		else {
+			text += ' ';
+		}
+		(text += name) += "=\"";
+	}
+	void hex(uint32_t number, int32_t digits) { // as intToHex(): upper case, the lowest digits
+		for (int32_t at = digits - 1; at >= 0; at--) {
+			text += "0123456789ABCDEF"[(number >> (at * 4)) & 0xF];
+		}
+	}
+	void turn() {
+		if (++written_ % 32 == 0) {
+			sound();
+		}
+	}
+	int indent_ = 0;
+	uint32_t written_ = 0;
 };
 
 std::span<Drum* const> drumsForALook(Kit& kit, InstrumentClip* orderFrom, ::Song& song) {
@@ -239,6 +342,19 @@ Song now(std::function<void(Kind, std::string const&, std::string const&)> const
 	hosted::song_file::drumsForALook = nullptr;
 	adder = nullptr;
 	return adding.sums;
+}
+
+std::string asAFile() {
+	if (currentSong == nullptr) {
+		return {};
+	}
+	Writer writing;
+	adder = &writing;
+	hosted::song_file::drumsForALook = &drumsForALook;
+	currentSong->writeToFile();
+	hosted::song_file::drumsForALook = nullptr;
+	adder = nullptr;
+	return std::move(writing.text);
 }
 } // namespace song_changes
 

@@ -42,7 +42,17 @@ bool canWrite(std::string const& folder) {
 }
 
 /// Whoever made this thread may have real-time rights, which it inherits, and the exporter after it.
-void lowestPriority() {
+void lowestPriority(std::vector<int> const& cores) {
+	if (!cores.empty()) {
+		cpu_set_t set;
+		CPU_ZERO(&set);
+		for (int const core : cores) {
+			if (core >= 0 && core < CPU_SETSIZE) {
+				CPU_SET(core, &set);
+			}
+		}
+		sched_setaffinity(0, sizeof set, &set); // refused, with a processor that isn't there: then as its maker
+	}
 	sched_param none{};
 	sched_setscheduler(0, SCHED_OTHER, &none);
 	setpriority(PRIO_PROCESS, 0, 19); // on Linux, this thread's alone
@@ -310,7 +320,7 @@ void ExportJob::readRoom() {
 }
 
 void ExportJob::work() {
-	lowestPriority();
+	lowestPriority(limits_.cores);
 	if (export_files::unfinishedIn(places_.exports, true).cleared > 0) {
 		change([](State& state) { state.cleared = true; });
 	}
@@ -375,7 +385,11 @@ std::pair<Phase, Why> ExportJob::run() {
 	std::string const whole = (fs::path(exports) / folder).string();
 
 	Child child;
-	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--progress", "--temp", temp.path()})) {
+	std::vector<std::string> command{places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--progress", "--temp", temp.path()};
+	if (!order_.of.empty()) {
+		command.insert(command.end(), {"--of", order_.of});
+	}
+	if (!child.start(command)) {
 		return End{Phase::failed, errno == ENOMEM || errno == EAGAIN ? Why::memory : Why::ended};
 	}
 	Done done(order_);

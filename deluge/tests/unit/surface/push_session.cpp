@@ -231,6 +231,26 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	emit(core_.tick(now, panel_));
 	load_question::State const& question = in.firmware.question;
 	emit(core_.loadQuestion(question.open(), int(question.first), question.failed != load_question::Failed::no));
+	// The export page: what the engine says of the song and the export, when it is new
+	if (export_command::look(export_, exportSeen_) || core_.exportPage().isOpen()) {
+		export_page::Song song{.loaded = export_.song.loaded,
+		                       .name = export_.song.name,
+		                       .playing = export_.song.playing,
+		                       .recording = export_.song.recording,
+		                       .take = export_.song.take || (in.take != nullptr && (in.take->view().state == take::State::starting
+		                                                                           || in.take->view().state == take::State::recording
+		                                                                           || in.take->view().state == take::State::stopping)),
+		                       .engineExports = export_.song.engineExports,
+		                       .loading = export_.song.loading,
+		                       .clips = export_.song.clips};
+		for (export_command::Choice const& choice : export_.song.choices) {
+			song.choices.push_back({.tracks = export_page::Tracks(uint8_t(choice.tracks)),
+			                        .bars = choice.bars,
+			                        .seconds = choice.seconds,
+			                        .cost = export_page::Cost{export_job::need(choice.fileSeconds), choice.rendered}});
+		}
+		emit(core_.exportSeen(export_.can, song, export_.job, export_.refused, panel_));
+	}
 	if (port_.number != 0) {
 		handshake(now); // after what changed, which the start's own picture of everything holds
 		retryPalette(now);
@@ -324,6 +344,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .master = masterPanel(now),
 	                               .hold = core_.switchHold(),
 	                               .load = load_view::pageOf(question, core_.loadChoice()),
+	                               .exporting = core_.exportPage().isOpen() ? std::optional(core_.exportPage().page()) : std::nullopt,
 	                               .start = start,
 	                               .unsaved = unsavedLine(question)},
 	                              panel_.mirror().oled, now);

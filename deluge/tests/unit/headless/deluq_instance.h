@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace deluq {
 
@@ -90,6 +91,15 @@ struct Config {
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.
 	std::string recordingsFolder;
+	/// The export from the Push (docs/ux/push-export-page.md; export_command_engine.h): the exporter's program, deluq-bounce.
+	/// Empty: no export, and the page has no way in. It needs the Push 2's MIDI and the share, where the finished folders go, in
+	/// EXPORTS. fromEnvironment(): DELUQ_BOUNCE, or the deluq-bounce beside this program if there is one.
+	std::string exporter;
+	/// Where the exporter has its copy of the card, and the song as it is now its file. fromEnvironment(): DELUQ_EXPORT_TEMP, or /tmp.
+	std::string exportTemp = "/tmp";
+	/// The processors the exporter may run on. fromEnvironment(): DELUQ_EXPORT_CORES, numbers with commas, or 3: the one that
+	/// isn't the engine's on the UNO Q. Empty: those of this program.
+	std::vector<int> exportCores;
 	/// A firmware freeze waits for the Push 2's Master button and resumes, silent meanwhile (freeze_wait.h); it needs the
 	/// Push 2's MIDI. Else it ends the program. deluq_main.cpp turns it on; a test's freeze it doesn't expect fails it.
 	bool resumeFreezes = false;
@@ -191,6 +201,7 @@ public:
 	Report const& stop();
 
 private:
+	bool exportConfigured_ = false;
 	enum class When : uint8_t { betweenSlices, inAWait }; ///< host_main::run()'s two calls
 	void housekeeping(When when);
 	void showWrongRate(bool cardPlaying);

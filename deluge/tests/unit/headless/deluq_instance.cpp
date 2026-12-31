@@ -1,4 +1,6 @@
 #include "deluq_instance.h"
+#include "export_command_engine.h"
+#include <filesystem>
 #include "definitions.h"
 #include "engine_status.h"
 #include "freeze_wait.h"
@@ -234,6 +236,29 @@ Config Config::fromEnvironment() {
 		config.padLatencyCsv = csv;
 	}
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
+	if (char const* bounce = std::getenv("DELUQ_BOUNCE"); bounce != nullptr) {
+		config.exporter = bounce;
+	}
+	else {
+		std::error_code error;
+		auto const beside = std::filesystem::read_symlink("/proc/self/exe", error).parent_path() / "deluq-bounce";
+		if (!error && std::filesystem::exists(beside, error)) {
+			config.exporter = beside.string();
+		}
+	}
+	if (char const* temp = std::getenv("DELUQ_EXPORT_TEMP"); temp != nullptr && temp[0] != '\0') {
+		config.exportTemp = temp;
+	}
+	char const* cores = std::getenv("DELUQ_EXPORT_CORES");
+	for (char const* at = cores != nullptr ? cores : "3"; *at != '\0';) {
+		char* end = nullptr;
+		long const core = std::strtol(at, &end, 10);
+		if (end == at) {
+			break;
+		}
+		config.exportCores.push_back(int(core));
+		at = *end == ',' ? end + 1 : end;
+	}
 	return config;
 }
 
@@ -245,6 +270,7 @@ static Config prepared(Config config) {
 		config.share.clear();
 		config.settingsFile.clear();
 		config.recordingsFolder.clear();
+		config.exporter.clear();
 	}
 	return config;
 }
@@ -312,6 +338,20 @@ Instance::Instance(Config config)
 	share_sync_engine::configure({.shareRoot = config_.share, .log = [this](std::string const& line) { log(line); }});
 	if (share_sync_engine::configured() && StorageManager::initSD() == Error::NONE) {
 		share_sync_engine::atStart();
+	}
+	// The export from the Push: what a power cut left of one is cleared now, as the engine starts (export_job.h)
+	if (char const* const card = std::getenv("HEADLESS_CARD");
+	    config_.push2Midi && !config_.exporter.empty() && !config_.share.empty() && card != nullptr) {
+		export_command::configure({.places = {.exporter = config_.exporter,
+		                                      .card = card,
+		                                      .exports = config_.share + "/EXPORTS",
+		                                      .temp = config_.exportTemp},
+		                           .limits = {.cores = config_.exportCores},
+		                           .songs = config_.exportTemp + "/deluq-export-songs",
+		                           .take = recorder_ ? std::function<bool()>([this] { return recorder_->status().recording; })
+		                                             : std::function<bool()>(),
+		                           .log = [this](std::string const& line) { log(line); }});
+		exportConfigured_ = true;
 	}
 	report_.songLoaded = loadStartSong(config_.padLatencyHits > 0);
 	if (!report_.songLoaded && !host_stop::requested()) {
@@ -584,6 +624,9 @@ Report const& Instance::stop() {
 		addTiming();
 		report_.playing = playbackHandler.isEitherClockActive();
 		engine_late::read(report_.late);
+	}
+	if (std::exchange(exportConfigured_, false)) {
+		export_command::shutDown(); // an export under way is canceled first, and its folder is gone
 	}
 	sayFirstLate(); // unless a status line had it
 	host_main::watchForLate(nullptr);

@@ -41,6 +41,8 @@ struct Limits {
 	std::chrono::milliseconds grace{10'000};  ///< From being asked to end to being killed
 	std::chrono::milliseconds look{100};      ///< How often it looks after the exporter and cancel()
 	std::chrono::milliseconds roomEvery{5'000}; ///< How often free room is read while it is watched
+	/// The processors the job's thread and the exporter may run on. Empty: those of whoever made the job.
+	std::vector<int> cores;
 	/// Free bytes on the disk of this folder, or none if it can't be told. Null: the file system's.
 	std::function<std::optional<uint64_t>(std::string const& folder)> freeBytes;
 };
@@ -49,6 +51,7 @@ struct Order {
 	std::string song;     ///< Its name, for the folder's
 	std::string songFile; ///< The song as it is now, a file that stays until the export has ended
 	std::string stamp;    ///< The date and time in the folder's name
+	std::string of;       ///< What the full-length files are of, the exporter's --of: arrangement, song-view or nothing. Empty: its own choice
 	double tracksSeconds = 0; ///< Reckoned beforehand, tails counted: sound rendered for the full-length files
 	double loopsSeconds = 0;  ///< And for the loops
 };

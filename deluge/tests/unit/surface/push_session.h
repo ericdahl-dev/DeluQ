@@ -10,6 +10,7 @@
 #pragma once
 #include "load_question_state.h"
 #include "command_path.h"
+#include "export_command.h"
 #include "front_panel.h"
 #include "master_words.h"
 #include "midi_in.h"
@@ -178,6 +179,8 @@ private:
 	bool pressed_ = false;  ///< Anything on the Push 2 pressed, touched or turned yet
 	bool wantsScreen_ = false; ///< The firmware shows a popup or an error
 	unsigned display_ = 0; ///< The display's number at the last step
+	export_command::Said export_; ///< As the engine last said it (export_command.h)
+	uint32_t exportSeen_ = 0;
 	Counts counts_;
 	Out out_;
 };

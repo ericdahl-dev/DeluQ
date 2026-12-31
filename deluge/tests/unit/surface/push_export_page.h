@@ -126,6 +126,8 @@ public:
 	[[nodiscard]] Page page() const;
 	/// An export is under way: the Push is held, and all but cancel does nothing.
 	[[nodiscard]] bool working() const { return open_ && at_ == At::working; }
+	/// It shows how an export ended, until it is closed: Play closes it there.
+	[[nodiscard]] bool atTheEnd() const { return open_ && (at_ == At::done || at_ == At::failed); }
 	/// The lights of the lower buttons, as CC values.
 	[[nodiscard]] std::array<uint8_t, 8> lights() const;
 

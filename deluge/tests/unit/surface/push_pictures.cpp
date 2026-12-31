@@ -79,7 +79,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
-	bool const due = in.start != start_ || in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
+	bool const due = in.start != start_ || in.load != load_ || in.exporting != exporting_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
 	                 || in.hand.frozen != hand_.frozen || in.hand.freezeEnds != hand_.freezeEnds
 	                 || box != box_;
@@ -87,6 +87,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	mix_ = in.mix;
 	hold_ = in.hold;
 	load_ = in.load;
+	exporting_ = in.exporting;
 	start_ = in.start;
 	device_ = in.device;
 	hand_ = in.hand;
@@ -100,6 +101,9 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		else if (in.load) {
 			load_view::render(*in.load, pixels);
+		}
+		else if (in.exporting) {
+			export_page::render(*in.exporting, push_page::Pixels(pixels));
 		}
 		else if (in.mix) {
 			mix::render(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(), oled, pixels);
@@ -124,8 +128,8 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		else {
 			drawOled(oled, pixels);
 		}
-		if (page) {
-			bool const plain = !in.start && !in.load && !in.hand.haze;
+		if (page && !in.exporting) {
+			bool const plain = !in.start && !in.load && !in.exporting && !in.hand.haze;
 			bool const ends = in.hand.frozen && in.hand.freezeEnds && box.text.empty();
 			if (plain && in.mix && !ends && box.text.empty() && model_.page().sends == mix::Page::Sends::notPerStep) {
 				mix::drawNotPerStep({pixels}); // Over FROZEN too, for as long as the step is held
