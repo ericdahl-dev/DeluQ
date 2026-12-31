@@ -2690,7 +2690,7 @@ what a track's file has: the track's effects, not reverb, HAZE or the song's eff
 its start. A free-running oscillator held across the end changes its phase there.
 
 **How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
-back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
+back, notes that play every so many rounds, samples that take turns (round robin), swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
 several times. The list says how many times round.
 
 **Its length in samples** is the exact one to the nearest sample. In a program that plays loops by the beat nothing adds up. One that repeats the file as it is, sample after sample,
@@ -2703,7 +2703,7 @@ silent: what isn't ducked for that reason is told of.
 the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
 
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
-an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
+an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios, and samples picked by chance; rows that don't meet within 64 bars; and a sound that hasn't died away after a
 minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
