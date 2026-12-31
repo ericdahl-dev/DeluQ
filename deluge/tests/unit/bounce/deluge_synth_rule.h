@@ -192,6 +192,9 @@ public:
 		parameters(*params);
 		cables(*params, ducked);
 		head(*sound, *params);
+		if (!zero((*sound)["sideChainSend"]) && (isMovedBy("compressor") || isMovedBy("sidechain"))) {
+			against("it ducks itself"); // The plugin makes hits in time with the song for that, too
+		}
 		for (Element const& part : sound->inside) {
 			partOf(part);
 		}
@@ -207,6 +210,7 @@ private:
 	static constexpr std::string_view kOff = "0x80000000"; // The bottom of a parameter
 	static constexpr std::string_view kTop = "0x7FFFFFFF";
 
+	[[nodiscard]] bool isMovedBy(std::string_view source) const { return std::find(sources_.begin(), sources_.end(), source) != sources_.end(); }
 	void against(std::string what) {
 		if (std::find(verdict.why.begin(), verdict.why.end(), what) == verdict.why.end()) {
 			verdict.why.push_back(std::move(what));
@@ -349,7 +353,7 @@ private:
 
 	void lfo(Element const& part) {
 		only(part, {"type", "syncLevel", "syncType", "warbleVersion"});
-		if (std::find(sources_.begin(), sources_.end(), part.name) == sources_.end()) {
+		if (!isMovedBy(part.name)) {
 			return; // It moves nothing
 		}
 		std::string_view const type = part["type"];

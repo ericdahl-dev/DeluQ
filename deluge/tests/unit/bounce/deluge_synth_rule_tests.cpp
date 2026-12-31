@@ -153,6 +153,9 @@ TEST(DelugeSynthRule, whatComesFromOutsideOrMovesIsAudio) {
 	STRCMP_EQUAL("", whyNot(duckable).c_str());
 	STRCMP_EQUAL("other tracks duck it", whyNot(duckable, true).c_str());
 	STRCMP_EQUAL("", whyNot(kSaw, true).c_str());
+	// Its own notes duck it: the plugin has hits in time with the song there, which DeluQ hasn't.
+	STRCMP_EQUAL("it ducks itself", whyNot(replaced(duckable, "maxVoices", "sideChainSend=\"2147483647\" maxVoices")).c_str());
+	IS_NOTES("maxVoices", "sideChainSend=\"2147483647\" maxVoices");
 	IS_AUDIO("a setting of its that is another by chance with each note", "source=\"lfo1\"", "source=\"random\"");
 	IS_AUDIO("its reverb send moves", "destination=\"pitch\"", "destination=\"reverbAmount\"");
 	IS_AUDIO("a setting of its that moves in the clip", "pan=\"0x00000000\"", "pan=\"0x000000002000000000000060\"");
