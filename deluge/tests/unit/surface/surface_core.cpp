@@ -488,6 +488,7 @@ void Core::switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& p
 	tap_.reset();
 	if (mute && (muteLatched_ || shift)) {
 		muteLatched_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
+		latchSong_ = panel.song();
 		muteHeld_ = false;
 		return;
 	}
@@ -1483,6 +1484,10 @@ Output Core::tick(double now, front_panel::FrontPanel& panel) {
 		if (panel.song() != tapSong_) {
 			tap_.reset(); // It was for the track of a song that has gone
 		}
+	}
+	if (muteLatched_ && panel.song() != latchSong_) {
+		muteLatched_ = false; // Nor does the next key mute a track of another song's
+		showLeds(out);
 	}
 	if (heldSinceTold_ && !anythingHeld()) {
 		if (nothingHeldSince_ < 0) {
