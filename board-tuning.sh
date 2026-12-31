@@ -18,11 +18,16 @@
 #   wifi-off  the thread on every core again.
 #   beside  the services that carry the network and the logs (BESIDE_UNITS: tailscaled, ssh, the journal, wpa_supplicant,
 #           smbd) put on core 3 with all their threads, once, and only while the engine is kept off that core. What they
-#           start later, a copy over ssh for one, stays there too. Their packets pass the kernel's network code on the core
-#           they run on, with every other thread locked out of it meanwhile, as with the Wi-Fi's thread. A switch: no
-#           service runs it, nothing is written down, and a restart of a service or of the board undoes it. Not yet tried
-#           on the board.
-#   beside-off  those services on every core again.
+#           start later stays there too: every session opened over ssh from then on, with all it runs (a shell, the far
+#           end of an scp or rsync, a build), has core 3 alone, so a copy to or from the board shares one core with the
+#           Wi-Fi's thread and gets slower. A session that was open before keeps every core. Their packets pass the
+#           kernel's network code on the core they run on, with every other thread locked out of it meanwhile, as with
+#           the Wi-Fi's thread. A switch, by hand and as root (sudo: taskset on another user's process is refused
+#           otherwise, and each refusal is said): no service runs it, nothing is written down, and a restart of a
+#           service or of the board undoes it. Not yet tried on the board.
+#   beside-off  those services on every core again, as root too, and with them every process of a user's session that
+#           has core 3 alone (the sessions opened over ssh after beside; no need to log out and in again). A process
+#           pinned elsewhere by hand is left as it is.
 # Env (for board-tuning-test.sh): TUNING_ROOT (default /) stands in for the root, TASKSET for taskset, WIFI_EVERY the
 # seconds between two looks (10), WIFI_LOOKS how many (no end).
 ROOT=${TUNING_ROOT:-}
@@ -154,6 +159,18 @@ beside)
 	;;
 beside-off)
 	beside 0-$WIFI_CORE
+	# Sessions opened over ssh after beside live in scopes of their own under user.slice, not in ssh.service, and took
+	# core 3 from sshd. Only what may run on that core alone is given the others back: a pin made by hand stays.
+	for procs in $(find "$ROOT/sys/fs/cgroup/user.slice" -name cgroup.procs 2> /dev/null | sort); do
+		for pid in $(cat "$procs" 2> /dev/null); do
+			[ "$(cores_of "$pid")" = "$WIFI_CORE" ] || continue
+			if $TASKSET -apc 0-$WIFI_CORE "$pid" > /dev/null; then
+				echo "session of a user ($pid): on core 0-$WIFI_CORE"
+			else
+				echo "couldn't put the session's $pid on core 0-$WIFI_CORE" >&2
+			fi
+		done
+	done
 	;;
 *)
 	echo "usage: $0 apply|revert|status|wifi|wifi-off|beside|beside-off" >&2

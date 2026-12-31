@@ -133,8 +133,15 @@ thread 91 sshd 1 0-3; unit ssh.service 91
 tune beside || bad="$bad; beside failed ($(tail -1 "$T/out.txt"))"
 got=$(moves); [ "$got" = "-apc 3 90/-apc 3 91/" ] || bad="$bad; beside: taskset got $got"
 grep -q 'tailscaled.service (90): on core 3' "$T/out.txt" || bad="$bad; the move isn't said"
+# A session opened over ssh after beside isn't in ssh.service but in a scope of its own under user.slice, and took core 3
+# from sshd: beside-off gives it every core too. One opened before (every core), or pinned elsewhere by hand, is left.
+session() { mkdir -p "$T/sys/fs/cgroup/user.slice/user-1000.slice/session-$1.scope"; echo "$2" >> "$T/sys/fs/cgroup/user.slice/user-1000.slice/session-$1.scope/cgroup.procs"; }
+thread 95 bash 94 3; session 4 95
+thread 96 bash 93 0-3; session 2 96
+thread 97 rsync 96 1; session 2 97
 tune beside-off || bad="$bad; beside-off failed"
-got=$(moves); [ "$got" = "-apc 0-3 90/-apc 0-3 91/" ] || bad="$bad; beside-off: taskset got $got"
+got=$(moves); [ "$got" = "-apc 0-3 90/-apc 0-3 91/-apc 0-3 95/" ] || bad="$bad; beside-off: taskset got $got"
+grep -q 'session of a user (95): on core 0-3' "$T/out.txt" || bad="$bad; the session's move isn't said"
 engine f f
 tune beside || bad="$bad; beside failed with the engine on every core"
 got=$(moves); [ -z "$got" ] || bad="$bad; moved though the engine may use core 3: $got"
