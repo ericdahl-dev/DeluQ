@@ -1238,7 +1238,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
   those of `MUTES`, `VOLUME` and `TEMPO` that differ.
 - **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
-  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A number
+  that a song saved as JSON has counts as taken too. A song with
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
