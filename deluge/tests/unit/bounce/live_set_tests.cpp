@@ -211,7 +211,7 @@ TEST(LiveSet, ATrackPerTrackASceneForEachSectionAndALoopWhereTheyCross) {
 	// A bar at 97 BPM is 109113.402 samples, and the file has 109113.
 	STRCMP_EQUAL("2.474217687075", clipIn(tracks[0], 0)->at("WarpMarkers").inside[1].attribute("SecTime").c_str());
 	reports("SONG.als: 2 tracks, 3 scenes, 97 BPM, 4/4.");
-	reports("\nTRACKS\n  1 1: audio, 1 looping clip\n  2 0: audio, 3 looping clips\n  No track for the reverb and HAZE: nothing in the song view sends to them.\n\nSCENES\n  SECTION 1: 2 clips\n  SECTION 2: 1 clip\n  SECTION 4: 1 clip\n");
+	reports("\nTRACKS\n  1 1: audio, 1 looping clip\n    - audio, since it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have\n  2 0: audio, 3 looping clips\n    - audio, since it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have\n  No track for the reverb and HAZE: nothing in the song view sends to them.\n\nSCENES\n  SECTION 1: 2 clips\n  SECTION 2: 1 clip\n  SECTION 4: 1 clip\n");
 	reports("    01 1.WAV\n    02 0.WAV\n");
 }
 
@@ -434,14 +434,14 @@ TEST(LiveSet, ATrackWithoutALoopIsThereEmptyAndTheReportSaysWhy) {
 	STRCMP_EQUAL("CV 1, MIDI 2, SPARE, 1, 0, ", names.c_str());
 	LONGS_EQUAL(1, set.all("AudioClip").size());
 	reports("  1 CV 1: an empty track: it plays another instrument over MIDI or CV\n  2 MIDI 2: an empty track: it plays another instrument over MIDI or CV\n");
-	reports("  3 SPARE: an empty track: it has no clip in the song view\n  4 1: audio, 1 looping clip\n  5 0: an empty track\n    - no clip for SECTION 1: it makes no sound\n");
+	reports("  3 SPARE: an empty track: it has no clip in the song view\n  4 1: audio, 1 looping clip\n    - audio, since it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have\n  5 0: an empty track\n    - no clip for SECTION 1: it makes no sound\n");
 	reports("  SECTION 3: 0 clips\n");
 }
 
 TEST(LiveSet, TheReportSaysWhatAClipDoesntHave) {
 	setOf(SongFile(480).synth(kSine, "", row(69, note(0, 24)) + row(81, note(96, 24, "0A"))).text());
 	std::string const text = report();
-	size_t const track = text.find("  1 0: audio, 1 looping clip\n    - SECTION 1: ");
+	size_t const track = text.find("\n    - SECTION 1: ");
 	CHECK_TEXT(track != std::string::npos && text.find("by chance", track) < text.find("SCENES"), text.c_str());
 }
 

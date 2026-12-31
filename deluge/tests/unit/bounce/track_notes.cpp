@@ -14,6 +14,7 @@
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
 #include <algorithm>
+#include <initializer_list>
 #include <numeric>
 #include <optional>
 #include <string_view>
@@ -98,6 +99,39 @@ bool anythingDucks() {
 		}
 	}
 	return false;
+}
+
+bool isDucked(ParamManager& manager) {
+	PatchCableSet& cables = *manager.getPatchCableSet();
+	return std::any_of(cables.patchCables, cables.patchCables + cables.numPatchCables,
+	                   [](PatchCable& cable) { return cable.from == PatchSource::SIDECHAIN && cable.param.containsSomething(0); });
+}
+
+/// Chance in the arpeggiator, or its place in time.
+void arpeggiates(InstrumentClip& clip, Reasons& why) {
+	UnpatchedParamSet& unpatched = *clip.paramManager.getUnpatchedParamSet();
+	auto const turnedUp = [&](std::initializer_list<int32_t> which) {
+		return std::any_of(which.begin(), which.end(), [&](int32_t p) { return unpatched.params[p].containsSomething(-2147483648); });
+	};
+	// These two go for notes without an arpeggio too.
+	if (unpatched.params[params::UNPATCHED_NOTE_PROBABILITY].containsSomething(2147483647)
+	    || turnedUp({params::UNPATCHED_REVERSE_PROBABILITY, params::UNPATCHED_SPREAD_VELOCITY})) {
+		why.add("some of its notes play by chance");
+	}
+	ArpeggiatorSettings const& arp = clip.arpSettings;
+	if (arp.mode == ArpMode::OFF) {
+		return;
+	}
+	bool const walks = arp.noteMode == ArpNoteMode::WALK1 || arp.noteMode == ArpNoteMode::WALK2 || arp.noteMode == ArpNoteMode::WALK3;
+	if (walks || arp.noteMode == ArpNoteMode::RANDOM || arp.octaveMode == ArpOctaveMode::RANDOM
+	    || turnedUp({params::UNPATCHED_ARP_BASS_PROBABILITY, params::UNPATCHED_ARP_SWAP_PROBABILITY, params::UNPATCHED_ARP_GLIDE_PROBABILITY,
+	                 params::UNPATCHED_ARP_CHORD_PROBABILITY, params::UNPATCHED_ARP_RATCHET_PROBABILITY, params::UNPATCHED_ARP_SPREAD_GATE,
+	                 params::UNPATCHED_ARP_SPREAD_OCTAVE})) {
+		why.add("its arpeggiator plays by chance");
+	}
+	if (currentSong->hasAnySwing()) {
+		why.add("its arpeggiator swings, and the plugin's doesn't");
+	}
 }
 
 /// When a tick sounds, in ticks: swing puts the ones between further from the start of its pair of steps, or nearer
@@ -223,9 +257,13 @@ ClipNotes notesOf(Clip& clip) {
 	PluginSound sound = pluginSoundOf(synth, instrumentClip);
 	all.state = std::move(sound.state);
 	all.knobs = sound.knobs;
-	for (std::string const& unknown : sound.unknown) {
-		why.add(unknown);
+	if (!sound.unknown.empty()) {
+		why.add("the plugin doesn't play " + listed(sound.unknown) + " as DeluQ does");
 	}
+	if (isDucked(instrumentClip.paramManager) && anythingDucks()) {
+		why.add("another track ducks it");
+	}
+	arpeggiates(instrumentClip, why);
 	moves(synth, instrumentClip, why);
 	if (expresses(clip.paramManager)) {
 		why.add("it has bends or pressure");

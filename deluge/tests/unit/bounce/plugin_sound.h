@@ -23,7 +23,7 @@ namespace bounce {
 constexpr size_t kPluginKnobs = 8;
 
 struct PluginSound {
-	std::string state;                         ///< What SynthProcessor::setStateInformation() takes, but for the track's name
+	std::string state;                         ///< What SynthProcessor::setStateInformation() takes
 	std::array<float, kPluginKnobs> knobs{};   ///< Where the plugin's eight stand with it, 0 to 1 (numbered_values.h)
 	std::vector<std::string> unknown;          ///< What the plugin doesn't play as DeluQ does, in a musician's words: "its chorus"
 };

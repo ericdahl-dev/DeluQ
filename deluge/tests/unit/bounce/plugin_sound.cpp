@@ -4,11 +4,13 @@
 #include "model/clip/instrument_clip.h"
 #include "model/song/song.h"
 #include "modulation/params/param_set.h"
+#include "modulation/patch/patch_cable_set.h"
 #include "numbered_values.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/storage_manager.h"
 #include "util/d_stringbuf.h"
 #include <algorithm>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -17,6 +19,29 @@ extern Song* currentSong;
 namespace bounce {
 namespace {
 namespace params = deluge::modulation::params;
+
+std::string escaped(std::string_view text) {
+	std::string all;
+	for (char const c : text) {
+		switch (c) {
+		case '&':
+			all += "&amp;";
+			break;
+		case '<':
+			all += "&lt;";
+			break;
+		case '>':
+			all += "&gt;";
+			break;
+		case '"':
+			all += "&quot;";
+			break;
+		default:
+			all += c;
+		}
+	}
+	return all;
+}
 
 struct Tag {
 	std::string name;
@@ -30,26 +55,7 @@ struct Tag {
 	void write(std::string& xml, int depth) const {
 		xml.append(size_t(depth), '\t') += '<' + name;
 		for (auto const& [key, value] : attributes) {
-			xml += ' ' + key + "=\"";
-			for (char const c : value) {
-				switch (c) {
-				case '&':
-					xml += "&amp;";
-					break;
-				case '<':
-					xml += "&lt;";
-					break;
-				case '>':
-					xml += "&gt;";
-					break;
-				case '"':
-					xml += "&quot;";
-					break;
-				default:
-					xml += c;
-				}
-			}
-			xml += '"';
+			xml += ' ' + key + "=\"" + escaped(value) + '"';
 		}
 		if (inside.empty()) {
 			xml += " />\n";
@@ -132,17 +138,82 @@ private:
 	std::string pieces_;
 	bool quoted_ = false;
 };
+
+/// Nothing goes to the plugin's own reverb. Nor does it keep what a controller on DeluQ was learned to.
+void withoutReverb(Tag& sound) {
+	std::erase_if(sound.inside, [](Tag const& tag) { return tag.name == "midiKnobs"; });
+	for (Tag& params : sound.inside) {
+		if (params.name != "defaultParams") {
+			continue;
+		}
+		for (auto& [name, value] : params.attributes) {
+			if (name == "reverbAmount") {
+				value = "0x80000000";
+			}
+		}
+		for (Tag& cables : params.inside) {
+			std::erase_if(cables.inside, [](Tag const& cable) { return cable.name == "patchCable" && cable.attribute("destination") == "reverbAmount"; });
+		}
+	}
+}
+
+/// What the plugin's older engine doesn't have, or plays otherwise (Dex 97qr2sfg; measured for the plugin's trial, 2026-12-29), and what nobody has compared.
+std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager& manager) {
+	std::vector<std::string> unknown;
+	UnpatchedParamSet& unpatched = *manager.getUnpatchedParamSet();
+	auto const at = [&](int32_t param) { return unpatched.params[param].getCurrentValue(); };
+	constexpr int32_t kOff = -2147483647 - 1;
+	if (synth.getModFXType() != ModFXType::NONE) {
+		unknown.emplace_back("its modulation effect"); // the older engine stops it between notes
+	}
+	if (synth.lpfMode == FilterMode::LPG) {
+		unknown.emplace_back("its lowpass gate");
+	}
+	if (synth.stereoWidth != 0) {
+		unknown.emplace_back("its stereo width");
+	}
+	if (synth.smoothDistortion()
+	    && (at(params::UNPATCHED_SATURATION) != kOff || synth.isBitcrushingEnabled(at(params::UNPATCHED_BITCRUSHING)) || synth.isSRREnabled(at(params::UNPATCHED_SAMPLE_RATE_REDUCTION)))) {
+		unknown.emplace_back("its distortion");
+	}
+	if (at(params::UNPATCHED_COMPRESSOR_THRESHOLD) > 0) {
+		unknown.emplace_back("its compressor");
+	}
+	if (at(params::UNPATCHED_PORTAMENTO) != kOff) {
+		unknown.emplace_back("its portamento");
+	}
+	if (std::any_of(synth.envelopeConfig.begin(), synth.envelopeConfig.end(), [](auto const& envelope) { return !envelope.isDefault(); })) {
+		unknown.emplace_back("the form of its envelopes");
+	}
+	PatchCableSet& cables = *manager.getPatchCableSet();
+	for (int32_t i = 0; i < cables.numPatchCables; i++) {
+		constexpr std::pair<PatchSource, LFO_ID> kLfos[] = {
+		    {PatchSource::LFO_GLOBAL_1, LFO1_ID}, {PatchSource::LFO_LOCAL_1, LFO2_ID}, {PatchSource::LFO_GLOBAL_2, LFO3_ID}, {PatchSource::LFO_LOCAL_2, LFO4_ID}};
+		auto const lfo = std::find_if(std::begin(kLfos), std::end(kLfos), [&](auto const& one) { return one.first == cables.patchCables[i].from; });
+		if (lfo == std::end(kLfos) || !cables.patchCables[i].param.containsSomething(0)) {
+			continue;
+		}
+		LFOConfig const& config = synth.lfoConfig[lfo->second];
+		if (config.waveType == LFOType::WARBLER || config.syncLevel != SYNC_LEVEL_NONE) {
+			unknown.emplace_back(config.waveType == LFOType::WARBLER ? "its warbling LFO" : "an LFO in time with the song");
+			break;
+		}
+	}
+	return unknown;
+}
 } // namespace
 
 PluginSound pluginSoundOf(SoundInstrument& synth, InstrumentClip& clip) {
+	PluginSound sound;
+	sound.unknown = unknownToThePlugin(synth, clip.paramManager);
 	Collector all;
 	all.root.name = "sound";
 	all.writeAttribute("firmwareVersion", "c1.3.0", true); // the plugin's own, whose settings these are
 	all.writeAttribute("earliestCompatibleFirmware", "4.1.0", true);
 	synth.writeDataToFile(all, &clip, currentSong);
+	withoutReverb(all.root);
 
-	PluginSound sound;
-	sound.state = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<delugeVstState version=\"1\">\n<vstSettings mpe=\"0\" outputTrimDb=\"-6.0206\" arpBypass=\"0\" reverbModel=\"1\" "
+	sound.state = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<delugeVstState version=\"1\" patchName=\"" + escaped(synth.name.get()) + "\">\n<vstSettings mpe=\"0\" outputTrimDb=\"-6.0206\" arpBypass=\"0\" reverbModel=\"1\" "
 	              "reverbRoom=\"0.6\" reverbDamp=\"0.72\" reverbWidth=\"1\" reverbHpf=\"0\" reverbLpf=\"1\" />\n";
 	all.root.write(sound.state, 0);
 	sound.state += "</delugeVstState>\n";
