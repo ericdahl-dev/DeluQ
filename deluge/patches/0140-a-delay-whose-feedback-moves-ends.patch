@@ -8,7 +8,7 @@ Why not host-side: the count and the buffer are the Delay's own
 Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same count, by reading
 Files: none
 Ticket: ehzbfj0n
-Test: InstrumentTests, SoundRender.AModulatedDelayEnds (deluge/tests/unit/instruments/sound_render_tests.cpp)
+Test: HeadlessTests, DelayTail.ADelayWhoseFeedbackMovesEndsToo (deluge/tests/unit/headless/delay_tail_tests.cpp)
 
 diff --git a/deluge/src/deluge/dsp/delay/delay.cpp b/deluge/src/deluge/dsp/delay/delay.cpp
 index 14e4c02701c7006d83795ba93de091714555fc2e..a7957cbd319f3e0cafe5e847a62173fec70d5fd8 100644
