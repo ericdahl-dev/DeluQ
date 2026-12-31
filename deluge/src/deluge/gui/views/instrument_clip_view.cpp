@@ -6110,21 +6110,18 @@ doDisplayError:
 		return false;
 	}
 
-	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
-	if (!memory) {
-		error = Error::INSUFFICIENT_RAM;
-		goto doDisplayError;
-	}
-
 	ParamManagerForTimeline paramManager;
 	error = paramManager.setupWithPatching();
 	if (error != Error::NONE) {
-		delugeDealloc(memory);
 		goto doDisplayError;
 	}
 
 	Sound::initParams(&paramManager);
-	SoundDrum* newDrum = new (memory) SoundDrum();
+	SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
+	if (!newDrum) {
+		error = Error::INSUFFICIENT_RAM;
+		goto doDisplayError;
+	}
 	newDrum->setupAsSample(&paramManager);
 
 	modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true);

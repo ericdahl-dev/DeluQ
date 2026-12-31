@@ -1641,6 +1641,31 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
                                        InstrumentRemoval instrumentRemovalInstruction,
                                        InstrumentClip* favourClipForCloningParamManager, bool keepNoteRowsWithMIDIInput,
                                        bool giveMidiAssignmentsToNewInstrument) {
+	// DeluQ patch 0148 begin: what a Clip changed alone will need, before anything is touched. Without it froze half way (E050), with
+	// the audio routine locked. Song::replaceInstrument() has seen to it for all its Clips
+	ParamManagerForTimeline copied;
+	if (!modelStack->song->outputClipInstanceListIsCurrentlyInvalid) {
+		Song* const song = modelStack->song;
+		int32_t const toBackUp = numParamManagersToBackUp();
+		if (toBackUp != 0 && !song->backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
+			return Error::INSUFFICIENT_RAM;
+		}
+		if ((newInstrument->type == OutputType::SYNTH || newInstrument->type == OutputType::KIT)
+		    && (newParamManager == nullptr || !newParamManager->containsAnyMainParamCollections())
+		    && song->getBackedUpParamManagerPreferablyWithClip(
+		           static_cast<ModControllableAudio*>(newInstrument->toModControllable()), this)
+		           == nullptr) {
+			if (Clip* const otherClip = song->getClipWithOutput(newInstrument, false, this); otherClip != nullptr) {
+				if (Error const error = copied.cloneParamCollectionsFrom(&otherClip->paramManager, false, true);
+				    error != Error::NONE) {
+					return error;
+				}
+				newParamManager = &copied;
+			}
+		}
+	}
+	// DeluQ patch 0148 end
+
 	// A parameter chosen in the automation editor is the old output's, which another kind of output hasn't or reads as
 	// another: a CV clip has no patched parameters, and a MIDI clip's ids are CCs.
 	if (newInstrument->type != output->type) {
@@ -2171,6 +2196,18 @@ void InstrumentClip::restoreBackedUpParamManagerMIDI(ModelStackWithModControllab
 
 	paramManager.trimToLength(loopLength, modelStackWithThreeMainThings, nullptr,
 	                          false); // oldLength actually has no consequence anyway
+}
+
+// DeluQ patch 0148: how many ParamManagers detachFromOutput() may back up with the Song
+int32_t InstrumentClip::numParamManagersToBackUp() {
+	switch (output->type) {
+	case OutputType::SYNTH:
+		return 1;
+	case OutputType::KIT:
+		return 1 + noteRows.getNumElements();
+	default:
+		return 0;
+	}
 }
 
 // Can assume there always was an old Instrument to begin with.
@@ -3911,13 +3948,28 @@ Instrument* InstrumentClip::changeOutputType(ModelStackWithTimelineCounter* mode
 
 	// If replacing whole Instrument
 	if (shouldReplaceWholeInstrument) {
-		modelStack->song->replaceInstrument((Instrument*)output, newInstrument);
+		// DeluQ patch 0148: with no memory for it the clip keeps the one it has
+		if (Error const error = modelStack->song->replaceInstrument((Instrument*)output, newInstrument);
+		    error != Error::NONE) {
+			modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
+			display->removeWorkingAnimation();
+			display->displayError(error);
+			return nullptr;
+		}
 	}
 
 	else {
 		Error error = changeInstrument(modelStack, newInstrument, nullptr,
 		                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
-		// TODO: deal with errors
+		// DeluQ patch 0148
+		if (error != Error::NONE) {
+			if (!instrumentAlreadyInSong) {
+				modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
+			}
+			display->removeWorkingAnimation();
+			display->displayError(error);
+			return nullptr;
+		}
 
 		if (!instrumentAlreadyInSong) {
 			modelStack->song->addOutput(newInstrument);

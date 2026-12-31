@@ -27,6 +27,7 @@
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip_instance.h"
+#include "model/clip/instrument_clip.h" // DeluQ patch 0150
 #include "model/consequence/consequence_clip_begin_linear_record.h"
 #include "model/consequence/consequence_output_existence.h"
 #include "model/output.h"
@@ -865,6 +866,23 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
 
 	modelStack->song->deleteBackedUpParamManagersForClip(this);
 
+	// DeluQ patch 0150 begin: an output that goes with its last Clip stops its auditioning while it has params, the Clip's. With no
+	// memory to back those up it had none, and froze (E170). To hibernate it needs them: without, it is deleted
+	if (output
+	    && (instrumentRemovalInstruction == InstrumentRemoval::DELETE
+	        || (instrumentRemovalInstruction == InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED
+	            && modelStack->song->getClipWithOutput(output, false, this) == nullptr))) {
+		char stopStackMemory[MODEL_STACK_MAX_SIZE];
+		output->stopAnyAuditioning(setupModelStackWithSong(stopStackMemory, modelStack->song));
+		if (type == ClipType::INSTRUMENT) {
+			int32_t const toBackUp = static_cast<InstrumentClip*>(this)->numParamManagersToBackUp();
+			if (toBackUp != 0 && !modelStack->song->backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
+				instrumentRemovalInstruction = InstrumentRemoval::DELETE;
+			}
+		}
+	}
+	// DeluQ patch 0150 end
+
 	if (output) {
 
 		if (isActiveOnOutput() && playbackHandler.isEitherClockActive()) {
@@ -883,7 +901,7 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
 		}
 
 		else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {
-			modelStack->song->deleteOutputThatIsInMainList(oldOutput);
+			modelStack->song->deleteOutputThatIsInMainList(oldOutput, false); // DeluQ patch 0150: stopped above
 		}
 	}
 }

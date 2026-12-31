@@ -1848,6 +1848,38 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInEveryClipOrInNone) {
 	CHECK(refused > 1);
 }
 
+// The last clip of a track is deleted to make room, with no memory at all: by the loader of a song that doesn't fit beside the one that plays
+// (Song::deleteSoundsWhichWontSound()), or by hand. Its track's sound had no parameters left then, and froze as it stopped
+// auditioning (E170; engine patch 0150).
+TEST(InstrumentInputTests, WithNoMemoryAtAllATrackCanStillGoWithItsLastClip) {
+	for (bool const byTheLoader : {true, false}) {
+		Instruments world;
+		for (int32_t c = 0; c < world.song->sessionClips.getNumElements(); c++) {
+			world.song->sessionClips.getClipAtIndex(c)->activeIfNoSolo = false;
+		}
+		world.synth->editedByUser = true;
+		world.kit->editedByUser = true;
+		view.setActiveModControllableTimelineCounter(world.song);
+		world.song->backedUpParamManagers.shrinkAllocationToFit();
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(0, 1 << 20);
+		if (byTheLoader) {
+			world.song->deleteSoundsWhichWontSound();
+		}
+		else {
+			for (int32_t c = world.song->sessionClips.getNumElements() - 1; c >= 0; c--) {
+				Clip* const clip = world.song->sessionClips.getClipAtIndex(c);
+				world.song->sessionClips.deleteAtIndex(c);
+				world.song->deleteClipObject(clip, false, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED);
+			}
+		}
+		parameter_test::resetAllocator();
+		LONGS_EQUAL(0, world.song->sessionClips.getNumElements());
+		LONGS_EQUAL(0, world.song->getNumOutputs());
+		POINTERS_EQUAL(nullptr, world.song->firstHibernatingInstrument);
+	}
+}
+
 // One clip alone goes to a synth that another clip plays: its parameters are a copy of that clip's. With no memory for them it stays with
 // the synth it had (engine patch 0148).
 TEST(InstrumentInputTests, AClipGoesToAnotherClipsSynthOrStays) {
@@ -1943,13 +1975,23 @@ TEST(InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs) {
 		Instruments world;
 		LeaveTheSongView const leave;
 		deluge::gui::setRootUILowLevel(&sessionView);
-		currentSong->sessionClips.shrinkAllocationToFit(); // so that the list has to grow
-		parameter_test::resetAllocator();
+		// Clips until the list has to grow for one more: it keeps some places to spare
+		while (true) {
+			parameter_test::resetAllocator();
+			parameter_test::failAllocationsAfter(0, 1 << 20);
+			bool const room = currentSong->sessionClips.ensureEnoughSpaceAllocated(1);
+			parameter_test::resetAllocator();
+			if (!room) {
+				break;
+			}
+			world.addSynthClip();
+		}
+		int32_t const clips = currentSong->sessionClips.getNumElements();
 		parameter_test::failAllocationsAfter(n, 1 << 20); // for good, as the list asks twice
-		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, 3);
+		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, clips);
 		bool const enough = parameter_test::allocationAttempts() <= n;
 		parameter_test::resetAllocator();
-		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->sessionClips.getNumElements());
+		LONGS_EQUAL(made != nullptr ? clips + 1 : clips, currentSong->sessionClips.getNumElements());
 		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->getNumOutputs());
 		LONGS_EQUAL(made != nullptr ? 4 : 3, clipsThatOutputsHave());
 		if (enough) {
