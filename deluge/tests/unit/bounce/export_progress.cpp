@@ -11,6 +11,9 @@ void end(Result const& result) {
 		say(line(*result.failed));
 		return;
 	}
+	if (!result.lacks.empty()) {
+		wrong(Kind::missing, result.lacks);
+	}
 	for (TrackFile const& track : result.tracks) {
 		if (!track.missing.empty()) {
 			wrong(Kind::missing, track.name);
