@@ -551,6 +551,11 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
+A turn of a column's encoder, its Select, Mute or Solo is for the track you saw in that column. If the columns shift
+before the engine gets to it (it can wait while the card is read or written, and meanwhile a take or Browse adds a
+track, or a load removes the tracks that don't sound), it is dropped: no other track is turned, selected or switched.
+The page shows the columns as they are now; turn or press again. Not yet tried on the Push.
+
 - **Top:** the track's grid number, then its volume, its pan or its send to HAZE, as a number (below). MIDI and CV tracks have neither:
   their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
