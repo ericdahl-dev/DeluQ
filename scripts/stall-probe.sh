@@ -278,11 +278,17 @@ report() {
 	function engine_core(i) { return i >= lo && i <= hi }
 	function wall(ts) { return wall0 + ts - up0 }
 	function clock(ts,   e) { if (wall0 == 0) return ""; e = int(wall(ts)) % 86400; return sprintf(" (%02d:%02d:%02d UTC)", e / 3600, e % 3600 / 60, e % 60) }
-	function near(ts,   i, sum) { sum = 0; for (i = 1; i <= nT; i++) if (T[i] - ts <= 1.001 && ts - T[i] <= 1.001) sum += netAt[T[i]]; return sum }
+	# near: the rise in the samples whose stretch of time comes within 1 s of the stretch that ends at ts: its own and,
+	# at a sample a second, the one before and the one after.
+	function near(ts,   i, j, from, sum) {
+		j = idx[ts]; from = (j > 1 ? T[j - 1] : ts) - 1; sum = 0
+		for (i = 1; i <= nT; i++) if (T[i] > from && (i > 1 ? T[i - 1] : T[i]) < ts + 1) sum += netAt[T[i]]
+		return sum
+	}
 	BEGIN { split(cores, c, "-"); lo = c[1]; hi = (c[2] == "" ? c[1] : c[2]) }
 	{ t = $1; kind = $2; key = $3 }
 	kind == "wall" { wall0 = $3; up0 = $4; next }
-	t != lastT { T[++nT] = t; lastT = t }
+	t != lastT { T[++nT] = t; idx[t] = nT; lastT = t }
 	kind == "thr" {
 		split(key, id, ":"); name[key] = id[2] "(" id[1] ")"; what[key] = id[3]; if ($9 > 0) rt[key] = 1
 		if (key in major) {

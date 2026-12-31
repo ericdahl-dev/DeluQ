@@ -105,6 +105,24 @@ grep -q "causes 1, 2 and 6 stay undecided" "$T/out.txt" || bad="$bad; doesn't sa
 grep -q "Causes 3 (our pipes to journald) and 4 (the shared L2) are not covered" "$T/out.txt" || bad="$bad; doesn't say that 3 and 4 aren't covered"
 check a-rise-far-from-the-wait-is-no-yes-and-suspects-and-late-lines-are-tied "$bad"
 
+# Samples come a little over a second apart on a slow board: packets in the sample before the wait's, 1.05 s earlier
+# by the kernel's clock, are within a second of it all the same.
+world 0 7 2000; echo "10.00 1.00" > "$R/proc/uptime"
+cat > "$T/between.sh" <<EOT
+$(sed -n '/^thread() {/,/^}/p;/^world() {/,/^}/p' "$SELF")
+R=$R
+[ "\$1" = 1 ] && { world 0 47 2000; echo "11.04 1.00" > "$R/proc/uptime"; }
+[ "\$1" = 2 ] && { world 0 47 2502000; echo "12.09 1.00" > "$R/proc/uptime"; }
+[ "\$1" = 3 ] && echo "13.13 1.00" > "$R/proc/uptime"
+:
+EOT
+bad=""
+probe watch 3 "$T/slow" || bad="$bad; watch failed"
+probe report "$T/slow" || bad="$bad; report failed"
+grep -q "VERDICT network-softirqs-on-engine-cores: YES, 40 within 1 s of the worst wait of deluq_fw(101) (2500 us at 12.09 s)" "$T/out.txt" || bad="$bad; the sample next to the wait's doesn't count: $(grep 'VERDICT net' "$T/out.txt")"
+rm -f "$R/proc/uptime"
+check the-sample-next-to-the-waits-is-within-a-second "$bad"
+
 # One sample starts no sed and no cut, however many threads: four samples cost as many of them as one (those of the
 # start). Each row begins with the kernel's clock. The snapshot is pinned to the Wi-Fi's core before its folder exists.
 echo ':' > "$T/between.sh"; mkdir "$T/bin"
