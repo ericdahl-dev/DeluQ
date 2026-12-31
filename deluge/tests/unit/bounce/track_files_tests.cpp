@@ -14,6 +14,7 @@
 #include "host_stop.h"
 #include "master_record.h"
 #include "playback/playback_handler.h"
+#include "track_wav.h"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -859,6 +860,50 @@ TEST(TrackFiles, AnArrangementWhoseTempoChangesIsWhole) {
 	auto const mix = bounce::run(wanted);
 	CHECK_TEXT(mix.ok, mix.error.c_str());
 	DOUBLES_EQUAL(2 + 3 * 4, mix.songFrames / 44100.0, 0.02);
+}
+
+// The same song: 8 s at the tempo it starts with, 14 s as it plays. WAVs that hold 12 s can't have it, nor its last seconds and a tail.
+TEST(TrackFiles, AnArrangementThatGetsTooLongAsItSlowsDownIsAnErrorAndLeavesNothing) {
+	std::string song = SongFile(120).synth("type=\"sine\" retrigPhase=\"0\"", "", SongFile::row(69, {{3 * 384 + 288, 48}}), 4 * 384).text();
+	replace(song, "<sound presetName=\"0\"", "<sound clipInstances=\"0x000000000000060000000000\" presetName=\"0\"");
+	replace(song, "<songParams ", "<songParams tempo=\"0x00002EE000002EE00000000000001770" "00000180\" ");
+	for (bool const mix : {false, true}) {
+		for (int const tail : {0, 3}) {
+			auto wanted = options(song);
+			wanted.tailSeconds = tail;
+			wanted.mostFrames = uint64_t(tail == 0 ? 12 : 16) * 44100;
+			if (mix) {
+				wanted.out = (share / "mix.wav").string();
+				wanted.tracks.clear();
+			}
+			auto const result = bounce::run(wanted);
+			CHECK_FALSE(result.ok);
+			CHECK_TEXT(result.error.find("4 GB") != std::string::npos && result.error.find("slow") != std::string::npos, result.error.c_str());
+			CHECK(fs::is_empty(share));
+			fs::remove(wanted.songFile);
+		}
+	}
+	// Room to the frame is enough.
+	auto wanted = options(song);
+	wanted.tailSeconds = 1;
+	wanted.mostFrames = uint64_t(15.05 * 44100);
+	auto const result = bounce::run(wanted);
+	fs::remove(wanted.songFile);
+	CHECK_TEXT(result.ok, result.error.c_str());
+}
+
+// Whatever made it so long, a header never has a size that its 32 bits can't hold.
+TEST(TrackFiles, AFileOverTheFormatsSizeIsMissingAndNotWrong) {
+	fs::path const path = share / "LONG.WAV";
+	bounce::TrackWav wav(master_record::posixFiles(), path.string());
+	std::vector<StereoSample> frame(1);
+	frame[0].l = 1 << 30;
+	frame[0].r = 1 << 29;
+	wav.write(frame.data(), 1);
+	wav.flush();
+	wav.close(master_record::kMaxWavDataBytes / 6 + 1);
+	CHECK_TEXT(wav.failed().find("4 GB") != std::string::npos, wav.failed().c_str());
+	CHECK_FALSE(fs::exists(path));
 }
 
 TEST(TrackFiles, ATrackTooLoudForAFileIsToldOf) {

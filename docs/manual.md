@@ -2598,7 +2598,7 @@ What it leaves alone, meant to let the live engine play on (it isn't enough yet:
   from the bounce whenever they need it. A second engine needs little memory next to the board's 3 GB free.
 
 It prints one line when done, with the length, the peak level and how fast it rendered, and exits 0. If it fails (a
-song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, removes its `.part` without
+song not on the card, the disk full, longer than the WAV format's 4 GB, also if only a tempo that slows down makes it so), it says why, removes its `.part` without
 changing any older WAV at that path, and exits 1.
 
 ### Every track as a file of its own
