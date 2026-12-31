@@ -128,7 +128,7 @@ public:
 
 	Clip* getClipForLayout();
 	Clip* clipHeldInRows();          // DeluQ patch 0152
-	void holdGoesWith(Clip* held); // DeluQ patch 0152
+	void holdGoesWith(Clip const* held); // DeluQ patch 0152
 	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
 	/// DeluQ patch 0095: no pad is held any more, and what holding one began is over
 	void forgetPads() {

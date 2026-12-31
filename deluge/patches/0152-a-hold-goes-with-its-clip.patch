@@ -3,19 +3,19 @@ Purpose: In the song view's rows, a clip held below an overdub that waits to rec
   command again, the bar's end, an undo). The hold stayed with the row, where there is no clip or another one: the gold knobs were still the
   held clip's, but Save, the select encoder and a second pad took the wrong clip or none. The hold now goes with its clip, and ends as
   the pad that was pressed is let go. It does so too as an overdub is put in below the clip, and the loop command puts it there: where
-  the overdub goes was worked out from the finger's row
+  the overdub goes was worked out from the finger's row. An undo that takes away an overdub that has begun does the same: before, it let go of the clip (patch 0074)
 Why not host-side: the clip is deleted, and the rows moved, inside the firmware's own functions
 Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
 Files: none
 Ticket: t7hpgu0s
-Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): AClipHeldInTheRowsBelowIsStillHeldARowHigher and
-  SaveDeletesTheClipHeldThoughItHasMovedUp
+Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): AClipHeldInTheRowsBelowIsStillHeldARowHigher ,
+  AClipHeldInTheRowsBelowIsStillHeldAsARecordingIsUndone and SaveDeletesTheClipHeldThoughItHasMovedUp
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..914d6e4b94ea115e21a75257b6f5a3e69ed73f9b 100644
+index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..3056d7e5e5a8cf1ac82144fc5accd401308173fb 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -3298,6 +3298,26 @@ Clip* SessionView::getClipForLayout() {
+@@ -3298,6 +3298,27 @@ Clip* SessionView::getClipForLayout() {
  	}
  }
  
@@ -29,8 +29,9 @@ index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..914d6e4b94ea115e21a75257b6f5a3e6
 +}
 +
 +/// After Clips came or went: the hold goes to the row its Clip is in now. Its pad is still the one the finger is on.
-+void SessionView::holdGoesWith(Clip* held) {
-+	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)) {
++void SessionView::holdGoesWith(Clip const* held) {
++	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
++	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
 +		return;
 +	}
 +	if (int32_t const index = currentSong->sessionClips.getIndexForClip(held); index != -1) {
@@ -42,7 +43,7 @@ index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..914d6e4b94ea115e21a75257b6f5a3e6
  bool SessionView::gridPressIsStillTap() {
  	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
  }
-@@ -3339,7 +3359,8 @@ int32_t SessionView::getClipIndexForLayout() {
+@@ -3339,7 +3360,8 @@ int32_t SessionView::getClipIndexForLayout() {
  	}
  	case SessionLayoutType::SessionLayoutTypeRows:
  	default: {
@@ -53,7 +54,7 @@ index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..914d6e4b94ea115e21a75257b6f5a3e6
  	}
  }
 diff --git a/deluge/src/deluge/gui/views/session_view.h b/deluge/src/deluge/gui/views/session_view.h
-index a68908f04000e324deba7c57002bff3939b793d0..f6353392434f32b3ac07e8825a527f75a1a3897b 100644
+index a68908f04000e324deba7c57002bff3939b793d0..dd7d6e2ea9c9a3ebb264afc74412565c011826d8 100644
 --- a/deluge/src/deluge/gui/views/session_view.h
 +++ b/deluge/src/deluge/gui/views/session_view.h
 @@ -127,6 +127,8 @@ public:
@@ -61,10 +62,25 @@ index a68908f04000e324deba7c57002bff3939b793d0..f6353392434f32b3ac07e8825a527f75
  
  	Clip* getClipForLayout();
 +	Clip* clipHeldInRows();          // DeluQ patch 0152
-+	void holdGoesWith(Clip* held); // DeluQ patch 0152
++	void holdGoesWith(Clip const* held); // DeluQ patch 0152
  	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
  	/// DeluQ patch 0095: no pad is held any more, and what holding one began is over
  	void forgetPads() {
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..e889bb5bd3c66c61a7dc32fe22af45ac73722fa3 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -874,6 +874,10 @@ currentClipSwitchedOver:
+ 			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
+ 		}
+ 
++		// DeluQ patch 0152: it may be in another row now
++		if (getCurrentUI() == &sessionView) {
++			sessionView.holdGoesWith(held);
++		}
+ 		// DeluQ patch 0074: gone, or its row another's now, it isn't held any more, nor are the gold knobs its
+ 		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+ 		    && sessionView.getClipForLayout() != held) {
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
 index 40e042f4951a4929219586b9243fbe2e7cb4c976..728eefe76275a732cdd2cb414d9b3596aa1213f7 100644
 --- a/deluge/src/deluge/model/song/song.cpp

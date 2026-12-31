@@ -613,6 +613,28 @@ TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldARowHigher) {
 		theSongViewIsUp(player);
 	}
 }
+// An overdub that has begun to record is taken away by an undo itself, and not as one that waits.
+TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldAsARecordingIsUndone) {
+	if (noRealCard()) {
+		return;
+	}
+	Player player;
+	Clip* const overdub = anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+	for (int i = 0; i < 1000 && overdub->isPendingOverdub; i++) {
+		player.run(1);
+	}
+	CHECK_FALSE(overdub->isPendingOverdub);
+	Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+	int const y = -currentSong->songViewYScroll;
+	sessionView.padAction(3, y, 127);
+	isHeld(below);
+	AudioEngine::audioSampleTimer += kSampleRate; // no tap
+	player.tap(BACK);
+	LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+	isHeld(below);
+	sessionView.padAction(3, y, 0);
+	nothingIsHeld();
+}
 // Save then deletes the clip held, not the one in the row it was pressed in.
 TEST(OpenClipView, SaveDeletesTheClipHeldThoughItHasMovedUp) {
 	if (noRealCard()) {
