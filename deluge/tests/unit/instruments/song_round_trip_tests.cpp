@@ -992,6 +992,7 @@ TEST(SongRoundTripTests, ASongIsLoadedWholeOrNotAtAll) {
 		for (size_t n = 0;; n++) {
 			std::string const when = std::format("{} refused from piece {}", failures, n);
 			parameter_test::resetAllocator();
+			AudioEngine::sounds.shrink_to_fit(); // so that it has to grow for each song
 			size_t const before = parameter_test::liveAllocations();
 			parameter_test::failAllocationsAfter(n, failures);
 			std::string text = saved;
@@ -1014,6 +1015,7 @@ TEST(SongRoundTripTests, ASongIsLoadedWholeOrNotAtAll) {
 					FAIL((when + ": not whole:\n" + whole.substr(from, 160) + "\nbut\n" + is.substr(from, 160)).c_str());
 				}
 			}
+			AudioEngine::sounds.shrink_to_fit();
 			LONGS_EQUAL_TEXT(before, parameter_test::liveAllocations(), when.c_str());
 			if (enough) {
 				CHECK(error == Error::NONE);
