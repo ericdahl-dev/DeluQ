@@ -343,17 +343,17 @@ Instance::Instance(Config config)
 	if (char const* const card = std::getenv("HEADLESS_CARD");
 	    config_.push2Midi && !config_.exporter.empty() && !config_.share.empty() && card != nullptr) {
 		// The exporter's copy of the whole card needs a disk, and /tmp may be memory: beside the shared folder, unless a place is named
-		if (config_.exportTemp.empty()) {
-			config_.exportTemp = (std::filesystem::path(config_.share).parent_path() / "deluq-export-temp").string();
-		}
+		std::string const temp = !config_.exportTemp.empty()
+		                             ? config_.exportTemp
+		                             : (std::filesystem::path(config_.share).parent_path() / "deluq-export-temp").string();
 		std::error_code ignored;
-		std::filesystem::create_directories(config_.exportTemp, ignored);
+		std::filesystem::create_directories(temp, ignored);
 		export_command::configure({.places = {.exporter = config_.exporter,
 		                                      .card = card,
 		                                      .exports = config_.share + "/EXPORTS",
-		                                      .temp = config_.exportTemp},
+		                                      .temp = temp},
 		                           .limits = {.cores = config_.exportCores},
-		                           .songs = config_.exportTemp + "/deluq-export-songs",
+		                           .songs = temp + "/deluq-export-songs",
 		                           .take = recorder_ ? std::function<bool()>([this] { return recorder_->status().recording; })
 		                                             : std::function<bool()>(),
 		                           .log = [this](std::string const& line) { log(line); }});
