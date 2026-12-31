@@ -1,0 +1,26 @@
+Subject: A tempo is rounded to hundredths of a BPM, not cut
+Purpose: The tempo's parameter holds the tempo in hundredths of a BPM. Song::setBPM() cut the float there, and a load sets the tempo from
+  the clock's own, which as a float is just under many whole tempos (195 BPM is 194.99998): the song came back with 194.99 in the
+  parameter and 195 in the clock, and the arranger, which sets the clock from the parameter where the two differ, played it at 194.99.
+  Now it is rounded, as Song::clockTempo() rounds it
+Why not host-side: the firmware's own setting of the tempo
+Upstream: not proposed (for Eric to raise): the same line is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (found by the wild session, pull request 432)
+Test: HeadlessTests, TempoKept (deluge/tests/unit/headless/tempo_kept_tests.cpp): both tests. They fail without the patch
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 40e042f4951a4929219586b9243fbe2e7cb4c976..3589f02b32341993749a07833dbbaed01300da4e 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -3483,7 +3483,9 @@ void Song::setBPM(float tempoBPM, bool shouldLogAction) {
+ 	    setupModelStackWithSongAsTimelineCounter(modelStackMemory);
+ 	auto tempoParam = getModelStackWithParam(modelStackWithThreeMainThings, params::UnpatchedGlobal::UNPATCHED_TEMPO);
+ 	// record it with accuracy of .01. Max tempo is about 20 000bpm so this should fit fine
+-	auto intTempo = (int32_t)(tempoBPM * 100);
++	// DeluQ patch 0156: rounded, as Song::clockTempo() has it, not cut. A load sets the tempo from the clock's, a float:
++	// 195 BPM is 194.99998 there, which cut was 194.99, and the arranger then played the song at that
++	auto intTempo = static_cast<int32_t>(std::lround(tempoBPM * 100));
+ 	int32_t pos = -1;   // means use the live position
+ 	int32_t length = 0; // means record at live position
+ 

@@ -3483,7 +3483,9 @@ void Song::setBPM(float tempoBPM, bool shouldLogAction) {
 	    setupModelStackWithSongAsTimelineCounter(modelStackMemory);
 	auto tempoParam = getModelStackWithParam(modelStackWithThreeMainThings, params::UnpatchedGlobal::UNPATCHED_TEMPO);
 	// record it with accuracy of .01. Max tempo is about 20 000bpm so this should fit fine
-	auto intTempo = (int32_t)(tempoBPM * 100);
+	// DeluQ patch 0156: rounded, as Song::clockTempo() has it, not cut. A load sets the tempo from the clock's, a float:
+	// 195 BPM is 194.99998 there, which cut was 194.99, and the arranger then played the song at that
+	auto intTempo = static_cast<int32_t>(std::lround(tempoBPM * 100));
 	int32_t pos = -1;   // means use the live position
 	int32_t length = 0; // means record at live position
 
