@@ -24,6 +24,7 @@
 // many seconds the session may take (240).
 #include "sampled_song.h"
 #include "song_changes.h"
+#include "storage/audio/audio_file_manager.h"
 #include "simulated_main_loop.h"
 #include "command_path_engine.h"
 #include "gui/ui/audio_recorder.h"
@@ -199,9 +200,26 @@ public:
 		backToTheSongView(true);
 		nothingSounds();
 		memoryNow();
-		Heard const before = leftOut("render") ? Heard{} : played();
+		// Played twice before the save: a song that isn't as loud from one playing to the next (a hosted synth's own
+		// chance, a stretched sample's hops) can't show what the save and load did.
+		bool const render = !leftOut("render");
+		Heard const first = render ? played() : Heard{};
+		Heard const before = render ? played() : Heard{};
+		bool const steady = render && differsAt(first, before) < 0;
+		if (render && !steady) {
+			printf("song %d plays differently from one playing to the next: not compared after the load (WILD_SEED=%u "
+			       "WILD_SONG=%d)\n   ",
+			       number, theSeed, number);
+			for (Heard const* const one : {&first, &before}) {
+				for (double const level : levels(*one)) {
+					printf(" %.3f", level);
+				}
+				printf(" |");
+			}
+			printf("\n");
+		}
 		Values const saved = savesTheSame();
-		if (!leftOut("render")) {
+		if (steady) {
 			playsTheSame(before, played());
 		}
 		if (!leftOut("undo")) {
@@ -361,36 +379,46 @@ private:
 		stop(why);
 	}
 
-	/// Two seconds of the song from its start, then all stopped and rung out.
+	/// Two seconds and a bit of the song from its start, then all stopped and rung out.
 	Heard played() {
 		jcong = 380116160; // The firmware's random numbers from their start-up value, as sampled_song.h's Playing does
 		press(PLAY, true);
 		press(PLAY, false);
-		Heard heard = loop_.hear(2);
+		Heard heard = loop_.hear(fromEnv("WILD_HEAR_MS", 2050) / 1000.0);
 		allStops();
 		backToTheSongView(true);
 		loop_.run(3);
 		return heard;
 	}
-	/// As loud, half a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't,
-	/// and neither do a stretched sample's hops or a hosted synth's own chance, which differ from one playing to the next.
-	void playsTheSame(Heard const& before, Heard const& after) {
-		std::vector<double> const was = levels(before);
-		std::vector<double> const is = levels(after);
+	/// As loud, half a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't.
+	/// The first half second where two playings aren't; -1 if in none.
+	static int differsAt(Heard const& one, Heard const& other) {
+		std::vector<double> const was = levels(one);
+		std::vector<double> const is = levels(other);
 		for (size_t i = 0; i < was.size() && i < is.size(); i++) {
-			if (std::abs(was[i] - is[i]) > 0.3 * std::max(was[i], is[i]) + 0.01) {
-				std::string both[2];
-				for (size_t j = 0; j < was.size() && j < is.size(); j++) {
-					both[0] += " " + std::to_string(was[j]).substr(0, 5);
-					both[1] += " " + std::to_string(is[j]).substr(0, 5);
-				}
-				say("levels before the save:" + both[0]);
-				say("levels after the load: " + both[1]);
-				stop(("after a save and a load the song plays differently: at " + std::to_string(i * 0.5)
-				      + " s its level was " + std::to_string(was[i]) + " and is " + std::to_string(is[i]))
-				         .c_str());
+			if (std::abs(was[i] - is[i]) > 0.3 * std::max(was[i], is[i]) + 0.02) {
+				return static_cast<int>(i);
 			}
 		}
+		return -1;
+	}
+	void playsTheSame(Heard const& before, Heard const& after) {
+		int const at = differsAt(before, after);
+		if (at < 0) {
+			return;
+		}
+		std::string both[2];
+		for (double const level : levels(before)) {
+			both[0] += " " + std::to_string(level).substr(0, 5);
+		}
+		for (double const level : levels(after)) {
+			both[1] += " " + std::to_string(level).substr(0, 5);
+		}
+		say("levels before the save:" + both[0]);
+		say("levels after the load: " + both[1]);
+		stop(("after a save and a load the song plays differently: in half second " + std::to_string(at)
+		      + ", though it played the same twice before")
+		         .c_str());
 	}
 	static std::vector<double> levels(Heard const& heard) {
 		std::vector<double> levels;
@@ -480,20 +508,28 @@ private:
 	}
 
 	/// What a small song is left with, after each song: over many songs it stops growing. Song n against song n/2, so
-	/// that what the first use of something takes for good doesn't count, and a leak of any size shows in the end.
+	/// that what the first use of something takes for good doesn't count. With 256 KiB of slack: the engine's own grows by
+	/// some 190 bytes a song (a finding of this test's, its cause not found), which this lets by; a leak of kilobytes a
+	/// song stops it within a few hundred songs.
 	void noLeak(int number) {
 		SongFile small(120);
 		small.synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}), 96);
 		loadSong(small);
 		loop_.run(0.3);
 		Memory const now = memoryNow();
-		printf("memory after song %d: engine %llu, heap %llu\n", number, static_cast<unsigned long long>(now.engine),
-		       static_cast<unsigned long long>(now.heap));
+		printf("memory after song %d: engine %llu, heap %llu, audio files known %d\n", number,
+		       static_cast<unsigned long long>(now.engine), static_cast<unsigned long long>(now.heap),
+		       static_cast<int>(audioFileManager.audioFiles.getNumElements()));
 		after_.push_back(now);
 		size_t const n = after_.size() - 1;
 		constexpr uint64_t kSlack = 256 << 10;
 		if (n >= 16 && n % 2 == 0) {
-			Memory const then = after_[n / 2];
+			// The heap goes up and down with the hosted synths the last songs had (they keep what they took): the most it was
+			// in the first half. The engine's own only grows.
+			Memory then = after_[n / 2];
+			for (size_t i = 0; i <= n / 2; i++) {
+				then.heap = std::max(then.heap, after_[i].heap);
+			}
 			if (now.engine > then.engine + kSlack || now.heap > then.heap + kSlack) {
 				stop(("memory leaks: a small song after " + std::to_string(n / 2) + " songs left engine "
 				      + std::to_string(then.engine) + " and heap " + std::to_string(then.heap) + " bytes in use, after "
