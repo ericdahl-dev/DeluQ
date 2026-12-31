@@ -2582,7 +2582,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
      else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
-  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song. A clip that is on counts for as
+     many rounds as it takes until all its notes have been heard, 64 bars at most: notes that play every so many rounds, rows with
+     lengths of their own, there and back. So such a song's bounce is longer than before this was so, and has notes that were missing.
   Bars and loops are counted at the song's saved tempo. An arrangement that changes the tempo ends where its last clip does (or
   the bars given), to within a few hundredths of a second.
 - **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
@@ -2632,7 +2634,8 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
   sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
-  their loops start together again, 64 bars at most (it says so if they haven't met by then).
+  their loops start together again, 64 bars at most (it says so if they haven't met by then). Notes that play every so many rounds
+  are waited for too.
 - **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
   most. A track that still sounds then is named, with `CUT OFF`. `--tail` sets the seconds yourself.
 - **The format:** 44.1 kHz and 24 bits. One channel where left and right are the same in every bit, else two.
