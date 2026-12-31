@@ -5,6 +5,7 @@
 #include "export_job.h"
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -150,6 +151,26 @@ TEST(ExportJob, WhatIsntRightIsListedByKind) {
 	CHECK((state.check == std::vector<Thing>{{Kind::missing, "03 LEAD"}, {Kind::silent, "808 CLAP 3"}, {Kind::cutOff, "05 PAD"}}));
 }
 
+// The WAVs are there, and the lists couldn't be written: the exporter keeps what there is, under a name that says so.
+TEST(ExportJob, AnIncompleteExportIsDoneWithSomethingToCheck) {
+	with(std::string(kBegin) + "echo 'export check MISSING CLIPS.JSON, REPORT.TXT'\nmv \"$hidden\" \"$out INCOMPLETE\" && rm \"$out INCOMPLETE/.unfinished\"\nexit 1\n");
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	STRCMP_EQUAL("NIGHT BUS-20261231-143005 INCOMPLETE", state.folder.c_str());
+	CHECK(state.incomplete);
+	CHECK((state.check == std::vector<Thing>{{Kind::missing, "CLIPS.JSON, REPORT.TXT"}}));
+	LONGS_EQUAL(2, state.trackFiles);
+	// Even if it ends before it can say what.
+	with(std::string(kBegin) + "mv \"$hidden\" \"$out INCOMPLETE\"\nkill -KILL $$\n");
+	state = {};
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	STRCMP_EQUAL("NIGHT BUS-20261231-143005-2 INCOMPLETE", state.folder.c_str()); // beside the first
+	CHECK(state.incomplete);
+	LONGS_EQUAL(1, state.check.size());
+	CHECK_FALSE(fs::exists(exports / state.folder / ".unfinished"));
+}
+
 // 100 s of tracks and 100 s of loops were reckoned, 44,100 frames each.
 TEST(ExportJob, TheProgressIsTheSoundRenderedOfAllAndNeverFalls) {
 	with(std::string(kBegin) + "step() { echo \"export progress $1\"; while [ ! -e \"$(dirname \"$song\")/$2\" ]; do sleep 0.01 9<&-; done; }\n"
@@ -286,6 +307,46 @@ TEST(ExportJob, NothingLeftNothingSaid) {
 	CHECK(until([&] { return state.spare.has_value(); }));
 	CHECK_FALSE(state.cleared);
 	CHECK(*state.spare == 800'000'000);
+}
+
+// Should memory run out, the exporter goes, not the instrument.
+TEST(ExportJob, TheExporterIsTheFirstToGoWhenMemoryRunsOut) {
+	with(std::string(kBegin) + "cat /proc/$$/oom_score_adj > \"$(dirname \"$0\")/score\"\n" + kFinish);
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	STRCMP_EQUAL("1000\n", textOf(root / "score").c_str());
+}
+
+// Then nobody can be asked how the exporter ended, and its number may be another's by now.
+TEST(ExportJob, AnExporterThatIsGoneWithoutATraceHasEnded) {
+	limits.dead = 3'000ms;
+	auto const before = ::signal(SIGCHLD, SIG_IGN);
+	with(std::string(kBegin) + kFinish);
+	auto const start = std::chrono::steady_clock::now();
+	job->start(order());
+	bool const done = untilIn(Phase::done);
+	::signal(SIGCHLD, before);
+	CHECK(done);
+	CHECK(std::chrono::steady_clock::now() - start < 2s);
+}
+
+// The share's disk isn't there: a folder made in its place would fill another disk.
+TEST(ExportJob, TheExportsFolderIsMadeOnlyInAShareThatIsThere) {
+	fs::remove(exports);
+	with(std::string(kBegin) + kFinish);
+	job->watchRoom(true);
+	CHECK(until([&] { return state.spare.has_value() && !state.shareFailed; }));
+	CHECK(fs::exists(exports));
+	job.reset();
+	fs::remove_all(root / "share");
+	with(std::string(kBegin) + kFinish);
+	state = {};
+	job->watchRoom(true);
+	CHECK(until([&] { return state.shareFailed; }));
+	job->start(order());
+	CHECK(untilIn(Phase::failed));
+	CHECK(state.why == Why::share);
+	CHECK_FALSE(fs::exists(root / "share"));
 }
 
 TEST(ExportJob, TheEnginesStopEndsTheExport) {

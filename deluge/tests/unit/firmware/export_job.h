@@ -30,7 +30,7 @@ using export_lines::Thing;
 struct Places {
 	std::string exporter; ///< deluq-bounce
 	std::string card;     ///< The card's image, which is only read
-	std::string exports;  ///< Where the finished folders go; made if it isn't there
+	std::string exports;  ///< Where the finished folders go; made if it isn't there, in a folder that is
 	std::string temp;     ///< For the exporter's copy of the card
 };
 
@@ -81,6 +81,9 @@ struct State {
 	int loopFiles = 0;
 	uint64_t bytes = 0;
 	std::vector<Thing> check;  ///< Done, but these aren't right, in the order of Kind
+	/// Done, but the lists or the set couldn't be written: the finished WAVs are there, in a folder whose name ends in INCOMPLETE. Then
+	/// check has what is missing.
+	bool incomplete = false;
 	// At any time
 	bool cleared = false;      ///< When the engine started, a half-made export was there, and it is gone
 	bool another = false;      ///< While the room is watched: an export that isn't this job's is running

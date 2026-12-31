@@ -9,7 +9,7 @@
 //   deluq-bounce ... --tracks <folder> --of arrangement | song-view | nothing   what the tracks' files are of, in place of the
 //                                              arrangement if there is one, else the song view; nothing: with --clips, the loops alone
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
-// and the exit status is 1.
+// and the exit status is 1. With no room for the lists or the set, the WAVs are in <folder> INCOMPLETE, and the status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
 // <seconds> s (<x> real time) -> <out>". Exit status: 0 bounced; 1 it failed (the reason on stderr, no WAV left);
 // 2 bad arguments.

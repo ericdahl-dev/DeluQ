@@ -607,7 +607,8 @@ std::string renderClipLoops(ExportFolder& folder, Player const& player, std::str
 		}
 	}
 	tidy(folder, loops);
-	if (!folder.write("CLIPS.JSON", loopsAsJson(loops)) || !folder.write("CLIPS.TXT", loopsAsText(loops))) {
+	bool const forPrograms = folder.write("CLIPS.JSON", loopsAsJson(loops));
+	if (!folder.write("CLIPS.TXT", loopsAsText(loops)) || !forPrograms) {
 		return "the list of the clips couldn't be written: the disk is full, or a write failed";
 	}
 	return "";

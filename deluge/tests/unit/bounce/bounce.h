@@ -15,15 +15,12 @@
 #pragma once
 #include "clip_loops.h"
 #include "export_lines.h"
+#include "master_record.h"
 #include "track_files.h"
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
-
-namespace master_record {
-class Files;
-}
 
 namespace bounce {
 
@@ -58,6 +55,8 @@ struct Options {
 	std::optional<double> tailSeconds;
 	/// Where the snapshot of the card is made (removed again once the engine has it open).
 	std::string tempDir = "/tmp";
+	/// The most frames of a WAV: what its format holds, about 4 h 30 min in stereo. Less for a test.
+	uint64_t mostFrames = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
 	/// Where the WAV goes; null uses the file system.
 	master_record::Files* files = nullptr;
 };
@@ -79,11 +78,12 @@ struct Result {
 	std::vector<TrackFile> tracks; ///< With Options::tracks: what became of each
 	std::string noTracks;          ///< With Options::clips: why there are no tracks' files, if so
 	std::optional<ClipLoops> loops; ///< With Options::clips
+	std::string lacks; ///< With Options::clips: the lists and the set that couldn't be written, for a folder that is INCOMPLETE
 	std::optional<export_lines::Why> failed; ///< With Options::tracks: there is no folder, and why
 };
 
 /// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's
-/// 4 GB, about 4 h 30 min, fails before it renders).
+/// 4 GB, about 4 h 30 min, fails before it renders, or once it is that long if a tempo that slows down makes it so).
 constexpr double kMaxBars = 10000;
 constexpr double kMaxTailSeconds = 600;
 /// The longest a song without an arrangement is for its tracks, in bars, should its loops not meet sooner.

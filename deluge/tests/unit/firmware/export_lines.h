@@ -22,7 +22,7 @@ struct Progress {
 	Step step = Step::song;
 	uint32_t at = 0;    ///< The bar or section it is in, from 1; more than of: only the tails are left
 	uint32_t of = 0;
-	uint64_t done = 0;  ///< Frames rendered in this step
+	uint64_t done = 0;  ///< Frames rendered in this step; bytes read in the first, which only show that it moves
 	uint64_t total = 0; ///< Frames it will be, as far as can be told
 	bool operator==(Progress const&) const = default;
 };
