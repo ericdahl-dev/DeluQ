@@ -8,6 +8,9 @@
 namespace {
 filled_memory::Fill now = filled_memory::Fill::nothing;
 uint32_t noise = 0;
+bool counting = false;
+uint32_t requested = 0;
+uint32_t toGive = 0;
 
 void fillBlock(void* block, uint32_t size) {
 	if (now == filled_memory::Fill::zeros) {
@@ -31,6 +34,18 @@ filled_memory::With::~With() {
 	now = Fill::nothing;
 }
 
+filled_memory::RefusedAfter::RefusedAfter(uint32_t given) {
+	counting = true;
+	requested = 0;
+	toGive = given;
+}
+filled_memory::RefusedAfter::~RefusedAfter() {
+	counting = false;
+}
+uint32_t filled_memory::RefusedAfter::requests() {
+	return requested;
+}
+
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming): the linker's names
 extern "C" {
 void* __real__ZN12MemoryRegion5allocEjbPv(MemoryRegion* region, uint32_t size, bool stealable, void* notFrom);
@@ -41,6 +56,17 @@ void* __wrap__ZN12MemoryRegion5allocEjbPv(MemoryRegion* region, uint32_t size, b
 		fillBlock(block, size);
 	}
 	return block;
+}
+void* __real__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
+                                                    bool stealable, void* notFrom);
+void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
+                                                    bool stealable, void* notFrom);
+void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
+                                                    bool stealable, void* notFrom) {
+	if (counting && !stealable && requested++ >= toGive) {
+		return nullptr;
+	}
+	return __real__ZN22GeneralMemoryAllocator5allocEjbbPv(allocator, size, onChip, stealable, notFrom);
 }
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

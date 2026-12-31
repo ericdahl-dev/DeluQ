@@ -1,0 +1,50 @@
+Subject: A cable's changed polarity is heard, after an undo and in a held note
+Purpose: Which cables are used goes by their polarity too: of a level or a feedback at its minimum only a unipolar cable is heard.
+  Undoing the edit that deleted such a cable made it anew with its source's default polarity, worked out which cables are used,
+  and only then gave it its own polarity: it was in the menu and silent, in every note, until something else set the patching up.
+  And a polarity changed in the menu wasn't heard in a note held on a source that doesn't move, such as its velocity, until the
+  strength was turned or the note played again. Both now do as a change of strength does. Nothing saved changes.
+Why not host-side: both are inside the firmware's own undo record and menu
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same code, by reading
+Files: none
+Ticket: ehzbfj0n
+Test: ParameterTests, TrackLinkTests.UndoingAnEditWhichDeletedAUnipolarRouteToASilentLevelIsHeard; InstrumentTests,
+  SoundRender.AHeldNoteFollowsItsCablesPolarity
+
+diff --git a/deluge/src/deluge/gui/menu_item/patch_cable_strength.cpp b/deluge/src/deluge/gui/menu_item/patch_cable_strength.cpp
+index 002f7bc31e722156531b7b5c59ccc3cf86dcc954..c30d166e0e2f9a5dd42b5a47d11267b26455fc8d 100644
+--- a/deluge/src/deluge/gui/menu_item/patch_cable_strength.cpp
++++ b/deluge/src/deluge/gui/menu_item/patch_cable_strength.cpp
+@@ -442,6 +442,12 @@ void PatchCableStrength::setPatchCablePolarity(Polarity newPolarity) {
+ 		patchCableSet->patchCables[index].polarity = newPolarity;
+ 		// A unipolar cable can make a level or feedback at 0 audible, which decides which cables are usable
+ 		soundEditor.currentSound->setupPatchingForAllParamManagers(currentSong);
++		// DeluQ patch 0141: for the notes held now, whose source may never move again, as a change of strength does
++		if (Clip* clip = getCurrentClip(); clip != nullptr && clip->isActiveOnOutput()) {
++			soundEditor.currentSound->recalculatePatchingToParam(
++			    getDestinationDescriptor().getJustTheParam(),
++			    static_cast<ParamManagerForTimeline*>(soundEditor.currentParamManager));
++		}
+ 	}
+ }
+ 
+diff --git a/deluge/src/deluge/model/consequence/consequence_param_change.cpp b/deluge/src/deluge/model/consequence/consequence_param_change.cpp
+index 1eda2e083d1aae995a2086cb14462fc3ade034d9..f4d240a6856cb8c9aea8c41afb545998f135a395 100644
+--- a/deluge/src/deluge/model/consequence/consequence_param_change.cpp
++++ b/deluge/src/deluge/model/consequence/consequence_param_change.cpp
+@@ -172,8 +172,14 @@ PLACE_SDRAM_TEXT Error ConsequenceClipValueChange::revert(TimeType /*time*/, Mod
+ 		cable = routeCable(collection, stack->paramId);
+ 	}
+ 	if (recreated && cable != nullptr && PatchCable::hasPolarity(cable->from)) {
+-		// Setting the polarity updates what rendering reads, so no patching setup is needed.
+ 		cable->polarity = polarity_;
++		// DeluQ patch 0141: which cables are used goes by their polarity too (a level or feedback at 0 is only heard
++		// with a unipolar one), so set the patching up again. The new route has the memory it needs, so this can't fail
++		static_cast<PatchCableSet*>(collection)->setupPatching(stack, true);
++		// That shuffles the cables around
++		param_stack = collection->getAutoParamFromId(stack, false);
++		param = param_stack->autoParam;
++		clip = collection->getClipValueStorage(param_stack->paramId);
+ 	}
+ 	polarity_ = polarity;
+ 	int64_t current = clip->getUnclampedValue();

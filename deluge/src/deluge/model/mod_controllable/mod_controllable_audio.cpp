@@ -1356,9 +1356,8 @@ doReadPatchedParam:
 						}
 					} catch (deluge::exception e) {
 						if (e == deluge::exception::BAD_ALLOC) {
-							// If we run out of memory, we just ignore the knob
-							// TODO(@stellar-aria): This is bad practice, we should handle this better, but it
-							//  currently follows the previous implementation
+							// DeluQ patch 0144: the knob was left out, and lost with the next save
+							return Error::INSUFFICIENT_RAM;
 						}
 						else {
 							throw e;

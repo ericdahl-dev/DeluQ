@@ -283,7 +283,8 @@ of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two 
 For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for a shorter sound card buffer, for a test only: on the board
 the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmarks/card-buffer.md)). The engine notices within half a
 minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
-itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
+itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`. `DELUQ_LOCK_MEMORY=touched` there keeps every page
+of the engine's memory in memory once it is used, and `DELUQ_LOCK_MEMORY=1` reads all of it in ahead as well; off unless set, and not yet tried on the board.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
@@ -489,7 +490,7 @@ surface's tests; not yet tried on the Push.)
   buttons are the tracks' in every view, the bright ones the tracks that sound, or with Solo the ones soloed.
 - **Changed your mind?** Hold it for longer than 0.4 s and let go: nothing happens. A button below the display pressed
   meanwhile, a dark one too, also makes it no tap.
-- **Shift + Mute** keeps Mute on until you press Mute again, or go to another page.
+- **Shift + Mute** keeps Mute on until you press Mute again, go to another page, or another song takes over.
 
 **The display says it.** With the OLED screen showing, the left says MUTE or SOLO, PRESS A TRACK BELOW, and what letting go
 does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are the tracks'. On the Mix and Device pages
@@ -514,7 +515,8 @@ A switch takes effect at once, not at the end of the loop:
   Solo pressed before it starts and let go after does nothing. Two limits: tracks that weren't sounding when you loaded
   are gone from the song that plays, so they can't be switched back on, also after a solo; and Mute leaves a track alone
   that is being recorded. (Before, both keys did nothing in that wait. Passes the engine's and the surface's tests; not
-  yet tried on the Push.)
+  yet tried on the Push.) The keys that pick a track, and a kit's drum keys, work on it in the wait as well, unless a menu was
+  open as the wait began. (Before, they were dark. Not yet tried on the Push.)
 
 ### The Mix page
 
@@ -1137,6 +1139,9 @@ and 4 letters of the name under it. Up to 8 tracks the row is centered, so the b
   over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
   0, -12, -24 and -36 dB (labeled at the left of the first strip beside tall and wide strips; beside wide strips only
   -24 and -36). A white line holds the peak.
+- **Fader mark:** the small triangle just right of the meter shows where the track's volume is set, as on the Push's Mix
+  page: at the 0 dB cut for a volume of 40, about 4 dB above it at 50, 8 dB below it at 25, and at the bottom at 0. It is
+  gray while the track is dimmed. A track without a volume (MIDI, CV) has none. Not yet tried on the board.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
@@ -1371,6 +1376,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   takes. Not yet tried on the board.
 - **A song file that lacks a clip's parameters,** as an old one or one another program made can, loads: the clip takes its
   track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
+- **A song, kit or preset that there isn't enough memory for** isn't loaded: the screen says "Insufficient RAM", and the file
+  stays as it was. It is never loaded with a name, a sample's file or a sound missing. (Tested on a PC; not yet tried on the board.)
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1807,8 +1814,11 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
-  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
+  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The song that plays stays whole too: its clips that
+  are off, its arrangement and its undo steps. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
@@ -2575,7 +2585,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
      else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
-  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song. A clip that is on counts for as
+     many rounds as it takes until all its notes have been heard, 64 bars at most: notes that play every so many rounds, rows with
+     lengths of their own, there and back. So such a song's bounce is longer than before this was so, and has notes that were missing.
   Bars and loops are counted at the song's saved tempo. An arrangement that changes the tempo ends where its last clip does (or
   the bars given), to within a few hundredths of a second.
 - **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
@@ -2598,7 +2610,7 @@ What it leaves alone, meant to let the live engine play on (it isn't enough yet:
   from the bounce whenever they need it. A second engine needs little memory next to the board's 3 GB free.
 
 It prints one line when done, with the length, the peak level and how fast it rendered, and exits 0. If it fails (a
-song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, removes its `.part` without
+song not on the card, the disk full, longer than the WAV format's 4 GB, also if only a tempo that slows down makes it so), it says why, removes its `.part` without
 changing any older WAV at that path, and exits 1.
 
 ### Every track as a file of its own
@@ -2622,10 +2634,12 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
 - **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
   of the reverb and the song's effects, exactly, but for a few rounding steps of 24 bits from a kit's drums or a track with a compressor of its own. A kit with effects
-  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
+  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. If the arrangement
+  moves the song's volume, a fade-out for instance, the reverb's file doesn't have that either, as the tracks' haven't: it is as if the volume had stood still. So together they aren't the
   sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
-  their loops start together again, 64 bars at most (it says so if they haven't met by then).
+  their loops start together again, 64 bars at most (it says so if they haven't met by then). Notes that play every so many rounds
+  are waited for too.
 - **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
   most. A track that still sounds then is named, with `CUT OFF`. `--tail` sets the seconds yourself.
 - **The format:** 44.1 kHz and 24 bits. One channel where left and right are the same in every bit, else two.
@@ -2638,6 +2652,8 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   where those samples would sound.
 - **When a file fails,** a full disk for instance, the line says which track is `MISSING` and why, the other files are there, and the exit
   status is 1. A track too loud for its file is marked `CLIPPED`: turn it down and export again.
+- **When the disk is full after the WAVs** of an export with loops (below), they are kept: the folder's name then ends in `INCOMPLETE`, the message says which of
+  the lists, the set and the report are missing, and the exit status is 1.
 
 ### Every clip as a loop
 
@@ -2882,7 +2898,7 @@ here works today. The features for later have no plan or date yet.
 ### HDMI screen features
 
 - **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
-  the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
+  the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).

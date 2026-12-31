@@ -1,0 +1,30 @@
+Subject: An unset hosted control is the preset's after a load too
+Purpose: A song leaves out a hosted control that the preset leaves unset (patch 0020). Loaded, the preset took the first clip's value for
+  it, which may be an edit, and Reset Param Values then went to the edit. A control left out is now read as unset
+Why not host-side: the preset's values are read inside the firmware's own functions
+Upstream: not proposed: the hosted controls are DeluQ's
+Files: none
+Ticket: 3331bik1
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp): AResetHostedControlIsThePresetsAfterALoadToo
+
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
+index eab9553948f6213d7e271f08142df654d6151d51..b24cc14107094027bfee944915eb40d275411b0b 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
+@@ -162,6 +162,16 @@ void readPresetParams(Deserializer& reader, const char* tag, params::Kind kind,
+ 			known->set(p);
+ 		}
+ 	});
++	// DeluQ patch 0139: a hosted control's baseline that a song leaves out is an unset one (writePresetParams()), not one
++	// to take from a clip, whose value may be an edit
++	if (known != nullptr && kind == params::Kind::UNPATCHED_SOUND) {
++		for (size_t p = params::UNPATCHED_HOSTED_1; p <= params::UNPATCHED_HOSTED_8 && p < N; ++p) {
++			if (!known->test(p)) {
++				(*values)[p] = hosted::Slot::kUnset;
++				known->set(p);
++			}
++		}
++	}
+ }
+ 
+ // A song writes an output's baselines keyed by name, in decimal. Each fixed parameter has one.

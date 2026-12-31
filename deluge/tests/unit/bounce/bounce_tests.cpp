@@ -387,6 +387,28 @@ TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 	std::remove(options.out.c_str());
 }
 
+// The high note plays the second round of two: a single round would be without it. A clip that is off lasts as long as its loop.
+TEST(Bounce, ASessionSongLastsUntilItsNotesOfEverySoManyRoundsHavePlayed) {
+	auto const framesOf = [](std::string const& song) {
+		auto options = sawSong("rounds.wav");
+		std::string const file = options.out + ".XML";
+		std::ofstream(file, std::ios::binary) << song;
+		options.songFile = file;
+		auto const result = bounce::run(options);
+		std::remove(file.c_str());
+		CHECK_TEXT(result.ok, result.error.c_str());
+		STRCMP_EQUAL("clip loop", result.lengthRule.c_str());
+		Wav const wav = readWav(options.out);
+		std::remove(options.out.c_str());
+		return wav.frames;
+	};
+	std::string const second = "<noteRow y=\"81\" noteDataWithSplitProb=\"0x0000006000000018644014020200\" />\n";
+	std::string song = sampled_song::SongFile(120).synth("type=\"sine\"", "", sampled_song::SongFile::row(69, {{0, 24}}) + second).text();
+	UNSIGNED_LONGLONGS_EQUAL(2 * 88200, framesOf(song));
+	song.replace(song.find("isPlaying=\"1\""), 13, "isPlaying=\"0\"");
+	UNSIGNED_LONGLONGS_EQUAL(88200, framesOf(song));
+}
+
 // BOUNCESAW.XML without its clips' <soundParams>, as an old or a hand-made song can be. The engine fills them in only for
 // a file from before V2.0; for any other it froze, without engine patch 0024, with E412 as the song loaded
 // (Song::setupPatchingForAllParamManagers). With synthDefaultsVolume, each synth has the first clip's params as its own

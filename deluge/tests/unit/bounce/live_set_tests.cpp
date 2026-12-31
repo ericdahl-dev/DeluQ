@@ -517,7 +517,7 @@ TEST(LiveSet, WithoutALoopThereIsAReportAndNoSet) {
 	reports("  1 0: an empty track\n    - no clip for SECTION 1: MISSING, the file couldn't be made\n");
 }
 
-TEST(LiveSet, AnExportWhoseSetCantBeWrittenLeavesNothing) {
+TEST(LiveSet, AnExportWhoseSetCantBeWrittenKeepsItsWavs) {
 	std::string const song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).text();
 	for (std::string const refused : {"SONG.als", "REPORT.TXT"}) {
 		auto wanted = options(song);
@@ -525,8 +525,13 @@ TEST(LiveSet, AnExportWhoseSetCantBeWrittenLeavesNothing) {
 		wanted.files = &disk;
 		auto const result = bounce::run(wanted);
 		CHECK_FALSE(result.ok);
-		CHECK_TEXT(result.error.find("couldn't be written") != std::string::npos, result.error.c_str());
-		LONGS_EQUAL(1, std::distance(fs::directory_iterator(share), {})); // the song's file
+		CHECK_TEXT(result.error.starts_with("INCOMPLETE: no ") && result.error.find(refused) != std::string::npos, result.error.c_str());
+		CHECK_FALSE(fs::exists(wanted.tracks));
+		fs::path const kept = wanted.tracks + " INCOMPLETE";
+		CHECK(fs::exists(kept / result.loops->clips[0].file));
+		CHECK_FALSE(fs::exists(kept / refused));
+		CHECK(fs::exists(kept / "CLIPS.JSON"));
+		fs::remove_all(kept);
 	}
 }
 
