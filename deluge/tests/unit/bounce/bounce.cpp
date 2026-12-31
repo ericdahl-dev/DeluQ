@@ -422,6 +422,20 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 	return error;
 }
 
+// What an export with loops has beside its WAVs and lacks, for the message; "": it has all.
+std::string whatIsntIn(ExportFolder const& folder, ClipLoops const& loops, bool anyLoop) {
+	std::vector<std::string> names{"Clips", "CLIPS.JSON", "CLIPS.TXT"};
+	if (anyLoop || !folder.has("Clips")) {
+		names.push_back(inAFileName(loops.song) + ".als");
+	}
+	names.emplace_back("REPORT.TXT");
+	std::string lacks;
+	for (std::string const& name : names) {
+		lacks += folder.has(name) ? "" : (lacks.empty() ? "" : ", ") + name;
+	}
+	return lacks;
+}
+
 // The song's export: its tracks, unless there is no length for them, and its clips if they are wanted. The folder is there if anything
 // of it is.
 void renderExport(Options const& options, std::string const& songPath, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
@@ -438,13 +452,17 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		}
 		result.noTracks = error;
 	}
+	std::string lacks;
 	if (options.clips) {
-		if (result.error = renderLoops(folder, songPath, result); !result.error.empty()) {
+		// Once the WAVs are there, a disk that is full doesn't cost them: the lists and the set are what isn't there.
+		std::string const error = renderLoops(folder, songPath, result);
+		if (!error.empty() && !folder.failed()) {
+			result.error = error;
 			return;
 		}
 		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });
 		if (!anyLoop && !result.noTracks.empty()) {
-			result.error = "no track and no clip makes a sound";
+			result.error = folder.has("Clips") ? "no track and no clip makes a sound" : error;
 			return;
 		}
 		std::vector<std::string> fullLength;
@@ -453,16 +471,25 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 				fullLength.push_back(track.file + (track.wholeKit ? " (the whole kit with its effects, in place of its drums)" : ""));
 			}
 		}
-		if (result.error = writeLiveSet(folder, *result.loops, fullLength); !result.error.empty()) {
-			return;
+		if (folder.has("Clips")) {
+			writeLiveSet(folder, *result.loops, fullLength);
+		}
+		if (folder.failed()) {
+			lacks = whatIsntIn(folder, *result.loops, anyLoop);
+		}
+		if (!folder.has("Clips")) {
+			result.loops.reset(); // None was rendered
 		}
 	}
-	if (result.error = folder.publish(); !result.error.empty()) {
+	if (result.error = lacks.empty() ? folder.publish() : folder.publishIncomplete(); !result.error.empty()) {
 		return;
 	}
 	std::string missing;
+	if (!lacks.empty()) {
+		missing = "INCOMPLETE: no " + lacks + " (the disk is full, or a write failed). The rest is in " + folder.path();
+	}
 	for (std::string const& sample : result.lostSamples) {
-		missing += (missing.empty() ? "samples that aren't on the card, or can't be played: " : ", ") + sample;
+		missing += (&sample == &result.lostSamples.front() ? (missing.empty() ? "" : "; ") + std::string("samples that aren't on the card, or can't be played: ") : ", ") + sample;
 	}
 	bool alreadyMissing = false;
 	for (TrackFile const& track : result.tracks) {

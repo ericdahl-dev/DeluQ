@@ -2650,6 +2650,8 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   where those samples would sound.
 - **When a file fails,** a full disk for instance, the line says which track is `MISSING` and why, the other files are there, and the exit
   status is 1. A track too loud for its file is marked `CLIPPED`: turn it down and export again.
+- **When the disk is full after the WAVs** of an export with loops (below), they are kept: the folder's name then ends in `INCOMPLETE`, the message says which of
+  the lists, the set and the report are missing, and the exit status is 1.
 
 ### Every clip as a loop
 
