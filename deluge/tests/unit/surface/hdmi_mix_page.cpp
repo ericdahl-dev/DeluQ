@@ -551,6 +551,26 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 }
 
+void drawExport(Canvas const& s, ExportBlock const& its) {
+	if (its.kind == ExportBlock::Kind::working) {
+		int const percent = std::clamp(its.percent, 0, 99);
+		s.text(24, 67, "EXPORT", 6, color::white);
+		s.right(604, 67, format("%d %%", percent), 6, color::white);
+		s.fill(24, 122, 580, 28, color::trough);
+		s.frame(24, 122, 580, 28, color::dim, 1);
+		s.fill(28, 126, std::max(1, 572 * percent / 100), 20, color::white);
+		return;
+	}
+	bool const failed = its.kind == ExportBlock::Kind::failed;
+	if (!failed && its.things == 0) {
+		s.text(24, 67, "EXPORT DONE", 6, color::white);
+		return;
+	}
+	uint16_t const box = failed ? color::red : color::amber;
+	s.fill(16, 64, 588, 50, box);
+	s.text(24, 67, failed ? "EXPORT FAILED" : format("EXPORT: CHECK %d", std::min(its.things, 99)), 6, color::black, box);
+}
+
 /// HAZE is frozen (docs/ux/push-haze.md section 6): across a room the one thing of it nobody must miss.
 void drawFrozen(Canvas const& s) {
 	s.fill(kFrozenRect, color::white);
@@ -784,7 +804,13 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
 	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
 	                                                  + wav.name + "/" + wav.detail;
-	header(kWavRect, leftKey + (view.frozen ? "/frozen" : ""), [&] {
+	ExportBlock const& exporting = view.exporting;
+	std::string const exportKey = exporting.kind == ExportBlock::Kind::none ? "" : format("export/%d/%d/%d/", int(exporting.kind), exporting.percent, exporting.things);
+	header(kWavRect, exportKey + leftKey + (view.frozen ? "/frozen" : ""), [&] {
+		if (exporting.kind != ExportBlock::Kind::none) {
+			drawExport(s, exporting);
+			return;
+		}
 		if (view.frozen) {
 			drawFrozen(s);
 		}

@@ -1,7 +1,7 @@
 # The export page on the Push
 
 Tickets sr4tcj1p and 6fqh5r4o, 2026-12-31. Built so far: the page's display and its keys (`push_export_page.h`) and the job behind it (`export_job.h`).
-Nothing opens it yet, and nobody has tried it on a Push. The HDMI line isn't built.
+The HDMI block is drawn, but nothing sets it. Nothing opens the page yet, and nobody has tried it on a Push.
 
 **Its job:** export the loaded song from the instrument. Say beforehand what is exported, how much room and time it takes, and that
 the song stops. Show honestly how far it is. At the end, say where the folder is and what isn't right in it.
@@ -289,7 +289,7 @@ The manual changes with it: the way in, this page, the HDMI line, `EXPORTS`.
 
 ## 10. Changed at the finish gate, 2026-12-31
 
-HOLD until the pictures follow. **Where a picture or `push_export.py` still says otherwise, this text is right.** P: pictures have to change or be added.
+The pictures and `push_export.py` have followed since. P: pictures were changed or added.
 
 1. P. Time: `TAKES 1 MIN`, not `ABOUT 1 MIN`, which reads as the song's length beside `1:04`. `ABOUT 2 MIN LEFT` while it works stays.
 2. P. ROOM's line: `OF 512 MB FREE`, not `512 MB TO SPARE`, which reads as what is left afterwards.
