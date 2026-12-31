@@ -17,7 +17,7 @@
 #   armhf     the UNO Q's cross build on the devvm (cross/armhf.cmake, arm-linux-gnueabihf gcc in deluge-cross): the A9.
 #   armhf-named-aarch64  the same 32-bit ARM compiler, on a processor named aarch64, as a native armhf container on
 #             the UNO Q's 64-bit kernel names it: still the A9.
-#   armhf-native  with BOARD set (e.g. BOARD=arduino@192.168.3.74): the decision alone (host_architecture.cmake),
+#   armhf-native  with BOARD set (e.g. BOARD=user@host): the decision alone (host_architecture.cmake),
 #             configured natively on the UNO Q in deluge-armhf, whose processor is named aarch64: the A9, 32-bit. Two
 #             small files are copied to ~/deluge-run/arch-check there, and removed after, under the board's lock
 #             (~/deluge-run/.board.lock: the board is shared). This case still needs deluge-armhf: the board runs

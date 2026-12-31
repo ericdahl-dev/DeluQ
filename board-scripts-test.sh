@@ -6,6 +6,7 @@
 # Run on the devvm: ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh board-scripts-test.sh"
 cd "$(dirname "$0")" || exit 1
 failed=0
+export BOARD=arduino@board.test
 T=$(mktemp -d)
 mkdir -p "$T/bin"
 # bench-run.sh's results go here, not into the repo.
@@ -76,7 +77,7 @@ board_build() {
 for s in "headless-run.sh -sg HeadlessBoot" "engine-run.sh 5" suites-run.sh bench-run.sh; do board_build "$s"; done
 
 expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
-	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \
+	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=auto HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \
 	'timeout -s KILL 150 \./HeadlessTests -v -sg HeadlessBoot' 'tar -xzmf - &&.*ulimit -c 0 && .*\} &&[[:space:]]+env HOME=/tmp' \
 	'\[ "\$r" = unlimited \] \|\| \[ "\$r" -ge 80 \] \|\| \{ echo "no rtprio: limits.d not applied"'
 export HEADLESS_AUDIO=auto # another sound card
@@ -86,7 +87,7 @@ unset HEADLESS_AUDIO
 expect headless-docker "headless-run.sh -sg HeadlessBoot" 1 '--ulimit rtprio=95 --ulimit memlock=-1' \
 	'deluge-armhf timeout -s KILL 150 /run/HeadlessTests -v -sg HeadlessBoot'
 expect engine-native "engine-run.sh 5" 0 \
-	'RENDER_ENGINE=hw:EVO4 RENDER_SECONDS=5 HOST_AUDIO_TAP=\$HOME/deluge-run/tap.raw' '\./RenderSpikeEngine -v -sn LiveEngine'
+	'RENDER_ENGINE=auto RENDER_SECONDS=5 HOST_AUDIO_TAP=\$HOME/deluge-run/tap.raw' '\./RenderSpikeEngine -v -sn LiveEngine'
 expect engine-docker "engine-run.sh 5" 1 'deluge-armhf /run/RenderSpikeEngine -v -sn LiveEngine'
 expect spike-native "spike-run.sh -O2 1" 0 'RENDER_VOICES=1 RENDER_WAV=\$HOME/deluge-run/render_spike_1v.wav' '\./RenderSpike'
 expect spike-docker "spike-run.sh -O2 1" 1 'deluge-armhf /run/RenderSpike'
@@ -423,5 +424,16 @@ sh -c "$G board_run_guard sh -c 'exit 3'" < /dev/null > /dev/null 2>&1; rc=$?
 out=$(echo through | sh -c "$G board_run_guard cat" 2>&1)
 [ "$out" = through ] || bad="$bad; input not passed to the run (got '$out')"
 check guard-run-untouched "$bad"
+# Without BOARD, and without ~/.config/deluq/board, a run script says how to set it and goes nowhere; with the file, BOARD is
+# its first line; the environment wins over the file.
+bad=""
+out=$(env -u BOARD HOME="$T/nohome" sh ./suites-run.sh 2>&1); rc=$?
+[ $rc != 0 ] || bad="exit 0"
+case $out in *"BOARD=user@host"*"~/.config/deluq/board"*) ;; *) bad="$bad; no message (got '$out')" ;; esac
+mkdir -p "$T/home/.config/deluq" && printf 'me@fromfile\nsecond line\n' > "$T/home/.config/deluq/board"
+[ "$(env -u BOARD HOME="$T/home" sh -c '. ./board-env.sh; echo $BOARD')" = me@fromfile ] || bad="$bad; the file's first line isn't BOARD"
+[ "$(BOARD=me@env HOME="$T/home" sh -c '. ./board-env.sh; echo $BOARD')" = me@env ] || bad="$bad; the environment doesn't win"
+[ "$(env -u HEADLESS_AUDIO sh -c '. ./board-env.sh; echo $HEADLESS_AUDIO')" = auto ] || bad="$bad; the card isn't auto"
+check board-env "$bad"
 rm -rf "$T"
 exit $failed

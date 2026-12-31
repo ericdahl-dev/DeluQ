@@ -59,6 +59,8 @@ something you did wrong.
    passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
    rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
    see [A blank HDMI screen](#a-blank-hdmi-screen).
+   The scripts that reach the board (`hdmi-kiosk.sh` and the run scripts) read where it is from `BOARD=user@host` in the
+   environment, or from one line in `~/.config/deluq/board` on your computer; without either they say so and stop.
 2. **Your audio interface** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card). DeluQ is tried with the Audient EVO 4; which others it plays through
    is in [Your audio interface](#your-audio-interface).
@@ -1490,8 +1492,13 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   the board.
 - **`FILE MAY BE DAMAGED`** comes once a song or preset has loaded, if something in its file looks wrong: a piece of another
   file in it, say. Tracks, clips or notes may be missing. Look and listen before you save: saving over the file makes the
-  loss final, so save under a new name, or load another copy. It can also be a false alarm: a name with a double quote in it,
-  from a DX7 bank or another program, looks wrong too. And damage that reads like a proper song gives no message. If the
+  loss final, so save under a new name, or load another copy. It can also be a false alarm: a name with a `<` in it looks
+  wrong too, and so does one with a double quote in it, from a DX7 bank or another program, in a file that a Deluge or an
+  earlier DeluQ saved: such a name came back cut short there, and what followed it in the file was lost. A file that DeluQ
+  saves now keeps such a name and all after it, and a Deluge reads it as well: the name is written between single quotes.
+  Only a name with both a double and a single quote in it, and a double quote in a MIDI device's JSON file, is changed:
+  the double quotes become single ones. Not yet tried on the board or on a Deluge. And damage that reads like a proper song
+  gives no message. If the
   song has samples that are missing as well, this is said instead of that. Not yet tried on the board.
 - **`PRESET FILE CUT OFF`** is `SONG FILE CUT OFF` of a synth or kit preset. It isn't loaded, and the track, or the kit's
   row, keeps the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose
