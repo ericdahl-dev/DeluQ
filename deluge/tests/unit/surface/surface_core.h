@@ -208,6 +208,8 @@ public:
 	/// Whether the HDMI screen shows its help page (hdmi_help.h): Shift + Setup, tapped, shows and closes it, and leaves
 	/// everything else as it is. Closed when the Push is gone, as nothing else could close it.
 	bool helpShown() const { return helpShown_; }
+	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
+	bool inNoteView() const;
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
@@ -260,8 +262,6 @@ private:
 	/// A message while the load question is asked, or the release of one it took. Whether it was the question's.
 	bool questionTook(MidiMessage message, front_panel::FrontPanel& panel);
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
-	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
-	bool inNoteView() const;
 	/// What the touch strip asks for on the panel: rows, as the Y encoder's detents, and a bend, as a command.
 	static void play(TouchStrip::Effect const& effect, front_panel::FrontPanel& panel);
 	/// The touch strip's sysex into out, or held while a palette reply is awaited.
