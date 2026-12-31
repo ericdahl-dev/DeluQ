@@ -243,7 +243,7 @@ TEST(DrumPresetBack, TheDrumIsAsItWasInEveryClip) {
 	}
 }
 
-// Memory runs out as a preset is tried, at each of the last pieces it asks for in turn: the preset is there in every clip, or none of it
+// Memory runs out as a preset is tried, at each piece it asks for in turn: the preset is there in every clip, or none of it
 // is, and after Back the drum is as it was. A clip's row whose sound got no memory to be kept in lost it, its automation too, and
 // one that got none for the preset's froze (E101; engine patch 0146).
 TEST(DrumPresetBack, WithMemoryShortTheDrumIsAsItWasToo) {
@@ -273,8 +273,8 @@ TEST(DrumPresetBack, WithMemoryShortTheDrumIsAsItWasToo) {
 		return requests;
 	};
 	uint32_t const all = triedWith(UINT32_MAX);
-	CHECK(all > 40);
-	for (uint32_t given = all - 40; given <= all; given++) {
+	CHECK(all > 5);
+	for (uint32_t given = 0; given <= all; given++) {
 		triedWith(given);
 	}
 }
