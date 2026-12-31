@@ -2216,7 +2216,12 @@ unknownTag:
 							return Error::INSUFFICIENT_RAM;
 						}
 						reader.match('{');
-						newOutput = new (memory) SoundInstrument();
+						try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
+							newOutput = new (memory) SoundInstrument();
+						} catch (deluge::exception) {
+							delugeDealloc(memory);
+							return Error::INSUFFICIENT_RAM;
+						}
 						defaultDirPath = "SYNTHS";
 
 setDirPathFirst:
@@ -2229,8 +2234,8 @@ gotError:
 						}
 
 loadOutput:
-						// DeluQ patch 0144: a kit's drum names, for one, get theirs from operator new, which throws. Not caught, it ended
-						// the engine; for a preset the loader catches it (StorageManager::loadInstrumentFromFile())
+						// DeluQ patch 0144: what reads into the standard library's containers throws. Not caught, it ended the engine;
+						// for a preset the loader catches it (StorageManager::loadInstrumentFromFile())
 						try {
 							error = newOutput->readFromFile(
 							    reader, this, nullptr,

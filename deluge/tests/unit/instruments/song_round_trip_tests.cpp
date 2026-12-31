@@ -970,7 +970,7 @@ TEST(SongRoundTripTests, ASongWithAudioThatMemoryRunsOutForIsRefused) {
 }
 
 // One piece of memory after another refused as a song with a synth, a kit and audio is read: once, and from there on for good. The
-// song is refused, or it is whole. A kit's drum names ended in an exception that nothing caught, and the engine restarted; a
+// song is refused, or it is whole. A sound that couldn't be put in the engine's list ended in an exception that nothing caught; a
 // row's parameters, a name or an audio clip's file that got no memory were left out without a word, and the next save lost
 // them (engine patch 0144).
 TEST(SongRoundTripTests, ASongIsLoadedWholeOrNotAtAll) {
@@ -1019,7 +1019,7 @@ TEST(SongRoundTripTests, ASongIsLoadedWholeOrNotAtAll) {
 				CHECK(error == Error::NONE);
 				break;
 			}
-			CHECK_TEXT(error == Error::NONE || error == Error::INSUFFICIENT_RAM, when.c_str());
+			LONGS_EQUAL_TEXT(static_cast<int>(error == Error::NONE ? Error::NONE : Error::INSUFFICIENT_RAM), static_cast<int>(error), when.c_str());
 			refused += error == Error::INSUFFICIENT_RAM ? 1 : 0;
 		}
 		CHECK(refused > 10);

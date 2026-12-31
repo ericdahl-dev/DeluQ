@@ -59,8 +59,8 @@ Error load(std::string& text, Song** loaded) {
 		if (error == Error::NONE) {
 			error = song->readFromFile(reader);
 		}
-		if (error == Error::NONE) {
-			error = reader.takeReportedError();
+		if (Error const reported = reader.takeReportedError(); reported != Error::NONE) {
+			error = reported;
 		}
 	}
 	if (error != Error::NONE) {
@@ -85,7 +85,8 @@ Error readPreset(std::string& text, SoundInstrument& synth) {
 			return error;
 		}
 		Error const read = synth.readFromFile(reader, currentSong, nullptr, 0);
-		return read != Error::NONE ? read : reader.takeReportedError();
+		Error const reported = reader.takeReportedError();
+		return reported != Error::NONE ? reported : read;
 	} catch (deluge::exception) { // as the loader does
 		return Error::INSUFFICIENT_RAM;
 	}

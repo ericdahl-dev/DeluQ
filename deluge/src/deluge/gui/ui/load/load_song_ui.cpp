@@ -596,8 +596,9 @@ gotErrorAfterCreatingSong:
 	// it rather than returning it, so the song fails to load rather than losing the curve.
 	static_cast<void>(activeDeserializer->takeReportedError());
 	error = preLoadedSong->readFromFile(*activeDeserializer);
-	if (error == Error::NONE) {
-		error = activeDeserializer->takeReportedError();
+	// DeluQ patch 0144: that first: with a name that got no memory the song looks damaged further on
+	if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+		error = reported;
 	}
 	// DeluQ patch 0089: read with too little memory, neither a good song nor a damaged one is sure to be that
 	if (bothFit && !hosted::roomWasEnough()) {
