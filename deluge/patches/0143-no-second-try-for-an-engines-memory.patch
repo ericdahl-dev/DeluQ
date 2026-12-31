@@ -11,7 +11,7 @@ Test: HeadlessTests, DamagedSong (deluge/tests/unit/headless/damaged_song_tests.
   OneWhoseEngineGetsNoMemoryCostsTheSongThatPlaysNothing. It fails without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 7ecdcc36179684a0aedb4a89ba73e412e680c54a..cc4478a8cecaabed5fce023f5920ad1188c553ca 100644
+index 80184d3f8d7bef808d03b41096714c08359d7700..cd0650988d9ec87e7ff381db82bde39993cf8757 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -58,6 +58,7 @@

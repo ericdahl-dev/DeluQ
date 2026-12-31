@@ -11,10 +11,10 @@ Ticket: 0dnxd25r, 36k1erg5
 Test: HeadlessTests, PowerCut, CutSong and CutPreset (deluge/tests/unit/headless)
 
 diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
-index 56e1ca035815baf1d3b703241560316505062aa1..764857d6868cb18246728ea50a02d4e881c4faa0 100644
+index 153dc78f7181b486adf032fa85e290b951a97b32..7ca3b2fb1d49901e9a114dfef162a5427490f187 100644
 --- a/deluge/src/deluge/deluge.cpp
 +++ b/deluge/src/deluge/deluge.cpp
-@@ -72,6 +72,7 @@
+@@ -73,6 +73,7 @@
  #include "storage/storage_manager.h"
  #include "util/misc.h"
  #include "util/pack.h"
@@ -22,7 +22,7 @@ index 56e1ca035815baf1d3b703241560316505062aa1..764857d6868cb18246728ea50a02d4e8
  #include <array>
  #include <stdlib.h>
  
-@@ -627,14 +628,19 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+@@ -628,14 +629,19 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
  	replace_char(replaced, filename, '/', '_');
  	failSafePath.concatenate(replaced);
  
@@ -44,7 +44,7 @@ index 56e1ca035815baf1d3b703241560316505062aa1..764857d6868cb18246728ea50a02d4e8
  			display->consoleText("Creating template");
  			currentSong->writeTemplateSong(defaultSongFullPath);
  		}
-@@ -655,7 +661,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+@@ -656,7 +662,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
  			return; // no canary, no cleanup
  		}
  		// Handle missing song
@@ -59,7 +59,7 @@ index 56e1ca035815baf1d3b703241560316505062aa1..764857d6868cb18246728ea50a02d4e8
  			if (startupSongMode == StartupSongMode::TEMPLATE) {
  				// we tried to create it earlier, but didn't happen?
  				display->consoleText("Startup fault F3");
-@@ -665,7 +677,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+@@ -666,7 +678,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
  			}
  			display->consoleText("Song missing");
  			// user didn't ask for the template, but if it exists let's use it instead
@@ -100,7 +100,7 @@ index 16326bad60c8b7c4ff58f1a3641e2545e16e1bcf..59cc8b1c66f8c9d5c20e2e77762db115
  		error = path->concatenate(".Json");
  	}
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index ac48186115ff02a459a9aa1d1942e08ebee5397d..7ecdcc36179684a0aedb4a89ba73e412e680c54a 100644
+index a30a9c808a75c6a2aa8cb141a6f0ae19dfddfa4d..80184d3f8d7bef808d03b41096714c08359d7700 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -85,6 +85,12 @@ LoadSongUI::LoadSongUI() {
