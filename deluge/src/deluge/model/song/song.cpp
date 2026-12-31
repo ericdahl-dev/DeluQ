@@ -3809,6 +3809,7 @@ allDone:
 // Hibernates or deletes old one.
 // Any audio routine calls that happen during the course of this function won't have access to either the old or new
 // Instrument, because neither will be in the master list when they happen
+// DeluQ patch 0148: an error if there is no memory for it, and nothing has changed then
 Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
 	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
 		if (thisOutput == newOutput) {

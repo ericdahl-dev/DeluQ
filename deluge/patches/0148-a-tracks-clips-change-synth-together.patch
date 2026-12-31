@@ -314,7 +314,7 @@ index a3bbeea269403f72b82e3d001c57d1dae7dfe37f..60851a050c7203b3a03e7a9f15403901
  
  	newInstrument->editedByUser = true;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8e4d738b6 100644
+index 40e042f4951a4929219586b9243fbe2e7cb4c976..15b4b22672cc211b60a1259c3a416f5cc36c0e56 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -73,6 +73,7 @@
@@ -325,16 +325,17 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8
  #include "util/exceptions.h" // DeluQ patch 0144
  #include "util/lookuptables/lookuptables.h"
  #include "util/try.h"
-@@ -3808,7 +3809,7 @@ allDone:
+@@ -3808,7 +3809,8 @@ allDone:
  // Hibernates or deletes old one.
  // Any audio routine calls that happen during the course of this function won't have access to either the old or new
  // Instrument, because neither will be in the master list when they happen
 -void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
++// DeluQ patch 0148: an error if there is no memory for it, and nothing has changed then
 +Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
  	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
  		if (thisOutput == newOutput) {
  			display->cancelPopup();
-@@ -3816,6 +3817,50 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
+@@ -3816,6 +3818,50 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
  		}
  	}
  
@@ -385,7 +386,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8
  	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
  	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
  	// sounded, with no later unassignment.
-@@ -3896,11 +3941,16 @@ traverseClips:
+@@ -3896,11 +3942,16 @@ traverseClips:
  
  			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -404,7 +405,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8
  		}
  
  		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one
-@@ -3960,6 +4010,7 @@ traverseClips:
+@@ -3960,6 +4011,7 @@ traverseClips:
  
  	midiFollow.trackFeedbackChanged(); // Tracks renumbered
  	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
@@ -412,7 +413,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8
  }
  
  // NOTE: for Instruments not currently in any list
-@@ -5591,7 +5642,13 @@ removeWorkingAnimationAndGetOut:
+@@ -5591,7 +5643,13 @@ removeWorkingAnimationAndGetOut:
  		Instrument* newInstrument = results.fileItem->instrument;
  		Browser::emptyFileItems();
  
@@ -427,7 +428,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..698db19ba2e28552e1ec34d064f1d6e8
  
  		oldInstrument = newInstrument;
  		display->removeLoadingAnimation();
-@@ -5751,7 +5808,12 @@ gotAnInstrument: {}
+@@ -5751,7 +5809,12 @@ gotAnInstrument: {}
  		display->removeWorkingAnimation();
  	}
  

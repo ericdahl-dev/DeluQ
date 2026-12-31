@@ -1874,8 +1874,10 @@ TEST(InstrumentInputTests, WithNoMemoryAtAllATrackCanStillGoWithItsLastClip) {
 			}
 		}
 		parameter_test::resetAllocator();
-		LONGS_EQUAL(0, world.song->sessionClips.getNumElements());
-		LONGS_EQUAL(0, world.song->getNumOutputs());
+		int32_t const left = byTheLoader ? 1 : 0; // the loader keeps a kit, less its silent rows
+		LONGS_EQUAL(left, world.song->sessionClips.getNumElements());
+		LONGS_EQUAL(left, world.song->getNumOutputs());
+		CHECK(!byTheLoader || world.song->firstOutput == world.kit);
 		POINTERS_EQUAL(nullptr, world.song->firstHibernatingInstrument);
 	}
 }
