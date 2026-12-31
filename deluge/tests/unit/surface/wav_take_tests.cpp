@@ -10,12 +10,13 @@ using namespace surface::take;
 class FakeRecorder : public Control {
 public:
 	bool canCreate = true;
+	Error refusal = Error::cantCreate;
 	Status now{};
 	int starts = 0, stops = 0;
 	bool start() override {
 		starts++;
 		if (!canCreate) {
-			now = {.stopped = Error::cantCreate};
+			now = {.stopped = refusal};
 			return false;
 		}
 		now = {.recording = true};
@@ -278,4 +279,78 @@ TEST(WavTake, AStopAfterTheDiskFilledShowsTheError) {
 	CHECK(State::error == take.view().state);
 	CHECK(Error::diskFull == take.view().error);
 	STRCMP_EQUAL("DISK FULL OR WRITE ERROR: WAV SAVED 1:10", take.banner(20.1).c_str());
+}
+
+// docs/ux/disk-low.md: a disk that gets low during a take, by simulated time: the time left goes down a second a second,
+// is logged once, and at its end the take is saved with no banner, its error 10 s long.
+TEST(WavTake, ADiskThatRunsLowInATake) {
+	FakeRecorder recorder;
+	std::vector<std::string> lines;
+	Take take(recorder, [&](std::string const& line) { lines.push_back(line); });
+	take.combo(0);
+	for (int second = 1; second < 610; second++) {
+		recorder.now = {.recording = true, .frames = second * kSecond, .left = 610u - second};
+		take.update(second);
+		CHECK((second < 10 ? free_room::Level::room : second <= 600 ? free_room::Level::low : free_room::Level::full)
+		      == take.view().disk);
+		LONGS_EQUAL(610 - second, take.view().left);
+	}
+	CHECK((lines == std::vector<std::string>{"master record: start", "disk low: 10:00 of WAV left"}));
+	recorder.now = {.recording = false, .stopped = Error::noRoom, .frames = 610 * kSecond, .left = 0};
+	take.update(610);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::noRoom == take.view().error);
+	STRCMP_EQUAL("", take.banner(610).c_str());
+	STRCMP_EQUAL("WAV SAVED 10:10", take.view().detail.c_str());
+	LONGS_EQUAL(127, take.setupLed(610.0, false)); // the error's fast blink, five seconds
+	LONGS_EQUAL(0, take.setupLed(610.2, false));
+	LONGS_EQUAL(16, take.setupLed(615.0, false));
+	take.update(619.9);
+	CHECK(State::error == take.view().state);
+	take.update(620);
+	CHECK(State::idle == take.view().state);
+}
+
+TEST(WavTake, ATakeStartedOnALowDiskSaysSoInItsBanner) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	recorder.now.left = 492;
+	take.update(1);
+	STRCMP_EQUAL("", take.banner(1).c_str());
+	take.combo(2);
+	STRCMP_EQUAL("WAV STARTED. DISK LOW: 8 MIN LEFT", take.banner(4.9).c_str());
+	STRCMP_EQUAL("", take.banner(5).c_str());
+	take.combo(4);
+	recorder.now.left = 42;
+	take.update(4.1);
+	take.combo(9);
+	STRCMP_EQUAL("WAV STARTED. DISK LOW: 42 S LEFT", take.banner(9).c_str());
+}
+
+TEST(WavTake, AFullDiskRefusesATakeAndSaysWhatToDo) {
+	FakeRecorder recorder;
+	recorder.canCreate = false;
+	recorder.refusal = Error::noRoom;
+	Take take(recorder);
+	take.combo(10);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::noRoom == take.view().error);
+	STRCMP_EQUAL("NO WAV STARTED", take.view().detail.c_str());
+	STRCMP_EQUAL("DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER", take.banner(13.9).c_str());
+	take.update(15);
+	CHECK(State::idle == take.view().state);
+}
+
+TEST(WavTake, RoomAgainIsLoggedAndNothingIsShown) {
+	FakeRecorder recorder;
+	std::vector<std::string> lines;
+	Take take(recorder, [&](std::string const& line) { lines.push_back(line); });
+	uint32_t const lefts[] = {600, 719, 599, 720, 601, 600};
+	for (uint32_t const left : lefts) {
+		recorder.now.left = left;
+		take.update(1);
+	}
+	CHECK((lines == std::vector<std::string>{"disk low: 10:00 of WAV left", "disk low: room again",
+	                                         "disk low: 10:00 of WAV left"}));
+	STRCMP_EQUAL("", take.banner(1).c_str());
 }
