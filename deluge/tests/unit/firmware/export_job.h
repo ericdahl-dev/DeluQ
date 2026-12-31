@@ -30,7 +30,7 @@ using export_lines::Thing;
 struct Places {
 	std::string exporter; ///< deluq-bounce
 	std::string card;     ///< The card's image, which is only read
-	std::string exports;  ///< Where the finished folders go; made if it isn't there
+	std::string exports;  ///< Where the finished folders go; made if it isn't there, in a folder that is
 	std::string temp;     ///< For the exporter's copy of the card
 };
 
