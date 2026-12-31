@@ -82,6 +82,18 @@ block-counting plugin, `drum_count <preset> 10` less `drum_count <preset> 0`, on
 
 MINI is 11.5 million. A drum that has rung out costs nothing.
 
+What the settings of 2026-12-31 add, counted that day the same way but with qemu's log of single instructions, over a
+second of a sound played again and again (`drum_count 2 1 100` and so on; the plain sounds gave the numbers above):
+
+| Setting | CLOSED HAT, 3.7 plain | SNARE, 6.7 plain | Instructions a frame more |
+|---|---|---|---|
+| N SLOPE | 4.0 | 7.7 | 7 to 22 |
+| EQ GAIN | 4.9 | 8.2 | 29 to 33 |
+| N WIDTH | 6.3 | 9.8 | 61 to 71 |
+| All of them | 7.8 | 11.5 | 94 to 109 |
+
+A sound with none of them costs what it did.
+
 ## What folds back
 
 The saw and the square have two-point polyBLEP edges and the triangle polyBLAMP corners. A drum's tone is rarely
