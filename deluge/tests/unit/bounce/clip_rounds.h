@@ -26,4 +26,8 @@ constexpr int32_t kMostBarsToComeRound = 64;
 /// what isn't in it.
 Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* drum = nullptr);
 
+/// What of a clip's notes has to come round, in ticks: its own loop first, there and back if it plays so, then its rows' and the rounds of its notes
+/// that play every so many times.
+std::vector<int64_t> loopsOfNotes(Clip& clip);
+
 } // namespace bounce

@@ -443,6 +443,16 @@ void listenToDucking(Clip& clip, std::vector<Clip*> const& others, Listener& lis
 }
 } // namespace
 
+std::vector<int64_t> loopsOfNotes(Clip& clip) {
+	Listener listener;
+	listenToNotes(clip, listener);
+	std::vector<int64_t> loops{thereAndBack(clip.loopLength, clip.sequenceDirectionMode)};
+	for (Cycle const& cycle : listener.cycles) {
+		loops.push_back(cycle.ticks);
+	}
+	return loops;
+}
+
 Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* drum) {
 	Listener listener;
 	listener.only = drum;

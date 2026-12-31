@@ -172,8 +172,14 @@ PLACE_SDRAM_TEXT Error ConsequenceClipValueChange::revert(TimeType /*time*/, Mod
 		cable = routeCable(collection, stack->paramId);
 	}
 	if (recreated && cable != nullptr && PatchCable::hasPolarity(cable->from)) {
-		// Setting the polarity updates what rendering reads, so no patching setup is needed.
 		cable->polarity = polarity_;
+		// DeluQ patch 0141: which cables are used goes by their polarity too (a level or feedback at 0 is only heard
+		// with a unipolar one), so set the patching up again. The new route has the memory it needs, so this can't fail
+		static_cast<PatchCableSet*>(collection)->setupPatching(stack, true);
+		// That shuffles the cables around
+		param_stack = collection->getAutoParamFromId(stack, false);
+		param = param_stack->autoParam;
+		clip = collection->getClipValueStorage(param_stack->paramId);
 	}
 	polarity_ = polarity;
 	int64_t current = clip->getUnclampedValue();

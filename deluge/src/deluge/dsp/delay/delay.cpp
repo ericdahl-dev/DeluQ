@@ -25,6 +25,11 @@
 #include "processing/engines/audio_engine.h"
 #include <cstdlib>
 #include <ranges>
+#include <utility> // DeluQ patch 0140
+
+// DeluQ patch 0140: what is under this in the buffer is nothing to repeat: 114 dB below full scale. The high-pass in the
+// loop never settles: it leaves a constant of up to half of this going round
+constexpr uint32_t kNothingToRepeat = 1 << 12;
 
 extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
 
@@ -124,6 +129,9 @@ void Delay::setupWorkingState(Delay::State& workingState, uint32_t timePerIntern
 	if (workingState.doDelay) {
 		// If feedback has changed, or sound is coming in, reassess how long to leave the delay sounding for
 		if (anySoundComingIn || workingState.delayFeedbackAmount != prevFeedback) {
+			// DeluQ patch 0140: part of a time round has gone by unlooked at when the feedback first moves
+			heardThisTimeRound = heardThisTimeRound || anySoundComingIn || !feedbackMovedInTail;
+			feedbackMovedInTail = !anySoundComingIn;
 			setTimeToAbandon(workingState);
 			prevFeedback = workingState.delayFeedbackAmount;
 		}
@@ -182,6 +190,11 @@ void Delay::setTimeToAbandon(const Delay::State& workingState) {
 }
 
 void Delay::hasWrapped() {
+	// DeluQ patch 0140: however often a moving feedback has started the count again
+	if (feedbackMovedInTail && !std::exchange(heardThisTimeRound, false)) {
+		discardBuffers();
+		return;
+	}
 	if (repeatsUntilAbandon == 255) {
 		return;
 	}
@@ -198,6 +211,7 @@ void Delay::discardBuffers() {
 	secondaryBuffer.discard();
 	prevFeedback = 0;
 	repeatsUntilAbandon = 0;
+	feedbackMovedInTail = false; // DeluQ patch 0140
 }
 
 void Delay::initializeSecondaryBuffer(int32_t newNativeRate, bool makeNativeRatePreciseRelativeToOtherBuffer) {
@@ -365,6 +379,21 @@ void Delay::processUpToBufferSwap(std::span<StereoSample> buffer, const State& d
 
 			wrapped = primaryBuffer.clearAndReadResampled(working_buffer);
 		}
+	}
+
+	// DeluQ patch 0140: only looked at while it decides something. Both what's read and what comes in with it, as the tail
+	// of an effect before the delay does. With no primary buffer yet, what came in last is still to be read
+	if (feedbackMovedInTail && !heardThisTimeRound) {
+		uint32_t above = primaryBuffer.isActive() ? 0 : 1;
+		auto lookAt = [&above](std::span<const StereoSample> samples) {
+			for (StereoSample sample : samples) {
+				above |= (static_cast<uint32_t>(sample.l) + kNothingToRepeat) & ~(2 * kNothingToRepeat - 1);
+				above |= (static_cast<uint32_t>(sample.r) + kNothingToRepeat) & ~(2 * kNothingToRepeat - 1);
+			}
+		};
+		lookAt(working_buffer);
+		lookAt(buffer);
+		heardThisTimeRound = above != 0;
 	}
 
 	// Native writes to the primary buffer can go straight in as each sample's feedback is worked out below. Otherwise

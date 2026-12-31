@@ -588,19 +588,50 @@ TEST(ClipLoops, AClipThatCantBeWrittenIsToldOfAndTheOthersAreThere) {
 	CHECK_TEXT(words.find("  1, section 1: MISSING, the file couldn't be made\n") != std::string::npos, words.c_str());
 }
 
-TEST(ClipLoops, AnExportWithoutItsListOrStoppedLeavesNothing) {
-	std::string const song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).text();
-	for (bool const stopped : {false, true}) {
-		auto wanted = options(song);
-		SmallDisk disk(stopped ? "nothing" : "CLIPS.JSON");
-		disk.stopAtTheClips = stopped;
-		wanted.files = &disk;
-		auto const result = bounce::run(wanted);
-		host_stop::reset();
-		CHECK_FALSE(result.ok);
-		CHECK(!result.error.empty());
-		LONGS_EQUAL(1, std::distance(fs::directory_iterator(share), {})); // the song's file
-	}
+TEST(ClipLoops, AnExportThatIsStoppedLeavesNothing) {
+	auto wanted = options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text());
+	SmallDisk disk("nothing");
+	disk.stopAtTheClips = true;
+	wanted.files = &disk;
+	auto const result = bounce::run(wanted);
+	host_stop::reset();
+	CHECK_FALSE(result.ok);
+	CHECK(!result.error.empty());
+	LONGS_EQUAL(1, std::distance(fs::directory_iterator(share), {})); // the song's file
+}
+
+// The disk is full once the WAVs are on it: they stay, in a folder whose name says that it isn't all.
+TEST(ClipLoops, AnExportWithoutItsListsKeepsItsWavs) {
+	auto wanted = options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text());
+	SmallDisk disk("CLIPS.");
+	wanted.files = &disk;
+	auto const result = bounce::run(wanted);
+	CHECK_FALSE(result.ok);
+	STRCMP_EQUAL(("INCOMPLETE: no CLIPS.JSON, CLIPS.TXT (the disk is full, or a write failed). The rest is in " + wanted.tracks + " INCOMPLETE").c_str(),
+	             result.error.c_str());
+	CHECK_FALSE(fs::exists(wanted.tracks));
+	fs::path const kept = wanted.tracks + " INCOMPLETE";
+	CHECK(read(kept / "01 0.WAV").peak() > kSounds);
+	CHECK(read(kept / result.loops->clips[0].file).peak() > kSounds);
+	CHECK(fs::exists(kept / "REPORT.TXT"));
+	CHECK_FALSE(fs::exists(kept / ".unfinished"));
+	// The next one that is incomplete leaves it alone.
+	auto const next = bounce::run(wanted);
+	CHECK_TEXT(next.error.ends_with(" INCOMPLETE 2"), next.error.c_str());
+	CHECK(fs::exists(kept / "01 0.WAV"));
+	CHECK(fs::exists(fs::path(wanted.tracks + " INCOMPLETE 2") / "01 0.WAV"));
+}
+
+// Full before the first loop: the tracks' files are whole.
+TEST(ClipLoops, AnExportWithoutRoomForItsLoopsKeepsItsTracks) {
+	auto wanted = options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text());
+	SmallDisk disk("nothing");
+	disk.refusesFolder = "Clips";
+	wanted.files = &disk;
+	auto const result = bounce::run(wanted);
+	CHECK_FALSE(result.ok);
+	CHECK_TEXT(result.error.starts_with("INCOMPLETE: no Clips, CLIPS.JSON, CLIPS.TXT, SONG.als, REPORT.TXT ("), result.error.c_str());
+	CHECK(read(fs::path(wanted.tracks + " INCOMPLETE") / "01 0.WAV").peak() > kSounds);
 }
 
 TEST(ClipLoops, LoopsWithoutATracksFolderAreRefused) {
