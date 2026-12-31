@@ -427,8 +427,12 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O
 		return Error::INSUFFICIENT_RAM;
 	}
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144: of a file before
 	try {
 		error = newInstrument->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+			error = reported; // DeluQ patch 0144: a name or curve that got no memory, as for a song
+		}
 	} catch (deluge::exception e) {
 		// Reading an instrument also allocates through the STL - drum names, for one - and that goes through
 		// the throwing operator new (memory/operators.cpp), not the checked allocator calls guarded below.
@@ -678,8 +682,12 @@ Error StorageManager::loadSynthToDrum(Song* song, InstrumentClip* clip, bool may
 
 	AudioEngine::logAction("loadInstrumentFromFile");
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144
 	try {
 		error = newDrum->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+			error = reported; // DeluQ patch 0144
+		}
 	} catch (deluge::exception e) {
 		// Out of memory in an STL allocation while reading - see the catch in loadInstrumentFromFile() above.
 		error = Error::INSUFFICIENT_RAM;
@@ -744,7 +752,11 @@ paramManagerSetupError:
 			}
 			Sound::initParams(paramManager);
 		}
-		newInstrument = new (instrumentMemory) SoundInstrument();
+		try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
+			newInstrument = new (instrumentMemory) SoundInstrument();
+		} catch (deluge::exception) {
+			goto paramManagerSetupError;
+		}
 	}
 
 	else if (newOutputType == OutputType::MIDI_OUT) {
@@ -808,7 +820,12 @@ Drum* StorageManager::createNewDrum(DrumType drumType) {
 
 	Drum* newDrum = nullptr;
 	if (drumType == DrumType::SOUND)
-		newDrum = new (drumMemory) SoundDrum();
+		try { // DeluQ patch 0144: as createNewInstrument() does
+			newDrum = new (drumMemory) SoundDrum();
+		} catch (deluge::exception) {
+			delugeDealloc(drumMemory);
+			return nullptr;
+		}
 	else if (drumType == DrumType::MIDI)
 		newDrum = new (drumMemory) MIDIDrum();
 	else if (drumType == DrumType::GATE)

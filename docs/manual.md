@@ -1371,6 +1371,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   takes. Not yet tried on the board.
 - **A song file that lacks a clip's parameters,** as an old one or one another program made can, loads: the clip takes its
   track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
+- **A song, kit or preset that there isn't enough memory for** isn't loaded: the screen says "Insufficient RAM", and the file
+  stays as it was. It is never loaded with a name, a sample's file or a sound missing. (Tested on a PC; not yet tried on the board.)
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1807,8 +1809,11 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
-  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
+  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The song that plays stays whole too: its clips that
+  are off, its arrangement and its undo steps. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 

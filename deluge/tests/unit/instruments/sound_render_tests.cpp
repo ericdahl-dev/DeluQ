@@ -1,6 +1,9 @@
 // Sound::render()'s shortcuts against what they stand in for: the effects that run on one channel for two equal ones,
 // and what stands in for a filter that's wide open.
 #include "instruments.h"
+#include "gui/menu_item/patch_cable_strength/regular.h"
+#include "gui/menu_item/source_selection/regular.h"
+#include "gui/ui/sound_editor.h"
 #include "model/voice/voice.h"
 #include "model/voice/voice_sample.h"
 #include "modulation/patch/patcher.h"
@@ -783,4 +786,42 @@ TEST(SoundRender, PatchedParamsAreNoted) {
 		CHECK_TRUE(copy.cloneParamCollectionsFrom(&params_, false) == Error::NONE);
 		check(*copy.getPatchCableSet());
 	}
+}
+
+// A cable's polarity changed in its menu is heard in a note already held, as a change of its strength is, though the
+// source, here the velocity, never moves again
+TEST(SoundRender, AHeldNoteFollowsItsCablesPolarity) {
+	auto cutoffAfter = [&](Polarity first, Polarity then) {
+		setUpFilteredNote();
+		patched(params::LOCAL_LPF_FREQ, knob(20));
+		PatchCable& cable = params_.getPatchCableSet()->patchCables[0];
+		cable.setup(PatchSource::VELOCITY, params::LOCAL_LPF_FREQ, 0x20000000);
+		cable.polarity = first;
+		instruments.song->setCurrentClip(instruments.synth_clip);
+		soundEditor.currentSound = &synth;
+		soundEditor.currentModControllable = &synth;
+		soundEditor.currentParamManager = &params_;
+		soundEditor.patchingParamSelected = params::LOCAL_LPF_FREQ;
+		gui::menu_item::source_selection::regularMenu.s = PatchSource::VELOCITY;
+		int32_t cutoff = 0;
+		renderNote([&](int32_t block) {
+			if (block == 10 && then != first) {
+				gui::menu_item::patch_cable_strength::regularMenu.buttonAction(
+				    then == Polarity::BIPOLAR ? hid::button::MIDI : hid::button::CV, true, false);
+				CHECK_TRUE(cable.polarity == then);
+			}
+			if (block == 20) {
+				cutoff = synth.voices().front()->paramFinalValues[params::LOCAL_LPF_FREQ];
+			}
+		});
+		return cutoff;
+	};
+	const int32_t bipolar = cutoffAfter(Polarity::BIPOLAR, Polarity::BIPOLAR);
+	const int32_t unipolar = cutoffAfter(Polarity::UNIPOLAR, Polarity::UNIPOLAR);
+	CHECK_TRUE(bipolar != unipolar);
+	LONGS_EQUAL(unipolar, cutoffAfter(Polarity::BIPOLAR, Polarity::UNIPOLAR));
+	LONGS_EQUAL(bipolar, cutoffAfter(Polarity::UNIPOLAR, Polarity::BIPOLAR));
+	soundEditor.currentSound = nullptr;
+	soundEditor.currentModControllable = nullptr;
+	soundEditor.currentParamManager = nullptr;
 }
