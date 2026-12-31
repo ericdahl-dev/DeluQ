@@ -126,9 +126,10 @@ struct Run {
 /// A recorder that does as it is told.
 struct Recorder : take::Control {
 	bool recording = false;
+	std::optional<uint32_t> left;
 	bool start() override { return recording = true; }
 	void stop() override { recording = false; }
-	Status status() override { return {.recording = recording, .stopped = {}, .frames = 0, .dropped = 0, .lastGapAt = 0}; }
+	Status status() override { return {.recording = recording, .stopped = {}, .frames = 0, .dropped = 0, .lastGapAt = 0, .left = left}; }
 	std::string name() override { return "DELUQ-20261224-200000.WAV"; }
 };
 } // namespace
@@ -300,6 +301,75 @@ TEST(PushSession, SetupShowsTheTakeAlsoAfterAReplug) {
 	run.connection = 2;
 	run.steps(0.1);
 	CHECK_EQUAL(take.setupLed(run.now, false), push.buttons[kSetup]);
+}
+
+// What the word DISK LOW waits for while no take runs (docs/ux/disk-low.md section 4).
+TEST(PushSession, DiskLowWaitsForACalmMoment) {
+	Push push;
+	Run run(push);
+	run.steps(3);
+	CHECK_FALSE(run.session.calm()); // the engine is still starting
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	auto const says = [&] {
+		run.engine = &readings;
+		run.step();
+		return run.session.calm();
+	};
+	CHECK(says());
+	readings.dashboard.status.menu = true;
+	CHECK_FALSE(says());
+	readings.dashboard.status.menu = false;
+	CHECK(says());
+	run.popup.kind = popup_text::Kind::popup;
+	CHECK_FALSE(says());
+	run.popup = {};
+	CHECK(says());
+	run.press(0xB0, kSetup, 127);
+	CHECK_FALSE(says());
+	run.press(0xB0, kSetup, 0);
+	CHECK(says());
+	run.press(0x90, 0, 127); // the first track encoder touched
+	CHECK_FALSE(says());
+	run.press(0x90, 0, 0);
+	CHECK(says());
+	for (uint8_t const key : {20, 27, 102, 109}) {
+		run.press(0xB0, key, 127);
+		run.press(0xB0, key, 0);
+		CHECK_FALSE(says());
+		run.steps(1.9);
+		CHECK_FALSE(says());
+		run.steps(0.2);
+		CHECK(says());
+	}
+	run.question.phase = load_question::Phase::asking;
+	run.step();
+	CHECK_FALSE(run.session.calm());
+}
+
+// With Setup held on a low disk the tag says what is left, over the picture there is, and goes with it.
+TEST(PushSession, SetupHeldSaysWhatIsLeftOnALowDisk) {
+	Push push;
+	Run run(push);
+	Recorder recorder;
+	recorder.left = 552;
+	take::Take take(recorder);
+	take.update(run.now, false);
+	run.wav = &take;
+	run.steps(0.1);
+	run.oled(0);
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	run.press(0xB0, kSetup, 127);
+	run.steps(0.1);
+	CHECK_EQUAL(2, run.pictures.size());
+	CHECK_EQUAL(0x8C71, run.pictures[1][0]); // the outline, dim
+	run.press(0xB0, kSetup, 0);
+	run.steps(0.1);
+	CHECK_EQUAL(3, run.pictures.size());
+	CHECK(run.pictures[2] == run.pictures[0]);
 }
 
 // Half a message from a Push 2 that went is not the beginning of the next one's.

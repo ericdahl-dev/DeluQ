@@ -281,7 +281,7 @@ void Runner::run(Options options) {
 				source(data);
 				take::View const& view = wavTake->view();
 				data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
-				data.wav.low = view.disk != free_room::Level::room;
+				data.wav.low = view.disk == free_room::Level::room ? 0 : view.word ? 2 : 1;
 				data.wav.left = view.disk != free_room::Level::room ? view.left : 0;
 				data.wav.frames = view.frames;
 				std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
@@ -393,7 +393,7 @@ void Runner::run(Options options) {
 				}
 				if (now - wavUpdatedAt >= 0.1) {
 					wavUpdatedAt = now;
-					wavTake->update(now);
+					wavTake->update(now, session.calm());
 				}
 			}
 			std::optional<hdmi::EngineReadings> forPush;

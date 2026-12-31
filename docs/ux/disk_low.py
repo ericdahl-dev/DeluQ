@@ -3,6 +3,7 @@
 
     python3 docs/ux/disk_low.py       writes docs/ux/disk-low/: 1x/, 2x/, hdmi/ and contact-sheet-2x.png
     python3 docs/ux/disk_low_test.py  the checks
+    python3 docs/ux/disk_low_reference.py  the same pictures as numbers, for the C++ tests
 """
 import sys
 from pathlib import Path

@@ -36,6 +36,9 @@ struct PushSession::Input : MidiInSink {
 		// Not pressure, nor the touch strip's position, which come with a touch
 		uint8_t const type = message.status & 0xF0;
 		session.pressed_ = session.pressed_ || ((type == 0x90 || type == 0xB0) && message.data2 != 0);
+		session.keyPressed_ = session.keyPressed_
+		                      || (type == 0xB0 && message.data2 != 0
+		                          && ((message.data1 >= 20 && message.data1 < 28) || (message.data1 >= 102 && message.data1 < 110)));
 		session.emit(session.core_.fromPush(message, session.panel_));
 	}
 	void sysex(std::span<uint8_t const> message) override {
@@ -245,6 +248,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			emit(core_.tracks(mix::trackKeys(status)));
 			core_.columns(status.gridCount);
 			master_ = status.master;
+			menu_ = status.menu;
 			emit(core_.selected(mix::selectedKey(status)));
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
 			// and whether Delete has anything to put back, on its controls (bit 0) and on each page of its settings
@@ -314,16 +318,24 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			start = options_.startBuild;
 		}
 	}
+	std::optional<load_view::Page> const load = load_view::pageOf(question, core_.loadChoice());
+	if (std::exchange(keyPressed_, false)) {
+		keyPressedAt_ = now;
+	}
+	calm_ = !start && !pictures_.starting() && !load && !wantsScreen_ && !menu_
+	        && !(started() && (core_.setupHeld() || core_.touched() != 0 || core_.masterTouched()))
+	        && now - keyPressedAt_ >= kCalmAfter;
 	out_.picture = pictures_.step({.mix = core_.mixShown(),
 	                               .device = core_.deviceShown(),
 	                               .hand = hand,
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
 	                               .take = in.take,
+	                               .setupHeld = started() && core_.setupHeld(),
 	                               .keys = core_.lowerKeysLit(),
 	                               .master = masterPanel(now),
 	                               .hold = core_.switchHold(),
-	                               .load = load_view::pageOf(question, core_.loadChoice()),
+	                               .load = load,
 	                               .start = start,
 	                               .unsaved = unsavedLine(question)},
 	                              panel_.mirror().oled, now);

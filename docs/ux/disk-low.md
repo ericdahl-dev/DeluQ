@@ -1,6 +1,6 @@
 # Disk low: the room left for WAV takes
 
-Ticket xxn435sc, for its builder. 2026-12-31. Its host part is built ("6. What it needs"); nobody has seen it on a Push. It adds to `master-record.md` ("the take": one recording of the master as WAV).
+Ticket xxn435sc, for its builder. 2026-12-31. Built, but for the export page's part (the word waits for that page, and an export's end asks for a new reading: both once the page is there). Nobody has seen it on a Push. It adds to `master-record.md` ("the take": one recording of the master as WAV).
 
 **Its job:** a player knows before and during a take that the disk will run out, and when, without anything being hidden and without being told twice.
 

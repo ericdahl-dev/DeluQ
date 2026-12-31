@@ -43,6 +43,7 @@ public:
 		bool newDisplay = false; ///< A display that shows nothing yet: it gets the picture as it is
 		bool newOled = false;    ///< The firmware has shown a new OLED image since the last step
 		take::Take const* take = nullptr;
+		bool setupHeld = false; ///< For the take's tag: with a low disk it says what is left
 		/// Round the OLED: the keys below the display that are bright, and what Master does (its shown aside: that is
 		/// whether there is a song)
 		std::array<bool, push_page::kColumns> keys{};
