@@ -2,6 +2,7 @@
 // export, and it is locked, so that no other export takes it for one that a power cut left. A hidden folder that was left is removed by
 // the next export beside it.
 #pragma once
+#include "export_files.h"
 #include "master_record.h"
 #include <filesystem>
 #include <string>
@@ -41,8 +42,7 @@ private:
 	int held_ = -1; ///< The hidden folder, open and locked
 };
 
-/// A name that every computer's file system takes.
-std::string inAFileName(std::string const& name);
+using export_files::inAFileName;
 
 /// A drum of a kit that can make a sound of its own, so not one that plays MIDI or a gate.
 struct DrumOfKit {

@@ -2,6 +2,7 @@
 #include "clip_rounds.h"
 #include "definitions.h"
 #include "export_folder.h"
+#include "export_progress.h"
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
 #include "model/clip/audio_clip.h"
@@ -479,7 +480,8 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		if (told.peak == 0) {
 			told.notes = {"it makes no sound: no file"};
 		}
-		if (loop.wav.clipped()) {
+		told.clipped = loop.wav.clipped();
+		if (told.clipped) {
 			told.notes.emplace_back("too loud for a file, so it is clipped: turn the track down and export again");
 		}
 		if (told.peak == 0 || !told.missing.empty()) {
@@ -492,6 +494,19 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		loops.tracks[i].kitEffects |= kits.hasEffects(sources.ofColumn[i]);
 	}
 	return "";
+}
+
+/// How much will be rendered for them, at least.
+uint64_t framesOf(std::vector<Scene> const& scenes) {
+	uint64_t frames = 0;
+	for (Scene const& scene : scenes) {
+		uint64_t longest = 0;
+		for (Kept const& loop : scene.kept) {
+			longest = std::max(longest, loop.before + framesOf(loop.ticks).whole);
+		}
+		frames += longest + kQuietFor;
+	}
+	return frames;
 }
 
 bool isThere(ClipLoop const& loop) {
@@ -581,8 +596,11 @@ std::string renderClipLoops(ExportFolder& folder, Player const& player, std::str
 	if (!folder.add("Clips")) {
 		return "the folder for the clips couldn't be made";
 	}
+	progress::begin(export_lines::Step::loops, uint32_t(loops.sections.size()), framesOf(scenes));
 	for (Scene& scene : scenes) {
 		while (!scene.kept.empty()) {
+			int const section = told(loops, scene.kept[0]).section;
+			progress::section(1 + uint32_t(std::count_if(loops.sections.begin(), loops.sections.end(), [&](SectionOfClips const& its) { return its.section < section; })));
 			if (std::string why = render(scene, folder, player, loops); !why.empty()) {
 				return why;
 			}
