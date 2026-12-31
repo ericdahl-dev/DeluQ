@@ -1,0 +1,29 @@
+Subject: SELECT goes on from the automation lane shown
+Purpose: A song keeps the lane that an instrument clip was left on, but not its place in the list of lanes. In a clip just loaded,
+  SELECT went on from the head of the list. The place is now found from the lane at each turn, so songs of before are cured too
+Why not host-side: the place is kept and used inside the firmware's own view
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same fault, by reading
+Files: none
+Ticket: 3331bik1
+Test: InstrumentTests, AutomationViewTests (deluge/tests/unit/instruments/automation_view_tests.cpp): SelectGoesOnFromTheLaneShownAfterALoad
+
+diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
+index ea659a00409cef6596b19e26da6284b44003d145..c7760408ea381790864e9bedf1e55774fed22f31 100644
+--- a/deluge/src/deluge/gui/views/automation_view.cpp
++++ b/deluge/src/deluge/gui/views/automation_view.cpp
+@@ -2884,12 +2884,15 @@ void AutomationView::selectEncoderAction(int8_t offset) {
+ 		// if you're in a audio clip, a kit with affect entire enabled, or in arranger view
+ 		if (onArrangerView || (outputType == OutputType::AUDIO)
+ 		    || (outputType == OutputType::KIT && getAffectEntire())) {
++			// DeluQ patch 0138: on from the lane shown, whose place in the list a loaded clip doesn't have (nor below)
++			getLastSelectedGlobalParamArrayPosition(clip);
+ 			selectGlobalParam(offset, clip);
+ 		}
+ 		// if you're a synth or a kit (with affect entire off and a sound drum selected)
+ 		else if (outputType == OutputType::SYNTH
+ 		         || (outputType == OutputType::KIT && ((Kit*)output)->selectedDrum
+ 		             && ((Kit*)output)->selectedDrum->type == DrumType::SOUND)) {
++			getLastSelectedNonGlobalParamArrayPosition(clip);
+ 			selectNonGlobalParam(offset, clip);
+ 		}
+ 		// don't have patch cable blinking logic figured out yet

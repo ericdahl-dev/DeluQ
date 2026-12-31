@@ -29,6 +29,7 @@ setup() {
 		cat > "$S/$t" <<EOF
 #!/bin/sh
 echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
+if [ "\${SLOW:-}" = $t ]; then echo "TEST(Slow, one) starts"; sleep 5; fi
 if [ "\${ZERO:-}" = $t ]; then echo "OK (0 tests, 0 ran, 0 checks, 0 ignored, 0 filtered out, 0 ms)"
 else echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"; fi
 EOF
@@ -70,6 +71,14 @@ rm -rf "$T"
 # A suite that ran no test is no pass (pc-suites.sh refuses one too): "OK (0 tests" in any suite fails the run.
 case=zero-tests; failed_before=$failed; failed=0; setup; run 95 env ZERO=ParameterTests
 grep -q "^ParameterTests: FAIL" "$T/out.txt" || fail "a run of 0 tests is called: $(grep '^ParameterTests' "$T/out.txt")"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
+# A run that hits its limit says so, with the test it was in, and fails.
+case=limit-hit; failed_before=$failed; failed=0; setup; run 95 env SLOW=HeadlessTests HEADLESS_TIMEOUT=1
+grep -q "^HeadlessTests: FAIL (exit 137)" "$T/out.txt" || fail "a killed run is called: $(grep '^HeadlessTests' "$T/out.txt")"
+grep -q "Stopped at its limit of 1 s, in TEST(Slow, one)" "$T/out.txt" || fail "doesn't say the limit was hit: $(grep -i limit "$T/out.txt")"
 [ $failed = 0 ] && echo "PASS $case"
 [ $failed_before = 0 ] || failed=1
 rm -rf "$T"

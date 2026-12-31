@@ -1137,6 +1137,9 @@ and 4 letters of the name under it. Up to 8 tracks the row is centered, so the b
   over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
   0, -12, -24 and -36 dB (labeled at the left of the first strip beside tall and wide strips; beside wide strips only
   -24 and -36). A white line holds the peak.
+- **Fader mark:** the small triangle just right of the meter shows where the track's volume is set, as on the Push's Mix
+  page: at the 0 dB cut for a volume of 40, about 4 dB above it at 50, 8 dB below it at 25, and at the bottom at 0. It is
+  gray while the track is dimmed. A track without a volume (MIDI, CV) has none. Not yet tried on the board.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
@@ -1371,6 +1374,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   takes. Not yet tried on the board.
 - **A song file that lacks a clip's parameters,** as an old one or one another program made can, loads: the clip takes its
   track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
+- **A song, kit or preset that there isn't enough memory for** isn't loaded: the screen says "Insufficient RAM", and the file
+  stays as it was. It is never loaded with a name, a sample's file or a sound missing. (Tested on a PC; not yet tried on the board.)
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1807,8 +1812,11 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
-  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
+  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The song that plays stays whole too: its clips that
+  are off, its arrangement and its undo steps. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
@@ -2582,7 +2590,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
      else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
-  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song. A clip that is on counts for as
+     many rounds as it takes until all its notes have been heard, 64 bars at most: notes that play every so many rounds, rows with
+     lengths of their own, there and back. So such a song's bounce is longer than before this was so, and has notes that were missing.
   Bars and loops are counted at the song's saved tempo. An arrangement that changes the tempo ends where its last clip does (or
   the bars given), to within a few hundredths of a second.
 - **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
@@ -2632,7 +2642,8 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
   over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
   sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
-  their loops start together again, 64 bars at most (it says so if they haven't met by then).
+  their loops start together again, 64 bars at most (it says so if they haven't met by then). Notes that play every so many rounds
+  are waited for too.
 - **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
   most. A track that still sounds then is named, with `CUT OFF`. `--tail` sets the seconds yourself.
 - **The format:** 44.1 kHz and 24 bits. One channel where left and right are the same in every bit, else two.
@@ -2874,7 +2885,7 @@ here works today. The features for later have no plan or date yet.
 ### HDMI screen features
 
 - **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
-  the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
+  the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
