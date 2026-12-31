@@ -85,6 +85,11 @@ public:
 
 	uint8_t repeatsUntilAbandon = 0; // 0 means never abandon
 
+	// DeluQ patch 0140: the feedback has moved since sound last came in, which gives the repeats their count again each
+	// time. So the delay ends when a whole time round has had nothing in it to repeat, whatever the count says
+	bool feedbackMovedInTail = false;
+	bool heardThisTimeRound = false;
+
 	void process(std::span<StereoSample> buffer, const State& delayWorkingState);
 
 private:
