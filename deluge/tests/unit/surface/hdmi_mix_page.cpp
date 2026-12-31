@@ -89,6 +89,11 @@ int meterHeight(double db, int pixels) {
 	return int(std::floor((clamped + 48) * pixels / 54 + 0.5));
 }
 
+int faderHeight(int position, int pixels) {
+	constexpr int kKnobTop = 128, kKnobDefault = 102; // the Deluge's 50 and 40
+	return position <= 0 ? 0 : meterHeight(40 * std::log10(double(std::min(position, kKnobTop)) / kKnobDefault), pixels);
+}
+
 std::vector<std::string> nameLines(std::string_view name, int lines, size_t characters) {
 	std::string const all = upper(name);
 	if (lines == 1 || all.size() <= characters) {
@@ -190,6 +195,9 @@ Strip Model::strip(int g, bool covered) const {
 		s.over = m.over && !covered;
 		s.peakText = s.over ? format("+%d", *m.over) : decibelText(m.number);
 		s.levelText = decibelText(levels_[size_t(t)].shown);
+		if (track.hasVolume) {
+			s.volume = track.volume;
+		}
 	}
 	return s;
 }
@@ -249,10 +257,12 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	}
 
 	// The overlays: the engine's state now, not the song shown.
-	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
+	v.help = help::pageOf(snapshot.dashboard.help) != nullptr ? snapshot.dashboard.help : help::View::none;
+	bool const helping = v.help != help::View::none;
+	v.panel = !helping && panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);
 	v.frames = snapshot.frames;
-	bool const covered = v.panel || v.banner;
+	bool const covered = v.panel || v.banner || helping;
 
 	// The meters, from each publish of the dashboard (ten times a second).
 	if (dashboards_ != snapshot.dashboards) {
@@ -280,6 +290,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 			v.message = Message::starting;
 			v.load = v.underruns = v.output = none;
 			v.panel = false;
+			v.help = help::View::none;
 			v.banner.reset();
 			return;
 		}
@@ -336,7 +347,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 			start_.begin(now);
 		}
 		starting_ = starting;
-		bool const needed = view_.message == Message::notRunning || view_.banner || view_.panel || view_.wav.state != 0;
+		bool const needed = view_.message == Message::notRunning || view_.help != help::View::none || view_.banner || view_.panel || view_.wav.state != 0;
 		if (start_.step(now, starting, needed)) {
 			view_.start = startBuild_;
 		}
@@ -391,14 +402,16 @@ struct Parts {
 	int nameScale = 4; ///< The key's lines, 7 x scale + 8 apart
 	std::array<int, 3> labels{-12, -24, -36}; ///< The dB scale labels beside full and wide rows: not 0 (the peak's row)
 	int labelCount = 3;
+	int faderWidth = 10; ///< The fader mark, and its rows above and below the middle one
+	int faderHalf = 9;
 };
 constexpr Parts kParts[5] = {
     {4, 40, 60, 96, 10, 200, 236, 9, 330, 60, 6, 402, 60, 6, 212, 60, 200, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3, 5, 5,
-     {-24, -36}, 2}, // wide: not -12, in the level number's row
+     {-24, -36}, 2, 18, 17}, // wide: not -12, in the level number's row
     {4, 40, 60, 96, 7, 160, 196, 6, 260, 50, 5, 320, 50, 5, 144, 60, 68, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3},
     {4, 40, 56, 88, 6, 140, 172, 5, 222, 44, 4, 272, 44, 4, 144, 56, 68, 324, 392, 48, 1, {0, -12, -24, -36}, 4, 2, 3},
-    {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2},
-    {-1, -1, -1, 84, 4, -1, -1, 4, 128, 36, 4, 170, 36, 4, 82, 84, 22, 126, 0, 40, 1, {0, -24}, 2, 1, 2},
+    {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2, 4, 4, {}, 0, 8, 7},
+    {-1, -1, -1, 84, 4, -1, -1, 4, 128, 36, 4, 170, 36, 4, 82, 84, 22, 126, 0, 40, 1, {0, -24}, 2, 1, 2, 4, 4, {}, 0, 6, 5},
 };
 
 struct Canvas {
@@ -595,6 +608,24 @@ void drawFrozen(Canvas const& s) {
 	s.text(24, 115, "HAZE FROZEN", 5, color::black, color::white);
 }
 
+/// The popup's banner, over the strips' tops or in the help page's title's place.
+void drawBanner(Canvas const& s, Banner const& b) {
+	s.fill(kBannerRect, color::white);
+	s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
+	s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+}
+
+/// The help page's rows (docs/ux/hdmi-help-page.md): a control, and what it does.
+void drawHelp(Canvas const& s, help::Page const& page) {
+	int y = 290;
+	for (help::Row const& row : page.shown()) {
+		s.text(24, y, row.control, 5, color::white);
+		s.text(714, y, row.does, 5, color::text);
+		y += 56;
+	}
+	s.text(24, 1034, "SHIFT + SETUP: BACK TO THE TRACKS", 4, color::dim);
+}
+
 void drawPlay(Canvas const& s, mix::Play play) {
 	switch (play) {
 	case mix::Play::none: break;
@@ -621,6 +652,13 @@ struct Geometry {
 	Parts const& p;
 	Rect box() const { return {x - 4, y, w + 8, h}; }
 	Rect meter() const { return {x + p.mx - 4, y + p.my, p.mw, p.mh}; }
+	/// The fader mark's place at this volume: 2 px right of the meter, its middle row on the volume's, never under the
+	/// meter's bottom row, so that its lowest rows stay clear of the name key.
+	Rect fader(int volume) const {
+		Rect const m = meter();
+		int const middle = m.y + m.height - std::max(faderHeight(volume, m.height), 1);
+		return {m.x + m.width + 2, middle - p.faderHalf, p.faderWidth, 2 * p.faderHalf + 1};
+	}
 	Rect peak() const { return {x, y + p.peakY - 4, p.mx - 12, 7 * p.peakScale + 8}; }
 	Rect level() const { return {x, y + p.levelY, p.mx - 12, 7 * p.levelScale}; }
 };
@@ -662,6 +700,18 @@ void drawMeter(Canvas const& s, Geometry const& g, Strip const& t, std::vector<R
 	}
 }
 
+/// The fader mark (section 5): a left-pointing triangle beside the meter, its tip on the volume's row.
+void drawFader(Canvas const& s, Geometry const& g, Strip const& t) {
+	if (!t.volume) {
+		return;
+	}
+	Rect const r = g.fader(*t.volume);
+	for (int row = 0; row < r.height; row++) {
+		int const in = std::abs(row - g.p.faderHalf);
+		s.fill(r.x + in, r.y + row, r.width - in, 1, t.dimmed ? color::dim : color::white);
+	}
+}
+
 void drawPeak(Canvas const& s, Geometry const& g, Strip const& t) {
 	int const x = g.x, y = g.y;
 	if (t.over) {
@@ -683,7 +733,7 @@ void drawLevel(Canvas const& s, Geometry const& g, Strip const& t) {
 	       quiet ? color::dim : color::text);
 }
 
-/// Everything in the strip but its meter and its numbers.
+/// Everything in the strip but its meter, its fader mark and its numbers.
 void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 	int const x = g.x, y = g.y, w = g.w;
 	Parts const& p = g.p;
@@ -876,9 +926,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 
 	// The mix area: a message, or the strips; another layout, and all of it is drawn again (section 12).
 	Plan const plan = planFor(view.places);
-	std::string const mixKey = format("%d/%d/%d", int(view.message), view.message == Message::none ? view.places : 0,
-	                                  int(plan.kind))
-	                           + (view.start ? "/start/" + *view.start : "");
+	bool const playable = view.message == Message::none || view.message == Message::noSong;
+	help::Page const* const helpPage = playable && !view.start ? help::pageOf(view.help) : nullptr;
+	std::string const mixKey = helpPage ? format("help/%d", int(view.help)) // Whatever the tracks do under it
+	                                    : format("%d/%d/%d", int(view.message),
+	                                             view.message == Message::none ? view.places : 0, int(plan.kind))
+	                                          + (view.start ? "/start/" + *view.start : "");
 	size_t const headerRects = changed.size();
 	bool const whole = mixKey_ != mixKey;
 	if (whole) {
@@ -897,6 +950,26 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 				s.center(0, 900, kWidth, "ENGINE STARTING", 6, color::dim);
 			}
 			changed.push_back(kMixRegion);
+		}
+		return changed;
+	}
+	if (helpPage) {
+		if (whole) {
+			drawHelp(s, *helpPage);
+			changed.push_back(kMixRegion);
+		}
+		// The title, or the banner while there is one
+		if (due(view.banner ? format("banner %d ", view.banner->scale) + view.banner->text : "title")) {
+			clear(kBannerRect);
+			if (view.banner) {
+				drawBanner(s, *view.banner);
+			}
+			else {
+				s.text(24, 194, helpPage->title, 8, color::white);
+			}
+			if (!whole) {
+				changed.push_back(kBannerRect);
+			}
 		}
 		return changed;
 	}
@@ -961,7 +1034,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 		changed.push_back(kReductionRect);
 	}
 
-	// The strips: each its rest, its meter, its peak and its level number
+	// The strips: each its rest, its meter, its peak, its level number and its fader mark
 	s.inStrip = true;
 	for (int i = 0; strips && i < view.places; i++) {
 		Strip const& t = view.strips[size_t(i)];
@@ -978,10 +1051,14 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 		std::string const meterKey = format("%d %d", lit, up);
 		std::string const peakKey = t.peakText + (t.over ? "/over" : "") + cut;
 		std::string const levelKey = t.levelText + cut;
+		// Its row, not its position: a turn too small to move it draws nothing
+		std::string const faderKey = t.volume ? format("%d", g.fader(*t.volume).y) : "";
 		bool const restDue = due(rest);
 		size_t const meterUnit = unit;
 		std::string const oldMeter = keys_.size() > meterUnit ? keys_[meterUnit] : std::string();
 		bool const meterDue = due(meterKey), peakDue = due(peakKey), levelDue = due(levelKey);
+		std::string const oldFader = keys_.size() > unit ? keys_[unit] : std::string();
+		bool const faderDue = due(faderKey);
 		if (restDue) {
 			clear(g.box());
 			if (t.shown) {
@@ -990,6 +1067,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 					drawMeter(s, g, t, &meters_);
 					drawPeak(s, g, t);
 					drawLevel(s, g, t);
+					drawFader(s, g, t);
 				}
 			}
 			changed.push_back(g.box());
@@ -1025,6 +1103,20 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			drawLevel(s, g, t);
 			changed.push_back(g.level());
 		}
+		if (faderDue) { // From where it was to where it is, and nothing between
+			Rect place = g.fader(0);
+			int oldY = 0;
+			bool const was = std::sscanf(oldFader.c_str(), "%d", &oldY) == 1;
+			if (was) {
+				place.y = oldY;
+				clear(place);
+				changed.push_back(place);
+			}
+			drawFader(s, g, t);
+			if (t.volume) {
+				changed.push_back(g.fader(*t.volume));
+			}
+		}
 	}
 	s.inStrip = false;
 	s.cover = -1;
@@ -1047,10 +1139,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 		}
 		else {
-			Banner const& b = *view.banner;
-			s.fill(kBannerRect, color::white);
-			s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
-			s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+			drawBanner(s, *view.banner);
 		}
 		changed.push_back(*overlay);
 	}

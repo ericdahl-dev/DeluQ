@@ -52,7 +52,7 @@ struct View {
 	free_room::Level disk = free_room::Level::room; ///< The room left on the disk (docs/ux/disk-low.md)
 	uint32_t left = 0;  ///< Seconds of WAV left, while disk isn't room
 	bool word = false;  ///< DISK LOW is being said, once: the tag's word, and the HDMI header's box
-	bool saved = false; ///< A take that filled the disk: the tag has said WAV FULL and says SAVED now
+	bool saved = false; ///< A take that filled the disk: the tag has said DISK FULL and says SAVED now
 };
 
 /// The Setup button's LED with no take under way, or none at all: dim 16, as it always does something, and 127 while

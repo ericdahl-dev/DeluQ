@@ -9,7 +9,7 @@ ALL_LEFT = range(0, 721)
 
 class Words(unittest.TestCase):
     def test_every_tag_fits_its_box_and_is_in_the_font(self):
-        tags = [(8, t) for t in ("DISK LOW", "DISK FULL", "WAV FULL")]
+        tags = [(8, t) for t in ("DISK LOW", "DISK FULL")]
         tags += [(8, d.saved(t)) for t in range(0, 16300)]
         tags += [(62, d.clock(t)) for t in ALL_LEFT] + [(8, "LEFT")]
         for x, text in tags:

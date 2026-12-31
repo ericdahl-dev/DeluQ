@@ -493,8 +493,8 @@ TEST(WavTake, ATakeStartedOnALowDiskHasNoWordAfterItsBanner) {
 	}
 }
 
-// A take that filled the disk: WAV FULL five seconds, then SAVED five.
-TEST(WavTake, AfterWavFullTheTagSaysSaved) {
+// A take that filled the disk: DISK FULL five seconds, then SAVED five.
+TEST(WavTake, AfterDiskFullTheTagSaysSaved) {
 	FakeRecorder recorder;
 	Take take(recorder);
 	take.combo(10);

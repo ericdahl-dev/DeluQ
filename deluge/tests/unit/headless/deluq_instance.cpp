@@ -330,6 +330,7 @@ Instance::Instance(Config config)
 	}
 	if (config_.push2Display || config_.hdmiMirror) { // the HDMI dashboard and the Push 2's Mix page read them
 		output_meters::install();
+		engine_status::trackOutputOf = track_outputs::firstOutputOf; // each track's outputs, for the screens to show
 		engine_status::install(); // it says why if it can't: the song plays on
 	}
 	if (!config_.waitForSoundCard) {
@@ -648,6 +649,7 @@ Report const& Instance::stop() {
 	track_outputs::follow(0); // before the meters, whose tap it goes on to
 	output_meters::uninstall();
 	engine_status::uninstall();
+	engine_status::trackOutputOf = nullptr;
 	share_sync_engine::configure({}); // its saves no longer noted
 	host_main::hurry(false);
 	return report_;

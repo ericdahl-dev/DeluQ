@@ -205,6 +205,11 @@ public:
 	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
 	/// (take::Take::setupLed()), not the core.
 	bool setupHeld() const { return setupHeld_; }
+	/// Whether the HDMI screen shows its help page (hdmi_help.h): Shift + Setup, tapped, shows and closes it, and leaves
+	/// everything else as it is. Closed when the Push is gone, as nothing else could close it.
+	bool helpShown() const { return helpShown_; }
+	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
+	bool inNoteView() const;
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
@@ -257,8 +262,6 @@ private:
 	/// A message while the load question is asked, or the release of one it took. Whether it was the question's.
 	bool questionTook(MidiMessage message, front_panel::FrontPanel& panel);
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
-	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
-	bool inNoteView() const;
 	/// What the touch strip asks for on the panel: rows, as the Y encoder's detents, and a bend, as a command.
 	static void play(TouchStrip::Effect const& effect, front_panel::FrontPanel& panel);
 	/// The touch strip's sysex into out, or held while a palette reply is awaited.
@@ -427,7 +430,8 @@ private:
 	int columns_ = command_path::SwitchTrack::kNotSaid;
 	bool selectable_ = false;
 	bool muteHeld_ = false;
-	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again, the page changes or another song plays
+	uint32_t latchSong_ = 0;   ///< The song it was latched on
 	bool soloHeld_ = false;
 	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
 	std::optional<command_path::SwitchTrack::What> tap_;
@@ -441,6 +445,8 @@ private:
 	// host's too; Browse held and forwarded to the Deluge (its LOAD).
 	bool setupHeld_ = false;
 	bool setupUsed_ = false;
+	bool setupShift_ = false; ///< Shift was held as Setup was pressed
+	bool helpShown_ = false;
 	bool recordOwned_ = false;
 	bool recordForwarded_ = false;
 	bool browseEaten_ = false;

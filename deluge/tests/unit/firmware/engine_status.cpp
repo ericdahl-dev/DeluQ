@@ -5,6 +5,11 @@
 #include "hosted_command_engine.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "master_command_engine.h"
 #include "mix_command_engine.h"
 #include "model/clip/clip.h"
@@ -91,6 +96,12 @@ void collect(Status& status) {
 	// A UI over the view: getRootUI() is null while songs are swapped.
 	RootUI* const root = getRootUI();
 	status.menu = root != nullptr && getCurrentUI() != static_cast<UI*>(root);
+	status.rootView = root == nullptr                                              ? RootView::other
+	                  : root == &sessionView                                       ? RootView::song
+	                  : root == &arrangerView                                      ? RootView::arranger
+	                  : root == &automationView                                    ? RootView::automation
+	                  : root == &instrumentClipView || root == &audioClipView      ? RootView::clip
+	                                                                               : RootView::other;
 	// Null while the old song is torn down to make room for the next (deleteOldSongBeforeLoadingNew(), deluge.cpp);
 	// otherwise a whole song: one being loaded is preLoadedSong until it is complete (PlaybackHandler::doSongSwap()).
 	Song* const song = currentSong;
@@ -141,6 +152,9 @@ void collect(Status& status) {
 				track.hasVolume = true;
 				track.volume = position(*volume);
 				track.pan = position(mix_command::knobPosition(Param::pan, output).value_or(0));
+			}
+			if (trackOutputOf != nullptr) {
+				status.trackOutput[status.trackCount] = trackOutputOf(status.trackCount);
 			}
 			if (output == currentOutput) {
 				status.currentTrack = status.trackCount;

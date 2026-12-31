@@ -11,6 +11,7 @@
 // levels, holds and names are readout.h's, the colors the Push page's (push_mix_page.h), the font font5x7.h's.
 #pragma once
 #include "engine_status.h"
+#include "hdmi_help.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "popup_text.h"
@@ -49,6 +50,9 @@ Plan planFor(int places);
 Rect stripRect(int i, Plan const& plan);
 /// Pixels lit of a meter this many pixels tall by a level in dB: floor((clamp(dB, -48, 6) + 48) x pixels / 54 + 0.5).
 int meterHeight(double db, int pixels);
+/// The fader mark's height on a meter this many pixels tall for a volume knob position, 0 to 128: the Push page's curve
+/// (mix::faderMarkHeight(); docs/ux/push-mix-page.md section 13), 40 x log10(position / 102) dB. 0 for silence.
+int faderHeight(int position, int pixels);
 /// A track's name (capitals) in at most this many lines of this many characters: whole words where they fit, the
 /// last line cut keeping its number (readout::fitName()); the reference renderer's name_lines().
 std::vector<std::string> nameLines(std::string_view name, int lines, size_t characters);
@@ -94,6 +98,7 @@ struct Strip {
 	bool off = false;     ///< Session: its active clip is off
 	double level = readout::kSilent; ///< The meter, dB
 	double peak = readout::kSilent;  ///< The peak line, dB
+	std::optional<int> volume; ///< Its volume knob's position, 0 to 128: the fader mark. None for one without a volume
 	std::string peakText;  ///< "-12", "0", "+3"; empty for silence (drawn "--")
 	std::string levelText; ///< The same, at most 4 changes a second
 	bool over = false;     ///< The peak on a red box: an over lately, and nothing covering the strips
@@ -136,6 +141,8 @@ struct View {
 	std::string reduction;
 	std::optional<Banner> banner;
 	bool panel = false;
+	/// The help page in the mix's place (hdmi_help.h), or none. The panel doesn't show with it
+	help::View help = help::View::none;
 	uint64_t frames = 0; ///< The Push picture's: the panel is drawn again when it moves on
 	bool operator==(View const&) const = default;
 };

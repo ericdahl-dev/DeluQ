@@ -15,9 +15,10 @@ namespace mix_command {
 void forgetSong();
 
 /// Whether a track can be selected now (command_path::SelectTrack): no menu or browser open over the view, and no pad or
-/// button held that the view acts on.
+/// button held that the view acts on. Also while a loaded song waits for its start: then it is the playing song's track.
 bool canSelect();
-/// Whether a menu, a browser or the like is open over the view, or no view is up.
+/// Whether a menu, a browser or the like is open over the view, or no view is up. In the wait for a loaded song, whether a menu
+/// was as it began.
 bool menuOpen();
 
 /// The parameter a knob of the Mix page turns on a track, in the model stack in memory (MODEL_STACK_MAX_SIZE bytes),
