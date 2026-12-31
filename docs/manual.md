@@ -59,6 +59,8 @@ something you did wrong.
    passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
    rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
    see [A blank HDMI screen](#a-blank-hdmi-screen).
+   The scripts that reach the board (`hdmi-kiosk.sh` and the run scripts) read where it is from `BOARD=user@host` in the
+   environment, or from one line in `~/.config/deluq/board` on your computer; without either they say so and stop.
 2. **Your audio interface** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card). DeluQ is tried with the Audient EVO 4; which others it plays through
    is in [Your audio interface](#your-audio-interface).
@@ -352,7 +354,12 @@ nothing is different.
 - **Which track is where:** outputs 1 and 2 are the whole song, as always. Then come the synths, kits and audio tracks in
   the order of the Session grid, left to right: the first on 3 and 4, the second on 5 and 6, and so on. MIDI and CV tracks
   make no sound of their own and take no pair. A track that is only in the arrangement, and not in the grid, takes one
-  too. The Push and the HDMI screen don't show the pairs yet.
+  too. The Push and the HDMI screen don't show the pairs yet: the engine now tells them each track's outputs (`3/4`), and
+  the screens that draw it are still to come.
+- **Nothing of this is kept in the song.** A song saved here is the same file as before, and plays the same on a Deluge,
+  on an interface of two outputs and on one of eighteen: the outputs are given anew each time it is loaded, by the rule
+  above, in the grid's order. So a track added in the middle of the grid, which took the first free pair while you
+  played, moves the tracks to its right by one pair when the song is next loaded.
 - **A track keeps its outputs** until you load another song. A new track takes the first free pair and moves none of the
   others, and neither does moving a track in the grid. Deleting a track leaves its pair free for the next new one.
 - **There are eight pairs at most:** the XR18 has room for the mix and eight tracks. Later tracks are in the mix only.
@@ -853,7 +860,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing, dim green when stopped. |
 | Record | RECORD | Record, as on the Deluge. Lit red, dim red when not recording. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -1165,10 +1172,232 @@ ENGINE STARTING for the first 20 s without an engine, then ENGINE NOT RUNNING on
 an engine and no song, NO SONG in the middle; a popup's banner or the Push's menu picture still shows over it, so
 Browse is readable on the screen while you pick a song.
 
+### The help page
+
+Hold **Shift** and press **Setup**: the HDMI screen shows the Push's controls for the view or page that is open now, in place of
+the tracks, in letters you can read from two meters away. It follows you: open another view, page or menu and it shows that
+one's. **Shift + Setup** again brings the tracks back. The top of the screen stays, with the song, the position and the engine's health,
+and a popup shows in the title's place. While a menu is open the page has the menu's controls, not the Push's picture. The Deluge
+isn't told of the press, Shift doesn't stick on, and the page you have open on the Push stays. It shows on a
+1920 x 1080 monitor only. Unplugging the Push closes it. Not yet tried on the Push or the board.
+
+The tables here are what it shows, word for word: the screen's text is made from them. The rest of this manual says more.
+
+<!-- hdmi-help: any -->
+
+**ANYWHERE**
+
+| Control | What it does |
+|---|---|
+| Play | Start and stop the song |
+| Record | Record, as on the Deluge |
+| Setup + Record | A WAV file of what you hear |
+| Session, Clip, Note | The views |
+| Mix, Device | The tracks, the sound |
+| Shift + Convert | HAZE's page |
+| Convert | FREEZE |
+| Browse | Songs, presets or samples |
+| New | Save |
+| Undo, Shift + Undo | Undo, redo |
+| Mute, Solo | The selected track |
+| Master | The song's volume |
+| Shift + Tap Tempo | The metronome, on or off |
+
+<!-- hdmi-help: song -->
+
+**SONG VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | The clips, as on the Deluge |
+| Scene buttons | Rows: launch a section. Grid: the mode |
+| Above the display | Rows: clip on or off. Grid: sections |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll and zoom |
+| Arrows, Page | Move the view |
+| Master | The song's volume |
+| Shift + Master | The next section, at the loop's end |
+| Delete + pad | Delete the clip, in rows layout |
+| Duplicate + pad, pad | Copy the clip, in rows layout |
+| Mute, Solo | The selected track |
+| Browse, New | Load a song, save this one |
+| Session | The arranger |
+
+<!-- hdmi-help: arranger -->
+
+**ARRANGER**
+
+| Control | What it does |
+|---|---|
+| Pads | The arrangement, as on the Deluge |
+| Scene buttons | The audition column |
+| Above the display | The mute column |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll and zoom |
+| Arrows | 8 columns left or right |
+| Page | One bar back or forward |
+| Touch strip | Scroll the rows |
+| Master | The song's volume |
+| Shift + Master | Loops until an armed launch |
+| Mute, Solo | The selected track |
+| Browse, New | Load a song, save this one |
+| Session | Song view |
+
+<!-- hdmi-help: clip -->
+
+**CLIP VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | Steps, or an audio clip's end |
+| Scene buttons | Audition the rows, not in audio |
+| Above the display | Mute the rows, not in audio |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll, zoom, edit a step |
+| Arrows, Page | 8 columns, or one bar |
+| Touch strip | Scroll the rows |
+| Shift + Master | Preset, MIDI channel or audio mode |
+| Master pressed | The sound's menu |
+| Quantize + Tempo | Quantize the notes |
+| Master | The song's volume |
+| Browse, New | Presets or samples, save the song |
+| Note | Note view |
+
+<!-- hdmi-help: note -->
+
+**NOTE VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | Play, as hard as you strike |
+| Touch strip | Pitch bend |
+| Repeat | Note repeat, on or off |
+| Scene buttons | The rate, while Repeat is on |
+| Pressing a held pad | How loud its repeats are |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll the notes |
+| Shift + Master | Preset, or MIDI channel |
+| Master pressed | The sound's menu |
+| Mute, Solo | The selected track |
+| Browse | The track's presets |
+| Clip | Clip view |
+| Arrows | The other half of the pads |
+
+<!-- hdmi-help: automation -->
+
+**AUTOMATION VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | As on the Deluge |
+| Shift + Master | Which parameter |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y |
+| Arrows | 8 columns left or right |
+| Page | Back or forward |
+| Touch strip | As the Y knob |
+| Master | The song's volume |
+| Mute, Solo | The selected track |
+| Clip | Back to the clip, or the arranger |
+
+<!-- hdmi-help: mix -->
+
+**MIX PAGE**
+
+| Control | What it does |
+|---|---|
+| Encoders | Each track's volume, pan or HAZE send |
+| Above the display, 1 | VOLUME on the encoders |
+| Above the display, 2 | PAN |
+| Above the display, 3 | HAZE: the tracks' sends |
+| Below the display | Select a track |
+| Mute + a track | Mute it |
+| Solo + a track | Solo it |
+| Mute, Solo tapped | The selected track |
+| Shift + Mute | Mute stays on |
+| Undo | Takes a turn back |
+| Master | The song's volume |
+| Device | The Device page |
+| Mix | Back to the Deluge's screen |
+
+<!-- hdmi-help: device -->
+
+**DEVICE PAGE**
+
+| Control | What it does |
+|---|---|
+| Encoders | What the display has under each |
+| Above the display, 1-4 | The sound's pages, if it has them |
+| Above the display, 7 | SONG: the song's page |
+| Above the display, 8 | In a kit: the next eight drums |
+| Below the display | Select a track, in a kit a drum |
+| Shift + below | In a kit: select a track |
+| Delete + encoder | Touch: back to the sound's own value |
+| A step + encoder | Automation on that step |
+| Shift + Device | Affect entire |
+| Undo | Takes a turn back |
+| Mute, Solo | The selected track |
+| Browse | In a clip: presets. Else: songs |
+| Device | Back to the Deluge's screen |
+
+<!-- hdmi-help: songpage -->
+
+**THE SONG'S PAGE**
+
+| Control | What it does |
+|---|---|
+| Above the display, 1 | COMP: the song's compressor |
+| Above the display, 2 | KNOBS: the gold knobs |
+| Above the display, 3 | HAZE's page |
+| Above the display, 7 | SONG: back to the sound |
+| Encoders 1 to 6 | The compressor, on COMP |
+| Encoders 1, 2 | The gold knobs, on KNOBS |
+| Below the display | A track, and its sound |
+| Delete + encoder | Touch: back to the value as loaded |
+| Undo | Takes a turn back |
+| Master | The song's volume |
+| Mute, Solo | The selected track |
+| Device | Back to the Deluge's screen |
+
+<!-- hdmi-help: haze -->
+
+**HAZE'S PAGE**
+
+| Control | What it does |
+|---|---|
+| Convert tapped | FREEZE, until you press it again |
+| Convert held | FREEZE, until you let go |
+| Above the display, 1 | GRANULAR |
+| Above the display, 2 | DELAY |
+| Above the display, 7 | SONG, or BACK |
+| Above the display, 8 | In a kit: the drums' shares |
+| Encoders | What the display has under each |
+| Delete + encoder | Touch: back to the value as loaded |
+| Undo | Takes a turn back |
+| Below the display | A track's sound. On drums: a drum |
+| Mix, then HAZE | The tracks' sends |
+| Shift + Convert | Back to where you were |
+
+<!-- hdmi-help: menu -->
+
+**MENU OR BROWSER**
+
+| Control | What it does |
+|---|---|
+| Master | Move in the list, or set the value |
+| Master pressed | Open, load, save or choose |
+| Undo | Go back |
+| Mute, Solo | The selected track |
+| Convert | FREEZE |
+| Play | Start and stop the song |
+| Pads, Arrows | Letters, when you name or find a file |
+
+<!-- hdmi-help: end -->
+
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changes now and then (version 6 since each
-track's volume): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 18 since
+the help page): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
@@ -1233,7 +1462,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
   those of `MUTES`, `VOLUME` and `TEMPO` that differ.
 - **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
-  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A number
+  that a song saved as JSON has counts as taken too. A song with
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
@@ -1262,8 +1492,13 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   the board.
 - **`FILE MAY BE DAMAGED`** comes once a song or preset has loaded, if something in its file looks wrong: a piece of another
   file in it, say. Tracks, clips or notes may be missing. Look and listen before you save: saving over the file makes the
-  loss final, so save under a new name, or load another copy. It can also be a false alarm: a name with a double quote in it,
-  from a DX7 bank or another program, looks wrong too. And damage that reads like a proper song gives no message. If the
+  loss final, so save under a new name, or load another copy. It can also be a false alarm: a name with a `<` in it looks
+  wrong too, and so does one with a double quote in it, from a DX7 bank or another program, in a file that a Deluge or an
+  earlier DeluQ saved: such a name came back cut short there, and what followed it in the file was lost. A file that DeluQ
+  saves now keeps such a name and all after it, and a Deluge reads it as well: the name is written between single quotes.
+  Only a name with both a double and a single quote in it, and a double quote in a MIDI device's JSON file, is changed:
+  the double quotes become single ones. Not yet tried on the board or on a Deluge. And damage that reads like a proper song
+  gives no message. If the
   song has samples that are missing as well, this is said instead of that. Not yet tried on the board.
 - **`PRESET FILE CUT OFF`** is `SONG FILE CUT OFF` of a synth or kit preset. It isn't loaded, and the track, or the kit's
   row, keeps the sound it has. In the preset browser it shows as soon as you turn to such a file, and again if you choose
@@ -1552,6 +1787,10 @@ start where the last sound had left it, except in the first song after the engin
   computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it. If you delete the
   song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
   if any (tested on a PC, not yet tried on the board).
+- **A slow disk under the folder**, or one that hangs, doesn't hold the instrument up while you play: the copy goes on
+  once the disk answers, and saves wait for it. Only the engine's start waits for it as long as it takes. Its
+  stop gives up on a disk that hangs after 10 seconds, or 45 in all; what was saved last is copied at the next start
+  (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -2681,7 +2920,7 @@ what a track's file has: the track's effects, not reverb, HAZE or the song's eff
 its start. A free-running oscillator held across the end changes its phase there.
 
 **How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
-back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
+back, notes that play every so many rounds, samples that take turns (round robin), swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
 several times. The list says how many times round.
 
 **Its length in samples** is the exact one to the nearest sample. In a program that plays loops by the beat nothing adds up. One that repeats the file as it is, sample after sample,
@@ -2694,7 +2933,7 @@ silent: what isn't ducked for that reason is told of.
 the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
 
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
-an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
+an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios, and samples picked by chance; rows that don't meet within 64 bars; and a sound that hasn't died away after a
 minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
@@ -2886,7 +3125,6 @@ here works today. The features for later have no plan or date yet.
   the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
-- **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
 
 ### Sound and engine
 

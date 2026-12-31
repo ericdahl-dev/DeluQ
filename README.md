@@ -36,24 +36,7 @@ what the HDMI screen shows.
   and nothing else (ADR 0006).
 - `deluge/patches/`: the engine patch series: `series` lists the patches in the order they apply (quilt's format), and
   each `NNNN-short-name.patch` is a header (Subject, Purpose, Why not host-side, Upstream, Files, Ticket, Test) and a
-  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 15 patches long:
-  `0001-deluq-patch-level` (defines `DELUQ_PATCH_LEVEL`, proving the mechanism), `0002-param-edit-seam`
-  (`View::modEncoderActionForParam()`: the host turns any parameter as a gold knob turns its own),
-  `0003-more-sections` (64 sections, what is past 23 saved as `deluqSection`), `0004-next-section-in-bounds` (an
-  upstream off-by-one in the grid layout's next section; to send upstream), `0005-scheduler-clock-runs-on` (only the
-  scheduler's first `start()` starts its clock, so the host's slices keep the system tick count running),
-  `0006-scheduler-idle-hook` (with nothing due, the scheduler calls a hook the host sets, which sleeps, in place of
-  running the audio routine again at once), `0007-output-meters` (a tap after each output renders into the song's
-  mix, for per-output meters), `0008-repeat-on-its-step` (a record quantize interval set for the moment, so a note
-  repeat records on its own step), `0009-cull-counts` (the engine's voice culls counted by path, for the
-  engine-late counters), `0010-seam-turns-quiet` (a seam turn shows no value popup, for the Push's Mix page, and
-  marks its own track edited), `0011-scheduler-clock-in-ticks` (the scheduler's clock adds the OS timer's ticks as
-  they are, not through seconds and back, which on the 32-bit host were software conversions),
-  `0012-scheduler-poll-floor` (a floor the host sets on how often the scheduler polls any task below the audio
-  routine's priority; the host's is 0.5 ms), `0013-dx7-bank-bounds` (a DX7 bank file is never read past its buffer,
-  and a damaged one is refused or brought into range; to send upstream), `0014-dx7-bank-fields` (a bank's voices keep
-  their right scaling depth, LFO wave and pitch mod sensitivity; to send upstream) and `0015-dx7-vibrato-depth` (a DX7
-  voice's vibrato follows its depth above 50, where a signed product overflowed; to send upstream). Each patch is paid for on every sync, so keep this count in view.
+  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. Each patch's header says what it does and why it isn't host code. Each patch is paid for on every sync, so keep their number in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
@@ -126,7 +109,7 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `HdmiPageShot <folder> [state...]`. It writes each of the design's states (normal, few-tracks, one-track,
   four-tracks, two-tracks, tracks-16, tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping, overload,
   underrun-past, recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting,
-  engine-not-running) as `<folder>/<state>.png`, drawn by the kiosk's own code from made-up shared memory over made-up
+  engine-not-running, haze-frozen, and the help pages, help-1 to help-11) as `<folder>/<state>.png`, drawn by the kiosk's own code from made-up shared memory over made-up
   time, to set beside `docs/ux/hdmi-mix-page/`.
 - After a change to the shared memory's layout, deploy the kiosk and the engine together (`./hdmi-kiosk.sh kiosk-only`
   does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.

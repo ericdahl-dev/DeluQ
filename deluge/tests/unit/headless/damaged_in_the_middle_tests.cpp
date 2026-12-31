@@ -419,10 +419,19 @@ std::vector<std::string> oddNames() {
 	return {"12\" Delay", "\"a\" b", "7\"", "a\"b", "a\" = b", "a\"='b", "a\" x=", "Ex" + std::string(509, 'g'),
 	        "Ex" + std::string(510, 'g'), std::string(700, '-'), utf8, "it's", "A\" y=\"=", "A\" pan=\"0xG", "A\" y=\"0\"z", "A\"b><c"};
 }
+/// A name as it comes back from a save (engine patch 0147): one with both kinds of quote has single ones for its double
+/// ones, and every other is as it was.
+std::string onceSaved(std::string name) {
+	if (name.find('\'') != std::string::npos) {
+		std::replace(name.begin(), name.end(), '"', '\'');
+	}
+	return name;
+}
 } // namespace
 
-// The firmware writes names as they are, quotes and all: the look must let a song's save pass, whatever name is in it. What the
-// reader then makes of it is printed. Names like these come from other programs' files and DX7 banks.
+// Whatever name is in a song, its save loads with all that follows the name, and the name comes back (engine patch 0147;
+// before it, a double quote cut the name and lost what followed it, Dex b1j9sjrt). Names like these come from other
+// programs' files and DX7 banks. The look tells only of a name with a tag's start in it.
 TEST(DamagedInTheMiddle, WhateverNameIsInASongItsSaveLoads) {
 	if (!card) {
 		return;
@@ -439,20 +448,16 @@ TEST(DamagedInTheMiddle, WhateverNameIsInASongItsSaveLoads) {
 				track->dirPath.set(name.c_str());
 			}
 			std::string const saved = asSaved(true);
-			CHECK_TEXT(saved.find(name) != std::string::npos, what.c_str());
 			put(kNext, saved);
 			closeTheBrowser();
 			clearPopup();
 			loadSong(kNext);
-			bool const warned = popup() == kWarning;
-			std::string const came = whatCameUp();
-			printf("%s: %s%s\n", what.c_str(), came.c_str(), warned ? ", warned" : "");
-			CHECK_TEXT(came != "SONG FILE DAMAGED", what.c_str());
-			// With a quote in it the reader loses more than the name, and may not know the clip's track any more: as it did
-			// before there was a look (Dex b1j9sjrt)
-			if (name.find('"') == std::string::npos) {
-				STRCMP_EQUAL_TEXT("2 tracks, 2 clips, 3 notes", came.c_str(), what.c_str());
-				CHECK_FALSE_TEXT(warned, what.c_str());
+			STRCMP_EQUAL_TEXT("2 tracks, 2 clips, 3 notes", whatCameUp().c_str(), what.c_str());
+			CHECK_EQUAL_TEXT(name.find('<') != std::string::npos, popup() == kWarning, what.c_str());
+			auto* const back = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+			STRCMP_EQUAL_TEXT(onceSaved(name).c_str(), back->name.get(), what.c_str());
+			if (where == 3) {
+				STRCMP_EQUAL_TEXT(onceSaved(name).c_str(), back->output->name.get(), what.c_str());
 			}
 		}
 	}
@@ -476,13 +481,15 @@ TEST(DamagedInTheMiddle, NamesFromAnotherProgramsFileLoadAgainOnceSaved) {
 	STRCMP_EQUAL("say \"hi\" now",
 	             static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0))->name.get());
 	std::string const saved = asSaved(true);
-	CHECK(saved.find("clipName=\"say \"hi\" now\"") != std::string::npos);
-	CHECK(saved.find("fileName=\"SAMPLES/12\" KICK.WAV\"") != std::string::npos);
+	CHECK(saved.find("clipName='say \"hi\" now'") != std::string::npos);
+	CHECK(saved.find("fileName='SAMPLES/12\" KICK.WAV'") != std::string::npos);
 	put(kNext, saved);
 	closeTheBrowser();
 	loadSong(kNext);
-	printf("%s\n", whatCameUp().c_str());
-	CHECK(whatCameUp() != "SONG FILE DAMAGED");
+	STRCMP_EQUAL("2 tracks, 2 clips, 3 notes", whatCameUp().c_str());
+	STRCMP_EQUAL("say \"hi\" now",
+	             static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0))->name.get());
+	CHECK(asSaved(true).find("fileName='SAMPLES/12\" KICK.WAV'") != std::string::npos);
 }
 
 // XML, by the other ways in: the next song by MIDI, and the start song.
@@ -599,7 +606,7 @@ TEST(DamagedInTheMiddle, AJsonSongIsRefusedToo) {
 }
 
 namespace {
-Error loadPreset(char const* path, OutputType type = OutputType::SYNTH) {
+Error loadPreset(char const* path, OutputType type = OutputType::SYNTH, std::string const* label = nullptr) {
 	FilePointer pointer{};
 	CHECK(StorageManager::fileExists(path, &pointer));
 	String name;
@@ -611,6 +618,11 @@ Error loadPreset(char const* path, OutputType type = OutputType::SYNTH) {
 	    StorageManager::loadInstrumentFromFile(currentSong, nullptr, type, false, &loaded, &pointer, &name, &folder);
 	CHECK_EQUAL(error == Error::NONE, loaded != nullptr);
 	if (loaded != nullptr) {
+		if (label != nullptr) { // of controller 7, and the one after it
+			auto* const midi = static_cast<MIDIInstrument*>(loaded);
+			STRCMP_EQUAL(label->c_str(), std::string(midi->getNameFromCC(7)).c_str());
+			STRCMP_EQUAL("next", std::string(midi->getNameFromCC(8)).c_str());
+		}
 		currentSong->deleteOutput(loaded);
 	}
 	return error;
@@ -643,7 +655,7 @@ TEST(DamagedInTheMiddle, APresetIsRefused) {
 }
 
 // MIDI presets, whole: padded with zeros, as a copy may leave them, or with nothing in them. And with the labels of a
-// device's controllers, which the firmware writes with the quotes in them.
+// device's controllers, which come back with the quotes in them, and the label after them too (engine patch 0147).
 TEST(DamagedInTheMiddle, MidiPresetsLoad) {
 	if (!card) {
 		return;
@@ -661,16 +673,19 @@ TEST(DamagedInTheMiddle, MidiPresetsLoad) {
 		    static_cast<MIDIInstrument*>(StorageManager::createNewNonAudioInstrument(OutputType::MIDI_OUT, 3, -1));
 		CHECK(midi != nullptr);
 		midi->setNameForCC(7, label);
+		midi->setNameForCC(8, "next");
 		midi->editedByUser = true;
 		f_unlink(kSynth);
 		CHECK(StorageManager::createXMLFile(kSynth, smSerializer, true, false) == Error::NONE);
 		midi->writeToFile(nullptr, currentSong);
 		CHECK(GetSerializer().closeFileAfterWriting(kSynth, header.c_str(), "\n</midi>\n") == Error::NONE);
-		CHECK(readCardFile(kSynth).find("7=\"" + label + "\"") != std::string::npos);
 		void* const memory = dynamic_cast<void*>(midi);
 		midi->~MIDIInstrument();
 		delugeDealloc(memory);
-		CHECK_TEXT(loadPreset(kSynth, OutputType::MIDI_OUT) == Error::NONE, label.c_str());
+		std::string const back = onceSaved(label);
+		// The reader keeps the start of a longer label only, as it always has: those aren't held against what was set
+		CHECK_TEXT(loadPreset(kSynth, OutputType::MIDI_OUT, back.size() < 256 ? &back : nullptr) == Error::NONE,
+		           label.c_str());
 	}
 	std::string const text = readCardFile(kSynth);
 	put(kSynth, withZerosAt(text, kSector));
