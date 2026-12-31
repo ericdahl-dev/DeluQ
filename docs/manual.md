@@ -1809,6 +1809,8 @@ board and heard. What works today, in the tests on a PC:
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
   "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
