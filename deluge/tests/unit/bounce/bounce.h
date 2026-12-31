@@ -8,8 +8,9 @@
 // The length (Options::bars, docs/manual.md "Bounce"):
 // - bars given (more than 0): that many bars of the song's time signature, played from the top (session).
 // - otherwise, the arrangement's end if the song has an arrangement (any clip instance), played as the arrangement.
-// - otherwise, the longest session clip's loop, played as the song starts at boot (session). For tracks, until the loops of
-//   the clips that are on meet, kMostBarsToMeet bars at most.
+// - otherwise, the longest session clip's loop, played as the song starts at boot (session). A clip that is on plays until all its notes have been
+//   heard (rows with lengths of their own, there and back, every so many rounds). For tracks, until the loops of all the clips that are on meet. Both within
+//   kMostBarsToMeet bars.
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
 #include "clip_loops.h"

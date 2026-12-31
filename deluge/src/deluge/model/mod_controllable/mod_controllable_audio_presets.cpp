@@ -162,6 +162,16 @@ void readPresetParams(Deserializer& reader, const char* tag, params::Kind kind, 
 			known->set(p);
 		}
 	});
+	// DeluQ patch 0139: a hosted control's baseline that a song leaves out is an unset one (writePresetParams()), not one
+	// to take from a clip, whose value may be an edit
+	if (known != nullptr && kind == params::Kind::UNPATCHED_SOUND) {
+		for (size_t p = params::UNPATCHED_HOSTED_1; p <= params::UNPATCHED_HOSTED_8 && p < N; ++p) {
+			if (!known->test(p)) {
+				(*values)[p] = hosted::Slot::kUnset;
+				known->set(p);
+			}
+		}
+	}
 }
 
 // A song writes an output's baselines keyed by name, in decimal. Each fixed parameter has one.

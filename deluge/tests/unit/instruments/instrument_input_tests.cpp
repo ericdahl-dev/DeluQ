@@ -23,6 +23,7 @@
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "instruments.h"
+#include "mocks/memory.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/flash_storage.h"
@@ -1825,6 +1826,93 @@ std::array<int32_t, 2> gridPadHolding(Clip* clip) {
 	return at;
 }
 } // namespace
+
+namespace {
+int32_t clipsThatOutputsHave() {
+	int32_t clips = 0;
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		if (Clip* const active = output->getActiveClip(); active != nullptr) {
+			CHECK(currentSong->sessionClips.getIndexForClip(active) != -1); // one that is there
+			POINTERS_EQUAL(output, active->output);
+			clips++;
+		}
+	}
+	return clips;
+}
+struct LeaveTheSongView {
+	~LeaveTheSongView() {
+		parameter_test::resetAllocator();
+		view.setActiveModControllableTimelineCounter(currentSong);
+		firmware_host::showNoUI();
+		currentUIMode = UI_MODE_NONE;
+		currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	}
+};
+} // namespace
+
+// A new audio clip in the song view, with memory running out at one piece after another: it is there with its track, or neither is. With no
+// room for it in the song's list it was freed, and its new track, whose active clip it was, stayed (engine patch 0145).
+TEST(InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		LeaveTheSongView const leave;
+		deluge::gui::setRootUILowLevel(&sessionView);
+		currentSong->sessionClips.shrinkAllocationToFit(); // so that the list has to grow
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20); // for good, as the list asks twice
+		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, 3);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->sessionClips.getNumElements());
+		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->getNumOutputs());
+		LONGS_EQUAL(made != nullptr ? 4 : 3, clipsThatOutputsHave());
+		if (enough) {
+			CHECK(made != nullptr);
+			break;
+		}
+		refused += made == nullptr ? 1 : 0;
+	}
+	CHECK(refused > 2);
+}
+
+// An audio clip copied to a new track in the grid, likewise: with no memory for the track the copy stayed on the one it was copied from,
+// and the screen said COPIED (engine patch 0145).
+TEST(InstrumentInputTests, AnAudioClipIsCopiedToANewTrackOrNotAtAll) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		LeaveTheSongView const leave;
+		deluge::gui::setRootUILowLevel(&sessionView);
+		currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeGrid;
+		currentSong->sessionClips.shrinkAllocationToFit();
+		std::array<int32_t, 2> const from = gridPadHolding(world.audio_clip);
+		int32_t const newTrack = 3 - currentSong->songGridScrollX; // the column after the three there are
+		sessionView.padAction(from[0], from[1], 127);
+		sessionView.padAction(newTrack, from[1], 127);
+		firmware_host::popupTextShown().clear();
+		firmware_host::shownError() = Error::NONE;
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1);
+		sessionView.padAction(newTrack, from[1], 0);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		std::string const said = firmware_host::popupTextShown();
+		bool const copied = currentSong->sessionClips.getNumElements() == 4;
+		LONGS_EQUAL(copied ? 4 : 3, currentSong->sessionClips.getNumElements());
+		LONGS_EQUAL(copied ? 4 : 3, currentSong->getNumOutputs());
+		LONGS_EQUAL(copied ? 4 : 3, clipsThatOutputsHave());
+		STRCMP_EQUAL(copied ? "COPIED" : "", said.c_str());
+		CHECK((firmware_host::shownError() == Error::INSUFFICIENT_RAM) == !copied);
+		sessionView.padAction(from[0], from[1], 0);
+		if (enough) {
+			CHECK(copied);
+			break;
+		}
+		refused += copied ? 0 : 1;
+	}
+	CHECK(refused > 2);
+}
 
 // In the grid layout, a clip's pad tapped zooms into the clip. Until the zoom ends, the save button pressed must
 // leave that clip alone, as in the rows layout, and the gold knobs must still turn something the song has. The press

@@ -2884,12 +2884,15 @@ void AutomationView::selectEncoderAction(int8_t offset) {
 		// if you're in a audio clip, a kit with affect entire enabled, or in arranger view
 		if (onArrangerView || (outputType == OutputType::AUDIO)
 		    || (outputType == OutputType::KIT && getAffectEntire())) {
+			// DeluQ patch 0138: on from the lane shown, whose place in the list a loaded clip doesn't have (nor below)
+			getLastSelectedGlobalParamArrayPosition(clip);
 			selectGlobalParam(offset, clip);
 		}
 		// if you're a synth or a kit (with affect entire off and a sound drum selected)
 		else if (outputType == OutputType::SYNTH
 		         || (outputType == OutputType::KIT && ((Kit*)output)->selectedDrum
 		             && ((Kit*)output)->selectedDrum->type == DrumType::SOUND)) {
+			getLastSelectedNonGlobalParamArrayPosition(clip);
 			selectNonGlobalParam(offset, clip);
 		}
 		// don't have patch cable blinking logic figured out yet

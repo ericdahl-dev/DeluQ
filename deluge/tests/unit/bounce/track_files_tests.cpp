@@ -431,6 +431,16 @@ TEST(TrackFiles, ASongWithoutAnArrangementLastsUntilItsLoopsMeet) {
 	// A row with a length of its own, of three beats in a bar's clip; a clip that goes there and back.
 	DOUBLES_EQUAL(3, bars(synth({384}), [](std::string& text) { replace(text, "<noteRow ", "<noteRow length=\"288\" "); }), 0);
 	DOUBLES_EQUAL(2, bars(synth({384}), [](std::string& text) { replace(text, "isPlaying=\"1\"", "isPlaying=\"1\" sequenceDirection=\"pingpong\""); }), 0);
+	// A note that plays the second round of every four, beside one of every three: in no round but the twelfth has all been heard.
+	auto const everySoOften = [](std::string const& condition) {
+		return SongFile(120).synth("type=\"sine\"", "", exported::row(69, note(0, 24)) + "<noteRow y=\"81\" noteDataWithSplitProb=\"0x00000060000000186440140"
+		                                                     + condition + "00\" />\n");
+	};
+	DOUBLES_EQUAL(4, bars(everySoOften("402")), 0);
+	CHECK(loopsMeet);
+	SongFile both = everySoOften("402");
+	both.synth("type=\"sine\"", "", "<noteRow y=\"81\" noteDataWithSplitProb=\"0x0000006000000018644014030400\" />\n");
+	DOUBLES_EQUAL(12, bars(both), 0);
 	// 5, 7 and 9 bars meet after 315.
 	DOUBLES_EQUAL(64, bars(synth({5 * 384, 7 * 384, 9 * 384})), 0);
 	CHECK_FALSE(loopsMeet);

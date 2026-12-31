@@ -4215,8 +4215,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
 		possiblySetupDefaultExpressionPatching(&paramManager);
 
 		// And, we file it with the Song
-		modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
-		                                     true);
+		if (!modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
+		                                          true)) {
+			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
+		}
 	}
 
 	doneReadingFromFile();
