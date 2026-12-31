@@ -488,6 +488,7 @@ void Core::switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& p
 	tap_.reset();
 	if (mute && (muteLatched_ || shift)) {
 		muteLatched_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
+		latchSong_ = panel.song();
 		muteHeld_ = false;
 		return;
 	}
@@ -766,6 +767,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
 	heldArrow_ = 0;
+	std::fill(std::begin(encoderSteps_), std::end(encoderSteps_), 0); // no half a detent is kept for the next turn
 	showLeds(out); // a button lit while held, dim again
 	return out;
 }
@@ -1294,7 +1296,11 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			pressedPad_[pad] = kNotPressed;
 		}
 		else {
-			pressedPad_[pad] = here;
+			// Still held, as its release was lost: let go where it was pressed, or the firmware would hold that pad for good
+			Pad const before = std::exchange(pressedPad_[pad], here);
+			if (before != kNotPressed && !noteRepeat_->release(before, panel)) {
+				panel.release(before);
+			}
 			if (!noteRepeat_->press(here, message.data2, panel)) {
 				panel.press(here);
 			}
@@ -1493,6 +1499,10 @@ Output Core::tick(double now, front_panel::FrontPanel& panel) {
 		if (panel.song() != tapSong_) {
 			tap_.reset(); // It was for the track of a song that has gone
 		}
+	}
+	if (muteLatched_ && panel.song() != latchSong_) {
+		muteLatched_ = false; // Nor does the next key mute a track of another song's
+		showLeds(out);
 	}
 	if (heldSinceTold_ && !anythingHeld()) {
 		if (nothingHeldSince_ < 0) {
