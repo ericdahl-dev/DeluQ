@@ -2,8 +2,8 @@
 // have the track as notes with that plugin on it, else as audio. For the Deluge's own synths; DeluQ's hosted ones have a plugin of their own.
 //
 // That plugin has the engine of the Deluge's firmware 1.3. It reads a setting that it doesn't know without a word and plays something else. So this is a list
-// of what sounds the same there, and all that isn't in the list is audio. Each feature was held against DeluQ's own render on 2026-12-31; of a cable's
-// destinations, the arpeggiator's octave orders and the oscillators' own pitches only some were, and the rest go by the two engines' code.
+// of what sounds the same there, and all that isn't in the list is audio. Each feature was held against DeluQ's own render on 2026-12-31, but
+// that of settings of a kind one stands for the others: the decay of envelope 1 for those of 2 to 4, oscillator 1's for 2's.
 //
 // The rule reads the text of a sound: a preset's <sound>, or a song's <sound> with the clip's <soundParams> and <arpeggiator> after it.
 // It knows nothing of the engine, takes no lock and can run on any thread. It says nothing about the notes, or about samples too large for a set.
@@ -211,6 +211,7 @@ private:
 	static constexpr std::string_view kTop = "0x7FFFFFFF";
 
 	[[nodiscard]] bool isMovedBy(std::string_view source) const { return std::find(sources_.begin(), sources_.end(), source) != sources_.end(); }
+	[[nodiscard]] bool isMoved(std::string_view setting) const { return std::find(moved_.begin(), moved_.end(), setting) != moved_.end(); }
 	void against(std::string what) {
 		if (std::find(verdict.why.begin(), verdict.why.end(), what) == verdict.why.end()) {
 			verdict.why.push_back(std::move(what));
@@ -238,7 +239,10 @@ private:
 				allow(value, {"subtractive", "fm", "ringmod"}, "its synth mode");
 			}
 			else if (name == "modFXType") {
-				allow(value, {"none"}, "its modulation effect"); // 1.3 stops it between notes
+				// 1.3 stops them between notes. A chorus without depth adds nothing.
+				if (value != "none" && !(value == "chorus" && params["modFXDepth"] == kOff && !isMoved("modFXDepth"))) {
+					against("its modulation effect");
+				}
 			}
 			else if (name == "lpfMode") {
 				allow(value, {"12dB", "24dB", "24dBDrive", "SVF_Band", "SVF_Notch", "Off"}, value == "LPG" ? "its lowpass gate" : "its low-pass filter");
@@ -310,7 +314,7 @@ private:
 		allow(type, {"", "sine", "triangle", "square", "analogSquare", "saw", "analogSaw", "dx7", "sample", "wavetable"}, "its oscillator (" + std::string(type) + ")");
 		only(osc, {"type", "transpose", "cents", "retrigPhase", "oscillatorSync", "dx7patch", "dx7enginemode", "dx7randomdetune", "loopMode", "loopCrossfadeMs", "reversed", "timeStretchEnable",
 		           "timeStretchAmount", "linearInterpolation", "fileName"});
-		if (type == "dx7" && (!zero(osc["dx7randomdetune"]) || !zero(osc["dx7enginemode"]))) {
+		if (type == "dx7" && (!zero(osc["dx7randomdetune"]) || !isOneOf(osc["dx7enginemode"], {"", "0", "1"}))) {
 			against("its DX7 engine's settings"); // Not compared
 		}
 		if (type == "sample") {
@@ -442,6 +446,7 @@ private:
 		}
 		sources_.emplace_back(source);
 		std::string_view const to = cable["destination"];
+		moved_.emplace_back(to);
 		if (to == "reverbAmount") {
 			against("its reverb send moves"); // Live's send stands still
 		}
@@ -462,6 +467,15 @@ private:
 		if (mode == "off" || mode.empty()) {
 			chance(params, {"noteProbability", "reverseProbability"});
 			return;
+		}
+		for (auto const& [name, value] : arp.attributes) {
+			bool const locked = name.starts_with("lastLocked") || (name.starts_with("locke") && name.ends_with("Array")); // Read with randomizerLock alone
+			if (!locked
+			    && !isOneOf(name, {"mode", "arpMode", "syncLevel", "syncType", "numOctaves", "chordType", "noteMode", "octaveMode", "mpeVelocity", "stepRepeat", "randomizerLock", "kitArp", "notePattern",
+			                       "gate", "rate", "noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability",
+			                       "ratchetAmount", "sequenceLength", "chordPolyphony", "rhythm", "spreadVelocity", "spreadGate", "spreadOctave"})) {
+				unknown(name);
+			}
 		}
 		allow(mode, {"arp", "up", "down", "both"}, "its arpeggiator's mode");
 		allow(arp["noteMode"], {"", "up", "down", "upDown", "asPlayed", "pattern"}, "the order of its arpeggiator's notes");
@@ -490,6 +504,7 @@ private:
 	}
 
 	std::vector<std::string> sources_; ///< What moves something
+	std::vector<std::string> moved_;   ///< What is moved
 };
 
 } // namespace deluge_synth_rule

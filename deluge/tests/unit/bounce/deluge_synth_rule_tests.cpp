@@ -86,6 +86,11 @@ TEST(DelugeSynthRule, whatTheOlderEngineLacksIsAudio) {
 
 TEST(DelugeSynthRule, whatItPlaysOtherwiseIsAudio) {
 	IS_AUDIO("its modulation effect", "modFXType=\"none\"", "modFXType=\"chorus\"");
+	std::string const chorus = replaced(replaced(kSaw, "modFXType=\"none\"", "modFXType=\"chorus\""), "volume=\"0x4C", "modFXDepth=\"0x80000000\" volume=\"0x4C");
+	STRCMP_EQUAL("", whyNot(chorus).c_str()); // Without depth it adds nothing
+	STRCMP_EQUAL("its modulation effect", whyNot(replaced(chorus, "destination=\"pitch\"", "destination=\"modFXDepth\"")).c_str());
+	STRCMP_EQUAL("its modulation effect", whyNot(replaced(chorus, "\"chorus\"", "\"flanger\"")).c_str());
+	IS_AUDIO("its DX7 engine's settings", "type=\"saw\"", "type=\"dx7\" dx7randomdetune=\"1\"");
 	IS_AUDIO("an LFO in time with the song", "<lfo1 type=\"triangle\" syncLevel=\"0\"", "<lfo1 type=\"triangle\" syncLevel=\"5\"");
 	IS_AUDIO("its lowered sample rate", "sampleRateReduction=\"0x80000000\"", "sampleRateReduction=\"0x00000000\"");
 }
@@ -126,6 +131,7 @@ TEST(DelugeSynthRule, anArpeggiatorIsNotesUnlessItPlaysByChance) {
 	STRCMP_EQUAL("its arpeggiator, which isn't in time with the song", whyNot(replaced(arp, "syncLevel=\"7\" arpMode", "syncLevel=\"0\" arpMode")).c_str());
 	STRCMP_EQUAL("its arpeggiator's pattern, made anew each time it is loaded", whyNot(replaced(arp, "noteMode=\"up\"", "noteMode=\"pattern\"")).c_str());
 	STRCMP_EQUAL("", whyNot(replaced(arp, "noteMode=\"up\"", "noteMode=\"pattern\" notePattern=\"0001020304050607\"")).c_str());
+	STRCMP_EQUAL("a setting nobody has compared (newStep)", whyNot(replaced(arp, "noteMode=\"up\"", "noteMode=\"up\" newStep=\"1\"")).c_str());
 	// While it is off its own chances are never taken.
 	IS_NOTES("ratchetProbability=\"0x80000000\"", "ratchetProbability=\"0x00000000\"");
 	IS_AUDIO("notes of its that come by chance", "noteProbability=\"0x7FFFFFFF\"", "noteProbability=\"0x00000000\"");
