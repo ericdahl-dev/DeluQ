@@ -40,6 +40,9 @@ private:
 	int held_ = -1; ///< The hidden folder, open and locked
 };
 
+/// A name that every computer's file system takes.
+std::string inAFileName(std::string const& name);
+
 /// A track of the current song, as the song view shows it.
 struct Column {
 	Output const* output;

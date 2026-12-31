@@ -2616,7 +2616,7 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 
 ### Every clip as a loop
 
-Built and tested on a PC; **not yet tried on the board,** and nobody has opened the files in another program.
+Built and tested on a PC; **not yet tried on the board.**
 
 ```
 scripts/bounce.sh --clips [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
@@ -2630,6 +2630,7 @@ This makes the folder that `--tracks` makes, with all that is in it, and more:
   soloed or waiting to start. Clips that are only in the arrangement aren't here: the tracks' own files have those.
 - **`CLIPS.TXT`:** the list of them, with what isn't in a loop as the clip plays it. The command prints the same.
 - **`CLIPS.JSON`:** the same for other programs, with each file's exact length in beats and the song's tempo.
+- **`MYSONG.als`** and **`REPORT.TXT`:** [a set for Ableton Live](#a-set-for-ableton-live) that has the loops in place.
 
 **What a loop is.** The clip as it sounds once it has gone round before: the echoes and the release of its last notes are in its start. It has
 what a track's file has: the track's effects, not reverb, HAZE or the song's effects. It loops without a click: its last 5 ms fade into what the clip played just before
@@ -2651,6 +2652,31 @@ minute. The loop then has one round of it as it fell.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
 render. A minute of loops takes the room that a minute of a track does.
+
+### A set for Ableton Live
+
+A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, timing over
+minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4 won't open it.
+
+`bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
+
+- **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
+  CV track, or one that is silent.
+- **A scene for each section,** `SECTION 1` and so on, in its color. Launching one stops the tracks that have no clip in it.
+- **A looping clip where they cross,** with the clip's own name if it has one, warped, and as long as the clip to the beat. Clips of different lengths in a scene
+  go on looping against each other.
+- **A second clip of a track in one section** is in a scene of its own after it, `SECTION 1 CLIP 2`. Launched there it takes the first one's
+  place, and the section's other clips play on.
+- **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
+  nearest, and the report says so.
+- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already.
+- **`REPORT.TXT`** says for each track what became of it, clip by clip where something is missing or isn't as on DeluQ, and what the set leaves
+  out.
+
+**Not in the set:** the song's reverb and HAZE, its own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
+`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. A kit is one track for now, and all is audio, no notes.
+
+**Move the whole folder,** not the set alone: it finds its files by their place in the folder, `Ableton Project Info` (empty) included.
 
 ## Known limits and quirks
 
@@ -2808,8 +2834,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **Exporting a song from the Push,** each drum of a kit as a file, and a set for Ableton Live. Until then, with a command:
-  [every track as a file of its own](#every-track-as-a-file-of-its-own) and [every clip as a loop](#every-clip-as-a-loop).
+- **Exporting a song from the Push,** each drum of a kit as a file, and notes with plugins, reverb and HAZE in the set for Ableton Live. Until then, with a command:
+  [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
 ### Features for later

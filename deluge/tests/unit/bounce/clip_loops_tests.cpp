@@ -6,6 +6,7 @@
 #include "bounce.h"
 #include "bounce_test_card.h"
 #include "exported_audio.h"
+#include "exported_songs.h"
 #include "host_stop.h"
 #include "master_record.h"
 #include <algorithm>
@@ -25,9 +26,13 @@
 
 namespace {
 namespace fs = std::filesystem;
+using exported::addClip;
 using exported::Audio;
+using exported::note;
 using exported::read;
 using exported::replace;
+using exported::row;
+using exported::SmallDisk;
 using sampled_song::SongFile;
 
 constexpr uint64_t kBar = 88200; ///< At 120 BPM; 384 ticks
@@ -35,28 +40,6 @@ constexpr int32_t kSounds = 8388; ///< -60 dBFS of 24 bits
 constexpr size_t kSeam = 221; ///< The last 5 ms of a loop, which fade into the round before
 
 std::string const kSine = "type=\"sine\" retrigPhase=\"0\"";
-/// A note of a row as a song file has it: at, for, and its last two digits: 14 always, 0A half the time, 15 the first of two rounds, 00 with Fill.
-std::string note(int at, int length, char const* condition = "14") {
-	std::ostringstream text;
-	text << std::hex << std::uppercase << std::setfill('0') << std::setw(8) << at << std::setw(8) << length << "64" << condition;
-	return text.str();
-}
-std::string row(int pitch, std::string const& notes, std::string const& attributes = "") {
-	return "<noteRow y=\"" + std::to_string(pitch) + "\" " + attributes + " noteData=\"0x" + notes + "\" />\n";
-}
-/// Another clip like the song's first (synth 0's), with these notes, in this section.
-void addClip(std::string& song, std::string const& notes, int ticks, int section, bool on = false) {
-	size_t const from = song.find("<instrumentClip ");
-	std::string const end = "</instrumentClip>\n";
-	std::string clip = song.substr(from, song.find(end, from) + end.size() - from);
-	size_t const rows = clip.find("<noteRows>\n") + 11;
-	clip.replace(rows, clip.find("</noteRows>") - rows, notes);
-	size_t const length = clip.find(" length=\"");
-	clip.replace(length, clip.find('"', length + 9) + 1 - length, " length=\"" + std::to_string(ticks) + "\"");
-	replace(clip, "section=\"0\"", "section=\"" + std::to_string(section) + "\"");
-	replace(clip, "isPlaying=\"1\"", std::string("isPlaying=\"") + (on ? "1" : "0") + "\"");
-	song.insert(song.find("</sessionClips>"), clip);
-}
 void delay(std::string& song, char const* feedback) {
 	replace(song, "delayFeedback=\"0x80000000\"", std::string("delayFeedback=\"") + feedback + "\"");
 }
@@ -65,31 +48,6 @@ void cable(std::string& song, std::string const& source, std::string const& dest
 	                                    + "\" amount=\"0x3FFFFFE8\" />\n</patchCables>\n</soundParams>", after);
 }
 
-/// A disk that won't take the files with this in their names.
-class SmallDisk : public master_record::Files {
-public:
-	explicit SmallDisk(std::string refuses) : refuses_(std::move(refuses)) {}
-	int create(std::string const& path) override { return path.find(refuses_) != std::string::npos ? -ENOSPC : files_.create(path); }
-	long write(int fd, void const* bytes, size_t count, uint64_t at) override { return files_.write(fd, bytes, count, at); }
-	void close(int fd) override { files_.close(fd); }
-	int rename(std::string const& from, std::string const& to) override { return files_.rename(from, to); }
-	bool exists(std::string const& path) override { return files_.exists(path); }
-	bool makeFolder(std::string const& path) override {
-		if (stopAtTheClips && path.ends_with("Clips")) {
-			host_stop::request();
-		}
-		return files_.makeFolder(path);
-	}
-	int sync(int fd) override { return files_.sync(fd); }
-	void syncFolder(std::string const& path) override { files_.syncFolder(path); }
-	int truncate(int fd, uint64_t bytes) override { return files_.truncate(fd, bytes); }
-	void remove(std::string const& path) override { files_.remove(path); }
-	bool stopAtTheClips = false;
-
-private:
-	std::string refuses_;
-	master_record::Files& files_ = master_record::posixFiles();
-};
 } // namespace
 
 TEST_GROUP(ClipLoops) {
@@ -179,9 +137,9 @@ TEST(ClipLoops, EveryClipHasAFileNamedByItsTrackAndSection) {
 	for (auto const& file : files) {
 		names += file + "\n";
 	}
-	// The song view's first column is the song's last track. The clip of section 4 has no notes.
-	STRCMP_EQUAL("01 1.WAV\n02 LEAD_1.WAV\nCLIPS.JSON\nCLIPS.TXT\nClips\nClips/01 1 - SECTION 1.WAV\nClips/02 LEAD_1 - SECTION 1.WAV\n"
-	             "Clips/02 LEAD_1 - SECTION 3 CLIP 2.WAV\nClips/02 LEAD_1 - SECTION 3.WAV\n", names.c_str());
+	// The song view's first column is the song's last track. The clip of section 4 has no notes. The set: live_set_tests.cpp.
+	STRCMP_EQUAL("01 1.WAV\n02 LEAD_1.WAV\nAbleton Project Info\nCLIPS.JSON\nCLIPS.TXT\nClips\nClips/01 1 - SECTION 1.WAV\nClips/02 LEAD_1 - SECTION 1.WAV\n"
+	             "Clips/02 LEAD_1 - SECTION 3 CLIP 2.WAV\nClips/02 LEAD_1 - SECTION 3.WAV\nREPORT.TXT\nSONG.als\n", names.c_str());
 	UNSIGNED_LONGS_EQUAL(44100, audio(all.clips[2]).left.size()); // two bars at 480
 	LONGS_EQUAL(5, all.clips.size());
 	STRCMP_EQUAL("", all.clips[4].file.c_str());
