@@ -725,7 +725,7 @@ TEST(SongRoundTripTests, AnEngineChosenByHandWithoutMemoryForItSaysSo) {
 	soundEditor.currentModControllable = world.synth;
 	soundEditor.currentParamManager = &world.synth_clip->paramManager;
 	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
-	firmware_host::popupTextShown().clear();
+	firmware_host::shownError() = Error::NONE;
 	{
 		hosted::Slot::NoMemoryForTest const none(hosted::Slot::Lack::ENGINES);
 		menu.setValue(util::to_underlying(SynthMode::PHYSICAL)); // FM1-8P's option
@@ -733,7 +733,7 @@ TEST(SongRoundTripTests, AnEngineChosenByHandWithoutMemoryForItSaysSo) {
 	}
 	CHECK_FALSE(world.synth->hosted_);
 	CHECK_EQUAL(util::to_underlying(SynthMode::FM), static_cast<int32_t>(menu.getValue()));
-	STRCMP_EQUAL("Insufficient RAM", firmware_host::popupTextShown().c_str());
+	CHECK(firmware_host::shownError() == Error::INSUFFICIENT_RAM);
 	CHECK(menu.lastEditRefused()); // so that a horizontal menu leaves that showing
 
 	menu.setValue(util::to_underlying(SynthMode::PHYSICAL));

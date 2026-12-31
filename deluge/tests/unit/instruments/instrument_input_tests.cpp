@@ -1891,6 +1891,7 @@ TEST(InstrumentInputTests, AnAudioClipIsCopiedToANewTrackOrNotAtAll) {
 		sessionView.padAction(from[0], from[1], 127);
 		sessionView.padAction(newTrack, from[1], 127);
 		firmware_host::popupTextShown().clear();
+		firmware_host::shownError() = Error::NONE;
 		parameter_test::resetAllocator();
 		parameter_test::failAllocationsAfter(n, 1);
 		sessionView.padAction(newTrack, from[1], 0);
@@ -1901,7 +1902,8 @@ TEST(InstrumentInputTests, AnAudioClipIsCopiedToANewTrackOrNotAtAll) {
 		LONGS_EQUAL(copied ? 4 : 3, currentSong->sessionClips.getNumElements());
 		LONGS_EQUAL(copied ? 4 : 3, currentSong->getNumOutputs());
 		LONGS_EQUAL(copied ? 4 : 3, clipsThatOutputsHave());
-		STRCMP_EQUAL(copied ? "COPIED" : "Insufficient RAM", said.c_str());
+		STRCMP_EQUAL(copied ? "COPIED" : "", said.c_str());
+		CHECK((firmware_host::shownError() == Error::INSUFFICIENT_RAM) == !copied);
 		sessionView.padAction(from[0], from[1], 0);
 		if (enough) {
 			CHECK(copied);
