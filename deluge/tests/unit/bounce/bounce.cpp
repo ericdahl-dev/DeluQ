@@ -52,6 +52,8 @@ constexpr double kStallSeconds = 20;
 // The tracks have died away once nothing was louder than -72 dBFS for this long: longer than an echo of a bar takes to come.
 constexpr uint64_t kQuietSeconds = 5;
 
+constexpr char const* kTooLong = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
+
 std::string snapshotOf; // the card the process's snapshot is of, once made
 
 double now() {
@@ -332,21 +334,25 @@ void playFromTheTop(bool arrangement) {
 }
 
 // Plays the song for this many frames, which its ticks take at its tempo. Where the arrangement changes the tempo only playing it tells: then
-// until it is there, a few hundredths of a second late at most, and frames is what that took. take: the next frames; false if it stopped first.
-bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frames)> const& take) {
+// until it is there, a few hundredths of a second late at most, and frames is what that took: most at most, or it is an error (why). take: the next
+// frames; false if it stopped first.
+bool takeSong(int32_t ticks, uint64_t& frames, uint64_t most, std::string& why, std::function<bool(uint64_t frames)> const& take) {
 	if (currentPlaybackMode != &arrangement
 	    || !currentSong->paramManager.getUnpatchedParamSet()->params[deluge::modulation::params::UNPATCHED_TEMPO].isAutomated()) {
 		return take(frames);
 	}
-	uint64_t const most = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
 	frames = 0;
-	while (frames < most && playbackHandler.isEitherClockActive()) {
+	while (playbackHandler.isEitherClockActive()) {
 		int64_t const left = ticks - playbackHandler.getCurrentInternalTickCount();
 		if (left <= 0) {
 			break;
 		}
+		if (frames >= most) {
+			why = std::string("its tempo slows down, which makes it ") + kTooLong;
+			return false;
+		}
 		// Part of what is left at the tempo there is now, as it may get faster.
-		uint64_t const now = std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000);
+		uint64_t const now = std::min(std::clamp<uint64_t>(framesOf(uint64_t(left)) / 8, 256, 441000), most - frames);
 		if (!take(now)) {
 			return false;
 		}
@@ -357,7 +363,7 @@ bool takeSong(int32_t ticks, uint64_t& frames, std::function<bool(uint64_t frame
 
 // The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
 // untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
-std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, Result& result) {
+std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, uint64_t mostFrames, Result& result) {
 	TrackFiles tracks(folder);
 	std::string error;
 	readsStuck = false;
@@ -368,7 +374,7 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, 
 	// The rest of the render before the song goes out first: the files begin with the song's own first frame.
 	uint64_t const ahead = AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	playFromTheTop(arrangement);
-	bool ok = takeSong(ticks, result.songFrames, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
+	bool ok = takeSong(ticks, result.songFrames, mostFrames - tailFrames, error, [&, first = ahead](uint64_t frames) mutable { return render(frames, std::exchange(first, 0)); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
@@ -445,7 +451,7 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		return;
 	}
 	if (result.songFrames > 0) {
-		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, result);
+		std::string const error = renderTracks(folder, arrangement, ticks, tailFrames, untilQuiet, options.mostFrames, result);
 		if (!error.empty() && !(options.clips && error == TrackFiles::kSilent)) {
 			result.error = error;
 			return;
@@ -588,8 +594,8 @@ Result run(Options const& options) {
 	}
 	bool const untilQuiet = !options.tracks.empty() && !options.tailSeconds; // the tail ends by itself
 	uint64_t const tailFrames = untilQuiet ? (uint64_t)(kMaxTracksTail * 44100) : (uint64_t)(options.tailSeconds.value_or(0) * 44100 + 0.5);
-	if (result.songFrames + tailFrames > master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame) {
-		result.error = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
+	if (result.songFrames + tailFrames > options.mostFrames) {
+		result.error = kTooLong;
 		return result;
 	}
 
@@ -618,7 +624,7 @@ Result run(Options const& options) {
 
 	double const started = now();
 	playFromTheTop(arrangement);
-	bool ok = takeSong(ticks, result.songFrames, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
+	bool ok = takeSong(ticks, result.songFrames, options.mostFrames - tailFrames, result.error, [&](uint64_t frames) { return takeFrames(frames, sink, result.error); });
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
