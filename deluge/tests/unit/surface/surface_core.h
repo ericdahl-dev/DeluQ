@@ -10,6 +10,7 @@
 #include "scroll_command.h"
 #include "surface_mapping.h"
 #include "touch_strip.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -106,6 +107,14 @@ public:
 	Output tracks(TrackKeys const& tracks);
 	/// How many columns the grid those are of has, likewise: what Mute and Solo say with a key's strip.
 	void columns(int count) { columns_ = count; }
+	/// Which of the song's outputs each of the grid's columns is, and the grid column at the Deluge's left edge
+	/// (engine_status::Status::grid, gridScroll), likewise: what a turn, Select, Mute and Solo say with a strip.
+	void grid(std::span<uint8_t const> outputs, int scroll) {
+		gridSaid_ = true;
+		gridScroll_ = scroll;
+		grid_.fill(engine_status::kNotListed);
+		std::copy_n(outputs.begin(), std::min(outputs.size(), grid_.size()), grid_.begin());
+	}
 	/// The selected track, as the engine last said, wherever it is in the grid: what a tap of Mute or Solo is for, and what
 	/// their lights show. Not there: none.
 	Output selected(TrackKey const& track);
@@ -425,6 +434,19 @@ private:
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};
 	int columns_ = command_path::SwitchTrack::kNotSaid;
+	bool gridSaid_ = false;
+	int gridScroll_ = 0;
+	std::array<uint8_t, engine_status::kMaxTracks> grid_{};
+	/// What the player sees of a strip of the Mix page now (command_path::Seen), as far as the engine said it.
+	command_path::Seen seenIn(int strip) const {
+		command_path::Seen seen{.columns = columns_};
+		int const column = std::max(0, gridScroll_ + windowLeft_) + strip;
+		if (gridSaid_ && column >= 0 && column < std::min(columns_, int(grid_.size()))
+		    && grid_[size_t(column)] != engine_status::kNotListed) {
+			seen.track = grid_[size_t(column)];
+		}
+		return seen;
+	}
 	bool selectable_ = false;
 	bool muteHeld_ = false;
 	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes

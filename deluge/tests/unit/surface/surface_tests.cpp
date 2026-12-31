@@ -1695,7 +1695,28 @@ TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
 	core.fromPush({0xB0, 20, 127}, panel);
 	CHECK((panel.verbs
 	       == Verbs{Verb::command(SwitchTrack{
-	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .columns = 2})}));
+	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .seen = {.columns = 2}})}));
+}
+
+// So do a turn of a strip's encoder and its Select, and with them which of the song's outputs the strip showed: the
+// grid's column 1 is the song's output 4 here, so that with as many columns and another track there nothing is done.
+TEST(SurfaceMix, ATurnAndASelectSayWhichTrackTheStripShowed) {
+	Core core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.columns(2);
+	uint8_t const outputs[] = {7, 4};
+	core.grid(outputs, 0);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 72, 3}, panel);
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(TurnParam{.window = 0,
+	                                        .strip = 1,
+	                                        .param = Param::volume,
+	                                        .steps = 3,
+	                                        .seen = {.columns = 2, .track = 4}}),
+	                Verb::command(SelectTrack{.window = 0, .strip = 0, .seen = {.columns = 2, .track = 7}})}));
 }
 
 // Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
