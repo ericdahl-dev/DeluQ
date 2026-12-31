@@ -192,6 +192,46 @@ TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBring
 	CHECK_EQUAL(3, stats.pictures);
 }
 
+// Shift + Setup on the Push (CC 49, 30): the HDMI mirror's memory says which help page to show, with the dashboard's data; it
+// follows the Push's page, and says none once it is closed (docs/ux/hdmi-help-page.md). With no WAV recorder.
+TEST(SurfaceRunnerDisplay, ShiftAndSetupPublishTheHelpPageOfWhatIsOpen) {
+	using surface::hdmi::help::View;
+	CountingSink display;
+	PlayedPort port;
+	surface::Runner runner;
+	runner.start({.repeatSeconds = 3600,
+	              .hdmiMirror = true,
+	              .dashboard =
+	                  [](surface::hdmi::DashboardData& data) {
+		                  data.statusRead = data.status.song = true;
+		                  data.status.rootView = engine_status::RootView::clip;
+	                  },
+	              .openPush2Display = [&display] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(display)); },
+	              .push2Midi = true,
+	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedPlayedPort(port)); }});
+	auto const mirror = surface::hdmi::MappedMirror::open();
+	CHECK(mirror != nullptr);
+	auto const publishes = [&](View help) { // within 3 s
+		surface::hdmi::MirrorSnapshot shown;
+		for (int i = 0; i < 3000; i++) {
+			if (surface::hdmi::readMirror(mirror->shared(), shown, surface::hdmi::Pixels::skip)
+			    && shown.dashboard.statusRead && shown.dashboard.help == help) {
+				return true;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		return false;
+	};
+	CHECK(publishes(View::none));
+	port.play({0xB0, 49, 127, 0xB0, 30, 127, 0xB0, 30, 0, 0xB0, 49, 0});
+	CHECK(publishes(View::clip));
+	port.play({0xB0, 112, 127, 0xB0, 112, 0}); // Mix
+	CHECK(publishes(View::mix));
+	port.play({0xB0, 49, 127, 0xB0, 30, 127, 0xB0, 30, 0, 0xB0, 49, 0});
+	CHECK(publishes(View::none));
+	runner.stop();
+}
+
 namespace {
 /// The master recorder as the WAV take drives it, counting its calls (from the runner's thread).
 struct CountingRecorder : surface::take::Control {

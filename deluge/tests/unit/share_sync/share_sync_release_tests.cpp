@@ -47,6 +47,7 @@ thread_local std::vector<std::string> placedHere;
 }
 namespace share_sync_test {
 void beforeRename(char const* name);
+void shareRead(int fd);
 }
 extern "C" int __real_rename(char const* from, char const* to);
 extern "C" int __wrap_rename(char const* from, char const* to) {
@@ -57,6 +58,7 @@ extern "C" int __wrap_rename(char const* from, char const* to) {
 extern "C" int __real_renameat(int fromFolder, char const* from, int toFolder, char const* to);
 extern "C" int __wrap_renameat(int fromFolder, char const* from, int toFolder, char const* to) {
 	placedHere.emplace_back(to);
+	share_sync_test::shareRead(-1);
 	return __real_renameat(fromFolder, from, toFolder, to);
 }
 
@@ -66,6 +68,7 @@ thread_local size_t bytesRead = 0;
 }
 extern "C" ssize_t __real_read(int fd, void* buffer, size_t size);
 extern "C" ssize_t __wrap_read(int fd, void* buffer, size_t size) {
+	share_sync_test::shareRead(fd);
 	ssize_t const got = __real_read(fd, buffer, size);
 	bytesRead += got > 0 ? size_t(got) : 0;
 	return got;

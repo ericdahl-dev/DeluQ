@@ -4,6 +4,7 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "card_by_hand.h"
+#include "engine_status.h"
 #include "host_audio.h"
 #include "instruments.h"
 #include "output_meters.h"
@@ -239,6 +240,60 @@ TEST(TrackOutputs, AnotherCardIsFollowedAndOneWithTwoOutputsCostsNothing) {
 		CHECK(output_meters::meters().take(2).peak > 0); // the synth, the song's last output: metered all along
 	}
 	CHECK(deluq::outputRenderedTap == meters);
+}
+
+// What the screens are told (engine_status::Status::trackOutput), as the instance wires it: with the mix and eight pairs
+// the song's three tracks that sound are on 3/4, 5/6 and 7/8, the synth first, and a MIDI track on none; with one pair
+// only the synth has outputs; with an interface of two outputs, or unplugged, nobody has, as with no card at all.
+TEST(TrackOutputs, TheScreensAreToldEachTracksOutputs) {
+	engine_status::trackOutputOf = track_outputs::firstOutputOf;
+	{
+		Playing song(8);
+		song.world.addMidiClip();
+		song.play(4000);
+		auto const status = std::make_unique<engine_status::Status>();
+		engine_status::collect(*status);
+		std::array<int, 4> counts{};
+		int synthOutput = -1;
+		for (int32_t i = 0; i < status->trackCount; i++) {
+			int const first = status->trackOutput[i];
+			if (status->tracks[i].kind == engine_status::Kind::midi) {
+				CHECK_EQUAL(0, first);
+				continue;
+			}
+			CHECK(first == 3 || first == 5 || first == 7);
+			counts[size_t(first / 2)]++;
+			if (status->tracks[i].kind == engine_status::Kind::synth) {
+				synthOutput = first;
+			}
+		}
+		CHECK_EQUAL(1, counts[1]);
+		CHECK_EQUAL(1, counts[2]);
+		CHECK_EQUAL(1, counts[3]);
+		CHECK_EQUAL(3, synthOutput); // the one that is heard on the first pair (ATracksPairIsInStepWithTheMixToTheSample)
+		STRCMP_EQUAL("3/4", engine_status::outputsText(uint8_t(synthOutput)).text);
+
+		song.plug(1);
+		song.play(4000);
+		engine_status::collect(*status);
+		int with = 0;
+		for (int32_t i = 0; i < status->trackCount; i++) {
+			with += status->trackOutput[i] != 0;
+			CHECK(status->trackOutput[i] == 0 || status->tracks[i].kind == engine_status::Kind::synth);
+		}
+		CHECK_EQUAL(1, with);
+
+		song.plug(0);
+		song.play(4000);
+		engine_status::collect(*status);
+		for (int32_t i = 0; i < status->trackCount; i++) {
+			CHECK_EQUAL(0, status->trackOutput[i]);
+		}
+	}
+	engine_status::trackOutputOf = nullptr;
+	STRCMP_EQUAL("", engine_status::outputsText(0).text);
+	STRCMP_EQUAL("9/10", engine_status::outputsText(9).text);
+	STRCMP_EQUAL("17/18", engine_status::outputsText(17).text);
 }
 
 // While stems are exported in real time the pairs are silent, as upstream's track buses are.

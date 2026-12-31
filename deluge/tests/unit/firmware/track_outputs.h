@@ -28,4 +28,9 @@ void renderStarts(bool heard);
 /// These frames of the mix, from this far into the render, have just gone in the Codec ring (sendToHost()).
 void sent(size_t frames, size_t renderOffset);
 
+/// The first of the two outputs that the song's track with this index (as output_meters.h numbers them) plays on by
+/// itself, counted from 1 as an interface prints them: 3, 5, and so on to 17. 0: it is in the mix only, as every track is
+/// with a card of two or four outputs, or none. As of the last render; on the firmware's thread, like the rest.
+uint8_t firstOutputOf(int32_t index);
+
 } // namespace track_outputs
