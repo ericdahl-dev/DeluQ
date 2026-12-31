@@ -69,6 +69,7 @@ void StringVoice::Render(
   
   // Synthesize excitation signal.
   if (trigger || sustain) {
+    string_.Strike();
     const float range = 72.0f;
     const float f = 4.0f * f0;
     const float cutoff = min(

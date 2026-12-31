@@ -25,6 +25,7 @@
 // do not depend on how the caller cuts time. A note or a param takes effect within kChunk frames (0.36 ms).
 #pragma once
 
+#include "../held_keys.h"
 #include "../hosted_engine.h"
 
 namespace hosted {
@@ -107,7 +108,6 @@ public:
 	[[nodiscard]] const char* name() const override { return "MINI"; }
 
 private:
-	static constexpr int32_t kHeldMax = 8;
 	enum Stage : uint8_t { kAttack, kDecay, kRelease };
 	struct Contour {
 		float level = 0.0f;
@@ -127,8 +127,7 @@ private:
 	bool controlSet_[kControls] = {};
 	bool dirty_ = true; // play_ changed: the next chunk works the coefficients out again
 
-	int8_t held_[kHeldMax];
-	int32_t heldCount_ = 0;
+	HeldKeys<8> held_;
 	bool gate_ = false;
 	float note_ = 60.0f;   // the key that sounds
 	float pitch_ = 60.0f;  // where the glide is

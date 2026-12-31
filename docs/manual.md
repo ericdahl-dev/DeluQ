@@ -1894,6 +1894,7 @@ PC:
   `hostedEngine="mini"`.
 - **One note at a time, the newest:** the last note you play sounds, and letting it go returns to a note still held.
   (The original plays the lowest key; the newest suits clips and pads.)
+  If two clips or keyboards play the same key on one track, the first release lets it go. The 303 does the same.
 - **Legato:** a note that starts while another is held moves the pitch and leaves both contours going. Notes that do
   not overlap start the contours anew. In a clip, make a note reach into the next one to tie them.
 - **Glide** slews every change of pitch, tied or not, when it is on.
@@ -2176,6 +2177,7 @@ alone, in clips made on a PC ("sound good"). What works today, in the tests on a
   **DECAY**, how a note dies, also after you let the key go (the time shown is to 30 dB down); **SUSTAIN**, from 0 % for a struck
   sound to 100 % for an organ. PLUCK and BELL have envelopes of their own, so the three are idle and say `OWN ENV`; CHIP has no
   ENV AMT. The drums have **PITCH** on 5, in semitones, and nothing on 6 and 7.
+- **PLUCK** can ring for minutes after you let go. Even at full **LENGTH**, the string dies away.
 - **Encoder 8** brings in the model's second output: OFF is the first alone, 100 % the second alone. STRINGS is in stereo
   instead.
 - **All eight can be automated**, MODEL too. Give MODEL steps, not slopes: automation that glides from one model to another

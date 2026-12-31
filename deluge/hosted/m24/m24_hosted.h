@@ -16,6 +16,7 @@
 // time from its own note-on, so the samples do not depend on how the caller cuts time.
 #pragma once
 
+#include "../held_keys.h"
 #include "../hosted_engine.h"
 #include "m24_labels.h"
 #include "m24_voice.h"
@@ -141,8 +142,7 @@ private:
 	Note notes_[kMostVoices];
 	uint8_t arpeggio_[m24::Voice::kArpeggioBytes] = {};
 	uint32_t clock_ = 0;
-	uint8_t keys_[16]; ///< with one voice: the keys down, the latest last
-	int32_t keyCount_ = 0;
+	HeldKeys<16> keys_; ///< with one voice
 	bool pedal_ = false;
 	float bend_ = 0.0f;
 	/// What is left of voices that were taken: a ring, added to the output
