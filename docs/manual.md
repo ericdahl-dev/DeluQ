@@ -3011,13 +3011,19 @@ loops and the set, in a folder of its own in the shared folder's `EXPORTS`, name
 of **the song as it is now**, with work you haven't saved; the song isn't saved by it, and Undo's history stays.
 
 **The way in:** hold **New** and press **Record**, in any view. Or on the song's page of the Device page (COMP or KNOBS),
-**upper button 8**, lit dim; its key isn't drawn on the display yet. The page opens over what was there. Nothing happens
-if the engine has no exporter beside it (`deluq-bounce`, which a deploy installs with the engine) or no shared folder.
+**upper button 8**, lit dim, under its key `EXPORT`. The page opens over what was there. Both need an exporter beside the
+engine (`deluq-bounce`, which a deploy installs with it) and a shared folder.
+
+**New and Record were the Deluge's own shortcut** (SAVE held and RECORD): in song view and the arranger they start its stem
+export, to `SAMPLES/EXPORTS` on the card. With an exporter that shortcut is gone from the Push, for those two buttons open
+this page instead; the Deluge's own export stays in its menu (Export Audio). Without an exporter there is no key and no
+page, and the two buttons are the Deluge's shortcut as before.
 
 **Ready.** The page says what will be exported, the room it takes as a range (`202-403 MB`, since nobody knows beforehand
-which files come out in one channel), what is free in the shared folder less the 200 MB that always stay free, and how
-long it will take. Room and time are reckoned from the song without rendering it, and are rough: a file's tail is counted
-as 10 s for the room.
+which files come out in one channel), what is free in the shared folder, and how long it will take. Free is less than a
+computer shows: the 200 MB that always stay free are off it, and so is the room for the exporter's copy of the card, as big
+as the card, which it needs on that disk while it works. Room and time are reckoned from the song without rendering it, and
+are rough: a file's tail is counted as 10 s for the room.
 
 | Control | What it does |
 |---|---|
@@ -3031,25 +3037,28 @@ as 10 s for the room.
 
 The pads don't play while the page is open. In place of the export key the page says what is in the way: recording is on
 (Record works there, to end it), a WAV take runs, another export is running, the shared folder can't be written, a song
-loads, or there is no room. A press means what the display said: if the song has begun to play since, nothing starts and
-the page shows the new words.
+loads, or there is no room. A press means what the display said: if the song has begun to play since, nothing starts and the
+page shows the new words.
 
 **Working.** A bar, the percent, the step (`SONG`, `TRACKS`, `LOOPS`, `SET`) and, once it can be told, the time left. **The
-song stays stopped and the Push is held:** only `CANCEL` (lower buttons 7 and 8) works, and MIDI Start from outside does
-nothing. Keys on a MIDI keyboard play as ever. `CANCEL` keeps nothing. Stopping the engine service cancels the export first.
-The exporter runs at the lowest priority, on the one processor that isn't the engine's (`DELUQ_EXPORT_CORES` in the engine's
-environment names others). Its copy of the card, as big as the card, is in `deluq-export-temp` beside the shared folder while it
-works (`DELUQ_EXPORT_TEMP` names another place).
+song stays stopped and the Push is held:** only `CANCEL` (lower buttons 7 and 8) works, and MIDI Start and Continue from
+outside do nothing. Nor do the learned MIDI commands that would start, record or change the song: play, restart, record,
+both loops, undo, redo and next song. Keys on a MIDI keyboard play as ever. `CANCEL` keeps nothing. Stopping the engine
+service cancels the export first. The exporter runs at the lowest priority, on the one processor that isn't the engine's
+(`DELUQ_EXPORT_CORES` in the engine's environment names others, by their numbers with commas: `0,1`, not `0-1`). Its copy of
+the card is in `deluq-export-temp` beside the shared folder while it works (`DELUQ_EXPORT_TEMP` names another place).
 
 **The end.** The page stays until you close it: the folder's name, the files and their size, or `EXPORTED, BUT CHECK n
-THINGS` with the list (the folder's `REPORT.TXT` has it all), or `EXPORT FAILED` with what to do; then nothing was kept.
-The folder shows up in `EXPORTS` only when it is whole. What a power cut left of one is cleared when the engine starts.
+THINGS` with the list (the folder's `REPORT.TXT` has it all), or `EXPORT FAILED` with what to do; then nothing was kept. The
+folder shows up in `EXPORTS` only when it is whole. What a power cut left of one, and of its copy of the card, is cleared
+when the engine starts, and the Push says so once, for 3 s: `THE LAST EXPORT WAS CUT OFF AND CLEARED`. The page says it too
+the first time it opens after that.
 
 **The HDMI screen** has `EXPORT` with the percent and a bar in the place of the mode's line while it works, then
 `EXPORT DONE`, `EXPORT: CHECK n` or `EXPORT FAILED` for as long as the Push's page shows the end.
 
-**Not there yet:** the `EXPORT` key drawn on the song's page; the banner on the Push after a power cut (the page's own
-notice is there); New and Record open the page with a menu or a browser up as well; SYNTHS, tracks as notes with a plugin.
+**Not there yet:** New and Record left alone while a menu or a browser is up: they open the page there as well; SYNTHS,
+tracks as notes with a plugin.
 
 ## Known limits and quirks
 
@@ -3206,8 +3215,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine (`deluq-bounce` is, from the next deploy on, for the export from the Push; [Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **[Export from the Push](#export-from-the-push), tried on the board:** its time and its cost there to measure, the `EXPORT` key on the
-  song's page, the banner after a power cut, and playing on while it exports.
+- **[Export from the Push](#export-from-the-push), tried on the board:** its time and its cost there to measure, and playing on while it
+  exports.
 - **Exporting with synth tracks as notes** and a plugin in the Ableton Live set. Until then all is audio, from the Push or with a command:
   [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).

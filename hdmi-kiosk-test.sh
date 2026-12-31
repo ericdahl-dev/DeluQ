@@ -389,5 +389,16 @@ PATH="$T/bin:$PATH" sh ./hdmi-kiosk.sh setup 'status; x' > "$T/said" 2>&1 && bad
 [ "$(grep -v '^#' hdmi-kiosk.sh hdmi-kiosk-board.sh | grep -c 'sh ~/deluq-kiosk/board-setup.sh')" = 1 ] && ok "no deploy runs board-setup.sh" ||
 	bad "board-setup.sh is run by more than setup"
 
+# remove prints the command that clears ~/deluq-kiosk. Run on a folder with every program a deploy puts there, and the version
+# before of each (card-swap.py), it leaves nothing, so its rmdir succeeds.
+PATH="$T/bin:$PATH" sh ./hdmi-kiosk.sh remove > "$T/said" 2>&1
+CLEAR=$(sed -n "s/^  ssh [^ ]* '\(cd ~\/deluq-kiosk && rm .*\)'\$/\1/p" "$T/said")
+mkdir -p "$T/clear/deluq-kiosk"
+for f in $(python3 -I -c 'import re, sys; print(*re.findall(r"\"([^\"]+)\"", re.search(r"^PROGRAMS = \((.*?)\)", open(sys.argv[1]).read(), re.M)[1]))' scripts/card-swap.py); do
+	touch "$T/clear/deluq-kiosk/$f" "$T/clear/deluq-kiosk/$f.prev"
+done
+[ -f "$T/clear/deluq-kiosk/deluq-bounce.prev" ] && [ -n "$CLEAR" ] && HOME="$T/clear" sh -c "$CLEAR" 2> "$T/said" && [ ! -d "$T/clear/deluq-kiosk" ] &&
+	ok "remove's command clears every program and the one before" || bad "remove: $(cat "$T/said") $(ls "$T/clear/deluq-kiosk" 2> /dev/null)"
+
 [ $failed = 0 ] && echo "all passed"
 exit $failed

@@ -74,7 +74,7 @@ All text is the host's 5 x 7 font. 2x is 14 px high and 12 px a character, 3x is
 - **TRACKS starts at `ARRANGEMENT` if the song has one,** else `SONG VIEW`, each time the page opens: what the command does. A song without an arrangement has two choices
   ([04](push-export-page/2x/04-ready-no-arrangement.png)). With no arrangement and no clip on, there is only `NONE`, the line says `NO CLIP IS ON`, and there are no choice boxes. A bar count that isn't whole has its decimals: `63.5 BARS`.
 - **ROOM** is a range, since nobody knows beforehand which files come out in mono: every file in one channel, to every file in two. Rounded up. From 1000 MB on, in GB with one decimal, for both ends.
-  `FREE` is what is free **less the 200 MB that always stay free**, rounded down and never under 0; so it is less than a computer shows for the disk.
+  `FREE` is what is free **less the 200 MB that always stay free** and less the room for the exporter's copy of the card, which is on that disk while it works, rounded down and never under 0; so it is less than a computer shows for the disk.
 - **Time:** `TAKES 2 MIN`, whole minutes, rounded up. Reckon with 25 s for each minute that is rendered, tails and the loops' rounds counted, and 10 s for copying the card, until the board has been measured. No time is shown while the export can't start.
 - **SYNTHS isn't there until the plugin's notes are built:** no cell, no empty frame; encoder 7 does nothing. ([30](push-export-page/2x/30-later-notes.png), [31](push-export-page/2x/31-later-all-audio.png).) Its choice is kept from song to song; it starts at `NOTES`. If none of the song's tracks can go as notes, it says `ALL AUDIO`, `NO PLUGIN NEEDED`, without boxes.
   ROOM and time go by both choices.

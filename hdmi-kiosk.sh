@@ -220,9 +220,9 @@ remove)
 	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
 	# this very command line.
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
-	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
+	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, deluq-bounce, card.img"
 	echo "and the Deluge's saved settings, settings.flash, and the Push 2's colors, push-palette.txt, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh board-tuning.sh share-board.sh board-setup.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh board-tuning.sh share-board.sh board-setup.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev deluq-bounce deluq-bounce.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'

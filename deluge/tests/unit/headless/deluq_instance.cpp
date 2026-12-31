@@ -356,7 +356,9 @@ Instance::Instance(Config config)
 		                                      .card = card,
 		                                      .exports = config_.share + "/EXPORTS",
 		                                      .temp = temp},
-		                           .limits = {.cores = config_.exportCores},
+		                           .limits = {.cores = config_.exportCores,
+		                                      .ended = freeRoom_ ? std::function<void()>([this] { freeRoom_->look(); })
+		                                                         : std::function<void()>()},
 		                           .songs = temp + "/deluq-export-songs",
 		                           .take = recorder_ ? std::function<bool()>([this] { return recorder_->status().recording; })
 		                                             : std::function<bool()>(),
