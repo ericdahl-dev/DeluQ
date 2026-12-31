@@ -59,6 +59,8 @@ something you did wrong.
    passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
    rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
    see [A blank HDMI screen](#a-blank-hdmi-screen).
+   The scripts that reach the board (`hdmi-kiosk.sh` and the run scripts) read where it is from `BOARD=user@host` in the
+   environment, or from one line in `~/.config/deluq/board` on your computer; without either they say so and stop.
 2. **Your audio interface** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card). DeluQ is tried with the Audient EVO 4; which others it plays through
    is in [Your audio interface](#your-audio-interface).

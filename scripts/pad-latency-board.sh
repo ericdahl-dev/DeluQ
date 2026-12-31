@@ -58,7 +58,7 @@ for arm in $ARMS; do
 	# As the service runs it (hdmi-kiosk-board.sh), less the share, the settings and the user's card. The time is a limit: a hit
 	# takes a quarter of a second at most, and one that is lost half a second more.
 	# timeout outside, as it passes a TERM on to all it runs, and flock doesn't.
-	env HOME=/tmp HEADLESS_AUDIO="${HEADLESS_AUDIO:-hw:EVO4}" HEADLESS_CARD="$card" HEADLESS_PUSH2_DISPLAY=1 \
+	env HOME=/tmp HEADLESS_AUDIO="${HEADLESS_AUDIO:-auto}" HEADLESS_CARD="$card" HEADLESS_PUSH2_DISPLAY=1 \
 		HEADLESS_HDMI_MIRROR=1 DELUQ_PUSH_PALETTE="$HOME/deluq-kiosk/push-palette.txt" DELUQ_NOTES_AT_ONCE=$once \
 		DELUQ_WHOLE_PERIODS=$whole DELUQ_PAD_LATENCY="$hits" DELUQ_PAD_LATENCY_CSV="$out/$arm.csv" \
 		timeout -k 10 $((hits / 2 + 120)) flock "$LOCK" "$bin" > "$out/$arm.txt" 2>&1 &
