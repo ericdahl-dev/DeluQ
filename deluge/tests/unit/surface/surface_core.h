@@ -263,7 +263,6 @@ public:
 	static constexpr double kArrowRepeatEvery = 0.15;
 	static constexpr double kNothingHeldAfter = 0.25;
 
-	/// What changed on the front panel (its mirror now as shown).
 	/// The export page (push_export_page.h; docs/ux/push-export-page.md). It opens over any page: by New held and Record
 	/// pressed, or by upper button 8 on the song's page. While it is open its keys, Master, Undo and encoder 1 are its own, the
 	/// view buttons close it and do what they do, and nothing else is played; while an export works, only CANCEL is. What it
@@ -273,11 +272,14 @@ public:
 	Output exportSeen(bool can, bool opened, export_page::Song const& song, export_job::State const& job, uint32_t refused,
 	                  front_panel::FrontPanel& panel);
 	export_page::ExportPage const& exportPage() const { return export_; }
+	/// Upper button 8 opens the export page: the song is shown, and there is an exporter.
+	bool exportKey() const { return exportCan_ && songShown(); }
 	/// New's release reaches the Deluge no sooner than this after its press, once Record was pressed with it: sooner, the
 	/// firmware takes it for a tap and opens its save screen.
 	static constexpr double kNewReleaseAfter = 0.6;
 	static constexpr int kExportStepsAChoice = 8; ///< Of Master and of encoder 1, as the load question's
 
+	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
 private:

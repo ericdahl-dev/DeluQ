@@ -57,7 +57,8 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 }
 
 std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double now) {
-	std::string overlay = overlayOf(in.take, in.setupHeld, now);
+	std::string const takes = overlayOf(in.take, in.setupHeld, now);
+	std::string overlay = takes + (in.banner.empty() ? "" : "|" + in.banner);
 	bool const page = in.mix || in.device;
 	bool const oledSeen = !page || model_.page().dock;
 	auto const sameHand = [](device::Hand const& a, device::Hand const& b) { return a == b; };
@@ -141,8 +142,11 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 			drawMasterBox({pixels}, box);
 		}
 		if (!overlay_.empty()) {
-			take::drawTag(pixels, in.take->view(), in.setupHeld);
-			if (std::string const banner = in.take->banner(now); !banner.empty()) {
+			if (!takes.empty()) {
+				take::drawTag(pixels, in.take->view(), in.setupHeld);
+			}
+			std::string const own = in.take != nullptr ? in.take->banner(now) : "";
+			if (std::string const& banner = own.empty() ? in.banner : own; !banner.empty()) {
 				take::drawBanner(pixels, banner);
 			}
 		}

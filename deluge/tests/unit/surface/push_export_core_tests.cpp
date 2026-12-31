@@ -200,6 +200,61 @@ TEST(PushExportCore, UndoClosesItAndUndoesNothing) {
 	CHECK(played.sent(asked(ExportPage::What::close, export_page::Tracks::none)));
 }
 
+// Unplugged with New held, its release never comes: Record is Record then, for the next Push and until New is held again.
+TEST(PushExportCore, RecordIsRecordAfterThePushWasUnpluggedWithNewHeld) {
+	for (bool const opened : {false, true}) {
+		Played played;
+		played.press(kNew);
+		if (opened) { // and New let go before its time, so that its release waits
+			played.tap(kRecord);
+			played.release(kNew);
+			played.see();
+			played.later(0.5);
+			played.tap(kUndo); // closed
+		}
+		played.core.releaseAll(played.panel);
+		played.panel.verbs.clear();
+		played.later(5);
+		LONGS_EQUAL(0, played.panel.verbs.size()); // it was let go with the rest
+		played.tap(kRecord);
+		CHECK(played.sent(Verb::press(kRecordButton)));
+		CHECK(played.sent(Verb::release(kRecordButton)));
+		LONGS_EQUAL(0, played.commands());
+		played.open(); // and the way in works as before
+		CHECK(played.core.exportPage().isOpen());
+	}
+}
+
+// The load question comes up while New is held, and New is let go under it.
+TEST(PushExportCore, RecordIsRecordAfterNewWasLetGoUnderTheLoadQuestion) {
+	Played played;
+	played.press(kNew);
+	played.core.loadQuestion(true, 0, false);
+	played.later(1);
+	played.release(kNew);
+	CHECK(played.sent(Verb::release(kSave)));
+	played.core.loadQuestion(false, 0, false);
+	played.panel.verbs.clear();
+	played.tap(kRecord);
+	CHECK(played.sent(Verb::press(kRecordButton)));
+	LONGS_EQUAL(0, played.commands());
+}
+
+// The question comes up just after New and Record: New's release still waits until it is no tap, and Record's is the page's.
+TEST(PushExportCore, TheWayInsReleasesAreItsOwnUnderTheLoadQuestionToo) {
+	Played played;
+	played.press(kNew);
+	played.press(kRecord);
+	played.core.loadQuestion(true, 0, false);
+	played.later(0.1);
+	played.release(kRecord);
+	played.release(kNew);
+	CHECK(!played.sent(Verb::release(kRecordButton)));
+	CHECK(!played.sent(Verb::release(kSave)));
+	played.later(0.6);
+	CHECK(played.sent(Verb::release(kSave)));
+}
+
 // Its keys' lights: the pair of the key Master would press bright, the others' dim, and none where there is no key.
 TEST(PushExportCore, TheLowerButtonsAreLitAsThePagesKeys) {
 	Played played;

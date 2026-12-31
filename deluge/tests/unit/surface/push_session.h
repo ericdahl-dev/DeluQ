@@ -199,6 +199,8 @@ private:
 	unsigned display_ = 0; ///< The display's number at the last step
 	export_command::Said export_; ///< As the engine last said it (export_command.h)
 	uint32_t exportSeen_ = 0;
+	static constexpr double kCutOffSeconds = 3; ///< As WAV SAVED
+	double cutOffAt_ = -1; ///< When the banner after a power cut in an export came up; -1: not yet
 	Counts counts_;
 	Out out_;
 };

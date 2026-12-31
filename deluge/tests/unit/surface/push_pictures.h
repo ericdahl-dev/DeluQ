@@ -55,6 +55,8 @@ public:
 		std::optional<export_page::Page> exporting; ///< The export page, over every page but the start screen and the load question
 		/// The start screen (start_screen.h), over everything but the take's: the build it names, or none
 		std::optional<std::string> start;
+		/// A banner over any page, as the take's and in its place while the take has none; empty for none
+		std::string banner;
 		std::string unsaved; ///< Round the OLED, the song browser's NOT SAVED line; empty for none
 	};
 	/// What is round the OLED changes at most this often, in seconds; its picture as often as it comes.
@@ -79,7 +81,7 @@ private:
 	device::Input deviceInput_{}; ///< The Device page's, as the engine last said
 	ReductionHold reduction_;     ///< The song's compressor's, for that page
 	MasterBox box_; ///< What Master says on those pages
-	std::string overlay_; ///< All that the take's tag and banner show, empty for neither
+	std::string overlay_; ///< All that the take's tag and either banner show, empty for none
 	std::vector<uint16_t> drawing_;
 	std::vector<uint16_t> shown_; ///< The last picture given out
 	bool given_ = false;          ///< Whether there has been one

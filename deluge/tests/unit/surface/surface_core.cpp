@@ -290,7 +290,7 @@ std::array<uint8_t, 8> Core::upperKeyValues() const {
 	for (size_t i = 0; i < values.size() && keysShown(); i++) {
 		values[i] = mixKeyValue(uint8_t(mapping::kFirstUpperRowCC + i));
 	}
-	if (exportCan_ && songShown()) {
+	if (exportKey()) {
 		values[7] = mapping::kKeyDim; // EXPORT
 	}
 	return values;
@@ -770,6 +770,9 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	drumKeysHeld_ = 0;
 	mixKeysHeld_.clear();
 	loadTook_.clear(); // no release will come for them
+	exportTook_.clear();
+	newHeld_ = newWaits_ = false; // New was let go with the held buttons, a release held back too
+	newReleaseAt_ = -1;
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
 	heldArrow_ = 0;
@@ -1212,7 +1215,7 @@ bool Core::exportTook(MidiMessage message, front_panel::FrontPanel& panel) {
 	if (!export_.isOpen()) {
 		// The ways in. Not without an exporter, nor with Shift or Setup held too, when both keys do what they do
 		bool const byRecord = !note && cc == mapping::kRecordCC && newHeld_ && !setupHeld_ && !shiftHeld();
-		bool const byKey = !note && cc == mapping::kFirstUpperRowCC + 7 && songShown() && !switching() && !shiftHeld();
+		bool const byKey = !note && cc == mapping::kFirstUpperRowCC + 7 && exportKey() && !switching() && !shiftHeld();
 		if (!exportCan_ || encoder || !(byRecord || byKey)) {
 			return false;
 		}
@@ -1286,7 +1289,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	if ((loadAsks_ || !loadTook_.empty()) && questionTook(message, panel)) {
 		return out;
 	}
-	if (!loadAsks_ && exportTook(message, panel)) {
+	// The load question comes before the export page, but not for a release: New's, and of what the page took before, are the page's
+	bool const releases = type == kNoteOff || ((type == kNoteOn || type == kControlChange) && message.data2 == 0);
+	if ((!loadAsks_ || releases) && exportTook(message, panel)) {
 		sendExport(panel);
 		showLeds(out);
 		return out;

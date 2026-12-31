@@ -340,6 +340,13 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		}
 	}
 	std::optional<load_view::Page> const load = load_view::pageOf(question, core_.loadChoice());
+	// After a power cut in an export, once: as soon as the start screen has gone and nothing has the whole display. The export page
+	// says it itself
+	bool const over = !start && !pictures_.starting() && !load && !core_.exportPage().isOpen() && display_ != 0;
+	if (export_.job.cleared && over && cutOffAt_ < 0) {
+		cutOffAt_ = now;
+	}
+	bool const cutOff = over && cutOffAt_ >= 0 && now - cutOffAt_ < kCutOffSeconds;
 	if (std::exchange(keyPressed_, false)) {
 		keyPressedAt_ = now;
 	}
@@ -359,6 +366,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .load = load,
 	                               .exporting = core_.exportPage().isOpen() ? std::optional(core_.exportPage().page()) : std::nullopt,
 	                               .start = start,
+	                               .banner = cutOff ? export_page::kCutOff : "",
 	                               .unsaved = unsavedLine(question)},
 	                              panel_.mirror().oled, now);
 	return out_;
