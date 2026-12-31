@@ -127,10 +127,12 @@ MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_
 
 			// Update vendor and product id, if we have those
 			if (vendorId) {
+				// DeluQ patch 0165: if these are other IDs, what it was treated as by the old ones no longer holds
+				bool const otherIds = device->vendorId != vendorId || device->productId != productId;
 				device->vendorId = vendorId;
 				device->productId = productId;
 				// It may be only now that its ID says it's one
-				if (getSpecificMidiDevice(*device) == nullptr) {
+				if (otherIds || getSpecificMidiDevice(*device) == nullptr) { // DeluQ patch 0165
 					createSpecificMidiDevice(*device);
 				}
 			}

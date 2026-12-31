@@ -1,0 +1,47 @@
+Subject: A MIDI device is treated as a special controller only while its IDs are that controller's
+Purpose: The engine's own code for a LUMI Keys or a Launch Control XL is made beside a hosted device by its USB IDs. A song or
+  SETTINGS/MIDIDevices.XML can give a device such IDs before it is plugged in with its real ones, and the code then stayed: another
+  device was sent a LUMI Keys's sysex. Now it goes when the IDs change, and is made anew if the new ones are a special controller's
+Why not host-side: getOrCreateHostedMIDIDeviceFromDetails() changes the IDs, for songs and the settings too, and only there can both the
+  old and the new ones be seen
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main since #5544, by reading
+Files: none
+Ticket: none (finding 8 of the review of pull request #378)
+Test: HeadlessTests, UsbMidiOutInTheFirmware (deluge/tests/unit/headless/usb_midi_out_engine_tests.cpp):
+  ADeviceOnlyNamedLikeALumiKeysIsNotSetUpAsOne. It fails without the patch
+
+diff --git a/deluge/src/deluge/io/midi/device_specific/specific_midi_device.cpp b/deluge/src/deluge/io/midi/device_specific/specific_midi_device.cpp
+index a415909d7f3f69194bf1ae28113d7c7a857ce436..36a0b4d7ff1d7377ba9a2b637f5695eedb506b17 100644
+--- a/deluge/src/deluge/io/midi/device_specific/specific_midi_device.cpp
++++ b/deluge/src/deluge/io/midi/device_specific/specific_midi_device.cpp
+@@ -95,6 +95,12 @@ void create(MIDICable& cable) {
+ } // namespace
+ 
+ void createSpecificMidiDevice(MIDICableUSBHosted& cable) {
++	// DeluQ patch 0165 begin: one made for the IDs the cable had before goes first
++	if (SpecificMidiDevice* old = getSpecificMidiDevice(cable)) {
++		old->~SpecificMidiDevice();
++		delugeDealloc(old);
++	}
++	// DeluQ patch 0165 end
+ 	if (MIDIDeviceLumiKeys::matchesVendorProduct(cable.vendorId, cable.productId)) {
+ 		create<MIDIDeviceLumiKeys>(cable);
+ 	}
+diff --git a/deluge/src/deluge/io/midi/midi_device_manager.cpp b/deluge/src/deluge/io/midi/midi_device_manager.cpp
+index 5dffd31b73048465797a3565707e4963a1371a26..66dd3ca2ad59d70d4101e00750ea007809f6ef47 100644
+--- a/deluge/src/deluge/io/midi/midi_device_manager.cpp
++++ b/deluge/src/deluge/io/midi/midi_device_manager.cpp
+@@ -127,10 +127,12 @@ MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_
+ 
+ 			// Update vendor and product id, if we have those
+ 			if (vendorId) {
++				// DeluQ patch 0165: if these are other IDs, what it was treated as by the old ones no longer holds
++				bool const otherIds = device->vendorId != vendorId || device->productId != productId;
+ 				device->vendorId = vendorId;
+ 				device->productId = productId;
+ 				// It may be only now that its ID says it's one
+-				if (getSpecificMidiDevice(*device) == nullptr) {
++				if (otherIds || getSpecificMidiDevice(*device) == nullptr) { // DeluQ patch 0165
+ 					createSpecificMidiDevice(*device);
+ 				}
+ 			}

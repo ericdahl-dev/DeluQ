@@ -95,6 +95,12 @@ void create(MIDICable& cable) {
 } // namespace
 
 void createSpecificMidiDevice(MIDICableUSBHosted& cable) {
+	// DeluQ patch 0165 begin: one made for the IDs the cable had before goes first
+	if (SpecificMidiDevice* old = getSpecificMidiDevice(cable)) {
+		old->~SpecificMidiDevice();
+		delugeDealloc(old);
+	}
+	// DeluQ patch 0165 end
 	if (MIDIDeviceLumiKeys::matchesVendorProduct(cable.vendorId, cable.productId)) {
 		create<MIDIDeviceLumiKeys>(cable);
 	}
