@@ -490,7 +490,7 @@ surface's tests; not yet tried on the Push.)
   buttons are the tracks' in every view, the bright ones the tracks that sound, or with Solo the ones soloed.
 - **Changed your mind?** Hold it for longer than 0.4 s and let go: nothing happens. A button below the display pressed
   meanwhile, a dark one too, also makes it no tap.
-- **Shift + Mute** keeps Mute on until you press Mute again, or go to another page.
+- **Shift + Mute** keeps Mute on until you press Mute again, go to another page, or another song takes over.
 
 **The display says it.** With the OLED screen showing, the left says MUTE or SOLO, PRESS A TRACK BELOW, and what letting go
 does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are the tracks'. On the Mix and Device pages
@@ -515,7 +515,8 @@ A switch takes effect at once, not at the end of the loop:
   Solo pressed before it starts and let go after does nothing. Two limits: tracks that weren't sounding when you loaded
   are gone from the song that plays, so they can't be switched back on, also after a solo; and Mute leaves a track alone
   that is being recorded. (Before, both keys did nothing in that wait. Passes the engine's and the surface's tests; not
-  yet tried on the Push.)
+  yet tried on the Push.) The keys that pick a track, and a kit's drum keys, work on it in the wait as well, unless a menu was
+  open as the wait began. (Before, they were dark. Not yet tried on the Push.)
 
 ### The Mix page
 
