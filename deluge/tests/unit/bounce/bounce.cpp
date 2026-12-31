@@ -527,6 +527,10 @@ Result run(Options const& options) {
 		result.error = "the clips' loops go in the tracks' folder";
 		return result;
 	}
+	if (options.tracksOf != Of::theSong && (options.tracks.empty() || options.bars > 0 || (options.tracksOf == Of::nothing && !options.clips))) {
+		result.error = "what the tracks are of goes with a folder for them, without bars; none of them, with the clips' loops";
+		return result;
+	}
 	result.failed = export_lines::Why::card;
 	progress::begin(export_lines::Step::song);
 	if (!startOn(options.card, options.tempDir, result.error)) {
@@ -553,15 +557,22 @@ Result run(Options const& options) {
 		}
 		ticks = (int32_t)wanted;
 	}
-	else if (int32_t const end = arrangementEnd(); end > 0) {
+	else if (options.tracksOf == Of::nothing) {
+		result.noTracks = "only the clips' loops were asked for";
+	}
+	else if (int32_t const end = arrangementEnd(); end > 0 && options.tracksOf != Of::songView) {
 		result.lengthRule = "arrangement end";
 		ticks = end;
 		arrangement = true;
 	}
+	else if (options.tracksOf == Of::arrangement) {
+		result.error = "the song has no arrangement";
+		return result;
+	}
 	else if (!options.tracks.empty()) {
 		ticks = untilTheLoopsMeet(result.loopsMeet);
 		if (ticks == 0 && options.clips) {
-			result.noTracks = "nothing is on in the song view, and the song has no arrangement";
+			result.noTracks = options.tracksOf == Of::songView ? "nothing is on in the song view" : "nothing is on in the song view, and the song has no arrangement";
 		}
 		else if (ticks == 0) {
 			result.error = "the song has no arrangement, and no clip is on in the song view";
