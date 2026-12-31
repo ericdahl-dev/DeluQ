@@ -73,6 +73,7 @@ TEST_GROUP(ExportCommand) {
 		root = ::mkdtemp(name);
 		exports = root / "share" / "EXPORTS";
 		fs::create_directories(root / "temp");
+		fs::create_directories(root / "share"); // the shared folder is there; EXPORTS in it is the job's to make
 		command_path::install();
 		loadSong(SongFile(120)
 		             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}, {192, 96}}))
