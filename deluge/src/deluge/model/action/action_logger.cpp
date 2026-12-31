@@ -37,6 +37,7 @@
 #include "model/clip/instrument_clip.h"
 #include "model/clip/instrument_clip_minder.h"
 #include "model/consequence/consequence_clip_begin_linear_record.h"
+#include "model/consequence/consequence_clip_existence.h" // DeluQ patch 0153
 #include "model/consequence/consequence_note_array_change.h"
 #include "model/consequence/consequence_param_change.h"
 #include "model/consequence/consequence_performance_view_press.h"
@@ -1062,6 +1063,25 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
 			}
 		}
 	}
+}
+
+// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is; null if it has gone
+Action* ActionLogger::whatBeganRecordingOf(Clip const* clip) {
+	for (Action* action = firstAction[BEFORE]; action != nullptr; action = action->nextAction) {
+		for (Consequence* consequence = action->firstConsequence; consequence != nullptr; consequence = consequence->next) {
+			if (consequence->type == Consequence::CLIP_BEGIN_LINEAR_RECORD
+			    && static_cast<ConsequenceClipBeginLinearRecord*>(consequence)->clip == clip) {
+				return action;
+			}
+			if (consequence->type == Consequence::CLIP_EXISTENCE) {
+				auto const* const existence = static_cast<ConsequenceClipExistence*>(consequence);
+				if (existence->clip == clip && existence->type == ExistenceChangeType::CREATE) {
+					return action;
+				}
+			}
+		}
+	}
+	return nullptr;
 }
 
 // This function relies on Consequences having been sequentially added for each subsequent "mini action", so looking at

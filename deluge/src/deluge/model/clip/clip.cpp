@@ -918,7 +918,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
 			// consequence - pointer pointing to it!
 			if (true || type != ClipType::AUDIO) {
 				D_PRINTLN("getting new action");
-				Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
+				// DeluQ patch 0153: an audio take's rounds go only with the take. In an action of their own, after a tempo
+				// change say, an undo took them back while the take went on, which was squeezed into what was left
+				Action* action = type == ClipType::AUDIO
+				                     ? actionLogger.whatBeganRecordingOf(this)
+				                     : actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
 				if (action) {
 					action->recordClipLengthChange(this, oldLength);
 				}

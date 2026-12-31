@@ -1,0 +1,95 @@
+Subject: An undo in an audio take after a tempo change leaves the take its rounds
+Purpose: An audio clip that is recorded into grows by a round each time its take goes on. That growth was in the history's newest action. If
+  something else had been done since the take began, a tempo change say, it got an action of its own, and an undo took back only that:
+  the take went on, and all of it was squeezed into a clip a round or more shorter. Now the growth is part of the action that began the
+  take, so an undo gets to it only as it ends the take. Once the take has ended, its undo gives back the length with the recording:
+  an old recording that an overdub had replaced was stretched over the overdub's rounds. A synth's or a kit's recording is as it was:
+  its rounds go back with their notes
+Why not host-side: the actions are made inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
+Files: none
+Ticket: cw4n2xyt
+Test: HeadlessTests, TakeEnds (deluge/tests/unit/headless/take_ends_tests.cpp): AnUndoInATakeAfterATempoChangeLeavesTheTakeItsRounds
+
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..84740bf6f70f940ef588b8f99a73358512a85c42 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -37,6 +37,7 @@
+ #include "model/clip/instrument_clip.h"
+ #include "model/clip/instrument_clip_minder.h"
+ #include "model/consequence/consequence_clip_begin_linear_record.h"
++#include "model/consequence/consequence_clip_existence.h" // DeluQ patch 0153
+ #include "model/consequence/consequence_note_array_change.h"
+ #include "model/consequence/consequence_param_change.h"
+ #include "model/consequence/consequence_performance_view_press.h"
+@@ -1064,6 +1065,25 @@ void ActionLogger::notifyClipRecordingAborted(Clip* clip) {
+ 	}
+ }
+ 
++// DeluQ patch 0153: the Action whose undo ends the Clip's recording, or takes away the overdub it is; null if it has gone
++Action* ActionLogger::whatBeganRecordingOf(Clip const* clip) {
++	for (Action* action = firstAction[BEFORE]; action != nullptr; action = action->nextAction) {
++		for (Consequence* consequence = action->firstConsequence; consequence != nullptr; consequence = consequence->next) {
++			if (consequence->type == Consequence::CLIP_BEGIN_LINEAR_RECORD
++			    && static_cast<ConsequenceClipBeginLinearRecord*>(consequence)->clip == clip) {
++				return action;
++			}
++			if (consequence->type == Consequence::CLIP_EXISTENCE) {
++				auto const* const existence = static_cast<ConsequenceClipExistence*>(consequence);
++				if (existence->clip == clip && existence->type == ExistenceChangeType::CREATE) {
++					return action;
++				}
++			}
++		}
++	}
++	return nullptr;
++}
++
+ // This function relies on Consequences having been sequentially added for each subsequent "mini action", so looking at
+ // the noteRowId of the most recent one, we can then know that all further Consequences until we see the same noteRowId
+ // again are part of the same "mini action". This will get called in some cases (Action types) were only one NoteRow,
+diff --git a/deluge/src/deluge/model/action/action_logger.h b/deluge/src/deluge/model/action/action_logger.h
+index 4f129225ed3d7225558b97935a1925cf20fcf95a..8fe594728ac8e9c1b384d221ce4a667a152ab17b 100644
+--- a/deluge/src/deluge/model/action/action_logger.h
++++ b/deluge/src/deluge/model/action/action_logger.h
+@@ -66,6 +66,7 @@ public:
+ 	bool undoJustOneConsequencePerNoteRow(ModelStack* modelStack);
+ 	bool allowedToDoReversion();
+ 	void notifyClipRecordingAborted(Clip* clip);
++	Action* whatBeganRecordingOf(Clip const* clip); // DeluQ patch 0153
+ 
+ 	Action* firstAction[2];
+ 
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..4c7069b4c7ab49c6e2a195387eaec0bce984271d 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -329,6 +329,10 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
+ 	if (!isUnfinishedAutoOverdub) {
+ 
+ 		if (action) {
++			// DeluQ patch 0153: the rounds it grew by go with the sample, if this isn't the action that began the take
++			if (originalLength > 0 && loopLength > originalLength) {
++				action->recordClipLengthChange(this, originalLength);
++			}
+ 			// Must happen before sampleHolder.filePath.set()
+ 			action->recordAudioClipSampleChange(this);
+ 		}
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index 0835b9d7801abcf90240315d2424bb0963ed19cb..edab25c9de7d1583c535ab1518ba110f63d53e5c 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -918,7 +918,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
+ 			// consequence - pointer pointing to it!
+ 			if (true || type != ClipType::AUDIO) {
+ 				D_PRINTLN("getting new action");
+-				Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
++				// DeluQ patch 0153: an audio take's rounds go only with the take. In an action of their own, after a tempo
++				// change say, an undo took them back while the take went on, which was squeezed into what was left
++				Action* action = type == ClipType::AUDIO
++				                     ? actionLogger.whatBeganRecordingOf(this)
++				                     : actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
+ 				if (action) {
+ 					action->recordClipLengthChange(this, oldLength);
+ 				}
