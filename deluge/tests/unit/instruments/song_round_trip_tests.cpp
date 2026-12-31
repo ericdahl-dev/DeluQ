@@ -715,6 +715,38 @@ TEST(SongRoundTripTests, AnEngineThatCouldNotBeMadeLeavesAPlainFmSynthAndTheMenu
 	firmware_host::showNoUI();
 }
 
+// With no memory for the engine it is a plain FM synth too, and the player is told why: it came up as FM without a word (engine
+// patch 0145)
+TEST(SongRoundTripTests, AnEngineChosenByHandWithoutMemoryForItSaysSo) {
+	Instruments world;
+	deluge::gui::setRootUILowLevel(&instrumentClipView);
+	world.song->setCurrentClip(world.synth_clip);
+	soundEditor.currentSound = world.synth;
+	soundEditor.currentModControllable = world.synth;
+	soundEditor.currentParamManager = &world.synth_clip->paramManager;
+	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
+	firmware_host::shownError() = Error::NONE;
+	{
+		hosted::Slot::NoMemoryForTest const none(hosted::Slot::Lack::ENGINES);
+		menu.setValue(util::to_underlying(SynthMode::PHYSICAL)); // FM1-8P's option
+		menu.writeCurrentValue();
+	}
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_EQUAL(util::to_underlying(SynthMode::FM), static_cast<int32_t>(menu.getValue()));
+	CHECK(firmware_host::shownError() == Error::INSUFFICIENT_RAM);
+	CHECK(menu.lastEditRefused()); // so that a horizontal menu leaves that showing
+
+	menu.setValue(util::to_underlying(SynthMode::PHYSICAL));
+	menu.writeCurrentValue();
+	CHECK_TRUE(world.synth->hosted_);
+	CHECK_FALSE(menu.lastEditRefused());
+
+	soundEditor.currentSound = nullptr;
+	soundEditor.currentModControllable = nullptr;
+	soundEditor.currentParamManager = nullptr;
+	firmware_host::showNoUI();
+}
+
 // No memory for a song's hosted engine, or for what its file says of it: the song is refused, as any that doesn't fit. It loaded
 // with a plain FM synth in the engine's place, and saved again the engine and its sound were gone.
 TEST(SongRoundTripTests, ASongWithAHostedSynthThatMemoryIsShortForIsRefused) {
