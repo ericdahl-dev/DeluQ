@@ -9,7 +9,11 @@
 //   attack-decay envelope of its own, or a clap's: some quick bursts 11 ms apart and then the tail
 //   -> MIX between the two -> DRIVE into a soft limit, the level made up
 //   a click, if wanted: a sine that falls to 1.2 kHz within 5 ms, added after the drive, so that it is the same in a
-//   clean kick and a driven one.
+//   clean kick and a driven one
+//   -> an EQ peak over all of it, if wanted.
+//
+// The noise's decay is an exponential, or bends towards a straight line that ends at nothing. The voice is mono but for
+// a noise with a width: then a second noise through a second filter makes the difference between left and right.
 //
 // Notes: a note-on is a hit, and its key moves the tone's pitch (60 plays PITCH as set, each key a semitone).
 // Velocity sets the level and, a little, the drop and the drive. A hit while the last still sounds starts over:
@@ -50,12 +54,18 @@ public:
 		kVibratoDepth, // 0..127: none to 12.7 semitones each way
 		kVolume,       // 0..127, 96 plain
 		kClick,        // 0 none, 1..127: a short burst at the hit, louder and brighter with it
+		kNoiseSlope,   // 0..127: the noise's decay, from the exponential to a straight line that ends at nothing
+		kEqFreq,       // 0..127: the middle of the peak after the drive, as the noise filter's frequency
+		kEqGain,       // 0..127: the peak by -15 to +15 dB, 64 none
+		kNoiseWidth,   // 0..127: the noise from mono to a left and a right of their own
 		kParamCount
 	};
 	static constexpr int32_t kSoundRevision = 1;
-	/// "DRUM", a version, the params. A sound without CLICK is saved as version 1, one byte shorter, as before there was
-	/// one: builds from before it read that still.
+	/// "DRUM", a version, the params. A sound is saved as the oldest version that holds it, so that builds from then on
+	/// read it still: version 1 ends before CLICK, version 2 after it, version 3 has them all.
 	static constexpr size_t kRecordBytes = 5 + kParamCount;
+	/// What a param is in a record that ends before it, and in every sound that doesn't use it
+	static constexpr int32_t plainValue(int32_t id) { return (id == kEqFreq || id == kEqGain) ? 64 : 0; }
 	static constexpr int32_t kChunk = 8;
 	static int32_t paramMax(int32_t id);
 	/// The eight live controls, in the order of the Push's encoders: the tone's four, the noise's two, then what
@@ -140,14 +150,25 @@ private:
 	float clickPhase_ = 0.0f, clickHigh_ = 0.0f, clickLevel_ = 0.0f;
 	// both
 	float driveIn_ = 1.0f, gain_ = 0.0f;
+	// what only a sound with a slope, a width or an EQ peak runs
+	bool more_ = false, wide_ = false, eq_ = false;
+	float noiseFall_ = 0.0f;                        // taken off the noise's envelope each frame, on top of its factor
+	uint32_t sideSeed_ = 9871u;                     // the second noise
+	float side1_ = 0.0f, side2_ = 0.0f;             // and its filter's state
+	float middle_ = 1.0f, side_ = 0.0f;             // the first noise's part and the second's, of a power of 1 together
+	float eq1_ = 0.0f, eq2_ = 0.0f, eq3_ = 0.0f, eqBand_ = 0.0f;
+	float eqState_[2][2] = {};                      // left and right
 
 	void setRecord(int32_t id, int32_t value);
 	[[nodiscard]] const char* idleWhy(int32_t id) const;
-	template <bool Tone, bool Noise, bool Vibrato, bool Click>
+	template <bool Tone, bool Noise, bool Vibrato, bool Click, bool More>
 	size_t run(int32_t* stereo, size_t frames);
-	template <bool Click>
+	template <bool Click, bool More>
 	size_t runParts(int32_t* stereo, size_t frames);
 	void chunk();
+	void setSlope(float seconds, int32_t pot);
+	float eq(float x, float* state);
+	[[nodiscard]] bool eqRings() const;
 };
 
 } // namespace hosted

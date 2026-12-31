@@ -5,18 +5,18 @@ import unittest
 import push_device_page_2 as two
 import push_mix_page as mix
 
-SETTINGS = [i for i in range(19) if i not in two.PAGES["MAIN"]]
+SETTINGS = [i for i in range(23) if i not in two.PAGES["MAIN"]]
 
 
 class Pages(unittest.TestCase):
     def test_every_param_is_on_one_page_once(self):
-        self.assertEqual(sorted(i for ids in two.PAGES.values() for i in ids if i is not None), list(range(19)))
+        self.assertEqual(sorted(i for ids in two.PAGES.values() for i in ids if i is not None), list(range(23)))
 
     def test_the_tone_is_left_and_the_noise_right(self):
         shape = two.PAGES["SHAPE"]
         for ids, left in ((shape[:4], True), (shape[4:], False)):
             for id_ in ids:
-                noise_only = [64] * 18
+                noise_only = [64] * 23
                 noise_only[two.MIX], noise_only[two.VIB_DPTH] = 127, 10
                 self.assertEqual(two.idle_of(id_, noise_only) == "MIX NOISE", left, two.NAMES[id_])
 
@@ -42,11 +42,11 @@ class Pages(unittest.TestCase):
                 two.column(s, 3, c, 0)
                 lit = [n % mix.W for n, color in enumerate(s.px) if color != mix.BLACK]
                 self.assertTrue(360 <= min(lit) and max(lit) < 479, c["text"])
-        for why in ("MIX NOISE", "MIX TONE", "NO DROP", "NO DEPTH"):
+        for why in ("MIX NOISE", "MIX TONE", "NO DROP", "NO DEPTH", "NO GAIN"):
             self.assertLessEqual(mix.width(why, 2), 108)
 
     def test_every_character_has_a_glyph(self):
-        for id_ in range(19):
+        for id_ in range(23):
             for pot in range(two.CHOICES.get(id_, 128)):
                 for char in two.text_of(id_, pot).upper().replace(" ", ""):
                     self.assertIn(char, mix.FONT, two.text_of(id_, pot))

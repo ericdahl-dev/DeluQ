@@ -1573,7 +1573,7 @@ TEST(HostedSettings, TheEnginesPagesOfSettingsAreTold) {
 		CHECK_EQUAL(1, int(device.clips));
 		char const* const names[2][8] = {
 		    {"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-		    {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
+		    {"FINE", "CLICK", "EQ FREQ", "EQ GAIN", "N WIDTH", "N SLOPE", "", "LEVEL"}};
 		for (int page = 0; page < 2; page++) {
 			for (int place = 0; place < 8; place++) {
 				engine_status::DeviceControl const& setting = device.settings[page][place];
@@ -1723,7 +1723,7 @@ TEST(HostedSettings, ASettingIsPutBackToTheLoadedSoundInOneUndoStep) {
 	kit.reset(kShape, kWave);
 	CHECK_EQUAL(0, kit.setting(kShape, kWave));
 	CHECK(same(before, kit.device()));
-	kit.reset(kTrim, 3); // an empty place
+	kit.reset(kTrim, 6); // an empty place
 	CHECK(actionLogger.revert(BEFORE, false, false));
 	CHECK_EQUAL(2, kit.setting(kShape, kWave)); // one step: back to before the reset, not to between the turns
 	CHECK(actionLogger.revert(AFTER, false, false));
