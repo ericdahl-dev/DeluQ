@@ -31,10 +31,20 @@ namespace {
 std::string told() {
 	return popup_text::slot().read().text.data();
 }
-/// The size of this file on the card, or -1 if it isn't there.
+bool cardFails = false; ///< the card fails one access in eight while this is so
+/// The size of this file on the card, or -1 if it isn't there. The test's own look at the card doesn't fail.
 long sizeOf(std::string const& path) {
 	FILINFO info{};
-	return !path.empty() && f_stat(path.c_str(), &info) == FR_OK ? (long)info.fsize : -1;
+	bool const failed = std::exchange(cardFails, false);
+	long const size = !path.empty() && f_stat(path.c_str(), &info) == FR_OK ? (long)info.fsize : -1;
+	cardFails = failed;
+	return size;
+}
+std::string readWhole(std::string const& path) {
+	bool const failed = std::exchange(cardFails, false);
+	std::string const text = readCardFile(path);
+	cardFails = failed;
+	return text;
 }
 /// As saved_midway's save, but a save may fail here.
 bool trySave(char const* name) {
@@ -96,7 +106,7 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 	loadSong(aSong());
 	loop.run(0.1);
 
-	bool cardFails = false;     // the card fails one access in eight while this is so
+	cardFails = false;
 	bool failedInTake = false;  // it did while the take that goes on was made
 	bool endsWithLoop = false;  // the take that goes on was told to end with its loop, and nothing else has ended it
 	bool wasRecording = false;
@@ -172,7 +182,7 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 			std::string const said = told();
 			std::string const file = "SONGS/" + name + ".XML";
 			if (saved) {
-				for (std::string const& path : recordingsOf(readCardFile(file))) {
+				for (std::string const& path : recordingsOf(readWhole(file))) {
 					long const size = sizeOf(path);
 					CHECK_TEXT(size >= 0 || !said.empty(), (where.text() + ": the saved song names " + path + ", which isn't there").c_str());
 					if (size >= 0) {
