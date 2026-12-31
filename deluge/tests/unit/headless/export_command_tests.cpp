@@ -134,10 +134,15 @@ TEST_GROUP(ExportCommand) {
 	}
 	/// New held and Record pressed, and the page says what its first key does.
 	void openThePage(char const* firstKey) {
+		CHECK(until([&] { return said.can; })); // and the Push's session has seen that there is an exporter
 		button(kNew, true);
 		tap(kRecord);
 		button(kNew, false);
-		CHECK(until([&] { return page().isOpen() && said.open && key(0) == firstKey; }));
+		if (!until([&] { return page().isOpen() && said.open && key(0) == firstKey; })) {
+			FAIL(("the page: open " + std::to_string(page().isOpen()) + ", in the engine " + std::to_string(said.open) + ", choices "
+			      + std::to_string(said.song.choices.size()) + ", first key \"" + key(0) + "\", title \"" + page().page().title + "\"")
+			         .c_str());
+		}
 		until([] { return false; }, 450ms); // its keys take no press for 0.4 s after their words changed
 	}
 	std::vector<std::string> inExports() {
