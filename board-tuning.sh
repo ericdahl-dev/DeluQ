@@ -16,6 +16,13 @@
 #           service), and goes back to every core if that no longer holds. Looked at every 10 s: a thread that comes late,
 #           as at boot, or anew, as when the driver is loaded again, is found then. Each change is said, for the journal.
 #   wifi-off  the thread on every core again.
+#   beside  the services that carry the network and the logs (BESIDE_UNITS: tailscaled, ssh, the journal, wpa_supplicant,
+#           smbd) put on core 3 with all their threads, once, and only while the engine is kept off that core. What they
+#           start later, a copy over ssh for one, stays there too. Their packets pass the kernel's network code on the core
+#           they run on, with every other thread locked out of it meanwhile, as with the Wi-Fi's thread. A switch: no
+#           service runs it, nothing is written down, and a restart of a service or of the board undoes it. Not yet tried
+#           on the board.
+#   beside-off  those services on every core again.
 # Env (for board-tuning-test.sh): TUNING_ROOT (default /) stands in for the root, TASKSET for taskset, WIFI_EVERY the
 # seconds between two looks (10), WIFI_LOOKS how many (no end).
 ROOT=${TUNING_ROOT:-}
@@ -55,6 +62,19 @@ engine_off_wifi_core() {
 		done
 	done
 	return $seen
+}
+
+# beside <cores>: every thread of each of the services put on these cores, and said. One that isn't there is passed over.
+beside() {
+	for unit in ${BESIDE_UNITS:-tailscaled.service ssh.service systemd-journald.service wpa_supplicant.service smbd.service}; do
+		for pid in $(cat "$ROOT/sys/fs/cgroup/system.slice/$unit/cgroup.procs" 2> /dev/null); do
+			if $TASKSET -apc "$1" "$pid" > /dev/null; then
+				echo "$unit ($pid): on core $1"
+			else
+				echo "couldn't put $unit ($pid) on core $1" >&2
+			fi
+		done
+	done
 }
 
 case "$1" in
@@ -125,8 +145,18 @@ wifi)
 wifi-off)
 	cores 0-$WIFI_CORE
 	;;
+beside)
+	if engine_off_wifi_core; then
+		beside $WIFI_CORE
+	else
+		echo "the engine isn't kept off core $WIFI_CORE: nothing moved"
+	fi
+	;;
+beside-off)
+	beside 0-$WIFI_CORE
+	;;
 *)
-	echo "usage: $0 apply|revert|status|wifi|wifi-off" >&2
+	echo "usage: $0 apply|revert|status|wifi|wifi-off|beside|beside-off" >&2
 	exit 2
 	;;
 esac

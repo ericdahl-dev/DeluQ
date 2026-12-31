@@ -123,4 +123,22 @@ got=$(moves); [ "$got" = "-pc 3 79/-pc 3 81/" ] || bad="$bad; taskset got $got"
 grep -q 'no Wi-Fi receive thread found' "$T/out.txt" || bad="$bad; didn't say there was none"
 check wifi-thread-that-comes-late-or-anew "$bad"
 
+# beside: the services that carry the network and the logs go to the Wi-Fi's core with all their threads, only while
+# the engine is kept off it; beside-off gives them every core again. A service that isn't there is passed over.
+unit() { mkdir -p "$T/sys/fs/cgroup/system.slice/$1"; echo "$2" > "$T/sys/fs/cgroup/system.slice/$1/cgroup.procs"; }
+bad=""
+engine 7 7; moves > /dev/null
+thread 90 tailscaled 1 0-3; unit tailscaled.service 90
+thread 91 sshd 1 0-3; unit ssh.service 91
+tune beside || bad="$bad; beside failed ($(tail -1 "$T/out.txt"))"
+got=$(moves); [ "$got" = "-apc 3 90/-apc 3 91/" ] || bad="$bad; beside: taskset got $got"
+grep -q 'tailscaled.service (90): on core 3' "$T/out.txt" || bad="$bad; the move isn't said"
+tune beside-off || bad="$bad; beside-off failed"
+got=$(moves); [ "$got" = "-apc 0-3 90/-apc 0-3 91/" ] || bad="$bad; beside-off: taskset got $got"
+engine f f
+tune beside || bad="$bad; beside failed with the engine on every core"
+got=$(moves); [ -z "$got" ] || bad="$bad; moved though the engine may use core 3: $got"
+grep -q "nothing moved" "$T/out.txt" || bad="$bad; didn't say that nothing moved"
+check services-beside-the-engine-on-core-3-and-back "$bad"
+
 exit $failed
