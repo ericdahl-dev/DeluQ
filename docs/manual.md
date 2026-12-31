@@ -1460,7 +1460,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
   those of `MUTES`, `VOLUME` and `TEMPO` that differ.
 - **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
-  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A number
+  that a song saved as JSON has counts as taken too. A song with
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
@@ -1779,6 +1780,10 @@ start where the last sound had left it, except in the first song after the engin
   computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it. If you delete the
   song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
   if any (tested on a PC, not yet tried on the board).
+- **A slow disk under the folder**, or one that hangs, doesn't hold the instrument up while you play: the copy goes on
+  once the disk answers, and saves wait for it. Only the engine's start waits for it as long as it takes. Its
+  stop gives up on a disk that hangs after 10 seconds, or 45 in all; what was saved last is copied at the next start
+  (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -2916,7 +2921,7 @@ what a track's file has: the track's effects, not reverb, HAZE or the song's eff
 its start. A free-running oscillator held across the end changes its phase there.
 
 **How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
-back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
+back, notes that play every so many rounds, samples that take turns (round robin), swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
 several times. The list says how many times round.
 
 **Its length in samples** is the exact one to the nearest sample. In a program that plays loops by the beat nothing adds up. One that repeats the file as it is, sample after sample,
@@ -2929,7 +2934,7 @@ silent: what isn't ducked for that reason is told of.
 the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
 
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
-an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
+an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios, and samples picked by chance; rows that don't meet within 64 bars; and a sound that hasn't died away after a
 minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
