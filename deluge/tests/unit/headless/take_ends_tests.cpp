@@ -8,6 +8,7 @@
 #include "host_card.h"
 #include "saved_midway.h"
 #include "model/action/action_logger.h"
+#include "model/instrument/instrument.h"
 #include "popup_text.h"
 #include <cmath>
 #include <functional>
@@ -788,21 +789,22 @@ struct EndsAsTheCardFails {
 		record();
 		loop.run(0.5);
 		save("MIDWAY");
+		setTempo(100); // so its samples alone don't say how long it became
 		loop.run(2);
 		if (sourceDeleted) { // the take's sound ends there, and is written, while the clip still waits for its bar
 			currentUIMode = UI_MODE_NONE;
 			changeRootUI(&sessionView);
 			currentSong->setInputTickScaleClip(nullptr);
-			sessionView.removeClip(currentSong->sessionClips.getClipAtIndex(0));
+			Clip* const synth = currentSong->sessionClips.getClipAtIndex(0);
+			static_cast<Instrument*>(synth->output)->editedByUser = false; // or it is kept, and the take goes on in silence
+			sessionView.removeClip(synth);
 			loop.run(0.5);
 			CHECK(audioClip(0).recorder != nullptr);
 			CHECK(audioClip(0).recorder->status == RecorderStatus::COMPLETE);
 		}
 		AudioClip& clip = audioClip(sourceDeleted ? 0 : 1);
 		endWithTheLoop(clip);
-		while (clip.lastProcessedPos < 2 * kBar - 40) {
-			loop.run(0.01);
-		}
+		loop.run(sourceDeleted ? 1.5 : 2); // 0.2 s before the end of the second bar
 		CHECK(clip.getCurrentlyRecordingLinearly());
 		display->cancelPopup();
 		host_card::setFails([&] {
@@ -828,7 +830,7 @@ TEST(TakeEnds, ATakesEndIsWrittenThoughTheCardFailsOnce) {
 		return;
 	}
 	for (bool const sourceDeleted : {true, false}) {
-		int all = 1, failures = 0;
+		int all = 1;
 		for (int at = -1; at < all; at++) {
 			std::string const when =
 			    std::string(sourceDeleted ? "source deleted, " : "") + "access " + std::to_string(at) + " of " + std::to_string(all);
@@ -842,9 +844,8 @@ TEST(TakeEnds, ATakesEndIsWrittenThoughTheCardFailsOnce) {
 			Has loaded = has(audioClip());
 			loaded.tempo = take.heard.tempo; // which the take didn't set
 			isTheSame(take.heard, loaded, when.c_str());
-			failures++;
 		}
-		CHECK_COMPARE(failures, >, 3);
+		CHECK_COMPARE(all, >, 3);
 	}
 }
 

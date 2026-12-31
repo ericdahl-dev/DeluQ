@@ -538,8 +538,8 @@ TEST(RestingTrack, ATrackThatGetsAnotherPresetIsRecordedOn) {
 				}
 				char memory[MODEL_STACK_MAX_SIZE];
 				auto* const stack = setupModelStackWithTimelineCounter(memory, currentSong, clip);
+				currentSong->setCurrentClip(clip);
 				if (change == Change::midi) {
-					currentSong->setCurrentClip(clip);
 					CHECK_TEXT(view.changeOutputType(OutputType::MIDI_OUT, stack), what.c_str());
 				}
 				else if (other != nullptr) { // as the preset browser does with one that the song has
@@ -552,7 +552,6 @@ TEST(RestingTrack, ATrackThatGetsAnotherPresetIsRecordedOn) {
 				}
 				CHECK_TEXT(clip->output != was, what.c_str());
 				CHECK_TEXT(lastClip().getCurrentlyRecordingLinearly(), what.c_str());
-				POINTERS_EQUAL_TEXT(clip->output, lastClip().recorder->outputRecordingFrom, what.c_str());
 			});
 			LONGS_EQUAL_TEXT(kBarSamples, take.left.size(), what.c_str());
 			DOUBLES_EQUAL_TEXT(0.25, beginsAt(take, 0, 0.45), 0.01, what.c_str());

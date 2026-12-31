@@ -1,0 +1,80 @@
+Subject: An overdub undone gives the clip back all it had
+Purpose: An overdub in place takes the place of the clip's recording, and its automation goes. Undone, the clip had its recording back, from
+  the file's first sample rather than from its start marker, without the automation and by the overdub's name; and a save kept it so. Now
+  the action that undoes the recording has all three
+Why not host-side: the action is made inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main loses the three as well, by reading
+Files: none
+Ticket: t6pgx54a
+Test: HeadlessTests, TakeEnds (deluge/tests/unit/headless/take_ends_tests.cpp): AnOverdubUndoneGivesBackAllThatTheClipHad
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index a036282cbe16956be7e3a611114975c35195a4e0..97058e8322a62eb0ce4b82af34c1aedfc96453d0 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -354,7 +354,8 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
+ 
+ 	if (!isEmpty()) {
+ 		// Not our own clear(), which aborts the recorder we're about to take the sample from if no clock is running
+-		Clip::clear(nullptr, modelStack, true, true);
++		// DeluQ patch 0136: undone, the clip has its automation back
++		Clip::clear(action, modelStack, true, true);
+ 		clearSample(nullptr);
+ 		renderData.xScroll = -1;
+ 	}
+diff --git a/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.cpp b/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.cpp
+index 4d49a4313f0a0c81e153e7eedea9a8fa2e41f1c3..713186328b6079b7005bae54fe05911576c16b22 100644
+--- a/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.cpp
++++ b/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.cpp
+@@ -28,6 +28,9 @@ ConsequenceAudioClipSetSample::ConsequenceAudioClipSetSample(AudioClip* newClip)
+ 	clip = newClip;
+ 	filePathToRevertTo.set(&newClip->sampleHolder.filePath);
+ 	endPosToRevertTo = newClip->sampleHolder.endPos;
++	// DeluQ patch 0136
++	startPosToRevertTo = newClip->sampleHolder.startPos;
++	nameToRevertTo.set(&newClip->name);
+ }
+ 
+ Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStack) {
+@@ -35,12 +38,20 @@ Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStac
+ 	String filePathBeforeRevert;
+ 	filePathBeforeRevert.set(&clip->sampleHolder.filePath);
+ 	uint64_t endPosBeforeRevert = clip->sampleHolder.endPos;
++	// DeluQ patch 0136 begin: the clip plays what it did from where it did, by the name it had
++	uint64_t const startPosBeforeRevert = clip->sampleHolder.startPos;
++	String nameBeforeRevert;
++	nameBeforeRevert.set(&clip->name);
++	// DeluQ patch 0136 end
+ 	// don't keep cached since we undid the set
+ 	clip->unassignVoiceSample(true);
+ 
+ 	clip->sampleHolder.setAudioFile(nullptr);
+ 	clip->sampleHolder.filePath.set(&filePathToRevertTo);
+ 	clip->sampleHolder.endPos = endPosToRevertTo;
++	// DeluQ patch 0136
++	clip->sampleHolder.startPos = startPosToRevertTo;
++	clip->name.set(&nameToRevertTo);
+ 
+ 	if (filePathToRevertTo.isEmpty()) {
+ 
+@@ -68,6 +79,9 @@ Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStac
+ 
+ 	filePathToRevertTo.set(&filePathBeforeRevert);
+ 	endPosToRevertTo = endPosBeforeRevert;
++	// DeluQ patch 0136
++	startPosToRevertTo = startPosBeforeRevert;
++	nameToRevertTo.set(&nameBeforeRevert);
+ 
+ 	return Error::NONE;
+ }
+diff --git a/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.h b/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.h
+index 6a889fd0fb332a1ae47af2899ad83625330d0184..ee0d310b0fd499fa7d79f17c7e817b23b3675b8f 100644
+--- a/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.h
++++ b/deluge/src/deluge/model/consequence/consequence_audio_clip_set_sample.h
+@@ -30,4 +30,6 @@ public:
+ 	AudioClip* clip;
+ 	String filePathToRevertTo;
+ 	uint64_t endPosToRevertTo;
++	uint64_t startPosToRevertTo; // DeluQ patch 0136
++	String nameToRevertTo;       // DeluQ patch 0136
+ };

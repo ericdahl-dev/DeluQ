@@ -194,7 +194,7 @@ private:
 	Error createNextCluster();
 	Error writeAnyCompletedClusters();
 	void finishCapturing();
-	void updateDataLengthInFirstCluster(Cluster* cluster);
+	hosted::TakeEnd updateDataLengthInFirstCluster(Cluster* cluster); // DeluQ patch 0134
 	void totalSampleLengthNowKnown(uint32_t totalLength, uint32_t loopEndPointSamples = 0);
 	void detachSample();
 	Error truncateFileDownToSize(uint32_t newFileSize);
@@ -202,8 +202,9 @@ private:
 	/// The place of the take's end in the header, or 0: only an audio clip's recording has one
 	uint32_t takeEndPos() const;
 	/// Writes that to a file that is closed, or that the card failed, if the take ended after its header was written
-	void writeTakeEnd();
+	Error writeTakeEnd();           // DeluQ patch 0134
 	hosted::TakeEnd takeEndWritten; ///< As the header has it
+	uint8_t takeEndTriesLeft = 5;   ///< DeluQ patch 0134
 	// DeluQ patch 0121 end
 	Error writeOneCompletedCluster();
 	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded

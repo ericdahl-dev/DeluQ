@@ -1326,7 +1326,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   goes, as it does when you overdub); also with swing, with the tempo changed while you recorded, and to another machine's clock.
   - **Stopped early:** press Play to stop, load another song or delete the track that is recorded, and the recording ends there. If a
     song you saved has it, it stays in the clip: in time as far as it goes, and silent for the rest. So does one that the card got
-    too full for. Undo takes it out of the clip. A recording that no saved song has is dropped, as on the Deluge, and an overdub that
+    too full for, or that the card failed (each save says that it lacks some of it). Undo takes it out of the clip; the song you saved
+    has it all the same, with all the rounds it went on for. A recording that no saved song has is dropped, as on the Deluge, and an overdub that
     didn't get to its end leaves the clip the recording it had.
   - **If the power goes** while you record, the song you saved has the first take up to its last 5 seconds. Its length is worked out
     from that at the song's tempo, so with swing or another machine's clock it can be a little off. An overdub that was cut off is
@@ -1335,9 +1336,16 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
+    name.
+  - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
+    MIDI or CV track makes no sound here, so it is recorded as silence.
   - If the recording couldn't be put in the song, or the card failed while recording, each save says so
     (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load), until you clear the
-    clip.
+    clip. After a restart only what the card got is left: each time you load the song, the screen says `NOT FINISHED:` and the
+    recording's name, and a save is as good as any again.
+  - If only the note of how long the recording became couldn't be written, the screen shows a card error once. Save the song again, and it
+    has that right.
   - **Collect Media** copies a recording that is over, though the card may still be busy with it. While one goes on the screen says
     `Recording goes on: collect again after it`.
   - A real Deluge that loads a song saved during a recording plays an overdub, a take in the arranger and one that set the tempo

@@ -3925,6 +3925,7 @@ traverseClips:
 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
+	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
 
 	// DeluQ patch 0051: no row of the arranger keeps it
 	if (this == currentSong) {
@@ -5940,6 +5941,7 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
+	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
 
 	// Properly do away with the oldInstrument
 	deleteOrAddToHibernationListOutput(oldOutput);

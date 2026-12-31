@@ -17,7 +17,7 @@ namespace hosted::unplayable {
 enum class Why : uint8_t {
 	MISSING, ///< not on the card (or not readable)
 	REFUSED, ///< there, but the engine can't play it
-	UNFINISHED, ///< an overdub that the power or the card cut off: the clip plays what it had before
+	UNFINISHED, ///< a recording that the power or the card cut off: the clip plays what there is, or, an overdub, what it had before
 };
 
 /// A load begins: forget what the last one noted.
