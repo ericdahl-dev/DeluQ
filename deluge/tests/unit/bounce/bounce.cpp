@@ -13,6 +13,7 @@
 #include "model/clip/clip_instance.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "model/model_stack.h"
 #include "model/voice/voice.h"
 #include "modulation/params/param_set.h"
 #include "playback/mode/arrangement.h"
@@ -361,12 +362,27 @@ bool takeSong(int32_t ticks, uint64_t& frames, uint64_t most, std::string& why, 
 	return true;
 }
 
+// The tracks' files are without the song's volume, and the reverb's has it taken off again (track_tap.h). That goes wrong where an automation moves it:
+// what rings is from notes that were sent at another volume than there is now. So then it stands still, in the middle.
+void holdTheSongsVolume() {
+	constexpr int32_t kVolume = deluge::modulation::params::UNPATCHED_VOLUME;
+	UnpatchedParamSet& params = *currentSong->paramManager.getUnpatchedParamSet();
+	if (!params.params[kVolume].isAutomated()) {
+		return;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* const song = currentSong->setupModelStackWithSongAsTimelineCounter(memory);
+	params.deleteAutomationForParamBasicForSetup(song->addParamCollectionSummary(currentSong->paramManager.getUnpatchedParamSetSummary()), kVolume);
+	params.params[kVolume].setCurrentValueBasicForSetup(0);
+}
+
 // The song's tracks into files (track_files.h): its length, then the tail with the song stopped, tailFrames of it or, with
 // untilQuiet, until nothing has sounded for kQuietSeconds. What went wrong for all of them, or "".
 std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, uint64_t tailFrames, bool untilQuiet, uint64_t mostFrames, Result& result) {
 	TrackFiles tracks(folder);
 	std::string error;
 	readsStuck = false;
+	holdTheSongsVolume();
 	auto const render = [&](uint64_t frames, uint64_t ahead = 0) {
 		tracks.take(ahead, frames);
 		return takeFrames(ahead + frames, nullptr, error);
