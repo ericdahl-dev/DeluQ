@@ -13,7 +13,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/repo/scripts" "$T/extra/SONGS"
 cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
 cp scripts/card-settings.py scripts/card-swap.py scripts/card-pace.py "$T/repo/scripts/"
-for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
+for f in HdmiKiosk.stripped deluq.stripped deluq-bounce.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.
 head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
 echo '<song/>' > "$T/extra/SONGS/MY SONG.XML"

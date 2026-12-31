@@ -58,6 +58,8 @@ build() {
 	card=true
 	case "$*" in *deluq*)
 		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq.stripped build-cross-main/unit/headless/deluq"
+		# deluq-bounce: the exporter that EXPORT on the Push runs, beside deluq, which finds it there (6fqh5r4o)
+		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq-bounce.stripped build-cross-main/unit/bounce/deluq-bounce"
 		card="sh scripts/card-image.sh deluge/build-cross-main/card.img"
 		[ -z "$DELUQ_CARD_EXTRA" ] || card="$card ~/deluq-card-extra '$DELUQ_START_SONG'"
 		;;
@@ -77,7 +79,7 @@ copy() {
 	else
 		# The ~ in the paths is the board's home: the board's shell expands it.
 		# shellcheck disable=SC2088
-		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
+		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\|deluq-bounce\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 			-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" $CARD_TOOLS |
 			ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new || { rm -rf ~/deluq-kiosk/.new; exit 1; }; }"
 	fi
@@ -175,7 +177,7 @@ extra_card() {
 # board_room: stops unless the board has room for the new files beside the old ones (they are unpacked in
 # ~/deluq-kiosk/.new, then moved over the old), with 100 MiB to spare.
 board_room() {
-	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped \
+	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped deluge/build-cross-main/deluq-bounce.stripped \
 		deluge/build-cross-main/card.img | wc -c) / 1024) + 102400))
 	free=$(ssh $BOARD 'df -Pk ~ | awk "NR == 2 { print \$4 }"')
 	[ "${free:-0}" -ge $need ] || {
@@ -198,10 +200,10 @@ install)
 	;;
 kiosk-only)
 	extra_card
-	build HdmiKiosk deluq
+	build HdmiKiosk deluq deluq-bounce
 	board_tools
 	board_room
-	copy deluq.stripped card.img
+	copy deluq.stripped deluq-bounce.stripped card.img
 	# The board does the rest, and once the engine is stopped by itself: hdmi-kiosk-board.sh, change_over.
 	ssh $BOARD "DELUQ_KEEP_SETTINGS=${DELUQ_KEEP_SETTINGS:-1} DELUQ_COPY_SPEED=$speed sh ~/deluq-kiosk/.new/hdmi-kiosk-board.sh kiosk-only now" < /dev/null || {
 		echo "The deploy didn't finish. If the connection was lost the board goes on by itself: ssh $BOARD cat deluq-kiosk/deploy.log" >&2

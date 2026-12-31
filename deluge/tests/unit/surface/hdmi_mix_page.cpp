@@ -254,6 +254,11 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail))};
 	}
 
+	// An export from the Push, in the same place, ahead of the take (docs/ux/push-export-page.md section 5)
+	if (WavTake const& wav = snapshot.dashboard.wav; wav.exportKind >= 1 && wav.exportKind <= 3) {
+		v.exporting = {.kind = ExportBlock::Kind(wav.exportKind), .percent = std::min<int>(wav.exportPercent, 99), .things = wav.exportThings};
+	}
+
 	// The overlays: the engine's state now, not the song shown.
 	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);

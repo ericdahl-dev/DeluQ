@@ -276,14 +276,21 @@ void Runner::run(Options options) {
 			wavTake.emplace(*options.wav, [](std::string const& line) { std::printf("%s\n", line.c_str()); });
 		}
 		hdmi::MirrorPublisher::DashboardSource dashboard = options.dashboard;
-		if (dashboard && wavTake) {
-			dashboard = [&wavTake, source = options.dashboard](hdmi::DashboardData& data) {
+		// And an export's line (docs/ux/push-export-page.md section 5), as the Push session has it after each step
+		PushSession::ExportLine exportLine;
+		if (dashboard) {
+			dashboard = [&wavTake, &exportLine, source = options.dashboard](hdmi::DashboardData& data) {
 				source(data);
-				take::View const& view = wavTake->view();
-				data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
-				data.wav.frames = view.frames;
-				std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
-				std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
+				if (wavTake) {
+					take::View const& view = wavTake->view();
+					data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
+					data.wav.frames = view.frames;
+					std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
+					std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
+				}
+				data.wav.exportKind = exportLine.kind;
+				data.wav.exportPercent = exportLine.percent;
+				data.wav.exportThings = exportLine.things;
 			};
 		}
 		EngineFeed feed(options.levels, dashboard); // the one reader of the engine's levels
@@ -408,6 +415,7 @@ void Runner::run(Options options) {
 			in.displayConnection = display ? stats_.displayOpens : 0;
 			in.take = wavTake ? &*wavTake : nullptr;
 			auto const& out = session.step(in, now);
+			exportLine = session.exportLine();
 			carryOut(out);
 			if (midi) {
 				factoryColors.look(session.palette());

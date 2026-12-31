@@ -351,6 +351,18 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	return out_;
 }
 
+PushSession::ExportLine PushSession::exportLine() const {
+	export_job::State const& job = export_.job;
+	if (job.phase == export_job::Phase::working || job.phase == export_job::Phase::canceling) {
+		return {.kind = 1, .percent = uint8_t(std::clamp(int(job.done * 100), 0, 99))};
+	}
+	if (core_.exportPage().atTheEnd()) {
+		return job.phase == export_job::Phase::done ? ExportLine{.kind = 2, .things = uint8_t(std::min<size_t>(job.check.size(), 99))}
+		                                            : ExportLine{.kind = 3};
+	}
+	return {};
+}
+
 PushSession::Out const& PushSession::goodbye() {
 	clear();
 	if (port_.number == 0) {

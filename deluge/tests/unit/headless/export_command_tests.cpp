@@ -284,6 +284,44 @@ TEST(ExportCommand, AnEngineThatStopsCancelsItsExportFirst) {
 	CHECK(inExports().empty());
 }
 
+// The same with the exporter itself, deluq-bounce, a process beside the engine that plays: it takes the song's file the engine
+// wrote aside and the card's image as it is, and its folder has the two tracks' files, the clips' loops and the set.
+TEST(ExportCommand, TheExporterItselfExportsTheSongAsItIs) {
+	if (!card) {
+		return;
+	}
+	export_command::configure({.places = {.exporter = DELUQ_BOUNCE,
+	                                      .card = std::getenv("HEADLESS_CARD"),
+	                                      .exports = exports.string(),
+	                                      .temp = (root / "temp").string()},
+	                           .songs = (root / "songs").string()});
+	openThePage("EXPORT");
+	tap(kFirstLower);
+	CHECK(until([&] { return said.job.phase == export_job::Phase::working; }));
+	double most = 0;
+	CHECK(until(
+	    [&] {
+		    CHECK(said.job.done >= most);
+		    most = said.job.done;
+		    return said.job.phase != export_job::Phase::working;
+	    },
+	    240s)); // an emulated exporter takes its time
+	LONGS_EQUAL(int(export_job::Phase::done), int(said.job.phase));
+	auto const folders = inExports();
+	LONGS_EQUAL(1, folders.size());
+	CHECK(folders[0].starts_with("DELUQTST-"));
+	LONGS_EQUAL(2, said.job.trackFiles);
+	LONGS_EQUAL(2, said.job.loopFiles);
+	int wavs = 0, sets = 0;
+	for (auto const& entry : fs::recursive_directory_iterator(exports / folders[0])) {
+		wavs += entry.path().extension() == ".WAV" || entry.path().extension() == ".wav";
+		sets += entry.path().extension() == ".als";
+	}
+	LONGS_EQUAL(4, wavs);
+	LONGS_EQUAL(1, sets);
+	CHECK(until([&] { return page().page().title.find("EXPORT") != std::string::npos && page().atTheEnd(); }));
+}
+
 // Without an exporter the page has no way in: New and Record do what they do.
 TEST(ExportCommand, WithoutAnExporterTheWayInDoesNothing) {
 	if (!card) {
