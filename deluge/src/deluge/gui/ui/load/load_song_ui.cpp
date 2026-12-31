@@ -58,6 +58,7 @@
 #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
 #include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
 #include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
+#include "hosted_slot.h" // DeluQ patch 0143: deluge/hosted
 
 namespace deluge::gui {
 
@@ -84,6 +85,12 @@ LoadSongUI::LoadSongUI() {
 	performingLoad = false;
 	qwertyCurrentlyDrawnOnscreen = false;
 }
+
+// DeluQ patch 0133 begin
+static bool hasSongExtension(String const& name) {
+	return FatFS::hasExtension(name.get(), "xml") || FatFS::hasExtension(name.get(), "json");
+}
+// DeluQ patch 0133 end
 
 bool LoadSongUI::opened() {
 
@@ -117,7 +124,7 @@ gotError:
 	String searchFilename;
 	searchFilename.set(&currentSong->name);
 
-	if (!searchFilename.isEmpty() && !searchFilename.contains(".XML")) {
+	if (!searchFilename.isEmpty() && !hasSongExtension(searchFilename)) { // DeluQ patch 0133
 		error = searchFilename.concatenate(".XML");
 		if (error != Error::NONE) {
 			goto gotError;
@@ -312,7 +319,7 @@ bool LoadSongUI::selectSongNextToCurrent(int8_t offset) {
 	// Song names are stored without their extension, but file items are sorted by their full filenames
 	String currentFilename;
 	currentFilename.set(&currentSong->name);
-	if (!currentFilename.contains(".XML") && currentFilename.concatenate(".XML") != Error::NONE) {
+	if (!hasSongExtension(currentFilename) && currentFilename.concatenate(".XML") != Error::NONE) { // DeluQ patch 0133
 		return false;
 	}
 
@@ -498,6 +505,7 @@ void LoadSongUI::performLoad() {
 		playbackHandler.songSwapShouldPreserveTempo = Buttons::isButtonPressed(deluge::hid::button::TEMPO_ENC);
 	}
 
+	uint32_t const enginesRefused = hosted::Slot::timesOutOfMemory(); // DeluQ patch 0143
 readTheSong: // DeluQ patch 0089
 	void* songMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
 	if (!songMemory) {
@@ -506,7 +514,8 @@ ramError:
 
 someError:
 		// DeluQ patch 0089: they didn't fit after all. Again, with room made
-		if (bothFit && error == Error::INSUFFICIENT_RAM) {
+		// DeluQ patch 0143: but not for a hosted engine: its memory is the host's, of which this frees nothing
+		if (bothFit && error == Error::INSUFFICIENT_RAM && hosted::Slot::timesOutOfMemory() == enginesRefused) {
 			activeDeserializer->closeWriter();
 			makeRoomBesideTheSongThatPlays();
 			bothFit = false;
@@ -590,8 +599,9 @@ gotErrorAfterCreatingSong:
 	// it rather than returning it, so the song fails to load rather than losing the curve.
 	static_cast<void>(activeDeserializer->takeReportedError());
 	error = preLoadedSong->readFromFile(*activeDeserializer);
-	if (error == Error::NONE) {
-		error = activeDeserializer->takeReportedError();
+	// DeluQ patch 0144: that first: with a name that got no memory the song looks damaged further on
+	if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+		error = reported;
 	}
 	// DeluQ patch 0089: read with too little memory, neither a good song nor a damaged one is sure to be that
 	if (bothFit && !hosted::roomWasEnough()) {

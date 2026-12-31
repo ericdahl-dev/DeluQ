@@ -3174,7 +3174,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	if (record) {
 		// we need to double it because for reasons I don't understand audio clips max volume is half the sample volume
-		recorder->feedAudio(sound_stereo, true, 2);
+		recorder->feedTrack(sound_stereo, 2); // DeluQ patch 0130
 	}
 
 	if (!straightToOutput) {
@@ -4228,8 +4228,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
 		possiblySetupDefaultExpressionPatching(&paramManager);
 
 		// And, we file it with the Song
-		modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
-		                                     true);
+		if (!modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
+		                                          true)) {
+			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
+		}
 	}
 
 	doneReadingFromFile();

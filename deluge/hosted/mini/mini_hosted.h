@@ -25,6 +25,7 @@
 // do not depend on how the caller cuts time. A note or a param takes effect within kChunk frames (0.36 ms).
 #pragma once
 
+#include "../held_keys.h"
 #include "../hosted_engine.h"
 
 namespace hosted {
@@ -72,6 +73,8 @@ public:
 	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
 	/// ATTACK, DECAY and SUSTAIN shape nothing while the playing CONTOUR is 0: the contour then moves no cutoff.
 	[[nodiscard]] bool controlIdle(int32_t control) const override;
+	/// "CONTOUR 0" for those three then, "" for every other control and every other time.
+	[[nodiscard]] const char* controlIdleWhy(int32_t control) const override;
 	/// What plays now for a param: the record's value, or a live control's.
 	[[nodiscard]] int32_t playing(int32_t id) const { return (id >= 0 && id < kParamCount) ? play_[id] : 0; }
 
@@ -107,7 +110,6 @@ public:
 	[[nodiscard]] const char* name() const override { return "MINI"; }
 
 private:
-	static constexpr int32_t kHeldMax = 8;
 	enum Stage : uint8_t { kAttack, kDecay, kRelease };
 	struct Contour {
 		float level = 0.0f;
@@ -127,8 +129,7 @@ private:
 	bool controlSet_[kControls] = {};
 	bool dirty_ = true; // play_ changed: the next chunk works the coefficients out again
 
-	int8_t held_[kHeldMax];
-	int32_t heldCount_ = 0;
+	HeldKeys<8> held_;
 	bool gate_ = false;
 	float note_ = 60.0f;   // the key that sounds
 	float pitch_ = 60.0f;  // where the glide is

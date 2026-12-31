@@ -1,6 +1,9 @@
-// Every clip of the song view as a WAV that loops (bounce.h, Options::clips; Dex x4plh8a0), in the export's folder:
+// Every clip of the song view as a WAV that loops (bounce.h, Options::clips; Dex x4plh8a0), in the export's folder (and in its set for Live, live_set.h):
 //
 //   Clips/01 BASS - SECTION 1.WAV   its track, as the tracks' own files are numbered, and its section
+//   Clips/02 DRUMS 01 KICK - SECTION 1.WAV   a drum of a kit: each that sounds has its own (Dex ne7w19tr)
+//   Clips/02 DRUMS - SECTION 1.WAV  the whole kit as well, if it has effects over all its drums, which are without them
+//   Clips/REVERB AND HAZE - SECTION 1.WAV   what the song's reverb and HAZE give back of all the section's clips together
 //   CLIPS.JSON                      every clip and its file, for a program (loopsAsJson())
 //   CLIPS.TXT                       the same for a person, with what isn't in a loop as the clip plays it (loopsAsText())
 //
@@ -11,6 +14,9 @@
 // track can't, so the second gets a render of its own. The song is loaded again for each render. The clips play for some rounds, the next is kept, and
 // then the song stops and each clip's tail is timed: a tail longer than the rounds before the kept one is rendered again with more
 // of them.
+//
+// The reverb and HAZE: heard in the same render, until all the section's clips come round together. The second clip of a track in a section has its own, with
+// the section's other clips and without the first. Each loop is cut from a later round than its first; which one may differ from file to file.
 //
 // The seam: the file's last 5 ms fade into the 5 ms that the song played ahead of the file's first frame, so its end leads into its start.
 //
@@ -31,6 +37,9 @@ class ExportFolder;
 struct ClipLoop {
 	int column = 0;        ///< Its track's column in the song view, from 1, as in the files' names
 	std::string track;     ///< The track's name
+	int drum = 0;          ///< A drum's place in its kit, from 1; 0: all of the track
+	std::string drumName;
+	bool wholeKit = false; ///< It is a kit whose drums have loops of their own, without the kit's effects: this or those, not both
 	int section = 0;       ///< From 1, as DeluQ counts them
 	int inSection = 1;     ///< Which of the track's clips in this section it is, from 1
 	std::string name;      ///< The clip's own, if it has one
@@ -51,10 +60,20 @@ struct TrackOfClips {
 	std::string name;
 	char const* kind = "";     ///< synth, kit, audio, midi or cv
 	std::string color;         ///< #rrggbb
+	/// A kit with effects over all its drums, in one of its clips at least: they are without those, and the whole kit is there too, of every clip.
+	bool kitEffects = false;
+	int drumsElsewhere = 0;    ///< A kit's that play another instrument, over MIDI or a gate
+};
+/// A file on the card that a track plays: a sample, or a wavetable.
+struct SampleOfClips {
+	std::string file;
+	std::vector<std::string> tracks; ///< Whose: "BASS", or "DRUMS, KICK"
 };
 struct SectionOfClips {
 	int section = 0;
 	std::string color;
+	int beatsInABar = 0; ///< Its own time signature; 0: the song's
+	int beatUnit = 0;
 };
 
 struct ClipLoops {
@@ -64,7 +83,12 @@ struct ClipLoops {
 	int beatUnit = 4;
 	std::vector<TrackOfClips> tracks;     ///< With clips or without, in the song view's order
 	std::vector<SectionOfClips> sections; ///< Those with clips
-	std::vector<ClipLoop> clips;          ///< By section, then by track
+	/// By section, then by track. A kit's clip is one of these for each of its drums, after the whole kit's if there is that; a kit's clip that makes no
+	/// sound at all is one.
+	std::vector<ClipLoop> clips;
+	/// What the reverb and HAZE give back, for each section and further clip in it that has any: column 0.
+	std::vector<ClipLoop> returns;
+	std::vector<SampleOfClips> samples; ///< By file
 	double renderedSeconds = 0;           ///< Of sound, for all of them
 };
 
@@ -80,6 +104,11 @@ struct Player {
 /// The song's loops, into the folder. What went wrong for all of them, or "": a single file that couldn't be written is told of
 /// in the list.
 std::string renderClipLoops(ExportFolder& folder, Player const& player, std::string const& songName, ClipLoops& loops);
+
+/// "BASS", or "DRUMS, KICK".
+std::string nameOf(ClipLoop const& loop);
+/// It makes no sound in its kit's clip, others of which may.
+bool isSilentDrum(ClipLoop const& loop);
 
 std::string loopsAsJson(ClipLoops const& loops);
 std::string loopsAsText(ClipLoops const& loops);

@@ -110,8 +110,10 @@ any more:
   power goes while you save over an old song, you have the old one or the new one, whole. A file `TEMP0000` may then be
   left in `SONGS`, empty or with the old song in it: delete it if you like. The same holds for a kit, a synth or a kit
   row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
-  the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
-  an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
+  the save fails, the old one is as it was. If the card can't check for the old song or preset, you see `SD card error`
+  and the save stops before it writes anything (not yet tried on the board). A preset or song saved under a new name
+  is there once it says it is saved. A recording under way, a resample or an audio clip's, is saved every 5 seconds,
+  so a power cut costs at most about its last 5: what is there plays. A
   resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
   the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
   one first, so on a card with no room for both it stays stereo. It also stays as it was recorded if the sample browser or a
@@ -1136,6 +1138,9 @@ and 4 letters of the name under it. Up to 8 tracks the row is centered, so the b
   over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
   0, -12, -24 and -36 dB (labeled at the left of the first strip beside tall and wide strips; beside wide strips only
   -24 and -36). A white line holds the peak.
+- **Fader mark:** the small triangle just right of the meter shows where the track's volume is set, as on the Push's Mix
+  page: at the 0 dB cut for a volume of 40, about 4 dB above it at 50, 8 dB below it at 25, and at the bottom at 0. It is
+  gray while the track is dimmed. A track without a volume (MIDI, CV) has none. Not yet tried on the board.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
@@ -1314,7 +1319,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
   plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
-  lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
+  lasts the bars it was recorded for and plays back in time, rests and all: a track that is silent for a while, because it rests,
+  is muted, has its clip off or waits for another that is soloed, is recorded as silence. You get what you hear of the track. With no
+  tempo set yet, the time before the first note counts too: the take, and so the tempo, is as long as from one press of Play to the
+  next. DeluQ has no audio input yet, so a clip that records from
   the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
 - **A song saved while an audio clip records** has that recording when you load it again, all of it, as you heard it when it was
   over: as long, in its place, and at the tempo it set. That goes for a first take in song view, one that went on past the clip's bars,
@@ -1322,7 +1330,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   goes, as it does when you overdub); also with swing, with the tempo changed while you recorded, and to another machine's clock.
   - **Stopped early:** press Play to stop, load another song or delete the track that is recorded, and the recording ends there. If a
     song you saved has it, it stays in the clip: in time as far as it goes, and silent for the rest. So does one that the card got
-    too full for. Undo takes it out of the clip. A recording that no saved song has is dropped, as on the Deluge, and an overdub that
+    too full for, or that the card failed (each save says that it lacks some of it). Undo takes it out of the clip; the song you saved
+    has it all the same, with all the rounds it went on for. A recording that no saved song has is dropped, as on the Deluge, and an overdub that
     didn't get to its end leaves the clip the recording it had.
   - **If the power goes** while you record, the song you saved has the first take up to its last 5 seconds. Its length is worked out
     from that at the song's tempo, so with swing or another machine's clock it can be a little off. An overdub that was cut off is
@@ -1331,9 +1340,16 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
+    name.
+  - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
+    MIDI or CV track makes no sound here, so it is recorded as silence.
   - If the recording couldn't be put in the song, or the card failed while recording, each save says so
     (`Song saved, but error moving temp files`, or `SAVED WITHOUT A RECORDING` in the question before a load), until you clear the
-    clip.
+    clip. After a restart only what the card got is left: each time you load the song, the screen says `NOT FINISHED:` and the
+    recording's name, and a save is as good as any again.
+  - If only the note of how long the recording became couldn't be written, the screen shows a card error once. Save the song again, and it
+    has that right.
   - **Collect Media** copies a recording that is over, though the card may still be busy with it. While one goes on the screen says
     `Recording goes on: collect again after it`.
   - A real Deluge that loads a song saved during a recording plays an overdub, a take in the arranger and one that set the tempo
@@ -1359,6 +1375,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   takes. Not yet tried on the board.
 - **A song file that lacks a clip's parameters,** as an old one or one another program made can, loads: the clip takes its
   track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
+- **A song, kit or preset that there isn't enough memory for** isn't loaded: the screen says "Insufficient RAM", and the file
+  stays as it was. It is never loaded with a name, a sample's file or a sound missing. (Tested on a PC; not yet tried on the board.)
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1681,9 +1699,9 @@ That file doesn't hold the settings on the card. To reset those without the menu
   seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
   the screen back, whatever was saved.
 - **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
-- **Community features, LCXL Mute/Solo LEDs:** does nothing here. On a Deluge it lights the mute and solo buttons of a
-  Novation Launch Control XL (MK1 or MK2) from MIDI Follow. DeluQ gives every MIDI port a device number of its own, so the
-  Deluge's firmware doesn't recognize the controller. Its knobs and faders can still be learned, as any other's.
+- **Community features, LCXL Mute/Solo LEDs:** lights the mute and solo buttons of a Novation Launch Control XL (MK1 or
+  MK2) from MIDI Follow, as on a Deluge. See [MIDI out](#midi-out). Built and tested on a PC with a stand-in port; not yet
+  tried on the board, nor with the controller itself.
 - **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
   gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
   own firmware.
@@ -1820,8 +1838,11 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
-  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
+  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The song that plays stays whole too: its clips that
+  are off, its arrangement and its undo steps. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
@@ -1915,6 +1936,7 @@ PC:
   `hostedEngine="mini"`.
 - **One note at a time, the newest:** the last note you play sounds, and letting it go returns to a note still held.
   (The original plays the lowest key; the newest suits clips and pads.)
+  If two clips or keyboards play the same key on one track, the first release lets it go. The 303 does the same.
 - **Legato:** a note that starts while another is held moves the pitch and leaves both contours going. Notes that do
   not overlap start the contours anew. In a clip, make a note reach into the next one to tie them.
 - **Glide** slews every change of pitch, tied or not, when it is on.
@@ -1932,7 +1954,8 @@ PC:
   DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
   ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value. While CONTOUR is at nothing,
   ATTACK, DECAY and SUSTAIN change nothing (the contour then moves no cutoff), and the synth reports them as idle the
-  way the FM1-8P does its own.
+  way the FM1-8P does its own, and now with the reason `CONTOUR 0`, as `NO DROP` is
+  given for the drum synth's DROPTIME. The Push's Device page showing it is not yet tried on the Push.
 - **High notes are cleaner than they were.** From about the A above middle C up, an oscillator's edges are smoothed
   over four samples instead of two, which leaves less of the rough, out-of-tune grit a bright wave has near the top
   of the keyboard and takes a little off the very top of the treble. Oscillators below that pitch sound exactly as
@@ -2197,6 +2220,7 @@ alone, in clips made on a PC ("sound good"). What works today, in the tests on a
   **DECAY**, how a note dies, also after you let the key go (the time shown is to 30 dB down); **SUSTAIN**, from 0 % for a struck
   sound to 100 % for an organ. PLUCK and BELL have envelopes of their own, so the three are idle and say `OWN ENV`; CHIP has no
   ENV AMT. The drums have **PITCH** on 5, in semitones, and nothing on 6 and 7.
+- **PLUCK** can ring for minutes after you let go. Even at full **LENGTH**, the string dies away.
 - **Encoder 8** brings in the model's second output: OFF is the first alone, 100 % the second alone. STRINGS is in stereo
   instead.
 - **All eight can be automated**, MODEL too. Give MODEL steps, not slopes: automation that glides from one model to another
@@ -2420,6 +2444,15 @@ Two ports of the same name (two Midihubs of one model) aren't told apart: only t
 `<name>: another port of this name, at <address>, not used`. A port another program has open is tried again every
 second; the log says `<name>: can't open` once.
 
+The Deluge has code of its own for two controllers, and DeluQ recognizes both by their USB IDs, on the controller's first
+port (tested on a PC with stand-in ports, not yet with the controllers):
+
+- **Novation Launch Control XL** (MK1 or MK2): its mute and solo buttons can light with the tracks', with the community
+  feature LCXL Mute/Solo LEDs on.
+- **ROLI LUMI Keys Block:** set up as it is plugged in, and its keys follow the song's root note, scale and colors.
+
+What you learned to one of them before DeluQ recognized it stays learned.
+
 ### Where a MIDI track's notes go
 
 As on a Deluge, a MIDI track has a channel but no port: **every MIDI track plays out of every port at once**, on its own
@@ -2576,7 +2609,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
      else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
-  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song. A clip that is on counts for as
+     many rounds as it takes until all its notes have been heard, 64 bars at most: notes that play every so many rounds, rows with
+     lengths of their own, there and back. So such a song's bounce is longer than before this was so, and has notes that were missing.
   Bars and loops are counted at the song's saved tempo. An arrangement that changes the tempo ends where its last clip does (or
   the bars given), to within a few hundredths of a second.
 - **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
@@ -2615,15 +2650,19 @@ scripts/bounce.sh --tracks [--tail <seconds>] [--card <card.img>] <song> [<folde
 the song. `EXPORTS` isn't synced: its files stay in the shared folder and never go onto the card.
 
 - **The files:** `01 BASS.WAV`, `02 DRUMS.WAV` and so on, numbered as the columns of the song view. A track that makes no
-  sound has none, and neither has a MIDI or CV track, so those numbers are missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`. A kit is one
-  file for now.
+  sound has none, and neither has a MIDI or CV track, so those numbers are missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`.
+- **A kit** is a file for each of its drums that sounds: `02 DRUMS 01 KICK.WAV`, by the kit's number and name and the drum's place in the kit. Drums that choke each
+  other do so in their files. The kit's volume, pan and ducking are on each drum. What the kit does to all its drums together, with a filter, a delay or a compressor of
+  its own, can't be split: the drums' files are without it, and the whole kit is there too, as `02 DRUMS.WAV`. Use that or the drums, not both.
 - **What is in a track's file:** what the track adds to the mix, with its own effects, delay, volume, pan and ducking. Without
   reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
 - **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
-  of the reverb and the song's effects, exactly; a track with a compressor of its own may be a rounding step of 24 bits off. So it isn't the
-  sound of a bounce of the mix, which has those effects.
+  of the reverb and the song's effects, exactly, but for a few rounding steps of 24 bits from a kit's drums or a track with a compressor of its own. A kit with effects
+  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
+  sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
-  their loops start together again, 64 bars at most (it says so if they haven't met by then).
+  their loops start together again, 64 bars at most (it says so if they haven't met by then). Notes that play every so many rounds
+  are waited for too.
 - **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
   most. A track that still sounds then is named, with `CUT OFF`. `--tail` sets the seconds yourself.
 - **The format:** 44.1 kHz and 24 bits. One channel where left and right are the same in every bit, else two.
@@ -2639,7 +2678,7 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 
 ### Every clip as a loop
 
-Built and tested on a PC; **not yet tried on the board,** and nobody has opened the files in another program.
+Built and tested on a PC; **not yet tried on the board.**
 
 ```
 scripts/bounce.sh --clips [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
@@ -2651,8 +2690,12 @@ This makes the folder that `--tracks` makes, with all that is in it, and more:
   from 1 as the [Master knob](#the-master-knob) does. A second clip of the track in that section ends in `CLIP 2`. The names stay the same from one
   export to the next, unless you move, add or rename tracks, or move the clip to another section. It doesn't matter whether a clip is on, off,
   soloed or waiting to start. Clips that are only in the arrangement aren't here: the tracks' own files have those.
+- **`Clips/02 DRUMS 01 KICK - SECTION 1.WAV`:** each drum of a kit has a loop of its own, all as long as the kit's clip. A drum that makes no sound in a section has none
+  there, and the list names it. A kit with effects over all its drums has its whole loops too, as for the tracks.
+- **`Clips/REVERB AND HAZE - SECTION 1.WAV`:** what the song's reverb and HAZE give back of all the section's clips together, as a loop.
 - **`CLIPS.TXT`:** the list of them, with what isn't in a loop as the clip plays it. The command prints the same.
 - **`CLIPS.JSON`:** the same for other programs, with each file's exact length in beats and the song's tempo.
+- **`MYSONG.als`** and **`REPORT.TXT`:** [a set for Ableton Live](#a-set-for-ableton-live) that has the loops in place.
 
 **What a loop is.** The clip as it sounds once it has gone round before: the echoes and the release of its last notes are in its start. It has
 what a track's file has: the track's effects, not reverb, HAZE or the song's effects. It loops without a click: its last 5 ms fade into what the clip played just before
@@ -2668,12 +2711,51 @@ drifts by up to half a sample each time round: for a bar at 97 BPM that is 13 ms
 **The clips of a section play together** while they are rendered, so a kick ducks the bass as it does in the song. Tracks without a clip in the section are
 silent: what isn't ducked for that reason is told of.
 
+**The reverb and HAZE** loop is as long as it takes until all the section's clips come round together, 64 bars at most, and the reverb of its end is in its start. It belongs to
+the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
+
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
 an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
-minute. The loop then has one round of it as it fell.
+minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
 render. A minute of loops takes the room that a minute of a track does.
+
+### A set for Ableton Live
+
+A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, a kit's group, the muted track, timing over
+minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4 won't open it.
+
+`bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
+
+- **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
+  CV track, or one that is silent.
+- **A kit is a group** of its name, with a track for each of its drums that sounds in the song view. If the kit has effects over all its drums, the drums are without
+  them, and the group has one more track, `WHOLE KIT`, muted. To hear the kit as on DeluQ, unmute that and mute the drums.
+- **`REVERB AND HAZE`,** the last track, has what both add, with a clip for each scene that sends to them. It goes with the scene as a whole: a track that you mute or
+  change goes on sounding in it, as does the reverb of the round before as you launch a scene. Mute it to put a reverb of your own on. A song that sends nothing to
+  either has no such track.
+- **A scene for each section,** `SECTION 1` and so on, in its color. Launching one stops the tracks that have no clip in it.
+- **A looping clip where they cross,** with the clip's own name if it has one, warped, and as long as the clip to the beat. Clips of different lengths in a scene
+  go on looping against each other.
+- **A second clip of a track in one section** is in a scene of its own after it, `SECTION 1 CLIP 2`. Launched there it takes the first one's
+  place, and the section's other clips play on.
+- **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
+  nearest, and the report says so.
+- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already.
+- **A scene adds up** to the same section on DeluQ ahead of the song's own effects, to within 66 dB under full scale (tested with a song made for it, with the kit's
+  `WHOLE KIT` where it has effects). What plays by chance or at a speed of its own is off by more, and the report names it. In a song whose own volume is turned far
+  down, the reverb's faint noise comes up with it.
+- **`REPORT.TXT`** says for each track what became of it, clip by clip where something is missing or isn't as on DeluQ, and what the set leaves
+  out.
+- **Before you pass a set on,** look at the report's last part. It lists the files from the card that are in the audio, samples and wavetables, and the tracks that play them. Those in
+  the folders that the Deluge records to are named apart. DeluQ can't know whose the others are. The Deluge's own samples, and most sample packs, may not be passed on as
+  they are, and a drum in a file of its own comes close to that.
+
+**Not in the set:** the song's own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
+`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. All is audio, no notes.
+
+**Move the whole folder,** not the set alone: it finds its files by their place in the folder, `Ableton Project Info` (empty) included.
 
 ## Known limits and quirks
 
@@ -2822,7 +2904,7 @@ here works today. The features for later have no plan or date yet.
 ### HDMI screen features
 
 - **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
-  the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
+  the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
@@ -2831,8 +2913,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **Exporting a song from the Push,** each drum of a kit as a file, and a set for Ableton Live. Until then, with a command:
-  [every track as a file of its own](#every-track-as-a-file-of-its-own) and [every clip as a loop](#every-clip-as-a-loop).
+- **Exporting a song from the Push,** with synth tracks as notes and a plugin in the Ableton Live set. Until then, with a command:
+  [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
 ### Features for later

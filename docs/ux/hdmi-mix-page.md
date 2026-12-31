@@ -223,6 +223,7 @@ Offsets are from the strip's top left after the 4 px inset (so x 0 is the strip'
 | SOLO box | 0, 330; 154 x 60; text scale 6 | 0, 260; 131 x 50; text scale 5 | 0, 222; 108 x 44; scale 4 | 0, 134; 108 x 36 | 0, 128; 36 x 36, `S` |
 | MUTE box, or CLIP OFF | 0, 402; as SOLO; `CLIP OFF` one line | 0, 320; as SOLO | 0, 272; as SOLO | 0, 176; as SOLO; `OFF`, not `CLIP OFF` | 0, 170, `M`; no CLIP OFF |
 | Meter | 208, 60, 200, 702 (13 px a dB) | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
+| Fader mark | 410; 18 x 35 | 210; 10 x 19 | 210; 10 x 19 | 210; 8 x 15 | 102; 6 x 11 |
 | Ticks | 0, -12, -24, -36 dB; 2 px cuts | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24; 1 px |
 | Name key | 0, 800; 440 x 92; two lines, scale 5, 14 characters | 0, 800; 216 x 92; two lines | 0, 392; 216 x 48 | 0, 0; 216 x 40: `2 SUB BA` | 0, 0; 104 x 40: `33` |
 | Name under the key | | | | | 0, 46: 4 characters, TEXT |
@@ -233,6 +234,13 @@ strip's (the 32 px left at its right, the 8 px gap and the next strip's 6 px). A
 next strip's peak and read as that strip's. The widest strings beside a wide meter: a peak of 3 characters (`-47`,
 `+12`) at scale 10 is 170 px, x 6-176; the level at scale 9, 153 px; `CLIP OFF` at scale 4, 188 px, x 6-194; all clear
 of the meter at x 208. The over box is 200 px wide (x 0 to 8 px short of the meter), 78 high (y 92-169).
+
+**Fader mark** (Dex 7y6ku274; Eric said yes to it on 2026-12-22): the Push page's
+([push-mix-page.md](push-mix-page.md), section 13), with the same meaning and the same curve: a left-pointing triangle beside the
+meter, its tip at the height of the volume knob's gain, 40 x log10(position / 102) dB, so a fader at the Deluge's 40 points
+at the 0 tick. Its tip is 2 px right of the meter, and it may use the strip's 4 px edge. Position 0, and any under -48 dB, sit
+at the meter's bottom row, clear of the name key. WHITE; DIM when the track is dimmed. A track without a volume (MIDI, CV, or
+no active clip) has none. It is wider in wide strips and smaller in quarter and mini strips, with their meters.
 
 Room left in a full strip's left column, y 388-608, and a wide strip's, x 0-199, y 474-788, is where volume and pan go when the
 engine gives them (section 11).
@@ -415,13 +423,13 @@ What the screen reads is the kiosk's: `SharedMirror` (version 4 with this build;
 | Popup text | **Built now** (Eric's choice, 2026-12-17): `DashboardData::popup`, a `popup_text::State`, in `SharedMirror` version 4 (section 14) |
 | **OLED image** | **Needs data**: the 768-byte `OledImage` in `SharedMirror`, for the 4x dock (section 2) |
 | **Section** | **Needs data**: each track's active clip's `Clip::section`, as an `int8_t` in `Track`. The header shows `SECTION n` when every playing clip has the same one |
-| **Volume, pan** | **Needs data**: each output's volume and pan, in `Track` |
+| Volume | There: `Track::volume` and `hasVolume`; the fader mark |
+| Pan | There: `Track::pan`; not shown yet |
 | **The Push's window** | **Needs data**: the grid column the Push's 8 start at, in `SharedMirror`, written by the surface runner |
 
 Each field grows `SharedMirror`, so each raises `kVersion` (a kiosk and an engine of different versions never map each
-other's memory, and the kiosk says ENGINE NOT RUNNING). Popup text takes it to 4. The four left are built later, each
-raising it again; until then the screen has no OLED dock (the Push picture for menus), and no section, volume, pan or
-window bar.
+other's memory, and the kiosk says ENGINE NOT RUNNING). Popup text takes it to 4. The ones left are built later, each
+raising it again; until then the screen has no OLED dock (the Push picture for menus), and no section or window bar.
 
 ## 12. Redraws
 
@@ -449,6 +457,7 @@ The redraw units, each cleared to black (or its fill) and drawn whole when anyth
 | Each strip's meter | The meter's rectangle (section 5); only rows between the old and new heights, and the peak line's old and new rows, need sending |
 | Each strip's peak number with its over box | x 0 to 8 px short of the meter (200 px in wide strips, 132 in full), the box's height |
 | Each strip's level number | x 0 to 8 px short of the meter (200 px in wide strips), the number's height |
+| Each strip's fader mark | The mark where it was, and where it is: 2 x 10 x 19 px in a full strip. Only when its row changed |
 | Each strip's other contents | The strip's box, less its meter: heading, color bar, labels, words, key |
 | dB scale labels | x 0 to the first strip's box (x 0-103 when the row is full; 0-551 with 2 wide strips), the mix area's height |
 | Banner | 24, 176, 1872 x 92 |

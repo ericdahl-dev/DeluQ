@@ -7,6 +7,7 @@
 #include <vector>
 
 class Clip;
+class SoundDrum;
 
 namespace bounce {
 
@@ -21,7 +22,12 @@ struct Rounds {
 /// The longest a loop gets to come round, in bars of the song, if the clip itself isn't longer.
 constexpr int32_t kMostBarsToComeRound = 64;
 
-/// Of a clip of the current song, playing with these others.
-Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others);
+/// Of a clip of the current song, playing with these others. drum: one of its kit's, whose loop is as long as the kit's, and of which alone it is told
+/// what isn't in it.
+Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* drum = nullptr);
+
+/// What of a clip's notes has to come round, in ticks: its own loop first, there and back if it plays so, then its rows' and the rounds of its notes
+/// that play every so many times.
+std::vector<int64_t> loopsOfNotes(Clip& clip);
 
 } // namespace bounce

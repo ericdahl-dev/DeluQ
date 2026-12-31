@@ -1,6 +1,14 @@
 #include "host_usb_midi.h"
+#include "io/midi/cable_types/usb_hosted.h"
+#include "io/midi/device_specific/midi_device_launch_control_xl.h"
+#include "io/midi/device_specific/midi_device_lumi_keys.h"
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
+
+#include <array>
+#include <cstring>
+#include <new>
+#include <type_traits>
 
 extern "C" {
 #include "RZA1/usb/r_usb_basic/r_usb_basic_if.h"
@@ -27,6 +35,94 @@ bool completing = false;      ///< usbSendCompleteAsHost() is running: a send fr
 bool completionWaiting = false; ///< A send made inside it, waiting for its completion
 Source source = nullptr;
 void* sourceContext = nullptr;
+
+/// Whether these IDs are those of a controller the engine has code for.
+bool special(uint16_t vendorId, uint16_t productId) {
+	return MIDIDeviceLumiKeys::matchesVendorProduct(vendorId, productId)
+	       || MIDIDeviceLaunchControlXL::matchesVendorProduct(vendorId, productId);
+}
+
+/// Whether the engine knows a device of these IDs by another name than this one (connected now, if only those count).
+/// One without a name doesn't count: it is what a learned command in the settings left, waiting for its device.
+bool anotherHas(char const* name, uint16_t vendorId, uint16_t productId, bool connectedOnly) {
+	auto& devices = MIDIDeviceManager::hostedMIDIDevices;
+	for (int32_t i = 0; i < devices.getNumElements(); i++) {
+		auto* device = static_cast<MIDICableUSBHosted*>(devices.getElement(i));
+		if (device->vendorId == vendorId && device->productId == productId && !device->name.isEmpty()
+		    && std::strcmp(device->name.get(), name) != 0 && (!connectedOnly || device->connectionFlags != 0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/// What the settings hold by the port's own ID alone becomes this port's, whichever ID the port gets now: the device it
+/// made gets the port's name; or, if the engine has a device of that name already (from SETTINGS/MIDIDevices.XML, saved
+/// since with another ID), the learned commands are that one's.
+void nameWhatIsKnownById(char const* name, uint16_t vendorId, uint16_t productId) {
+	auto& devices = MIDIDeviceManager::hostedMIDIDevices;
+	bool known = false;
+	int32_t const at = devices.search(name, GREATER_OR_EQUAL, &known);
+	for (int32_t i = 0; i < devices.getNumElements(); i++) {
+		auto* device = static_cast<MIDICableUSBHosted*>(devices.getElement(i));
+		if (device->vendorId != vendorId || device->productId != productId || !device->name.isEmpty()) {
+			continue;
+		}
+		if (!known) {
+			String newName;
+			newName.set(name);
+			devices.renameMember(i, &newName);
+			return;
+		}
+		auto* named = static_cast<MIDICableUSBHosted*>(devices.getElement(at));
+		for (LearnedMIDI& command : midiEngine.globalMIDICommands) {
+			if (command.cable == device) {
+				command.cable = named;
+			}
+		}
+		for (LearnedMIDI& channel : midiEngine.midiFollowChannelType) {
+			if (channel.cable == device) {
+				channel.cable = named;
+			}
+		}
+		return;
+	}
+}
+
+struct Ids {
+	uint16_t vendorId = 0;
+	uint16_t productId = 0;
+};
+std::array<Ids, MAX_NUM_USB_MIDI_DEVICES> given{}; ///< The IDs each slot's port was attached with
+
+/// The device made again as a Device, where it is, so that whatever points to it still does; its settings kept.
+template <typename Device>
+MIDICableUSBHosted* madeAgainAs(MIDICableUSBHosted* device) {
+	static_assert(sizeof(Device) == sizeof(MIDICableUSBHosted));
+	MIDICableUSBHosted const settings = *device;
+	device->~MIDICableUSBHosted();
+	auto* made = static_cast<MIDICableUSBHosted*>(new (static_cast<void*>(device)) Device());
+	*made = settings;
+	return made;
+}
+
+/// The engine chooses a device's class, with its own code for a special controller, by the IDs the device is made with,
+/// which a song or the settings may have given before it was plugged in. Now its IDs are the port's: so is the class.
+/// (Where the special controllers' code isn't a class of device but goes beside one, the engine sees to it itself.)
+template <typename Lumi, typename LaunchControl>
+void classByIds(MIDICableUSBHosted* device) {
+	if constexpr (std::is_base_of_v<MIDICableUSBHosted, Lumi> && std::is_base_of_v<MIDICableUSBHosted, LaunchControl>) {
+		if (Lumi::matchesVendorProduct(device->vendorId, device->productId)) {
+			madeAgainAs<Lumi>(device);
+		}
+		else if (LaunchControl::matchesVendorProduct(device->vendorId, device->productId)) {
+			madeAgainAs<LaunchControl>(device);
+		}
+		else {
+			madeAgainAs<MIDICableUSBHosted>(device);
+		}
+	}
+}
 } // namespace
 
 void setSource(Source newSource, void* context) {
@@ -54,7 +150,17 @@ size_t decodePacket(uint8_t const packet[4], uint8_t out[3]) {
 	return size;
 }
 
-void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId) {
+void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId, uint16_t usbProductId) {
+	nameWhatIsKnownById(name, vendorId, productId);
+	if (special(vendorId, usbProductId) && !anotherHas(name, vendorId, usbProductId, true)) {
+		productId = usbProductId;
+	}
+	else {
+		// Two names can make one ID, and a name can make a special controller's: the next that is free, then.
+		while (productId == 0 || special(vendorId, productId) || anotherHas(name, vendorId, productId, false)) {
+			productId++;
+		}
+	}
 	ConnectedUSBMIDIDevice& connected = connectedUSBMIDIDevices[0][slot];
 	// What the engine left for this slot's last device, which never went (sends stop at a detach): not for this one.
 	connected.ringBufReadIdx = connected.ringBufWriteIdx;
@@ -62,6 +168,23 @@ void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId) {
 	g_usb_hmidi_tmp_ep_tbl[0][slot][0] = USB_CFG_HMIDI_BULK_SEND;
 	giveDetailsOfDeviceBeingSetUp(0, name, vendorId, productId);
 	hostedDeviceConfigured(0, slot);
+	if (connected.cable[0] != nullptr) {
+		classByIds<MIDIDeviceLumiKeys, MIDIDeviceLaunchControlXL>(static_cast<MIDICableUSBHosted*>(connected.cable[0]));
+	}
+	given[slot] = {.vendorId = vendorId, .productId = productId};
+}
+
+void keepIds() {
+	for (int slot = 0; slot < MAX_NUM_USB_MIDI_DEVICES; slot++) {
+		auto* device = static_cast<MIDICableUSBHosted*>(connectedUSBMIDIDevices[0][slot].cable[0]);
+		if (device == nullptr || (device->connectionFlags & (1 << slot)) == 0
+		    || (device->vendorId == given[slot].vendorId && device->productId == given[slot].productId)) {
+			continue;
+		}
+		device->vendorId = given[slot].vendorId;
+		device->productId = given[slot].productId;
+		device->freshly_connected = true;
+	}
 }
 
 void detach(int slot) {

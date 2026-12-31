@@ -32,6 +32,17 @@ that has changed one of them stops there and has to be looked at. What it does:
 3. **One random sequence a voice.** The original has one for the whole program.
 4. **A place to keep a chip's arpeggio**, so that it goes on from one voice to the next.
 5. **Names.** Paths, include guards and namespaces are M24's.
+6. **PLUCK's decay.** Each of the three strings checks its own energy before the limiter. If it loses less than
+   0.5 % between successive five-second windows, it normalizes the DC blocker in the feedback path until the next
+   strike. At full LENGTH the brightness crossfade can round above one, so the base of the dispersion filter's
+   fractional power is bounded below by zero.
+
+The blocker's response is `(1 - z^-1) / (1 - p z^-1)`, with `p = 1 - 20 / kSampleRate`. It can amplify by
+`2 / (1 + p)`. On STEEL WIRE, key 66 at velocity 55, the gain around the loop at 368.5 Hz is
+`1.00018908 × 0.99986474 × 0.99997039 = 1.00002418` (blocker, lowpass, linear interpolation). Dispersion is allpass.
+Multiplying the feedback by `(1 + p) / 2` brings that to 0.99979803. Monitoring the loop catches growing overtones
+too. The two windows preserve the first ten seconds and let a normally decaying string keep its original sound.
+An exceptionally slow fall of less than about 0.0044 dB/s can also trigger the correction.
 
 Left as they are though their origin is not spelled out: bank C and D of the WAVES model, part of which the source's script
 takes from `waves.bin`, which it says are "shruthi/ambika/braids" waves (the same author's earlier instruments, open source as

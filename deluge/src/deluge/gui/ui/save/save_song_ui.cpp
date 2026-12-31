@@ -146,7 +146,12 @@ gotError:
 		return false;
 	}
 
-	bool fileAlreadyExisted = StorageManager::fileExists(filePath.get());
+	// DeluQ patch 0133 begin
+	bool const fileAlreadyExisted = D_TRY_CATCH(StorageManager::fileExists(filePath.get()), failure, {
+		error = failure;
+		goto gotError;
+	});
+	// DeluQ patch 0133 end
 
 	if (!mayOverwrite && fileAlreadyExisted) {
 		context_menu::overwriteFile.currentSaveUI = this;
@@ -381,9 +386,14 @@ gotError:
 				// DeluQ patch 0069: written beside its place, and in it only once it is whole: a piece left there by a full
 				// card was taken for the sample at the next try
 				std::string const saving = hosted::savingPath(destFilePath);
-				auto created = StorageManager::fileExists(destFilePath)
-				                   ? std::expected<FatFS::File, Error>(std::unexpected(Error::FILE_ALREADY_EXISTS))
-				                   : StorageManager::createFile(saving.c_str(), true);
+				// DeluQ patch 0133 begin
+				auto created = [&]() -> std::expected<FatFS::File, Error> {
+					if (D_TRY(StorageManager::fileExists(destFilePath))) {
+						return std::unexpected(Error::FILE_ALREADY_EXISTS);
+					}
+					return StorageManager::createFile(saving.c_str(), true);
+				}();
+				// DeluQ patch 0133 end
 				if (!created) {
 					if (created.error() == Error::FILE_ALREADY_EXISTS) {
 						// No problem - the audio file was already there from
@@ -510,9 +520,16 @@ gotError:
 				goto gotError;
 			}
 
-			if (!StorageManager::fileExists(filePathDuringWrite.get())) {
+			// DeluQ patch 0133 begin
+			auto const taken = StorageManager::fileExists(filePathDuringWrite.get());
+			if (!taken) {
+				error = taken.error();
+				goto gotError;
+			}
+			if (!*taken) {
 				break;
 			}
+			// DeluQ patch 0133 end
 
 			tempFileNumber++;
 		}
@@ -546,11 +563,16 @@ gotError:
 	    filePathDuringWrite.get(),
 	    writeJsonFlag ? "{\"song\": {\n" : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n");
 	if (error != Error::NONE) {
-		// A write which couldn't be done fully, e.g. for lack of memory, leaves a closed, incomplete file: remove it,
-		// so neither it nor a temporary file stays. Other errors may leave the file open.
-		if (error == Error::INSUFFICIENT_RAM) {
+		// DeluQ patch 0133 begin
+		// Created with FA_CREATE_NEW above. A failed write may have left it open.
+		if (fileAlreadyExisted || error == Error::INSUFFICIENT_RAM) {
+			FIL& file = writeJsonFlag ? smJsonSerializer.writeFIL : smSerializer.writeFIL;
+			if (file.obj.fs) {
+				f_close(&file);
+			}
 			f_unlink(filePathDuringWrite.get());
 		}
+		// DeluQ patch 0133 end
 		goto gotError;
 	}
 
@@ -560,6 +582,7 @@ gotError:
 		// DeluQ patch 0068: put in the old one's place in one step, not deleted and renamed: a cut leaves one of the two
 		error = fresultToDelugeErrorCode(hosted::replaceFile(filePathDuringWrite.get(), filePath.get()));
 		if (error != Error::NONE) {
+			f_unlink(filePathDuringWrite.get()); // DeluQ patch 0133
 			goto gotError;
 		}
 	}

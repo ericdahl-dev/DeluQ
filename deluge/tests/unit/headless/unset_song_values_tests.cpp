@@ -139,7 +139,15 @@ void isTheSameInAnyMemory(Said const& said) {
 }
 } // namespace
 
-TEST_GROUP(UnsetSongValues){};
+TEST_GROUP(UnsetSongValues) {
+	// The song with an arpeggiator and effects still sounds now and then once it is stopped and its delay is emptied. None of these
+	// is left loaded for the next test
+	void teardown() override {
+		if (std::getenv("HEADLESS_CARD") != nullptr) {
+			loadSong(SongFile(120));
+		}
+	}
+};
 
 TEST(UnsetSongValues, ASongThatSaysLittle) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {

@@ -9,6 +9,8 @@
 #include "definitions.h"
 #include "dsp/stereo_sample.h"
 #include "exported_audio.h"
+#include "exported_set.h"
+#include "exported_songs.h"
 #include "host_stop.h"
 #include "master_record.h"
 #include "playback/playback_handler.h"
@@ -45,7 +47,9 @@ class ParamManager;
 
 namespace {
 namespace fs = std::filesystem;
+using exported::addKit;
 using exported::Audio;
+using exported::note;
 using exported::read;
 using exported::replace;
 using sampled_song::SongFile;
@@ -97,27 +101,8 @@ std::string everything(bool arranged) {
 	replace(text, "</soundParams>", "<patchCables>\n<patchCable source=\"compressor\" destination=\"volumePostReverbSend\" "
 	                                "amount=\"0x3FFFFFE8\" />\n</patchCables>\n</soundParams>", pad);
 	replace(text, "delayFeedback=\"0x80000000\"", "delayFeedback=\"0xD8000000\"", text.find("instrumentPresetName=\"ECHO/1\""));
-	std::string drums;
-	std::string rows;
-	for (auto const& [name, transpose, send, notes] : std::vector<std::array<std::string, 4>>{
-	         {"KICK", "-24", "2147483647", "0x000000000000001864140000006000000018641400000120000000186414"},
-	         {"TICK", "24", "0", "0x000000300000000664140000015000000006" "6414"}}) {
-		std::string const n = name == "KICK" ? "0" : "1";
-		drums += "<sound name=\"" + name + "\" polyphonic=\"poly\" voicePriority=\"1\" sideChainSend=\"" + send
-		         + "\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" transpose=\"" + transpose
-		         + "\" retrigPhase=\"0\" />\n<osc2 type=\"sine\" />\n</sound>\n";
-		rows += "<noteRow drumIndex=\"" + n + "\" noteData=\"" + notes + "\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" "
-		        "oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" lpfFrequency=\"0x7FFFFFFF\" reverbAmount=\"0x80000000\">\n"
-		        "<envelope1 attack=\"0x80000000\" decay=\"0x90000000\" sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n"
-		        "</soundParams>\n</noteRow>\n";
-	}
-	replace(text, "</instruments>", "<kit presetName=\"BEAT\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
-	                                    + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n</instruments>");
-	replace(text, "</sessionClips>",
-	        "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"BEAT\" instrumentPresetFolder=\"KITS\" "
-	        "isPlaying=\"1\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" "
-	        "pan=\"0x00000000\" reverbAmount=\"0x80000000\" />\n<noteRows>\n"
-	            + rows + "</noteRows>\n</instrumentClip>\n</sessionClips>");
+	addKit(text, "BEAT", {{"KICK", -24, note(0, 24) + note(96, 24) + note(288, 24), "polyphonic=\"poly\" sideChainSend=\"2147483647\""},
+	                      {"TICK", 24, note(48, 6) + note(336, 6)}, {"SPARE", 0, ""}});
 	text.insert(text.rfind("</song>"), "<deluqHaze mode=\"1\" position1=\"8\" feedback1=\"0\" reverb1=\"0\" />\n"
 	                                   "<deluqHazeSends>\n<send track=\"0\" amount=\"100\" />\n</deluqHazeSends>\n");
 	if (arranged) {
@@ -135,6 +120,8 @@ std::string everything(bool arranged) {
 }
 constexpr uint64_t kBar = 88200;
 constexpr int32_t kSounds = 8388; ///< -60 dBFS of 24 bits
+/// The kit's volume is worked out for each drum, so each is rounded: steps of 24 bits.
+constexpr int64_t kDrumsOff = 2;
 } // namespace
 
 namespace {
@@ -212,9 +199,23 @@ TEST_GROUP(TrackFiles) {
 		auto const wav = sampled_song::wavFile(2, [](double t, int) { return 0.3 * std::sin(2 * M_PI * 330 * t); });
 		sampled_song::writeCardFile("SAMPLES/VOX.WAV", wav.data(), wav.size());
 	}
+	/// What the song's own volume does to the mix, from the engine: the same song with nothing sent to the reverb.
+	double songsVolume(std::string song) {
+		for (size_t at = 0; (at = song.find("reverbAmount=\"0x", at)) != std::string::npos; at += 16) {
+			song.replace(at + 16, 8, "80000000");
+		}
+		CHECK(run(options(song, "DRY")).ok);
+		fs::remove_all(share / "DRY");
+		auto const loudest = std::max_element(aheadOfTheReverb.begin(), aheadOfTheReverb.end(), [](auto const& a, auto const& b) { return std::abs(a.l) < std::abs(b.l); });
+		return double(withTheReverb[size_t(loudest - aheadOfTheReverb.begin())].l) / loudest->l;
+	}
 	/// Fails unless these files add up to the mix ahead of the reverb, in every frame: to the bit, or within this many steps
 	/// of 24 bits.
 	void addUpToTheMix(std::map<std::string, Audio> const& files, int64_t within = 0) {
+		auto const [wrong, most] = offTheMix(files, within);
+		CHECK_EQUAL_TEXT(0, wrong, (std::to_string(wrong) + " frames are off, by up to " + std::to_string(most)).c_str());
+	}
+	static std::pair<size_t, int64_t> offTheMix(std::map<std::string, Audio> const& files, int64_t within) {
 		size_t const length = files.begin()->second.left.size();
 		std::vector<int64_t> left(length);
 		std::vector<int64_t> right(length);
@@ -235,8 +236,7 @@ TEST_GROUP(TrackFiles) {
 			wrong += off > within;
 			most = std::max(most, off);
 		}
-		std::string const text = std::to_string(wrong) + " of " + std::to_string(length) + " frames are off, by up to " + std::to_string(most);
-		CHECK_EQUAL_TEXT(0, wrong, text.c_str());
+		return {wrong, most};
 	}
 };
 
@@ -245,29 +245,27 @@ TEST(TrackFiles, AnArrangementsTracksAndHazeAddUpToTheMix) {
 	CHECK_TEXT(result.ok, result.error.c_str());
 	STRCMP_EQUAL("arrangement end", result.lengthRule.c_str());
 	auto const files = readFolder(share / "SONG");
-	addUpToTheMix(files);
+	addUpToTheMix(files, kDrumsOff);
 	CHECK(files.at("HAZE.WAV").peak() > kSounds);
 }
 
-// The reverb is what its file says: what the engine's mix has more, once the reverb is in it, than the tracks at the song's volume.
+// The song turned down: the reverb was sent less, as the engine puts the song's volume in what the tracks send. In its file it is as loud, against the
+// tracks' files, as in the song.
 TEST(TrackFiles, TheReverbsFileIsWhatTheReverbAddsToTheMix) {
-	auto const result = run(options(everything(true)));
+	std::string song = everything(true);
+	replace(song, "reverbAmount=\"0x80000000\" volume=\"0x00000000\"", "reverbAmount=\"0x80000000\" volume=\"0xC0000000\"");
+	double const volume = songsVolume(song);
+	CHECK_TEXT(volume < 0.6, std::to_string(volume).c_str());
+	auto const result = run(options(song));
 	CHECK_TEXT(result.ok, result.error.c_str());
 	auto const reverb = read(share / "SONG" / "REVERB.WAV");
 	CHECK(reverb.peak() > kSounds);
-	double both = 0;
-	double tracks = 0;
-	auto const rest = [&](size_t i) { return double(withTheReverb[i].l) / 16 - reverb.left[i]; };
-	for (size_t i = 0; i < reverb.left.size(); i++) {
-		both += rest(i) * aheadOfTheReverb[i].l / 16;
-		tracks += double(aheadOfTheReverb[i].l) / 16 * aheadOfTheReverb[i].l / 16;
-	}
-	double const volume = both / tracks;
 	double most = 0;
 	for (size_t i = 0; i < reverb.left.size(); i++) {
-		most = std::max(most, std::abs(rest(i) - volume * aheadOfTheReverb[i].l / 16));
+		most = std::max(most, std::abs(withTheReverb[i].l / volume / 16 - aheadOfTheReverb[i].l / 16.0 - reverb.left[i]));
 	}
-	CHECK_TEXT(most < 4, (std::to_string(most) + " steps off, at a volume of " + std::to_string(volume)).c_str());
+	// The engine's own rounding of the mix is up to 32 of its steps, two of 24 bits.
+	CHECK_TEXT(most < 4 / volume, (std::to_string(most) + " steps off, at a volume of " + std::to_string(volume)).c_str());
 }
 
 // The same with the song played from the song view, with nothing arranged.
@@ -276,7 +274,7 @@ TEST(TrackFiles, ASessionsTracksAndHazeAddUpToTheMix) {
 	CHECK_TEXT(result.ok, result.error.c_str());
 	STRCMP_EQUAL("loops meet", result.lengthRule.c_str());
 	UNSIGNED_LONGLONGS_EQUAL(kBar, result.songFrames);
-	addUpToTheMix(readFolder(share / "SONG"));
+	addUpToTheMix(readFolder(share / "SONG"), kDrumsOff);
 }
 
 // A file has 24 of the engine's 32 bits, so a track may be a step off, and tracks together a step each. Most have nothing below
@@ -290,6 +288,65 @@ TEST(TrackFiles, ATrackWithACompressorIsWithinAStepOfTheMix) {
 	addUpToTheMix(files, 6);
 }
 
+// The kit fades in, is panned, and is ducked by its own kick: all of it on each drum.
+TEST(TrackFiles, AKitsVolumePanAndDuckingAreOnEachOfItsDrums) {
+	std::string song = SongFile(120).synth("type=\"triangle\" retrigPhase=\"0\"", "", SongFile::row(57, {{0, 384}})).text();
+	addKit(song, "BEAT", {{"KICK", -24, note(0, 24) + note(192, 24), "polyphonic=\"poly\" sideChainSend=\"2147483647\""}, {"LONG", 0, note(0, 380)}, {"HAT", 24, note(96, 48)}},
+	       "volume=\"0xC0000000C00000008000000020000000000000C0\" pan=\"0x30000000\" sidechainCompressorVolume=\"0x40000000\" reverbAmount=\"0x80000000\"");
+	auto const result = run(options(song));
+	CHECK_TEXT(result.ok, result.error.c_str());
+	auto const files = readFolder(share / "SONG");
+	addUpToTheMix(files, 3);
+	LONGS_EQUAL(4, files.size());
+	Audio const& drone = files.at("01 BEAT 02 LONG.WAV");
+	CHECK(drone.peak(80000, 82000) > kSounds);
+	CHECK(drone.peak(500, 1500) < drone.peak(80000, 82000) / 2);                   // turned down
+	CHECK(drone.peak(44100 + 500, 44100 + 1000) < drone.peak(80000, 82000) / 2);   // ducked
+	int32_t left = 0;
+	int32_t right = 0;
+	for (size_t i = 80000; i < 82000; i++) {
+		left = std::max(left, std::abs(drone.left[i]));
+		right = std::max(right, std::abs(drone.right[i]));
+	}
+	CHECK(left < right);
+}
+
+// The closed hat cuts the open one.
+TEST(TrackFiles, DrumsThatChokeEachOtherAreChokedInTheirFiles) {
+	std::string song = SongFile(120).text();
+	addKit(song, "BEAT", {{"OPEN", 0, note(0, 380), "polyphonic=\"choke\" chokeGroup=\"2\""}, {"CLOSED", 12, note(192, 24), "polyphonic=\"choke\" chokeGroup=\"2\""},
+	                      {"RIM", 24, note(96, 24), "polyphonic=\"choke\" chokeGroup=\"3\""}});
+	auto const result = run(options(song));
+	CHECK_TEXT(result.ok, result.error.c_str());
+	auto const files = readFolder(share / "SONG");
+	addUpToTheMix(files, 3);
+	CHECK(files.contains("01 BEAT 01 OPEN.WAV") && files.contains("01 BEAT 02 CLOSED.WAV"));
+	Audio const& open = files.at("01 BEAT 01 OPEN.WAV");
+	CHECK(open.peak(40000, 44000) > kSounds); // the rim, in another group, didn't cut it
+	LONGS_EQUAL(0, open.peak(46000, 80000));
+	LONGS_EQUAL(0, files.at("01 BEAT 02 CLOSED.WAV").peak(0, 44000));
+}
+
+// What a kit does to all of its drums together can't be told apart: they are without it, and the kit is there as a whole too.
+TEST(TrackFiles, AKitWithEffectsOfItsOwnIsThereAsAWholeToo) {
+	std::vector<exported::DrumOfAKit> const drums{{"KICK", -12, note(0, 24)}, {"HAT", 24, note(96, 48)}};
+	for (std::string const effect : {"<delay rate=\"0x00000000\" feedback=\"0xD8000000\" />", "<lpf frequency=\"0x10000000\" resonance=\"0x80000000\" />"}) {
+		std::string song = SongFile(120).synth("type=\"triangle\" retrigPhase=\"0\"", "", SongFile::row(57, {{0, 192}})).text();
+		addKit(song, "BEAT", drums, std::string(exported::kPlainKit));
+		size_t const kit = song.find("<kitParams ");
+		song.replace(song.find(" />", kit), 3, ">\n" + effect + "\n</kitParams>");
+		fs::remove_all(share / "SONG");
+		auto const result = run(options(song));
+		CHECK_TEXT(result.ok, result.error.c_str());
+		auto files = readFolder(share / "SONG");
+		std::map<std::string, Audio> whole{{"kit", files.at("01 BEAT.WAV")}, {"synth", files.at("02 0.WAV")}};
+		addUpToTheMix(whole);
+		files.erase("01 BEAT.WAV");
+		LONGS_EQUAL(3, files.size());
+		CHECK_TEXT(offTheMix(files, 1000).first > 1000, effect.c_str());
+	}
+}
+
 TEST(TrackFiles, ATrackThatSoundsHasAFileInTheSongViewsOrder) {
 	auto const result = run(options(everything(true)));
 	CHECK_TEXT(result.ok, result.error.c_str());
@@ -300,7 +357,7 @@ TEST(TrackFiles, ATrackThatSoundsHasAFileInTheSongViewsOrder) {
 	}
 	// The song view shows the song's last track first. QUIET, the second there, makes no sound. One channel only where both
 	// are the same: LEAD is panned hard left, and ECHO's delay goes from side to side.
-	STRCMP_EQUAL("01 BEAT.WAV 1\n03 VOX.WAV 1\n04 ECHO_1.WAV 2\n05 PAD.WAV 1\n06 LEAD.WAV 2\nHAZE.WAV 2\nREVERB.WAV 2\n", names.c_str());
+	STRCMP_EQUAL("01 BEAT 01 KICK.WAV 1\n01 BEAT 02 TICK.WAV 1\n03 VOX.WAV 1\n04 ECHO_1.WAV 2\n05 PAD.WAV 1\n06 LEAD.WAV 2\nHAZE.WAV 2\nREVERB.WAV 2\n", names.c_str());
 	Audio const& lead = files.at("06 LEAD.WAV");
 	CHECK(std::all_of(lead.right.begin(), lead.right.end(), [](int32_t x) { return x == 0; }));
 	CHECK(lead.peak() > kSounds);
@@ -308,7 +365,7 @@ TEST(TrackFiles, ATrackThatSoundsHasAFileInTheSongViewsOrder) {
 	for (auto const& track : result.tracks) {
 		told += track.name + "=" + track.file + (track.missing.empty() ? "" : " missing") + (track.clipped ? " clipped" : "") + "\n";
 	}
-	STRCMP_EQUAL("BEAT=01 BEAT.WAV\nQUIET=\nVOX=03 VOX.WAV\nECHO/1=04 ECHO_1.WAV\nPAD=05 PAD.WAV\nLEAD=06 LEAD.WAV\n"
+	STRCMP_EQUAL("BEAT, KICK=01 BEAT 01 KICK.WAV\nBEAT, TICK=01 BEAT 02 TICK.WAV\nBEAT, SPARE=\nQUIET=\nVOX=03 VOX.WAV\nECHO/1=04 ECHO_1.WAV\nPAD=05 PAD.WAV\nLEAD=06 LEAD.WAV\n"
 	             "REVERB=REVERB.WAV\nHAZE=HAZE.WAV\n", told.c_str());
 }
 
@@ -374,6 +431,16 @@ TEST(TrackFiles, ASongWithoutAnArrangementLastsUntilItsLoopsMeet) {
 	// A row with a length of its own, of three beats in a bar's clip; a clip that goes there and back.
 	DOUBLES_EQUAL(3, bars(synth({384}), [](std::string& text) { replace(text, "<noteRow ", "<noteRow length=\"288\" "); }), 0);
 	DOUBLES_EQUAL(2, bars(synth({384}), [](std::string& text) { replace(text, "isPlaying=\"1\"", "isPlaying=\"1\" sequenceDirection=\"pingpong\""); }), 0);
+	// A note that plays the second round of every four, beside one of every three: in no round but the twelfth has all been heard.
+	auto const everySoOften = [](std::string const& condition) {
+		return SongFile(120).synth("type=\"sine\"", "", exported::row(69, note(0, 24)) + "<noteRow y=\"81\" noteDataWithSplitProb=\"0x00000060000000186440140"
+		                                                     + condition + "00\" />\n");
+	};
+	DOUBLES_EQUAL(4, bars(everySoOften("402")), 0);
+	CHECK(loopsMeet);
+	SongFile both = everySoOften("402");
+	both.synth("type=\"sine\"", "", "<noteRow y=\"81\" noteDataWithSplitProb=\"0x0000006000000018644014030400\" />\n");
+	DOUBLES_EQUAL(12, bars(both), 0);
 	// 5, 7 and 9 bars meet after 315.
 	DOUBLES_EQUAL(64, bars(synth({5 * 384, 7 * 384, 9 * 384})), 0);
 	CHECK_FALSE(loopsMeet);
@@ -493,7 +560,7 @@ TEST(TrackFiles, TheFolderIsHiddenUntilAllIsWrittenAndSynced) {
 	// Every sample is written before anything is synced, and all is synced before the folder has its name.
 	size_t const synced = disk.log.find('s');
 	CHECK(synced != std::string::npos && disk.log.rfind('w') < synced);
-	LONGS_EQUAL(7, std::count(disk.log.begin(), disk.log.end(), 's')); // a file each
+	LONGS_EQUAL(8, std::count(disk.log.begin(), disk.log.end(), 's')); // a file each
 	STRCMP_EQUAL("frf", disk.log.substr(disk.log.rfind('s') + 1).c_str());
 	LONGS_EQUAL(1, std::distance(fs::directory_iterator(share), {}));
 }
@@ -513,7 +580,7 @@ TEST(TrackFiles, AFileThatCantBeWrittenIsToldOfByItsTrackAndTheOthersAreThere) {
 			LONGS_EQUAL_TEXT(track.name == "PAD", !track.missing.empty(), track.name.c_str());
 		}
 		auto const files = readFolder(wanted.tracks);
-		LONGS_EQUAL(6, files.size());
+		LONGS_EQUAL(7, files.size());
 		LONGS_EQUAL(0, files.count("05 PAD.WAV"));
 		for (auto const& [name, audio] : files) {
 			UNSIGNED_LONGLONGS_EQUAL_TEXT(result.frames, audio.left.size(), name.c_str());
@@ -573,6 +640,93 @@ TEST(TrackFiles, AFolderThatIsThereIsLeftAlone) {
 	LONGS_EQUAL(1, std::distance(fs::directory_iterator(share / "SONG"), {}));
 }
 
+/// What the set plays with this scene launched, frame by frame from beat 0 on: its loops, but not a muted track's. wholeKits: where a group has a
+/// muted track, that one is on and the group's others are muted.
+std::pair<std::vector<int64_t>, std::vector<int64_t>> sceneOf(fs::path const& folder, size_t scene, size_t frames, bool wholeKits) {
+	std::vector<int64_t> left(frames);
+	std::vector<int64_t> right(frames);
+	exported::Tag const set = exported::readSet(folder / "SONG.als");
+	auto const isMuted = [](exported::Tag const& track) { return track.value("DeviceChain/Mixer/Speaker/Manual") == "false"; };
+	std::set<std::string> turned; // the groups
+	for (exported::Tag const* track : set.all("AudioTrack")) {
+		if (wholeKits && isMuted(*track)) {
+			turned.insert(track->value("TrackGroupId"));
+		}
+	}
+	for (exported::Tag const* track : set.all("AudioTrack")) {
+		auto const& content = track->at("DeviceChain/MainSequencer/ClipSlotList").inside.at(scene).at("ClipSlot").inside;
+		if (content.empty() || isMuted(*track) != turned.contains(track->value("TrackGroupId"))) {
+			continue;
+		}
+		Audio const loop = read(folder / content[0].value("AudioClip/SampleRef/FileRef/RelativePath"));
+		for (size_t i = 0; i < frames; i++) {
+			left[i] += loop.left[i % loop.left.size()];
+			right[i] += loop.right[i % loop.right.size()];
+		}
+	}
+	return {left, right};
+}
+
+// Section 1: a lead of two bars that sends to the reverb and to HAZE, a pad that the kit's kick ducks, and a kit of a bar whose snare sends to
+// the reverb. Section 2: the lead and the kit, whose filter is half shut there, so the whole kit is in the set too. What the set plays of it, against the engine's own mix with the reverb in it, at the
+// volume that the tracks have ahead of the song's. The difference is what the report says: 66 dB under full scale at most.
+TEST(TrackFiles, ASceneOfTheSetAddsUpToTheSongsScene) {
+	std::string song = SongFile(240).synth("type=\"square\" retrigPhase=\"0\"", "", SongFile::row(69, {{0, 48}, {480, 48}}), 768)
+	                       .synth("type=\"triangle\" retrigPhase=\"0\"", "", SongFile::row(57, {{0, 192}, {192, 190}})).text();
+	size_t const lead = song.find("instrumentPresetName=\"0\"");
+	replace(song, "reverbAmount=\"0x80000000\"", "reverbAmount=\"0x20000000\"", lead);
+	replace(song, "pan=\"0x00000000\"", "pan=\"0xD0000000\"", lead);
+	replace(song, "reverbAmount=\"0x80000000\" volume=\"0x00000000\"", "reverbAmount=\"0x80000000\" volume=\"0xE0000000\""); // the song's
+	replace(song, "</soundParams>", "<patchCables>\n<patchCable source=\"compressor\" destination=\"volumePostReverbSend\" amount=\"0x3FFFFFE8\" />\n"
+	                                "</patchCables>\n</soundParams>", song.find("instrumentPresetName=\"1\""));
+	std::vector<exported::DrumOfAKit> const drums{{"KICK", -24, note(0, 24) + note(192, 24), "polyphonic=\"poly\" sideChainSend=\"2147483647\""},
+	                                              {"SNARE", 5, note(96, 12), "polyphonic=\"poly\"", "reverbAmount=\"0x30000000\""}, {"HAT", 24, note(48, 6)}};
+	addKit(song, "BEAT", drums, "volume=\"0xF0000000\" pan=\"0x20000000\" reverbAmount=\"0x80000000\"");
+	size_t const from = song.find("<instrumentClip ");
+	std::string another = song.substr(from, song.find("</instrumentClip>\n", from) + 18 - from);
+	replace(another, "section=\"0\"", "section=\"1\"");
+	replace(another, "isPlaying=\"1\"", "isPlaying=\"0\"");
+	std::string dulled = exported::kitClip("BEAT", drums, 384, 1, exported::kPlainKit);
+	dulled.replace(dulled.find(" />", dulled.find("<kitParams ")), 3, ">\n<lpf frequency=\"0x10000000\" resonance=\"0x80000000\" />\n</kitParams>");
+	song.insert(song.find("</sessionClips>"), another + dulled);
+	song.insert(song.rfind("</song>"), "<deluqHaze mode=\"1\" position1=\"8\" feedback1=\"0\" reverb1=\"0\" />\n"
+	                                   "<deluqHazeSends>\n<send track=\"0\" amount=\"100\" />\n</deluqHazeSends>\n");
+	double const volume = songsVolume(song);
+	auto wanted = options(song, "OUT");
+	fs::path const file = share / "SONG.XML";
+	fs::rename(wanted.songFile, file);
+	wanted.songFile = file.string();
+	wanted.clips = true;
+	auto const exported = run(wanted);
+	CHECK_TEXT(exported.ok, exported.error.c_str());
+
+	constexpr size_t kPeriod = 2 * kBar / 2; // of two bars
+	for (auto const& [section, wholeKits] : std::vector<std::pair<int, bool>>{{0, false}, {0, true}, {1, true}}) {
+		// The song with this section on, played for so long that everything has come round.
+		std::string alone = song;
+		for (size_t at = 0; (at = alone.find("isPlaying=\"", at)) != std::string::npos; at += 12) {
+			size_t const end = alone.find('>', at);
+			alone[at + 11] = alone.substr(at, end - at).find("section=\"" + std::to_string(section) + "\"") != std::string::npos ? '1' : '0';
+		}
+		auto played = options(alone, "PLAYED");
+		played.bars = 24;
+		played.tailSeconds = 0;
+		auto const result = run(played);
+		CHECK_TEXT(result.ok, result.error.c_str());
+		fs::remove_all(share / "PLAYED");
+		auto const [left, right] = sceneOf(share / "OUT", size_t(section), kPeriod, wholeKits);
+		int64_t most = 0;
+		int64_t loudest = 0;
+		for (size_t i = 0; i < kPeriod; i++) {
+			StereoSample const& mix = withTheReverb[10 * kPeriod + i];
+			most = std::max({most, std::abs(left[i] - std::llround(mix.l / volume / 16)), std::abs(right[i] - std::llround(mix.r / volume / 16))});
+			loudest = std::max(loudest, std::abs(left[i]));
+		}
+		CHECK_TEXT(loudest > (1 << 19), std::to_string(loudest).c_str());
+		CHECK_TEXT(most < 4204, ("section " + std::to_string(section + 1) + " is off by up to " + std::to_string(most) + " steps of 24 bits").c_str());
+	}
+}
+
 // A power cut leaves a hidden folder with files in it. The next export beside it removes that, but neither one that is still
 // being written by another export, nor a finished one, nor what isn't an export's, whatever their names.
 TEST(TrackFiles, WhatAPowerCutLeftIsRemovedByTheNextExport) {
@@ -614,7 +768,7 @@ TEST(TrackFiles, WhatAPowerCutLeftIsRemovedByTheNextExport) {
 	CHECK(!fs::is_empty(busy));
 	CHECK(fs::exists(others / "01 LEAD.WAV"));
 	CHECK(fs::exists(share / kept / "06 LEAD.WAV"));
-	LONGS_EQUAL(7, std::distance(fs::directory_iterator(share / kept), {})); // nothing of ours but the files
+	LONGS_EQUAL(8, std::distance(fs::directory_iterator(share / kept), {})); // nothing of ours but the files
 }
 
 // Silence takes no room: VOX and ECHO come in late, and end early.

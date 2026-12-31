@@ -33,9 +33,79 @@ std::array<int32_t, hosted::Engine::kControls> unset() {
 	values.fill(hosted::Slot::kUnset);
 	return values;
 }
+
+// One second of the left channel. Add in double so even a bad sample can't overflow the sum.
+double pluckEnergy(hosted::Slot& slot, int blocks = 100) {
+	double energy = 0.0;
+	for (int i = 0; i < blocks; i++) {
+		int32_t block[2 * 441] = {};
+		slot.renderAdd(block, 441);
+		for (int j = 0; j < 441; j++) {
+			const double sample = block[2 * j];
+			energy += sample * sample;
+		}
+	}
+	return energy;
+}
 } // namespace
 
 TEST_GROUP(M24Hosted){};
+
+TEST(M24Hosted, longStringsKeepLosingEnergy) {
+	// STEEL WIRE as saved, then a straight string with the fastest growth and one with a growing third partial.
+	for (int key : {66, 74, 47}) {
+		hosted::Slot slot;
+		slot.set(hosted::Kind::M24);
+		CHECK(static_cast<M24*>(slot.get())->loadPreset(23));
+		if (key != 66) {
+			slot->setParam(M24::kKnob2, 250);
+			slot->setParam(M24::kKnob3, 1000);
+			slot->setParam(M24::kKnob4, 1000);
+		}
+		slot->noteOn(key, key == 66 ? 55 : 100);
+		pluckEnergy(slot, 8); // 80 ms
+		slot->noteOff(key);
+		pluckEnergy(slot, 2000);
+		const double early = pluckEnergy(slot);
+		pluckEnergy(slot, 900);
+		const double late = pluckEnergy(slot);
+		CHECK(early > 0.0 && late > 0.0); // still ringing, not cut off
+		CHECK_TEXT(late < early * 0.95, key == 66 ? "STEEL WIRE" : (key == 74 ? "key 74" : "key 47"));
+	}
+}
+
+TEST(M24Hosted, fullLengthWithDispersionStillRings) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::M24);
+	CHECK(static_cast<M24*>(slot.get())->loadPreset(23));
+	slot->setParam(M24::kKnob4, 1000);
+	slot->noteOn(66, 100);
+	pluckEnergy(slot);
+	slot->noteOff(66);
+	CHECK(pluckEnergy(slot) > 0.0);
+}
+
+TEST(M24Hosted, aKeyReleasedWithMoreVoicesDoesNotComeBackWithOne) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::M24);
+	CHECK(static_cast<M24*>(slot.get())->loadPreset(2)); // SQUARE LEAD, one voice with sustain
+	auto playBlock = [&] {
+		int32_t block[2 * 256] = {};
+		slot.renderAdd(block, 256);
+	};
+	slot->noteOn(60, 100);
+	playBlock();
+	slot->setSetting(0, 4, 2);
+	slot->noteOff(60);
+	slot->setSetting(0, 4, 0);
+	slot->noteOn(67, 100);
+	playBlock();
+	slot->noteOff(67);
+	for (int i = 0; i < 200; i++) {
+		playBlock();
+	}
+	CHECK_FALSE(slot.sounding());
+}
 
 TEST(M24Hosted, theSlotMakesItByItsSavedNameAndAFilesTextComesBack) {
 	hosted::Slot slot;

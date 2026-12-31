@@ -168,6 +168,38 @@ class HdmiMixPage(unittest.TestCase):
                                    (-12, 324, 216), (0, 162, 144), (-24, 126, 56)):
             self.assertEqual(hdmi.meter_height(db, pixels), height, (db, pixels))
 
+    def test_fader_heights_are_the_knobs_gain_on_the_meters_scale(self):
+        # push-mix-page.md section 13: 102 at the 0 tick, 128 +3.9 dB, 64 -8.1 dB, 6 under the scale's bottom.
+        for position, pixels, height in ((102, 702, 624), (128, 702, 675), (64, 702, 519), (102, 162, 144),
+                                         (102, 126, 112), (6, 702, 0), (0, 702, 0)):
+            self.assertEqual(hdmi.fader_height(position, pixels), height, (position, pixels))
+
+    def test_a_fader_mark_stays_beside_its_meter_and_clear_of_everything_else(self):
+        for n in (4, 8, 16, 32, 64):
+            columns, rows, mode = hdmi.plan(n)
+            for position in (0, 1, 64, 128):
+                screen = hdmi.case(n, {i: dict(volume=position) for i in range(n) if hdmi.tracks(n)[i]["volume"] is not None},
+                                   select=0)
+                self.assertEqual(len(screen.faders), len(screen.meters))
+                for (x, y, w, h), (mx, my, mw, mh) in zip(screen.faders, screen.meters):
+                    self.assertEqual(x, mx + mw + 2)
+                    boxes = [hdmi.strip_rect(i, columns, rows, n) for i in range(n)]
+                    bx, by, bw, bh = next(b for b in boxes if b[0] <= mx < b[0] + b[2] and b[1] <= my < b[1] + b[3])
+                    self.assertLessEqual(x + w, bx + bw)
+                    self.assertLessEqual(y + h, by + bh)
+                    key, key_h = hdmi.TEMPLATES[mode]["key"]
+                    self.assertTrue(y + h < by + key or y > by + key + key_h, (n, position))
+                    for tx, ty, text, scale, color, on in screen.strip_texts:
+                        apart = (tx + hdmi.width(text, scale) <= x or x + w <= tx or ty + 7 * scale <= y or y + h <= ty)
+                        self.assertTrue(apart, (n, position, text))
+
+    def test_a_track_without_a_volume_has_no_fader_mark_and_a_dimmed_one_a_dim_mark(self):
+        self.assertEqual(len(hdmi.case(8).faders), 6)  # not MIDI 3 and CV 1
+        screen = hdmi.case(8, {1: dict(off=True)})
+        for i, ink in ((0, hdmi.WHITE), (1, hdmi.DIM)):
+            x, y, w, h = screen.faders[i]
+            self.assertEqual(screen.px[(y + h // 2) * hdmi.W + x], ink)
+
     def test_load_warnings(self):
         for percent, was, alert in ((69, "quiet", "quiet"), (70, "quiet", "warn"), (66, "warn", "warn"),
                                     (64, "warn", "quiet"), (90, "warn", "alarm"), (86, "alarm", "alarm"),

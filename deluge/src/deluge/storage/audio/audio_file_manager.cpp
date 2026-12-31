@@ -386,7 +386,7 @@ scanFolder:
 			if (!formatPath(namedPath, filePath.get())) {
 				return Error::UNSPECIFIED;
 			}
-			while (StorageManager::fileExists(namedPath)) {
+			while (D_TRY_CATCH(StorageManager::fileExists(namedPath), failure, { return failure; })) { // DeluQ patch 0133
 				if (!formatPath(namedPath, filePath.get())) {
 					return Error::UNSPECIFIED;
 				}
@@ -398,7 +398,7 @@ scanFolder:
 					return Error::UNSPECIFIED;
 				}
 
-				while (StorageManager::fileExists(tempPath)) {
+				while (D_TRY_CATCH(StorageManager::fileExists(tempPath), failure, { return failure; })) { // DeluQ patch 0133
 					if (!formatPath(tempPath, tempFilePathForRecording->get())) {
 						return Error::UNSPECIFIED;
 					}

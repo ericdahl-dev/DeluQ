@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility> // DeluQ patch 0135
 
 class InstrumentClip;
 class Song;
@@ -387,6 +388,14 @@ public:
 			return true;
 		}
 		return false;
+	}
+	/// DeluQ patch 0135: this Output takes the other's place in the song: what records that one records this from here on. One that
+	/// makes no sound gives silence, as a track that rests
+	void takeOverRecorderOf(Output& other) {
+		if (recorder == nullptr && other.recorder != nullptr) {
+			recorder = std::exchange(other.recorder, nullptr);
+			recorder->outputRecordingFrom = this;
+		}
 	}
 	Output* getOutputRecordingThis() { return outputRecordingThisOutput; }
 	// only for audio outputs, will be used for instruments when I implement routing notes between clips

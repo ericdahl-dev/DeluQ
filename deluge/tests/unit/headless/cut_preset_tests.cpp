@@ -46,6 +46,9 @@ std::string sound(std::string const& attributes) {
 std::string wholeSynth() {
 	return kHeader + sound(kVersions);
 }
+std::string jsonSynth() {
+	return R"({"sound": {"firmwareVersion": "c1.4.0", "transpose": 7, "defaultParams": {"volume": "0x4CCCCCA8"}}})";
+}
 std::string wholeKit(int drums) {
 	std::string text = std::string(kHeader) + "<kit" + kVersions
 	                   + ">\n<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n</defaultParams>\n<soundSources>\n";
@@ -459,7 +462,54 @@ TEST(CutPreset, WholePresetsLoad) {
 	load(OutputType::SYNTH, oldest(old(wholeSynth())), "the oldest firmware");
 }
 
-// The browser lists .Json files, but the firmware reads presets as XML alone: it says of one that it is corrupted, as it did.
+TEST(CutPreset, TheBrowserReadsAJsonSynthByItsExtension) {
+	if (!card) {
+		return;
+	}
+	preset("SYNTHS/ZZPB.jSoN", jsonSynth());
+	browse();
+	clearPopup();
+	getCurrentUI()->selectEncoderAction(1);
+	STRCMP_EQUAL("ZZPB", clip(0)->output->name.get());
+	CHECK_EQUAL(7, static_cast<SoundInstrument*>(clip(0)->output)->transpose);
+	STRCMP_EQUAL("", popup().c_str());
+	String path;
+	CHECK(loadInstrumentPresetUI.getCurrentFilePath(&path) == Error::NONE);
+	CHECK(path.equalsCaseIrrespective("SYNTHS/ZZPB.jSoN"));
+}
+
+TEST(CutPreset, AJsonSynthLoadsIntoAKitRow) {
+	if (!card) {
+		return;
+	}
+	Kit* const kit = aKit();
+	auto* const drum = static_cast<SoundDrum*>(kit->firstDrum);
+	drum->path.set("SYNTHS");
+	drum->drumName = "ZZPA";
+	int32_t index = 0;
+	NoteRow* row = clip(0)->getNoteRowForDrum(drum, &index);
+	CHECK(row != nullptr);
+	preset("SYNTHS/ZZPB.json", jsonSynth());
+	loadInstrumentPresetUI.setupLoadSynthToKit(kit, clip(0), drum, row, index);
+	CHECK(openUI(&loadInstrumentPresetUI));
+	getCurrentUI()->selectEncoderAction(1);
+	auto* const loaded = static_cast<SoundDrum*>(row->drum);
+	STRCMP_EQUAL("ZZPB", loaded->drumName.c_str());
+	CHECK_EQUAL(7, loaded->transpose);
+}
+
+TEST(CutPreset, AJsonPresetOpenedByPathIsCheckedForACutToo) {
+	if (!card) {
+		return;
+	}
+	char const* const path = "SYNTHS/ZZPB.JSON";
+	preset(path, R"({"sound": {"transpose": 7, "defaultParams": )");
+	FilePointer pointer{};
+	CHECK(StorageManager::fileExists(path, &pointer));
+	CHECK(StorageManager::openInstrumentFile(OutputType::SYNTH, &pointer) == Error::PRESET_FILE_CUT_OFF);
+}
+
+// A sound without parameters is corrupt, even in JSON.
 TEST(CutPreset, AJsonPresetIsNotCalledCutOff) {
 	if (!card) {
 		return;

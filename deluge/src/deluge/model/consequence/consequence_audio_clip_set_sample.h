@@ -30,4 +30,6 @@ public:
 	AudioClip* clip;
 	String filePathToRevertTo;
 	uint64_t endPosToRevertTo;
+	uint64_t startPosToRevertTo; // DeluQ patch 0136
+	String nameToRevertTo;       // DeluQ patch 0136
 };

@@ -184,9 +184,16 @@ Error StorageManager::createXMLFile(char const* filePath, XMLSerializer& writer,
                                     bool displayErrors) {
 	// DeluQ patch 0068: over a file there is, written beside it, and in its place only once it is whole
 	// (FileWriter::closeAfterWriting())
-	writer.replaces = mayOverwrite && fileExists(filePath) ? filePath : "";
-	std::string const saving = hosted::savingPath(filePath);
-	auto created = createFile(writer.replaces.empty() ? filePath : saving.c_str(), mayOverwrite);
+	// DeluQ patch 0133 begin
+	writer.replaces.clear();
+	auto created = [&]() -> std::expected<FatFS::File, Error> {
+		if (mayOverwrite && D_TRY(fileExists(filePath))) {
+			writer.replaces = filePath;
+			return createFile(hosted::savingPath(filePath).c_str(), true);
+		}
+		return createFile(filePath, false);
+	}();
+	// DeluQ patch 0133 end
 	writer.reset();
 	if (!created) {
 		writer.replaces.clear();
@@ -220,15 +227,23 @@ Error StorageManager::createJsonFile(char const* filePath, JsonSerializer& write
 	return Error::NONE;
 }
 
-bool StorageManager::fileExists(char const* pathName) {
+// DeluQ patch 0133 begin
+std::expected<bool, Error> StorageManager::fileExists(char const* pathName) {
 	Error error = initSD();
 	if (error != Error::NONE) {
-		return false;
+		return std::unexpected(error);
 	}
 
 	FRESULT result = f_stat(pathName, &staticFNO);
-	return (result == FR_OK);
+	if (result == FR_NO_FILE || result == FR_NO_PATH) {
+		return false;
+	}
+	if (result != FR_OK) {
+		return std::unexpected(fresultToDelugeErrorCode(result));
+	}
+	return true;
 }
+// DeluQ patch 0133 end
 
 // Lets you get the FilePointer for the file.
 bool StorageManager::fileExists(char const* pathName, FilePointer* fp) {
@@ -245,6 +260,7 @@ bool StorageManager::fileExists(char const* pathName, FilePointer* fp) {
 
 	fp->sclust = fil.obj.sclust;
 	fp->objsize = fil.obj.objsize;
+	fp->isJson = FatFS::hasExtension(pathName, "json"); // DeluQ patch 0133
 
 	f_close(&fil);
 	return true;
@@ -339,19 +355,25 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
 		firstTagName = "kit";
 	}
 
-	Error error = openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
+	// DeluQ patch 0133 begin
+	Error error = filePointer->isJson ? openJsonFile(filePointer, smJsonDeserializer, firstTagName, altTagName)
+	                                  : openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
 	// DeluQ patch 0085: a preset that was cut off would load as far as it goes
-	if (error == Error::NONE && hosted::cutOff(smDeserializer.readFIL)) {
-		smDeserializer.closeWriter();
+	if (error == Error::NONE && hosted::cutOff(activeDeserializer->readFIL)) {
+		activeDeserializer->closeWriter();
 		return Error::PRESET_FILE_CUT_OFF;
 	}
 	// DeluQ patch 0092: one damaged in the middle would load without what is there, and perhaps all after it
 	if (error == Error::NONE) {
 		bool suspect = false;
-		error = lookThroughPreset(smDeserializer.readFIL, &suspect);
-		if (error != Error::NONE) {
-			smDeserializer.closeWriter();
+		error = lookThroughPreset(activeDeserializer->readFIL, &suspect);
+		if (error == Error::NONE && filePointer->isJson && !activeDeserializer->match('{')) {
+			error = Error::FILE_CORRUPTED;
 		}
+		if (error != Error::NONE) {
+			activeDeserializer->closeWriter();
+		}
+		// DeluQ patch 0133 end
 		static bool toBeSaid = false;
 		if (suspect && !toBeSaid) {
 			// Once the preset has loaded: until then "Loading" would take its place
@@ -400,13 +422,17 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O
 	Instrument* newInstrument = createNewInstrument(outputType);
 
 	if (!newInstrument) {
-		smDeserializer.closeWriter();
+		activeDeserializer->closeWriter(); // DeluQ patch 0133
 		D_PRINTLN("Allocating instrument file failed -  %d", name->get());
 		return Error::INSUFFICIENT_RAM;
 	}
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144: of a file before
 	try {
-		error = newInstrument->readFromFile(smDeserializer, song, clip, 0);
+		error = newInstrument->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+			error = reported; // DeluQ patch 0144: a name or curve that got no memory, as for a song
+		}
 	} catch (deluge::exception e) {
 		// Reading an instrument also allocates through the STL - drum names, for one - and that goes through
 		// the throwing operator new (memory/operators.cpp), not the checked allocator calls guarded below.
@@ -656,8 +682,12 @@ Error StorageManager::loadSynthToDrum(Song* song, InstrumentClip* clip, bool may
 
 	AudioEngine::logAction("loadInstrumentFromFile");
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144
 	try {
-		error = newDrum->readFromFile(smDeserializer, song, clip, 0);
+		error = newDrum->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
+			error = reported; // DeluQ patch 0144
+		}
 	} catch (deluge::exception e) {
 		// Out of memory in an STL allocation while reading - see the catch in loadInstrumentFromFile() above.
 		error = Error::INSUFFICIENT_RAM;
@@ -722,7 +752,11 @@ paramManagerSetupError:
 			}
 			Sound::initParams(paramManager);
 		}
-		newInstrument = new (instrumentMemory) SoundInstrument();
+		try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
+			newInstrument = new (instrumentMemory) SoundInstrument();
+		} catch (deluge::exception) {
+			goto paramManagerSetupError;
+		}
 	}
 
 	else if (newOutputType == OutputType::MIDI_OUT) {
@@ -786,7 +820,12 @@ Drum* StorageManager::createNewDrum(DrumType drumType) {
 
 	Drum* newDrum = nullptr;
 	if (drumType == DrumType::SOUND)
-		newDrum = new (drumMemory) SoundDrum();
+		try { // DeluQ patch 0144: as createNewInstrument() does
+			newDrum = new (drumMemory) SoundDrum();
+		} catch (deluge::exception) {
+			delugeDealloc(drumMemory);
+			return nullptr;
+		}
 	else if (drumType == DrumType::MIDI)
 		newDrum = new (drumMemory) MIDIDrum();
 	else if (drumType == DrumType::GATE)
@@ -838,7 +877,7 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
 Error StorageManager::openDelugeFile(FileItem* currentFileItem, char const* firstTagName, char const* altTagName,
                                      bool ignoreIncorrectFirmware) {
 	Error error;
-	if (currentFileItem->filename.contains(".Json")) {
+	if (FatFS::hasExtension(currentFileItem->filename.get(), "json")) { // DeluQ patch 0133
 		error = StorageManager::openJsonFile(&currentFileItem->filePointer, smJsonDeserializer, firstTagName,
 		                                     altTagName, ignoreIncorrectFirmware);
 	}
@@ -1135,12 +1174,18 @@ Error FileWriter::closeAfterWriting(char const* path, char const* beginningStrin
 	if (!replaces.empty()) {
 		std::string const target = std::exchange(replaces, {});
 		std::string const saving = hosted::savingPath(target.c_str());
-		Error const error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
+		// DeluQ patch 0133 begin
+		Error error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
 		if (error == Error::NONE) {
-			return fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
+			error = fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
 		}
-		f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
-		f_unlink(saving.c_str());
+		else {
+			f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
+		}
+		if (error != Error::NONE) {
+			f_unlink(saving.c_str());
+		}
+		// DeluQ patch 0133 end
 		return error;
 	}
 

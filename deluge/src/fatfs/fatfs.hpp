@@ -8,6 +8,8 @@ extern "C" {
 }
 
 namespace FatFS {
+bool hasExtension(char const* path, char const* extension); // DeluQ patch 0133
+
 enum class Error {
   DISK_ERR = FR_DISK_ERR,
   INT_ERR = FR_INT_ERR,

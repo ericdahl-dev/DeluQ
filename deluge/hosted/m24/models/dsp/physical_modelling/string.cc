@@ -59,6 +59,13 @@ void String::Reset() {
   curved_bridge_ = 0.0f;
   out_sample_[0] = out_sample_[1] = 0.0f;
   src_phase_ = 0.0f;
+  Strike();
+}
+
+void String::Strike() {
+  feedback_ = 1.0f;
+  energy_ = previous_energy_ = 0.0f;
+  frames_ = 0;
 }
 
 void String::Process(
@@ -69,6 +76,19 @@ void String::Process(
     const float* in,
     float* out,
     size_t size) {
+  // M24: compare successive five-second windows. Leave a decaying
+  // string alone. Once it levels out or grows, keep the DC blocker's
+  // peak gain at unity with (1 + pole) / 2 until the next strike.
+  if (frames_ >= 5 * kCorrectedSampleRate) {
+    if (previous_energy_ > 0.0f && energy_ >= 0.995f * previous_energy_) {
+      feedback_ = 1.0f - 10.0f / kSampleRate;
+    }
+    previous_energy_ = energy_;
+    energy_ = 0.0f;
+    frames_ = 0;
+  }
+  frames_ += size;
+
   if (non_linearity_amount <= 0.0f) {
     ProcessInternal<STRING_NON_LINEARITY_CURVED_BRIDGE>(
         f0, -non_linearity_amount, brightness, damping, in, out, size);
@@ -131,7 +151,7 @@ void String::ProcessInternal(
       : 0.0f;
   float noise_amount = noise_amount_sqrt * noise_amount_sqrt * 0.1f;
   float noise_filter = 1.0f - powf(
-      0.94f - 0.94f * brightness * brightness, 1.085541f);
+      max(0.0f, 0.94f - 0.94f * brightness * brightness), 1.085541f);
   
   float bridge_curving_sqrt = non_linearity_amount;
   float bridge_curving = bridge_curving_sqrt * bridge_curving_sqrt * 0.01f;
@@ -178,7 +198,8 @@ void String::ProcessInternal(
       
       dc_blocker_.Process(&s, 1);
       s = iir_damping_filter_.Process<FILTER_MODE_LOW_PASS>(s);
-      string_.Write(s);
+      energy_ += s * s;
+      string_.Write(s * feedback_);
 
       out_sample_[1] = out_sample_[0];
       out_sample_[0] = s;

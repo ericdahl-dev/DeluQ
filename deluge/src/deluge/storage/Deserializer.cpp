@@ -380,9 +380,7 @@ Error XMLDeserializer::readAttributeValueString(String* string) {
 		return Error::NONE;
 	}
 	Error error = readStringUntilChar(string, charAtEndOfValue);
-	if (error == Error::NONE) {
-		xmlArea = IN_TAG_PAST_NAME;
-	}
+	xmlArea = IN_TAG_PAST_NAME; // DeluQ patch 0144: after an error too: the value has been passed over
 	return error;
 }
 
@@ -402,7 +400,8 @@ void XMLDeserializer::skipUntilChar(char endChar) {
 	readDone();
 }
 
-// Returns memory error. If error, caller must deal with the fact that the end-character hasn't been reached
+// Returns memory error, and reports it, as few callers look at what this returns. DeluQ patch 0144: the end-character has been
+// passed then too, so that the reader knows where it is (it froze at the next tag, BBBB)
 Error XMLDeserializer::readStringUntilChar(String* string, char endChar) {
 
 	int32_t newStringPos = 0;
@@ -422,6 +421,8 @@ Error XMLDeserializer::readStringUntilChar(String* string, char endChar) {
 			fileReadBufferCurrentPos = bufferPosNow;
 
 			if (error != Error::NONE) {
+				reportError(error); // DeluQ patch 0144: a name or a path that is left empty is lost with the next save
+				skipUntilChar(endChar);
 				return error;
 			}
 
@@ -725,9 +726,7 @@ Error XMLDeserializer::readTagOrAttributeValueString(String* string) {
 	switch (xmlArea) {
 	case BETWEEN_TAGS:
 		error = readStringUntilChar(string, '<');
-		if (error == Error::NONE) {
-			xmlArea = IN_TAG_NAME;
-		}
+		xmlArea = IN_TAG_NAME; // DeluQ patch 0144: after an error too
 		return error;
 
 	case PAST_ATTRIBUTE_NAME:

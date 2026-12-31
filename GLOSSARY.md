@@ -238,13 +238,27 @@ _Avoid_: export, offline render, stem export (the Deluge's own, which writes to 
 **Track files**
 What a bounce writes in place of the mix with `--tracks` (`track_files.h`): a folder with a WAV for each track that sounds, one for the
 reverb and one for HAZE's return, all from one render, equally long. The tracks and HAZE add up to the mix ahead of the
-reverb.
+reverb. A kit is a WAV for each of its drums that sounds.
 _Avoid_: stems (the firmware's own export, which renders each by itself).
 
 **Loop** (of a clip, in an export)
 A WAV of one clip of the song view as it sounds once it has gone round before (`clip_loops.h`, `--clips`). It lasts a whole
 number of **rounds**, each the clip's own length, until all in the clip comes round together (`clip_rounds.h`).
 _Avoid_: stem, sample, pattern.
+
+**Whole kit** (of an export)
+A kit as one WAV or loop beside its drums', there only if it has effects over all its drums, which can't be split: the drums are without them. Used in place of the
+drums, never with them; muted in the Live set.
+_Avoid_: kit bus, kit mix.
+
+**Return** (of an export)
+What the song's reverb and HAZE give back: `REVERB.WAV` and `HAZE.WAV` at full length, and together a loop for each section, as all its clips send to them.
+_Avoid_: wet, send.
+
+**Live set** (of an export)
+The file for Ableton Live in an export with loops (`live_set.h`): the song view as Live's Session view, a track per track, a kit as a group of its drums, a scene per section, and the loops
+as audio clips. `REPORT.TXT` beside it says what became of each track.
+_Avoid_: project, template (none is used: `live_set_xml.cpp` writes all of it).
 
 **Offline codec**
 The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
@@ -603,6 +617,12 @@ writes it with the record. The engine names its settings in pages of eight (DRUM
 reset goes back to, and what a screen marks a change against, is the **loaded sound**: the settings as the record
 was read from a file, kept in memory only.
 _Avoid_: param (the Deluge's, which a live control is), option, the Deluge's settings (its menu, saved in flash).
+
+**Numbered value (of a hosted engine)**
+A value of a hosted engine's record by the number that a host outside DeluQ, such as the DeluQ plugin in Ableton Live, knows it by
+(`deluge/hosted/numbered_values.h`): all of them, those under the live controls and the settings too. The eight live controls have
+numbers of their own, the same for every synth, and are **knobs** there. A number that has been released never changes its meaning.
+_Avoid_: param id (the engine's own, from 0), parameter (the host's word for what it automates).
 
 **The song's page, the song's compressor**
 What the Push's Device page shows in a sound's place with the key SONG, or by itself in song view with no hosted engine

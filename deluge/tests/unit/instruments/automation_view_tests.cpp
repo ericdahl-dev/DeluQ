@@ -3032,6 +3032,21 @@ TEST(AutomationViewTests, TheHostedControlsAreLanesOfAHostedSoundOnly) {
 	}
 }
 
+// A song keeps the lane a clip was left on, not its place in the list: opened again, SELECT goes on from the lane shown,
+// to its neighbor either way, not from the head of the list
+TEST(AutomationViewTests, SelectGoesOnFromTheLaneShownAfterALoad) {
+	for (int32_t turn : {1, -1}) {
+		Instruments world;
+		world.synth->setSynthMode(SynthMode::FM, world.song);
+		world.synth->hosted_.set(hosted::Kind::FM1_8P);
+		ParamEditor editor(world, world.synth_clip, params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 1);
+		world.synth_clip->lastSelectedParamArrayPosition = 0; // as a loaded clip has it
+		automationView.selectEncoderAction(turn);
+		CHECK(world.synth_clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND);
+		LONGS_EQUAL(params::UNPATCHED_HOSTED_1 + 1 + turn, world.synth_clip->lastSelectedParamID);
+	}
+}
+
 // Without the sound, a hosted control has a plain name
 TEST(AutomationViewTests, AHostedControlHasAPlainNameWithoutItsSound) {
 	Instruments world;

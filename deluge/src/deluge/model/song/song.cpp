@@ -72,6 +72,7 @@
 #include "processing/stem_export/stem_export.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
+#include "util/exceptions.h" // DeluQ patch 0144
 #include "util/lookuptables/lookuptables.h"
 #include "util/try.h"
 #include <array>
@@ -2214,7 +2215,12 @@ unknownTag:
 							return Error::INSUFFICIENT_RAM;
 						}
 						reader.match('{');
-						newOutput = new (memory) SoundInstrument();
+						try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
+							newOutput = new (memory) SoundInstrument();
+						} catch (deluge::exception) {
+							delugeDealloc(memory);
+							return Error::INSUFFICIENT_RAM;
+						}
 						defaultDirPath = "SYNTHS";
 
 setDirPathFirst:
@@ -2227,9 +2233,15 @@ gotError:
 						}
 
 loadOutput:
-						error = newOutput->readFromFile(
-						    reader, this, nullptr,
-						    0); // If it finds any default params, it'll make a ParamManager and "back it up"
+						// DeluQ patch 0144: what reads into the standard library's containers throws. Not caught, it ended the engine;
+						// for a preset the loader catches it (StorageManager::loadInstrumentFromFile())
+						try {
+							error = newOutput->readFromFile(
+							    reader, this, nullptr,
+							    0); // If it finds any default params, it'll make a ParamManager and "back it up"
+						} catch (deluge::exception) {
+							error = Error::INSUFFICIENT_RAM;
+						}
 
 						if (error != Error::NONE) {
 							goto gotError;
@@ -2429,7 +2441,10 @@ loadOutput:
 				}
 				GlobalEffectable::initParams(&paramManager);
 
-				this->backUpParamManager(modControllable, nullptr, &paramManager);
+				// DeluQ patch 0144: without them the track froze as it was rendered (E170)
+				if (!this->backUpParamManager(modControllable, nullptr, &paramManager)) {
+					return Error::INSUFFICIENT_RAM;
+				}
 			}
 		}
 
@@ -2621,7 +2636,12 @@ readClip:
 			// DeluQ patch 0123: as long as a new song's, for a file that gives it no length
 			newClip->loopLength = increaseMagnitude(kDefaultClipLength, insideWorldTickMagnitude);
 
-			Error error = newClip->readFromFile(reader, this);
+			Error error;
+			try { // DeluQ patch 0144
+				error = newClip->readFromFile(reader, this);
+			} catch (deluge::exception) {
+				error = Error::INSUFFICIENT_RAM;
+			}
 			if (error != Error::NONE) {
 				newClip->~Clip();
 				delugeDealloc(memory);
@@ -2848,6 +2868,11 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 		if (recorder->mode == AudioInputChannel::MIX) {
 			recorder->feedAudio(outputBuffer, true);
 		}
+		// DeluQ patch 0130 begin
+		else if (recorder->mode == AudioInputChannel::SPECIFIC_OUTPUT) {
+			recorder->songRendered(outputBuffer.size());
+		}
+		// DeluQ patch 0130 end
 	}
 	AudioEngine::logAction("done recorders");
 
@@ -3919,6 +3944,7 @@ traverseClips:
 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
+	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
 
 	// DeluQ patch 0051: no row of the arranger keeps it
 	if (this == currentSong) {
@@ -4420,11 +4446,12 @@ returnFirstForModControllableEvenIfNotRightClip:
 // Steals stuff.
 // shouldStealExpressionParamsToo should only be true to save expression params from being destructed (e.g. if the
 // Clip is being destructed).
-void Song::backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
+// DeluQ patch 0144: false if there was no memory to keep them: they are gone, and a file being read isn't loaded whole
+bool Song::backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
                               bool shouldStealExpressionParamsToo) {
 
 	if (!paramManager->containsAnyMainParamCollections()) {
-		return;
+		return true; // DeluQ patch 0144
 	}
 
 	modControllable->bindPresetValues(paramManager);
@@ -4461,6 +4488,7 @@ doStealing:
 
 			// Destroy paramManager
 			paramManager->destructAndForgetParamCollections();
+			return false; // DeluQ patch 0144
 		}
 
 		// Or if that went fine...
@@ -4472,6 +4500,7 @@ doStealing:
 			goto doStealing;
 		}
 	}
+	return true; // DeluQ patch 0144
 }
 
 void Song::deleteBackedUpParamManagersForClip(Clip* clip) {
@@ -5934,6 +5963,7 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
+	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
 
 	// Properly do away with the oldInstrument
 	deleteOrAddToHibernationListOutput(oldOutput);

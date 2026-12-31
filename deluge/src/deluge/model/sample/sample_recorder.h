@@ -60,6 +60,12 @@ public:
 	            Output* outputRecordingFrom, RecorderConfig config = {});
 	void setRecordingThreshold(RecorderConfig config);
 	void feedAudio(std::span<StereoSample> input, bool applyGain = false, uint8_t gainToApply = 5);
+	// DeluQ patch 0130 begin: a recording of a track. A track is rendered only while it sounds, by whichever track lets it through
+	/// What the track rendered: once for each render of the song, though two others may let it through
+	void feedTrack(std::span<StereoSample> input, uint8_t gainToApply);
+	/// The song has been rendered, so many samples: a track that wasn't was silent
+	void songRendered(size_t numSamples);
+	// DeluQ patch 0130 end
 	Error cardRoutine();
 	void endSyncedRecording(int32_t buttonLatencyForTempolessRecording);
 	bool inputLooksDifferential();
@@ -138,6 +144,7 @@ public:
 	bool inASavedSong = false;
 	// DeluQ patch 0119: it ended for lack of memory, in the audio routine, and the player hasn't been told
 	bool ranOutOfMemory = false;
+	bool trackWasFed = false; // DeluQ patch 0130: since the song was last rendered
 	// The standalone OLED recorder opts in to level updates after the threshold triggers.
 	bool monitorInputLevels = false;
 	uint32_t minThresholdMargin = 0;
@@ -187,7 +194,7 @@ private:
 	Error createNextCluster();
 	Error writeAnyCompletedClusters();
 	void finishCapturing();
-	void updateDataLengthInFirstCluster(Cluster* cluster);
+	hosted::TakeEnd updateDataLengthInFirstCluster(Cluster* cluster); // DeluQ patch 0134
 	void totalSampleLengthNowKnown(uint32_t totalLength, uint32_t loopEndPointSamples = 0);
 	void detachSample();
 	Error truncateFileDownToSize(uint32_t newFileSize);
@@ -195,8 +202,9 @@ private:
 	/// The place of the take's end in the header, or 0: only an audio clip's recording has one
 	uint32_t takeEndPos() const;
 	/// Writes that to a file that is closed, or that the card failed, if the take ended after its header was written
-	void writeTakeEnd();
+	Error writeTakeEnd();           // DeluQ patch 0134
 	hosted::TakeEnd takeEndWritten; ///< As the header has it
+	uint8_t takeEndTriesLeft = 5;   ///< DeluQ patch 0134
 	// DeluQ patch 0121 end
 	Error writeOneCompletedCluster();
 	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded

@@ -22,6 +22,7 @@ add_executable(ParameterTests
   drum_hosted_tests.cpp
   rxl_hosted_tests.cpp
   m24_hosted_tests.cpp
+  numbered_values_tests.cpp
   haze_texture_tests.cpp
   ../../../hosted/haze/haze_tests.cpp
   ../../32bit_unit_tests/container/lazy_param_node_vector.cpp)

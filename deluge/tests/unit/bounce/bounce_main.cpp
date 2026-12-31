@@ -2,7 +2,8 @@
 //   deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) --out <file.wav>
 //                [--bars <n>] [--tail <seconds>] [--temp <dir>]
 //   deluq-bounce ... --tracks <folder> ...   in place of --out: a WAV a track, in a folder it makes (track_files.h)
-//   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h)
+//   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
+//                                              Live with them (live_set.h)
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
 // and the exit status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
@@ -95,9 +96,10 @@ int main(int argc, char** argv) {
 			std::printf("  %s: %s\n", track.name.c_str(), track.missing.empty() ? "silent, no file" : ("MISSING, " + track.missing).c_str());
 			continue;
 		}
-		std::printf("  %s: %s, peak %.1f dBFS%s%s\n", track.file.c_str(), track.stereo ? "stereo" : "mono",
+		std::printf("  %s: %s, peak %.1f dBFS%s%s%s\n", track.file.c_str(), track.stereo ? "stereo" : "mono",
 		            20 * std::log10((double)track.peak / 2147483647.0), track.clipped ? ", CLIPPED: too loud for a file" : "",
-		            track.cutOff ? ", CUT OFF: it still sounds at the end" : "");
+		            track.cutOff ? ", CUT OFF: it still sounds at the end" : "",
+		            track.wholeKit ? ", the whole kit with its own effects, which its drums' files are without: use it or them" : "");
 	}
 	if (!result.loopsMeet) {
 		std::printf("  the loops don't meet within %d bars: the files end there\n", (int)bounce::kMostBarsToMeet);
@@ -117,7 +119,7 @@ int main(int argc, char** argv) {
 		status = 1;
 	}
 	else if (result.loops) {
-		std::printf("exported %s in %.2f s: %llu frames a track (%.3f s), and the loops above -> %s\n",
+		std::printf("exported %s in %.2f s: %llu frames a track (%.3f s), the loops above, and REPORT.TXT, which says what the set for Live has of them -> %s\n",
 		            options.songFile.empty() ? options.song.c_str() : options.songFile.c_str(), result.wallSeconds,
 		            (unsigned long long)result.frames, (double)result.frames / 44100, options.tracks.c_str());
 	}

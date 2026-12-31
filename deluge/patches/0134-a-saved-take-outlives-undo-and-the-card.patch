@@ -1,0 +1,256 @@
+Subject: A take that a saved song has outlives an undo and a card that fails
+Purpose: Four ways in which a song saved amid a take had less of it than was recorded, or none, without a word. An undo of a take that had
+  gone on past the clip's bars takes the rounds back first, and the take's file was told the length of the first one: the clip counts the
+  rounds as they come. A take that the card had failed was given up if the player stopped it early, so the clip had nothing and the next
+  save took it out of the song: it ends as any now, in memory as far as the card lacks it, which each save says. The end of a take was
+  counted as written before it was, so a card that failed that once lost it: it is tried again, five times in all, and then told of. And
+  that the card lacks some of a take was known only until the next start: the take's file says how long it was to be, so the song says so
+  as it is loaded
+Why not host-side: the recorder and the clip do all of this inside the firmware's own functions
+Upstream: not proposed: what it mends is of patches 0101, 0121 and 0128, which a Deluge hasn't
+Files: none
+Ticket: t6pgx54a
+Test: HeadlessTests, TakeEnds (deluge/tests/unit/headless/take_ends_tests.cpp): ATakeUndoneInALaterRoundHasAllItsRoundsInTheSongSaved,
+  ATakesEndIsWrittenThoughTheCardFailsOnce and ATakesEndThatCannotBeWrittenIsToldOf; FailedTake (failed_take_tests.cpp):
+  ATakeStoppedAfterTheCardFailedItIsStillInTheSong and ATakeWhoseRestTheCardLacksIsToldOfAsItsSongIsLoaded
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 5ae6cb7a098086fb35084d3b9f496e716d9444ba..a036282cbe16956be7e3a611114975c35195a4e0 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -183,6 +183,7 @@ void AudioClip::takeBrokeOff(SampleRecorder const& ended, bool keepsWhatASongHas
+ 	if (inASong == nullptr) {
+ 		return;
+ 	}
++	uint32_t const lengthSoFar = inASong->takeEnd.length; // DeluQ patch 0134: posReachedEnd()'s, or 0
+ 	inASong->takeEnd = {.state = TakeEnd::State::BROKE_OFF};
+ 	// How long it would have been isn't known in the arranger, nor with no clock yet: its song works that out
+ 	if (loopLength >= kMaxSequenceLength || currentSong == nullptr || !playbackHandler.isEitherClockActive()) {
+@@ -201,7 +202,7 @@ void AudioClip::takeBrokeOff(SampleRecorder const& ended, bool keepsWhatASongHas
+ 		noteTheTakesEnd(TakeEnd::State::BROKE_OFF);
+ 	}
+ 	else {
+-		inASong->takeEnd.length = loopLength;
++		inASong->takeEnd.length = std::max<uint32_t>(lengthSoFar, loopLength); // DeluQ patch 0134
+ 		inASong->takeEnd.start = inASong->fileLoopStartSamples;
+ 		inASong->takeEnd.samples = inASong->lengthInSamples;
+ 	}
+@@ -1054,8 +1055,15 @@ void AudioClip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
+ 
+ 	if (!isEmpty()) {}
+ 
++	int32_t const lengthBefore = loopLength; // DeluQ patch 0134
+ 	Clip::posReachedEnd(modelStack);
+ 
++	// DeluQ patch 0134: the take goes on for another round. An undo takes the clip's rounds back before the take
++	if (recorder != nullptr && recorder->sample != nullptr && loopLength > lengthBefore) {
++		uint32_t& length = recorder->sample->takeEnd.length;
++		length = (length != 0 ? length : lengthBefore) + originalLength;
++	}
++
+ 	// If recording from session to arranger...
+ 	if (playbackHandler.recording == RecordingMode::ARRANGEMENT && isArrangementOnlyClip()) {
+ 
+@@ -1678,6 +1686,11 @@ void AudioClip::loadSample(Song* song, bool mayActuallyReadFile) { // DeluQ patc
+ 	}
+ 	Error const error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
+ 	// DeluQ patch 0121 end
++	// DeluQ patch 0134: the card lacks the rest of this one, which each save said until the next start
++	if (auto const* const sample = static_cast<Sample*>(sampleHolder.audioFile);
++	    sample != nullptr && (sample->cardLacksSome || sample->takeEnd.samples > sample->lengthInSamples)) {
++		hosted::unplayable::note(sampleHolder.filePath.get(), hosted::unplayable::Why::UNFINISHED);
++	}
+ 	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
+ 	// is over: not with the margins
+ 	if (endsAreInTheFile && sampleHolder.audioFile != nullptr) {
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index a005d014525ffdd9547bb944e2ae0cfc6db77789..60cf232fb315e94314164136909b5d1edd8c955b 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -404,8 +404,10 @@ void SampleRecorder::abort() {
+ 
+ // DeluQ patch 0101: only for a take a saved song has, which is still being captured. As abort(), called in the audio routine
+ void SampleRecorder::endHere() {
+-	// Nothing to keep; or the card has failed, and nothing can be added to what was last saved there, which stays
+-	if (numSamplesCaptured == 0 || hadCardError) {
++	// Nothing to keep
++	// DeluQ patch 0134: one that the card has failed ends as any, though nothing can be added to what was last saved there: given up,
++	// the clip had nothing, and the next save took the take out of the song
++	if (numSamplesCaptured == 0) {
+ 		status = RecorderStatus::ABORTED;
+ 		return;
+ 	}
+@@ -443,7 +445,17 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char
+ 	// One given up is still open too, until its recorder deletes it: by the name it has then
+ 	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
+ 	    || recorder->file->inner().obj.fs == nullptr) {
+-		return hosted::renameFile(from, to); // DeluQ patch 0120
++		// DeluQ patch 0134 begin: its recorder has yet to write how the take ended, or finds that it can't: where it is then. And the
++		// song has a take that the card has failed as it has any
++		FRESULT const result = hosted::renameFile(from, to); // DeluQ patch 0120
++		if (recorder != nullptr && !recorder->filePathCreated.isEmpty()) {
++			recorder->inASavedSong = recorder->inASavedSong || recorder->status != RecorderStatus::ABORTED;
++			if (result == FR_OK) {
++				recorder->filePathCreated.set(to);
++			}
++		}
++		return result;
++		// DeluQ patch 0134 end
+ 	}
+ 	// DeluQ patch 0101: from here on, as the audio routine runs while the card is waited for, and may give the take up
+ 	// DeluQ patch 0120: also if it can't be moved, as the song names it where it is then
+@@ -579,8 +591,8 @@ aborted:
+ 	}
+ 
+ 	if (status >= RecorderStatus::COMPLETE) {
+-		writeTakeEnd(); // DeluQ patch 0121: its clip can end it once it is written, too
+-		return Error::NONE;
++		// DeluQ patch 0121: its clip can end it once it is written, too
++		return writeTakeEnd(); // DeluQ patch 0134
+ 	}
+ 
+ 	Error error = Error::NONE;
+@@ -720,7 +732,11 @@ gotError:
+ 		else {
+ 			status = whenWritten(); // DeluQ patch 0101
+ 		}
+-		writeTakeEnd(); // DeluQ patch 0121: if the card failed, or the take ended meanwhile
++		// DeluQ patch 0121: if the card failed, or the take ended meanwhile
++		// DeluQ patch 0134
++		if (Error const endError = writeTakeEnd(); error == Error::NONE) {
++			error = endError;
++		}
+ 	}
+ 
+ allDoneForNow:
+@@ -808,9 +824,10 @@ Error SampleRecorder::saveWhatIsWritten() {
+ 	uint32_t const frames = (written - sample->audioDataStartPosBytes) / frameBytes;
+ 	audioDataLengthBytesAsWrittenToFile = frames * frameBytes;
+ 	loopEndSampleAsWrittenToFile = frames;
+-	updateDataLengthInFirstCluster(cluster);
++	hosted::TakeEnd const takeEndInIt = updateDataLengthInFirstCluster(cluster); // DeluQ patch 0134
+ 	DRESULT result = disk_write(0, (BYTE*)cluster->data, sample->clusters.getElement(0)->sdAddress, 1);
+ 	if (result == RES_OK) {
++		takeEndWritten = takeEndInIt; // DeluQ patch 0134
+ 		result = disk_ioctl(0, CTRL_SYNC, nullptr);
+ 	}
+ 	audioFileManager.removeReasonFromCluster(*cluster, "DQ44");
+@@ -971,11 +988,14 @@ Error SampleRecorder::finalizeRecordedFile() {
+ 
+ 			audioDataLengthBytesAsWrittenToFile = sample->audioDataLengthBytes;
+ 			loopEndSampleAsWrittenToFile = sample->fileLoopEndSamples;
+-			updateDataLengthInFirstCluster(cluster);
++			hosted::TakeEnd const takeEndInIt = updateDataLengthInFirstCluster(cluster); // DeluQ patch 0134
+ 
+ 			// Write just that one first sector back to the card
+ 			// DeluQ patch 0100: if that failed the recording isn't altered
+ 			headerIsRight = disk_write(0, (BYTE*)cluster->data, firstSampleCluster->sdAddress, 1) == RES_OK;
++			if (headerIsRight) { // DeluQ patch 0134: else writeTakeEnd() writes it
++				takeEndWritten = takeEndInIt;
++			}
+ 
+ 			// Some bug-hunting
+ 			if (!cluster->numReasonsHeldBySampleRecorder) {
+@@ -1057,7 +1077,8 @@ bool SampleRecorder::openWithRoomFor(char const* path, uint32_t size) {
+ 	return false;
+ }
+ 
+-void SampleRecorder::updateDataLengthInFirstCluster(Cluster* cluster) {
++// DeluQ patch 0134: returns the take's end that the cluster has now, which the file has only once that is written
++hosted::TakeEnd SampleRecorder::updateDataLengthInFirstCluster(Cluster* cluster) {
+ 	uint32_t data32;
+ 
+ 	// Write top-level RIFF chunk size
+@@ -1072,11 +1093,12 @@ void SampleRecorder::updateDataLengthInFirstCluster(Cluster* cluster) {
+ 	}
+ 
+ 	// DeluQ patch 0121 begin
++	hosted::TakeEnd const takeEnd = sample->takeEnd; // DeluQ patch 0134: the audio routine may end the take meanwhile
+ 	if (uint32_t const at = takeEndPos()) {
+-		takeEndWritten = sample->takeEnd;
+-		takeEndWritten.write(&cluster->data[at]);
++		takeEnd.write(&cluster->data[at]);
+ 	}
+ 	// DeluQ patch 0121 end
++	return takeEnd; // DeluQ patch 0134
+ }
+ 
+ // DeluQ patch 0121 begin
+@@ -1086,22 +1108,44 @@ uint32_t SampleRecorder::takeEndPos() const {
+ 
+ // By the file system, as the card may be another one since it failed. All of the header is in the file's first sector, which has
+ // the old one or the new one if the power goes
+-void SampleRecorder::writeTakeEnd() {
+-	if (sample == nullptr || filePathCreated.isEmpty() || takeEndPos() == 0) {
+-		return;
++// DeluQ patch 0134: if the card fails it the recorder stays for some more tries, one each time the card routine comes round. After the
++// last one it returns the error, once: the song saved amid the take works the clip's length out then, and any later save has it
++Error SampleRecorder::writeTakeEnd() {
++	if (sample == nullptr || status == RecorderStatus::ABORTED || filePathCreated.isEmpty() || takeEndPos() == 0) {
++		return Error::NONE;
+ 	}
+-	// The audio routine runs meanwhile, and the clip can end its take then. (A file that can't be written is tried once)
++	Error error = Error::NONE;
++	// The audio routine runs meanwhile, and the clip can end its take then
+ 	while (sample->takeEnd != takeEndWritten) {
+-		takeEndWritten = sample->takeEnd;
++		hosted::TakeEnd const takeEnd = sample->takeEnd;
+ 		std::array<char, hosted::TakeEnd::kBytes> contents;
+-		takeEndWritten.write(contents.data());
++		takeEnd.write(contents.data());
+ 		file.reset(); // closed, if the card failed it
+ 		auto opened = FatFS::File::open(filePathCreated.get(), FA_WRITE);
+-		if (opened && opened->size() > takeEndPos() + contents.size() && opened->lseek(takeEndPos())) {
+-			static_cast<void>(opened->write(std::as_writable_bytes(std::span(contents))));
+-			static_cast<void>(opened->close());
++		bool written = opened.has_value();
++		// A file that the card cut off before there has nothing to play either
++		if (written && opened->size() > takeEndPos() + contents.size()) {
++			written = false;
++			if (opened->lseek(takeEndPos())) {
++				auto const bytes = opened->write(std::as_writable_bytes(std::span(contents)));
++				bool const closed = opened->close().has_value();
++				written = closed && bytes && bytes.value() == contents.size();
++			}
+ 		}
++		if (!written) {
++			takeEndTriesLeft--;
++			if (takeEndTriesLeft > 0) {
++				status = RecorderStatus::COMPLETE; // not deleted yet
++				return Error::NONE;
++			}
++			error = hadCardError ? Error::NONE : Error::SD_CARD; // told of already, or now
++		}
++		takeEndWritten = takeEnd;
++	}
++	if (status == RecorderStatus::COMPLETE) {
++		status = whenWritten();
+ 	}
++	return error;
+ }
+ // DeluQ patch 0121 end
+ 
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
+index a162248187bee49dc977df52667008be57df918b..91f3134e2a73f0457e160169e0f648850311faa1 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.h
++++ b/deluge/src/deluge/model/sample/sample_recorder.h
+@@ -194,7 +194,7 @@ private:
+ 	Error createNextCluster();
+ 	Error writeAnyCompletedClusters();
+ 	void finishCapturing();
+-	void updateDataLengthInFirstCluster(Cluster* cluster);
++	hosted::TakeEnd updateDataLengthInFirstCluster(Cluster* cluster); // DeluQ patch 0134
+ 	void totalSampleLengthNowKnown(uint32_t totalLength, uint32_t loopEndPointSamples = 0);
+ 	void detachSample();
+ 	Error truncateFileDownToSize(uint32_t newFileSize);
+@@ -202,8 +202,9 @@ private:
+ 	/// The place of the take's end in the header, or 0: only an audio clip's recording has one
+ 	uint32_t takeEndPos() const;
+ 	/// Writes that to a file that is closed, or that the card failed, if the take ended after its header was written
+-	void writeTakeEnd();
++	Error writeTakeEnd();           // DeluQ patch 0134
+ 	hosted::TakeEnd takeEndWritten; ///< As the header has it
++	uint8_t takeEndTriesLeft = 5;   ///< DeluQ patch 0134
+ 	// DeluQ patch 0121 end
+ 	Error writeOneCompletedCluster();
+ 	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded

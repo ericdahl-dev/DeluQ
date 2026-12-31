@@ -8,6 +8,7 @@
 #include <vector>
 
 class Output;
+class SoundDrum;
 
 namespace bounce {
 
@@ -40,6 +41,18 @@ private:
 	int held_ = -1; ///< The hidden folder, open and locked
 };
 
+/// A name that every computer's file system takes.
+std::string inAFileName(std::string const& name);
+
+/// A drum of a kit that can make a sound of its own, so not one that plays MIDI or a gate.
+struct DrumOfKit {
+	SoundDrum const* drum;
+	int number; ///< Its place in the kit, from 1, those that make no sound of their own counted
+	std::string name;
+	/// What its file's name has after its kit's: "01 KICK". Two drums can have one name.
+	[[nodiscard]] std::string fileName() const;
+};
+
 /// A track of the current song, as the song view shows it.
 struct Column {
 	Output const* output;
@@ -48,6 +61,10 @@ struct Column {
 	[[nodiscard]] bool sounds() const;
 	/// What its files' names begin with: "01 BASS".
 	[[nodiscard]] std::string fileName() const;
+	/// A kit's; none for another track.
+	[[nodiscard]] std::vector<DrumOfKit> drums() const;
+	/// How many more it has, which play another instrument over MIDI or a gate.
+	[[nodiscard]] int drumsElsewhere() const;
 };
 /// All of them, in the song's order from its last track.
 std::vector<Column> columns();

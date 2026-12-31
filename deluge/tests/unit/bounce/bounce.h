@@ -8,8 +8,9 @@
 // The length (Options::bars, docs/manual.md "Bounce"):
 // - bars given (more than 0): that many bars of the song's time signature, played from the top (session).
 // - otherwise, the arrangement's end if the song has an arrangement (any clip instance), played as the arrangement.
-// - otherwise, the longest session clip's loop, played as the song starts at boot (session). For tracks, until the loops of
-//   the clips that are on meet, kMostBarsToMeet bars at most.
+// - otherwise, the longest session clip's loop, played as the song starts at boot (session). A clip that is on plays until all its notes have been
+//   heard (rows with lengths of their own, there and back, every so many rounds). For tracks, until the loops of all the clips that are on meet. Both within
+//   kMostBarsToMeet bars.
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
 #include "clip_loops.h"
@@ -37,7 +38,7 @@ struct Options {
 	std::string out;
 	/// In place of out: a folder, which must not be there yet, for the song's tracks, each a WAV of its own (track_files.h).
 	std::string tracks;
-	/// With tracks: every clip of the song view as a loop, in the same folder (clip_loops.h). Then a song whose tracks are silent, or
+	/// With tracks: every clip of the song view as a loop, in the same folder (clip_loops.h), and a set for Ableton Live that has them (live_set.h). Then a song whose tracks are silent, or
 	/// that has nothing on, is no error if a clip sounds.
 	bool clips = false;
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.

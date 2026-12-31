@@ -1,0 +1,73 @@
+Subject: A track that gets another preset is recorded on
+Purpose: An audio clip can record another track. As that gets another preset, or becomes a kit or a MIDI track, a new instrument takes the
+  old one's place in the song, and the audio tracks set to record it follow. The recorder of a take that was going on didn't: it went with
+  the old instrument, and the take with it unless a saved song had it, or, if that one was kept for later, gave silence for the rest. The
+  new instrument takes the recorder over. One that makes no sound is recorded as silence
+Why not host-side: the instrument is replaced inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main leaves the recorder behind too, by reading
+Files: none
+Ticket: t6pgx54a
+Test: HeadlessTests, RestingTrack (deluge/tests/unit/headless/resting_track_tests.cpp): ATrackThatGetsAnotherPresetIsRecordedOn
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 8d43a9cf2257f07e67c4447611b3a20e20caa181..6d4fef8ada0557ee38ea1caa5ce2c32685f6dfcd 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -1836,6 +1836,10 @@ probablyApplyBendRangeMain:
+ 	// Dispose of old Instrument down here, now that we can breathe (we've done all the stuff above quickly because we
+ 	// couldn't call the audio routine during it).
+ 	if (instrumentRemovalInstruction == InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED) {
++		// DeluQ patch 0135: its last clip plays the other instrument now
++		if (oldInstrument->getActiveClip() == nullptr && !modelStack->song->getClipWithOutput(oldInstrument)) {
++			newInstrument->takeOverRecorderOf(*oldInstrument);
++		}
+ 		modelStack->song->deleteOrHibernateOutputIfNoClips(oldInstrument);
+ 	}
+ 	else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {
+diff --git a/deluge/src/deluge/model/output.h b/deluge/src/deluge/model/output.h
+index 1e0b7ac2e95499a8a5be329b6031d7925546d2da..1e4aa959f3b242f1e7e1e24477a10ebe83cd0894 100644
+--- a/deluge/src/deluge/model/output.h
++++ b/deluge/src/deluge/model/output.h
+@@ -27,6 +27,7 @@
+ #include <cstdint>
+ #include <optional>
+ #include <span>
++#include <utility> // DeluQ patch 0135
+ 
+ class InstrumentClip;
+ class Song;
+@@ -388,6 +389,14 @@ public:
+ 		}
+ 		return false;
+ 	}
++	/// DeluQ patch 0135: this Output takes the other's place in the song: what records that one records this from here on. One that
++	/// makes no sound gives silence, as a track that rests
++	void takeOverRecorderOf(Output& other) {
++		if (recorder == nullptr && other.recorder != nullptr) {
++			recorder = std::exchange(other.recorder, nullptr);
++			recorder->outputRecordingFrom = this;
++		}
++	}
+ 	Output* getOutputRecordingThis() { return outputRecordingThisOutput; }
+ 	// only for audio outputs, will be used for instruments when I implement routing notes between clips
+ 	virtual void clearRecordingFrom() {}
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 1f05d580a42c1d72237ed9d1d73781da682fa089..5eed547691d047ff9b87b827ac2eafc8fcf328a2 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -3925,6 +3925,7 @@ traverseClips:
+ 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
+ 
+ 	retargetRecordingFromReferences(oldOutput, newOutput);
++	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
+ 
+ 	// DeluQ patch 0051: no row of the arranger keeps it
+ 	if (this == currentSong) {
+@@ -5940,6 +5941,7 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+ 	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
+ 
+ 	retargetRecordingFromReferences(oldOutput, newOutput);
++	newOutput->takeOverRecorderOf(*oldOutput); // DeluQ patch 0135
+ 
+ 	// Properly do away with the oldInstrument
+ 	deleteOrAddToHibernationListOutput(oldOutput);

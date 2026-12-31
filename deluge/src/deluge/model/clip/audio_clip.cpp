@@ -183,6 +183,7 @@ void AudioClip::takeBrokeOff(SampleRecorder const& ended, bool keepsWhatASongHas
 	if (inASong == nullptr) {
 		return;
 	}
+	uint32_t const lengthSoFar = inASong->takeEnd.length; // DeluQ patch 0134: posReachedEnd()'s, or 0
 	inASong->takeEnd = {.state = TakeEnd::State::BROKE_OFF};
 	// How long it would have been isn't known in the arranger, nor with no clock yet: its song works that out
 	if (loopLength >= kMaxSequenceLength || currentSong == nullptr || !playbackHandler.isEitherClockActive()) {
@@ -201,7 +202,7 @@ void AudioClip::takeBrokeOff(SampleRecorder const& ended, bool keepsWhatASongHas
 		noteTheTakesEnd(TakeEnd::State::BROKE_OFF);
 	}
 	else {
-		inASong->takeEnd.length = loopLength;
+		inASong->takeEnd.length = std::max<uint32_t>(lengthSoFar, loopLength); // DeluQ patch 0134
 		inASong->takeEnd.start = inASong->fileLoopStartSamples;
 		inASong->takeEnd.samples = inASong->lengthInSamples;
 	}
@@ -353,7 +354,8 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
 
 	if (!isEmpty()) {
 		// Not our own clear(), which aborts the recorder we're about to take the sample from if no clock is running
-		Clip::clear(nullptr, modelStack, true, true);
+		// DeluQ patch 0136: undone, the clip has its automation back
+		Clip::clear(action, modelStack, true, true);
 		clearSample(nullptr);
 		renderData.xScroll = -1;
 	}
@@ -1054,7 +1056,14 @@ void AudioClip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
 
 	if (!isEmpty()) {}
 
+	int32_t const lengthBefore = loopLength; // DeluQ patch 0134
 	Clip::posReachedEnd(modelStack);
+
+	// DeluQ patch 0134: the take goes on for another round. An undo takes the clip's rounds back before the take
+	if (recorder != nullptr && recorder->sample != nullptr && loopLength > lengthBefore) {
+		uint32_t& length = recorder->sample->takeEnd.length;
+		length = (length != 0 ? length : lengthBefore) + originalLength;
+	}
 
 	// If recording from session to arranger...
 	if (playbackHandler.recording == RecordingMode::ARRANGEMENT && isArrangementOnlyClip()) {
@@ -1678,6 +1687,11 @@ void AudioClip::loadSample(Song* song, bool mayActuallyReadFile) { // DeluQ patc
 	}
 	Error const error = sampleHolder.loadFile(sampleControls.isCurrentlyReversed(), false, mayActuallyReadFile);
 	// DeluQ patch 0121 end
+	// DeluQ patch 0134: the card lacks the rest of this one, which each save said until the next start
+	if (auto const* const sample = static_cast<Sample*>(sampleHolder.audioFile);
+	    sample != nullptr && (sample->cardLacksSome || sample->takeEnd.samples > sample->lengthInSamples)) {
+		hosted::unplayable::note(sampleHolder.filePath.get(), hosted::unplayable::Why::UNFINISHED);
+	}
 	// DeluQ patch 0101: a take the song was saved in the middle of starts and ends where its file says, as when a recording
 	// is over: not with the margins
 	if (endsAreInTheFile && sampleHolder.audioFile != nullptr) {

@@ -1,0 +1,113 @@
+Subject: A track's rests are recorded
+Purpose: An audio clip can record another track. A synth is rendered only while it sounds, and its recorder was given what it
+  rendered: nothing for a rest. So the take lacked the rests, and what there was of it was stretched over its bars: a sixteenth in
+  a bar of 2 s came out as 0.13 s of sound, played 16 times too slowly. The same went for a track with no clip on, or muted in the
+  arranger with the track that lets it through; a take of one that never sounded was dropped, and one that sets the tempo set it by
+  the sound alone. And a track that two others let through was recorded twice over. Now, once the song is rendered, the recorder of
+  a track that wasn't gets as much silence, and what it is given counts once for each render. A track that isn't recorded costs
+  nothing more
+Why not host-side: the engine's own render knows which tracks sounded, and feeds the recorder
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main skips a silent synth the same way, by reading
+Files: none
+Ticket: otyu8ayt
+Test: HeadlessTests, RestingTrack (deluge/tests/unit/headless/resting_track_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+index 49f7195acaaf702078aa2b844021d31175129f59..41b200b0ab24d6392deef1c4fdd855e2ec3fce23 100644
+--- a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
++++ b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+@@ -173,7 +173,7 @@ GlobalEffectableForClip::GlobalEffectableForClip() {
+ 	// record before pan/compression/volume to keep volumes consistent
+ 	if (recorder != nullptr && recorder->status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
+ 		// Self-overdubs compensate for sample playback's 1/8 scaling. Standalone sampling retains its existing gain.
+-		recorder->feedAudio(global_effectable_audio, true, recorder->recordingOwnClip ? 3 : 2);
++		recorder->feedTrack(global_effectable_audio, recorder->recordingOwnClip ? 3 : 2); // DeluQ patch 0130
+ 	}
+ 
+ 	// Width goes ahead of the pan, which places the widened or narrowed image
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index 2b5142b31f6fc1e77aab1f8c8db42600ff9bd747..a005d014525ffdd9547bb944e2ae0cfc6db77789 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -1202,6 +1202,27 @@ void SampleRecorder::finishCapturing() {
+ 	}
+ }
+ 
++// DeluQ patch 0130 begin: called as feedAudio() is, below
++void SampleRecorder::feedTrack(std::span<StereoSample> input, uint8_t gainToApply) {
++	if (!trackWasFed) {
++		trackWasFed = true;
++		feedAudio(input, true, gainToApply);
++	}
++}
++
++void SampleRecorder::songRendered(size_t numSamples) {
++	if (!trackWasFed) {
++		static std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> silence{}; // only read
++		while (numSamples > 0 && status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING) {
++			size_t const now = std::min(numSamples, silence.size());
++			feedAudio(std::span{silence}.first(now));
++			numSamples -= now;
++		}
++	}
++	trackWasFed = false;
++}
++// DeluQ patch 0130 end
++
+ // Only call this after checking that status < RecorderStatus::FINISHED_CAPTURING_BUT_STILL_WRITING
+ // Watch out - this could be called during SD writing - including during cardRoutine() for this class!
+ void SampleRecorder::feedAudio(std::span<StereoSample> input, bool applyGain, uint8_t gainToApply) {
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
+index 53ea5a7e102d69d1d729c471c4b65aca1bf8e7c1..a162248187bee49dc977df52667008be57df918b 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.h
++++ b/deluge/src/deluge/model/sample/sample_recorder.h
+@@ -60,6 +60,12 @@ public:
+ 	            Output* outputRecordingFrom, RecorderConfig config = {});
+ 	void setRecordingThreshold(RecorderConfig config);
+ 	void feedAudio(std::span<StereoSample> input, bool applyGain = false, uint8_t gainToApply = 5);
++	// DeluQ patch 0130 begin: a recording of a track. A track is rendered only while it sounds, by whichever track lets it through
++	/// What the track rendered: once for each render of the song, though two others may let it through
++	void feedTrack(std::span<StereoSample> input, uint8_t gainToApply);
++	/// The song has been rendered, so many samples: a track that wasn't was silent
++	void songRendered(size_t numSamples);
++	// DeluQ patch 0130 end
+ 	Error cardRoutine();
+ 	void endSyncedRecording(int32_t buttonLatencyForTempolessRecording);
+ 	bool inputLooksDifferential();
+@@ -138,6 +144,7 @@ public:
+ 	bool inASavedSong = false;
+ 	// DeluQ patch 0119: it ended for lack of memory, in the audio routine, and the player hasn't been told
+ 	bool ranOutOfMemory = false;
++	bool trackWasFed = false; // DeluQ patch 0130: since the song was last rendered
+ 	// The standalone OLED recorder opts in to level updates after the threshold triggers.
+ 	bool monitorInputLevels = false;
+ 	uint32_t minThresholdMargin = 0;
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index cfcd3e955545f5820318ddb176080a4d3a7be390..1f05d580a42c1d72237ed9d1d73781da682fa089 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2849,6 +2849,11 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 		if (recorder->mode == AudioInputChannel::MIX) {
+ 			recorder->feedAudio(outputBuffer, true);
+ 		}
++		// DeluQ patch 0130 begin
++		else if (recorder->mode == AudioInputChannel::SPECIFIC_OUTPUT) {
++			recorder->songRendered(outputBuffer.size());
++		}
++		// DeluQ patch 0130 end
+ 	}
+ 	AudioEngine::logAction("done recorders");
+ 
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 8c3b05e3f342921cf551c880684c6c7952f93261..669e7a7a0c232b317da8d7d3eb8e6d0888b9577d 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3163,7 +3163,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 
+ 	if (record) {
+ 		// we need to double it because for reasons I don't understand audio clips max volume is half the sample volume
+-		recorder->feedAudio(sound_stereo, true, 2);
++		recorder->feedTrack(sound_stereo, 2); // DeluQ patch 0130
+ 	}
+ 
+ 	if (!straightToOutput) {

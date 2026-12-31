@@ -23,6 +23,22 @@ std::vector<int32_t> play(hosted::Slot& slot, int32_t note, int32_t velocity) {
 
 TEST_GROUP(Open303Hosted){};
 
+TEST(Open303Hosted, oneReleaseEndsARepeatedKeyEvenWhenTheEnvelopeIsQuiet) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::BASS_303);
+	for (int i = 0; i < 2; i++) {
+		slot->noteOn(60, 100);
+		int32_t block[2 * 256] = {};
+		slot.renderAdd(block, 256);
+	}
+	slot->noteOff(60);
+	for (int i = 0; i < 1000 && slot.sounding(); i++) {
+		int32_t block[2 * 256] = {};
+		slot.renderAdd(block, 256);
+	}
+	CHECK_FALSE(slot.sounding());
+}
+
 TEST(Open303Hosted, theSlotMakesItByItsSavedNameAndItIsOneVoice) {
 	hosted::Slot slot;
 	CHECK(slot.readTag("hostedEngine", "303"));

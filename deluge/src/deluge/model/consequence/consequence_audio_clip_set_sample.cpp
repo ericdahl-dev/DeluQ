@@ -28,6 +28,9 @@ ConsequenceAudioClipSetSample::ConsequenceAudioClipSetSample(AudioClip* newClip)
 	clip = newClip;
 	filePathToRevertTo.set(&newClip->sampleHolder.filePath);
 	endPosToRevertTo = newClip->sampleHolder.endPos;
+	// DeluQ patch 0136
+	startPosToRevertTo = newClip->sampleHolder.startPos;
+	nameToRevertTo.set(&newClip->name);
 }
 
 Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStack) {
@@ -35,12 +38,20 @@ Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStac
 	String filePathBeforeRevert;
 	filePathBeforeRevert.set(&clip->sampleHolder.filePath);
 	uint64_t endPosBeforeRevert = clip->sampleHolder.endPos;
+	// DeluQ patch 0136 begin: the clip plays what it did from where it did, by the name it had
+	uint64_t const startPosBeforeRevert = clip->sampleHolder.startPos;
+	String nameBeforeRevert;
+	nameBeforeRevert.set(&clip->name);
+	// DeluQ patch 0136 end
 	// don't keep cached since we undid the set
 	clip->unassignVoiceSample(true);
 
 	clip->sampleHolder.setAudioFile(nullptr);
 	clip->sampleHolder.filePath.set(&filePathToRevertTo);
 	clip->sampleHolder.endPos = endPosToRevertTo;
+	// DeluQ patch 0136
+	clip->sampleHolder.startPos = startPosToRevertTo;
+	clip->name.set(&nameToRevertTo);
 
 	if (filePathToRevertTo.isEmpty()) {
 
@@ -68,6 +79,9 @@ Error ConsequenceAudioClipSetSample::revert(TimeType time, ModelStack* modelStac
 
 	filePathToRevertTo.set(&filePathBeforeRevert);
 	endPosToRevertTo = endPosBeforeRevert;
+	// DeluQ patch 0136
+	startPosToRevertTo = startPosBeforeRevert;
+	nameToRevertTo.set(&nameBeforeRevert);
 
 	return Error::NONE;
 }

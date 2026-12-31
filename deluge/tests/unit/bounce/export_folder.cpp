@@ -1,7 +1,9 @@
 #include "export_folder.h"
 #include "definitions.h"
+#include "model/instrument/kit.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "processing/sound/sound_drum.h"
 #include <cstring>
 #include <fcntl.h>
 #include <string_view>
@@ -16,16 +18,6 @@ namespace fs = std::filesystem;
 namespace {
 /// The hidden folder's name: a dot, the folder's, and this, by which the next export knows one that was left.
 constexpr char const* kUnfinished = ".deluq-tracks";
-
-/// A name that every computer's file system takes.
-std::string inAFileName(std::string const& name) {
-	std::string safe;
-	for (unsigned char const c : name) {
-		safe += c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(char(c)) != std::string_view::npos ? '_' : char(c);
-	}
-	safe.erase(safe.find_last_not_of(" .") + 1);
-	return safe.substr(0, 100);
-}
 
 /// In the hidden folder until it has its name: a finished export, or another's folder, whatever its name, has none.
 constexpr char const* kMark = ".unfinished";
@@ -55,6 +47,15 @@ fs::path beside(fs::path const& folder) {
 	return folder.has_parent_path() ? folder.parent_path() : fs::path(".");
 }
 } // namespace
+
+std::string inAFileName(std::string const& name) {
+	std::string safe;
+	for (unsigned char const c : name) {
+		safe += c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(char(c)) != std::string_view::npos ? '_' : char(c);
+	}
+	safe.erase(safe.find_last_not_of(" .") + 1);
+	return safe.substr(0, 100);
+}
 
 ExportFolder::~ExportFolder() {
 	if (held_ >= 0) {
@@ -145,8 +146,39 @@ std::vector<Column> columns() {
 bool Column::sounds() const {
 	return output->type == OutputType::SYNTH || output->type == OutputType::KIT || output->type == OutputType::AUDIO;
 }
+namespace {
+std::string numbered(int number, std::string const& name) {
+	return inAFileName((number < 10 ? "0" : "") + std::to_string(number) + " " + name);
+}
+} // namespace
 std::string Column::fileName() const {
-	return inAFileName((number < 10 ? "0" : "") + std::to_string(number) + " " + output->name.get());
+	return numbered(number, output->name.get());
+}
+std::string DrumOfKit::fileName() const {
+	return numbered(number, name);
+}
+namespace {
+Drum const* firstDrumOf(Output const* output) {
+	return output->type == OutputType::KIT ? static_cast<Kit const*>(output)->firstDrum : nullptr;
+}
+} // namespace
+int Column::drumsElsewhere() const {
+	int count = 0;
+	for (Drum const* drum = firstDrumOf(output); drum != nullptr; drum = drum->next) {
+		count += drum->type != DrumType::SOUND;
+	}
+	return count;
+}
+std::vector<DrumOfKit> Column::drums() const {
+	std::vector<DrumOfKit> all;
+	int place = 0;
+	for (Drum const* drum = firstDrumOf(output); drum != nullptr; drum = drum->next) {
+		place++;
+		if (drum->type == DrumType::SOUND) {
+			all.push_back({static_cast<SoundDrum const*>(drum), place, drum->drumName.empty() ? "DRUM " + std::to_string(place) : drum->drumName});
+		}
+	}
+	return all;
 }
 
 } // namespace bounce
