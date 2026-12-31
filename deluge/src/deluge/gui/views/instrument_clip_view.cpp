@@ -6124,7 +6124,14 @@ doDisplayError:
 	}
 	newDrum->setupAsSample(&paramManager);
 
-	modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true);
+	// DeluQ patch 0149
+	if (!modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true)) {
+		void* toDealloc = dynamic_cast<void*>(newDrum);
+		newDrum->~SoundDrum();
+		delugeDealloc(toDealloc);
+		error = Error::INSUFFICIENT_RAM;
+		goto doDisplayError;
+	}
 
 	newDrum->drumName = soundName.get();
 	newDrum->nameIsDiscardable = true;

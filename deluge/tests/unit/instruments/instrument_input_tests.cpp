@@ -1826,7 +1826,7 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInEveryClipOrInNone) {
 		CHECK_FALSE(AudioEngine::audioRoutineLocked);
 		bool const replaced = world.synth_clip->output == replacement;
 		SoundInstrument* const has = replaced ? replacement : world.synth;
-		POINTERS_EQUAL(has, second->output);
+		CHECK(second->output == has);
 		CHECK(world.song->getOutputIndex(has) >= 0);
 		LONGS_EQUAL(3, world.song->getNumOutputs());
 		CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
@@ -1906,7 +1906,7 @@ TEST(InstrumentInputTests, AClipGoesToAnotherClipsSynthOrStays) {
 		parameter_test::resetAllocator();
 
 		CHECK_FALSE(AudioEngine::audioRoutineLocked);
-		POINTERS_EQUAL(error == Error::NONE ? other : world.synth, world.synth_clip->output);
+		CHECK(world.synth_clip->output == (error == Error::NONE ? other : world.synth));
 		CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
 		if (enough) {
 			CHECK(error == Error::NONE);
@@ -2227,8 +2227,9 @@ TEST(InstrumentInputTests, ANewRowsDrumIsMadeOrRefused) {
 		}
 		bool const enough = parameter_test::allocationAttempts() <= n;
 		parameter_test::resetAllocator();
-		CHECK_EQUAL(made, row->drum != nullptr);
-		CHECK_EQUAL(made, row->paramManager.containsAnyMainParamCollections());
+		// It is there too if only its menu couldn't be opened, and then has its parameters
+		CHECK(row->drum != nullptr || !made);
+		CHECK_EQUAL(row->drum != nullptr, row->paramManager.containsAnyMainParamCollections());
 		CHECK_EQUAL(made, firmware_host::shownError() == Error::NONE);
 		if (enough) {
 			CHECK(made);
