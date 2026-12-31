@@ -224,7 +224,7 @@ TEST(LiveNotes, AnArpeggiatorKeepsItsSpeed) {
 
 TEST(LiveNotes, WhatAMidiClipCantHoldIsAudioWithTheReason) {
 	isAudioSince("it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have", SongFile(480).synth("type=\"sine\" retrigPhase=\"0\"", "", row(69, note(0, 48))).text());
-	isAudioSince("some of its notes play by chance", acid(row(33, note(0, 48, "0A"))));
+	isAudioSince("some of its notes play by chance", acid(row(33, note(0, 48) + note(96, 48, "0A"))));
 	isAudioSince("some of its notes heed Fill", acid(row(33, note(0, 48) + note(96, 48, "00"))));
 	isAudioSince("it has a note that sounds on over the end of the loop, where Live would end it", acid(row(33, note(360, 48))));
 	std::string backwards = acid(row(33, note(0, 48)));
