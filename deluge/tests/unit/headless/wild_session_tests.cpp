@@ -21,7 +21,7 @@
 // A stop prints exactly that line for the step it stopped at, the doings so far and a trace. Without WILD_SEED it is seed 1,
 // two songs: a few seconds, for CI. WILD_SONGS says how many songs (by hand: thousands), WILD_STEPS caps the steps of each,
 // WILD_NO leaves checks out by name ("hangs render undo leak", to get past a known fault to the next), WILD_LIMIT is how
-// many seconds the session may take (240).
+// many seconds the session may take (240), WILD_HEAR_MS how long a song is played for the comparison (2050).
 #include "sampled_song.h"
 #include "song_changes.h"
 #include "storage/audio/audio_file_manager.h"
@@ -509,8 +509,9 @@ private:
 
 	/// What a small song is left with, after each song: over many songs it stops growing. Song n against song n/2, so
 	/// that what the first use of something takes for good doesn't count. With 256 KiB of slack: the engine's own grows by
-	/// some 190 bytes a song (a finding of this test's, its cause not found), which this lets by; a leak of kilobytes a
-	/// song stops it within a few hundred songs.
+	/// some 230 bytes for each recording made (a take, a resampling: the audio files it knows, which the line printed
+	/// counts; some 190 bytes a song here), which this lets by; a leak of kilobytes a song stops it within a few hundred
+	/// songs.
 	void noLeak(int number) {
 		SongFile small(120);
 		small.synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}), 96);
