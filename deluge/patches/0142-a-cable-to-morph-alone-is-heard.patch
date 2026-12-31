@@ -1,0 +1,33 @@
+Subject: A cable to a filter's morph alone brings the filter in
+Purpose: Whether a sound's voices run a filter is decided once for them all, from the cutoff's and the morph's knobs and from
+  whether anything is patched to the cutoff. A cable to the morph, with the morph's knob at its minimum and the filter wide
+  open, was left out: the filter stayed off and the cable did nothing until either knob was turned one step. Now such a cable
+  counts, for the high-pass and for the low-pass. This changes the sound of a saved song that has one.
+Why not host-side: the decision is a local one in Sound::render
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same decision, by reading
+Files: none
+Ticket: ehzbfj0n
+Test: InstrumentTests, SoundRender.ACableToAFiltersMorphAloneIsHeard (deluge/tests/unit/instruments/sound_render_tests.cpp)
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 669e7a7a0c232b317da8d7d3eb8e6d0888b9577d..8b02c1972e04b1f2038c0459df159f2e965319ac 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3003,11 +3003,15 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 		    && (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE
+ 		        || lpfMode == FilterMode::LPG // the voice's VCA, and its cell is lit by the envelope
+ 		        || lpfTurned
+-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ));
++		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ)
++		        // DeluQ patch 0142: a cable to the morph alone brings the filter in too, as the morph's knob does
++		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_MORPH));
+ 		bool doHPF =
+ 		    thisHasFilters
+ 		    && (hpfTurned
+-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ));
++		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ)
++		        // DeluQ patch 0142
++		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_MORPH));
+ 		// A volume that's automated may be on at another time, so then the voices look for themselves. If it's been
+ 		// noted then none of what it's from is automated
+ 		if ((patchedOn & kNoted) != 0 || !anyAutomated(*paramManager->getPatchedParamSetSummary(), kSourceVolumes))
