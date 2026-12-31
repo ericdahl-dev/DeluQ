@@ -858,7 +858,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing, dim green when stopped. |
 | Record | RECORD | Record, as on the Deluge. Lit red, dim red when not recording. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -1170,10 +1170,230 @@ ENGINE STARTING for the first 20 s without an engine, then ENGINE NOT RUNNING on
 an engine and no song, NO SONG in the middle; a popup's banner or the Push's menu picture still shows over it, so
 Browse is readable on the screen while you pick a song.
 
+### The help page
+
+Hold **Shift** and press **Setup**: the HDMI screen shows the Push's controls for the view or page that is open now, in place of
+the tracks, in letters you can read from two meters away. It follows you: open another view, page or menu and it shows that
+one's. **Shift + Setup** again brings the tracks back. The top of the screen stays, with the song, the position and the engine's health,
+and a popup shows in the title's place. While a menu is open the page has the menu's controls, not the Push's picture. The Deluge
+isn't told of the press, Shift doesn't stick on, and the page you have open on the Push stays. It shows on a
+1920 x 1080 monitor only. Unplugging the Push closes it. Not yet tried on the Push or the board.
+
+The tables here are what it shows, word for word: the screen's text is made from them. The rest of this manual says more.
+
+<!-- hdmi-help: any -->
+
+**ANYWHERE**
+
+| Control | What it does |
+|---|---|
+| Play | Start and stop the song |
+| Record | Record, as on the Deluge |
+| Setup + Record | A WAV file of what you hear |
+| Session, Clip, Note | The views |
+| Mix, Device | The tracks, the sound |
+| Shift + Convert | HAZE's page |
+| Convert | FREEZE |
+| Browse | Songs, presets or samples |
+| New | Save |
+| Undo, Shift + Undo | Undo, redo |
+| Mute, Solo | The selected track |
+| Master | The song's volume |
+| Shift + Tap Tempo | The metronome, on or off |
+
+<!-- hdmi-help: song -->
+
+**SONG VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | The clips, as on the Deluge |
+| Scene buttons | Launch a section, in grid: its mode |
+| Above the display | Clip status, in grid: the sections |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll and zoom |
+| Arrows, Page | Move the view |
+| Master | The song's volume |
+| Shift + Master | The next section, at the loop's end |
+| Delete + pad | Delete the clip, in rows layout |
+| Duplicate + pad, pad | Copy the clip, in rows layout |
+| Mute, Solo | The selected track |
+| Browse | Songs |
+| Session | The arranger |
+
+<!-- hdmi-help: arranger -->
+
+**ARRANGER**
+
+| Control | What it does |
+|---|---|
+| Pads | The arrangement, as on the Deluge |
+| Scene buttons | The audition column |
+| Above the display | The mute column |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll and zoom |
+| Arrows | 8 columns left or right |
+| Page | One bar back or forward |
+| Touch strip | Scroll the rows |
+| Master | The song's volume |
+| Shift + Master | Loops until an armed launch |
+| Mute, Solo | The selected track |
+| Browse | Songs |
+| Session | Song view |
+
+<!-- hdmi-help: clip -->
+
+**CLIP VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | The steps, as on the Deluge |
+| Scene buttons | Audition the rows |
+| Above the display | Mute the rows |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y: scroll, zoom, edit a step |
+| Arrows | 8 columns left or right |
+| Page | One bar back or forward |
+| Touch strip | Scroll the rows |
+| Shift + Master | Preset, MIDI channel or audio mode |
+| Master pressed | The sound's menu |
+| Quantize + Tempo | Quantize the notes |
+| Browse | The track's presets, or samples |
+| Note | Note view |
+
+<!-- hdmi-help: note -->
+
+**NOTE VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | Play, as hard as you strike |
+| Touch strip | Pitch bend |
+| Repeat | Note repeat, on or off |
+| Scene buttons | The rate, while Repeat is on |
+| Pressing a held pad | How loud its repeats are |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y |
+| Shift + Master | The next or previous preset |
+| Master pressed | The sound's menu |
+| Mute, Solo | The selected track |
+| Browse | The track's presets |
+| Clip | Clip view |
+
+<!-- hdmi-help: automation -->
+
+**AUTOMATION VIEW**
+
+| Control | What it does |
+|---|---|
+| Pads | As on the Deluge |
+| Shift + Master | Which parameter |
+| Encoders 1, 2 | The two gold knobs |
+| Encoders 7, 8 | X and Y |
+| Arrows | 8 columns left or right |
+| Page | Back or forward |
+| Touch strip | As the Y knob |
+| Master | The song's volume |
+| Mute, Solo | The selected track |
+| Clip | Clip view |
+
+<!-- hdmi-help: mix -->
+
+**MIX PAGE**
+
+| Control | What it does |
+|---|---|
+| Encoders | Each track's volume, pan or HAZE send |
+| Above the display, 1 | VOLUME on the encoders |
+| Above the display, 2 | PAN |
+| Above the display, 3 | HAZE: the tracks' sends |
+| Below the display | Select a track |
+| Mute + a track | Mute it |
+| Solo + a track | Solo it |
+| Mute, Solo tapped | The selected track |
+| Shift + Mute | Mute stays on |
+| Undo | Takes a turn back |
+| Master | The song's volume |
+| Device | The Device page |
+| Mix | Back to the Deluge's screen |
+
+<!-- hdmi-help: device -->
+
+**DEVICE PAGE**
+
+| Control | What it does |
+|---|---|
+| Encoders | What the display has under each |
+| Above the display, 1-4 | The sound's pages, if it has them |
+| Above the display, 7 | SONG: the song's page |
+| Above the display, 8 | In a kit: the next eight drums |
+| Below the display | Select a track, in a kit a drum |
+| Shift + below | In a kit: select a track |
+| Delete + encoder | Touch: back to the sound's own value |
+| A step + encoder | Automation on that step |
+| Shift + Device | Affect entire |
+| Undo | Takes a turn back |
+| Mute, Solo | The selected track |
+| Browse | The track's presets |
+| Device | Back to the Deluge's screen |
+
+<!-- hdmi-help: songpage -->
+
+**THE SONG'S PAGE**
+
+| Control | What it does |
+|---|---|
+| Above the display, 1 | COMP: the song's compressor |
+| Above the display, 2 | KNOBS: the gold knobs |
+| Above the display, 3 | HAZE's page |
+| Above the display, 7 | SONG: back to the sound |
+| Encoders 1 to 6 | The compressor, on COMP |
+| Encoders 1, 2 | The gold knobs, on KNOBS |
+| Below the display | A track, and its sound |
+| Delete + encoder | Touch: back to the value as loaded |
+| Undo | Takes a turn back |
+| Master | The song's volume |
+| Mute, Solo | The selected track |
+| Device | Back to the Deluge's screen |
+
+<!-- hdmi-help: haze -->
+
+**HAZE'S PAGE**
+
+| Control | What it does |
+|---|---|
+| Convert tapped | FREEZE, until you press it again |
+| Convert held | FREEZE, until you let go |
+| Above the display, 1 | GRANULAR |
+| Above the display, 2 | DELAY |
+| Above the display, 7 | SONG, or BACK |
+| Above the display, 8 | In a kit: the drums' shares |
+| Encoders | What the display has under each |
+| Delete + encoder | Touch: back to the value as loaded |
+| Undo | Takes a turn back |
+| Below the display | A track, and its sound |
+| Mix, then HAZE | The tracks' sends |
+| Shift + Convert | Back to where you were |
+
+<!-- hdmi-help: menu -->
+
+**MENU OR BROWSER**
+
+| Control | What it does |
+|---|---|
+| Master | Move in the list, or set the value |
+| Master pressed | Open, load, save or choose |
+| Undo | Go back |
+| Mute, Solo | The selected track |
+| Convert | FREEZE |
+| Play | Start and stop the song |
+
+<!-- hdmi-help: end -->
+
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changes now and then (version 6 since each
-track's volume): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 18 since
+the help page): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
@@ -2899,7 +3119,6 @@ here works today. The features for later have no plan or date yet.
   the playing section in the header; each track's volume as a number and its pan in its strip; a bar over the 8 strips the Push's Mix
   page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
   [The HDMI screen](#the-hdmi-screen)).
-- **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
 
 ### Sound and engine
 

@@ -22,6 +22,10 @@ constexpr char const* kindName(Kind kind) {
 	return names[static_cast<uint8_t>(kind)];
 }
 
+/// The Deluge's view, under any menu: for the HDMI screen's help page. Note view (the keyboard screen) is other: note
+/// repeat knows it (note_repeat::Repeater::inNoteView()).
+enum class RootView : uint8_t { other, song, arranger, clip, automation };
+
 struct Track {
 	/// As the Deluge names it, cut to fit (the kiosk cuts it to its screen, so this keeps what tells two apart); with
 	/// its kind before a name that is only a number ("SYNTH 0"), and its channel for an output with no name of its own
@@ -274,7 +278,7 @@ struct Status {
 	bool anySolo; ///< A track soloed: Arranger, any output; Session, any clip
 	/// A UI is open over the view (the sound editor, a browser, a menu): the OLED shows it, not the view.
 	bool menu;
-	uint8_t spare;
+	RootView rootView;
 	Device device;
 	Master master;
 	KitDrums drums;
