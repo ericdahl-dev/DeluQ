@@ -404,7 +404,7 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, 
 }
 
 // The clips of the song view as loops (clip_loops.h). What went wrong for all of them, or "".
-std::string renderLoops(ExportFolder& folder, std::string const& songPath, Result& result) {
+std::string renderLoops(ExportFolder& folder, std::string const& songPath, bool allAudio, Result& result) {
 	readsStuck = false;
 	Player const player{
 	    .loadSong = [&](std::string& why) { return loadSong(songPath, why); },
@@ -423,7 +423,8 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 	    },
 	    .ahead = [] { return uint64_t(AudioEngine::getNumSamplesLeftToOutputFromPreviousRender()); }};
 	std::string const file = songPath.substr(songPath.find_last_of('/') + 1);
-	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), result.loops.emplace());
+	result.loops.emplace().allAudio = allAudio;
+	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), *result.loops);
 	host_audio_offline::take(0, nullptr);
 	return error;
 }
@@ -445,7 +446,7 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		result.noTracks = error;
 	}
 	if (options.clips) {
-		if (result.error = renderLoops(folder, songPath, result); !result.error.empty()) {
+		if (result.error = renderLoops(folder, songPath, options.allAudio, result); !result.error.empty()) {
 			return;
 		}
 		bool const anyLoop = std::any_of(result.loops->clips.begin(), result.loops->clips.end(), [](ClipLoop const& loop) { return !loop.file.empty(); });

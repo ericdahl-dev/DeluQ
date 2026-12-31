@@ -12,6 +12,7 @@
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/multi_range/multisample_range.h"
+#include "track_notes.h"
 #include "track_tap.h"
 #include <algorithm>
 #include <charconv>
@@ -364,6 +365,9 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 					loop.notes.emplace_back("it plays another instrument over MIDI or CV: no file");
 					loops.clips.push_back(std::move(loop));
 					continue;
+				}
+				if (!loops.allAudio) {
+					loop.asNotes = std::make_shared<ClipNotes const>(notesOf(clip));
 				}
 				std::vector<Clip*> const others = clipsOf(here[n]);
 				std::string const place = placeInAFileName(section + 1, int(n + 1));

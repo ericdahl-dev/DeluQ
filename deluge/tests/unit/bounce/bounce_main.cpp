@@ -3,7 +3,8 @@
 //                [--bars <n>] [--tail <seconds>] [--temp <dir>]
 //   deluq-bounce ... --tracks <folder> ...   in place of --out: a WAV a track, in a folder it makes (track_files.h)
 //   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
-//                                              Live with them (live_set.h)
+//                                              Live with them (live_set.h). With --all-audio as well: with no notes in it, so that
+//                                              it needs no plugin
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
 // and the exit status is 1.
 // Prints one line on success: "bounced <song>: <frames> frames (<seconds> s; <length rule>), peak <dBFS>, rendered in
@@ -21,7 +22,7 @@ namespace {
 int usage(char const* why) {
 	std::fprintf(stderr,
 	             "deluq-bounce: %s\nusage: deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) "
-	             "(--out <file.wav> | --tracks <folder> [--clips]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
+	             "(--out <file.wav> | --tracks <folder> [--clips [--all-audio]]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
 	             why);
 	return 2;
 }
@@ -41,6 +42,10 @@ int main(int argc, char** argv) {
 		std::string const arg = argv[i];
 		if (arg == "--clips") {
 			options.clips = true;
+			continue;
+		}
+		if (arg == "--all-audio") {
+			options.allAudio = true;
 			continue;
 		}
 		if (i + 1 >= argc) {
@@ -86,6 +91,9 @@ int main(int argc, char** argv) {
 	}
 	if (options.clips && options.tracks.empty()) {
 		return usage("--clips goes with --tracks");
+	}
+	if (options.allAudio && !options.clips) {
+		return usage("--all-audio goes with --clips");
 	}
 	if (std::string const bad = bounce::badNumbers(options); !bad.empty()) {
 		return usage(bad.c_str());
