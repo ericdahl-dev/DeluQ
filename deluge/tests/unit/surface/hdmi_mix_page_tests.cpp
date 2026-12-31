@@ -160,6 +160,19 @@ TEST(HdmiMixPageLayout, MeterHeightsAreEvenInDecibels) {
 	CHECK_EQUAL(56, page::meterHeight(-24, 126));
 }
 
+// Section 5, "Fader mark": the volume knob's gain on the meter's scale, as push-mix-page.md section 13 lists it.
+TEST(HdmiMixPageLayout, FaderHeightsAreTheKnobsGainOnTheMetersScale) {
+	CHECK_EQUAL(624, page::faderHeight(102, 702)); // the 0 dB tick
+	CHECK_EQUAL(675, page::faderHeight(128, 702)); // +3.9 dB
+	CHECK_EQUAL(519, page::faderHeight(64, 702));  // -8.1 dB
+	CHECK_EQUAL(144, page::faderHeight(102, 162));
+	CHECK_EQUAL(0, page::faderHeight(6, 702)); // under -48 dB
+	CHECK_EQUAL(0, page::faderHeight(0, 702));
+	for (int n = 0; n <= 128; n++) { // the Push's marks point at the same dB: its meter has 81 px
+		CHECK_EQUAL(surface::mix::faderMarkHeight(n), page::faderHeight(n, 81));
+	}
+}
+
 // Section 5, "Name key": 8 characters a line; in full strips a long name wraps at a space, whole words on the second
 // line unless it ends in a number, which is kept. The reference's test_long_names_wrap_in_full_strips_and_keep_their_
 // number, and a first word longer than 8 cut at 8.
@@ -420,6 +433,20 @@ TEST(HdmiMixPageModel, StripsAreTheGridsColumns) {
 	CHECK_FALSE(v.strips[4].dimmed);
 	CHECK_FALSE(v.strips[1].dimmed); // soloed wins over muted
 	CHECK(v.strips[7].dimmed);
+}
+
+// Section 5: the volume is the engine's (engine_status::Track::volume); a track without one has no mark.
+TEST(HdmiMixPageModel, AFaderMarkOnlyForATrackWithAVolume) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(3);
+	es::Track* const tracks = s.dashboard.status.tracks;
+	tracks[0].hasVolume = true;
+	tracks[0].volume = 87;
+	tracks[2].kind = es::Kind::midi;
+	page::View const& v = model.update(s, true, 5, 0);
+	CHECK(v.strips[0].volume == std::optional<int>(87));
+	CHECK_FALSE(v.strips[1].volume.has_value()); // a synth with no active clip
+	CHECK_FALSE(v.strips[2].volume.has_value());
 }
 
 // Section 5: the peak is Ballistics' held number; the level is where the meter stands, in whole dB, changing at most
@@ -1020,6 +1047,47 @@ TEST(HdmiMixPageRedraws, AMeterChangeTouchesOnlyItsRows) {
 		CHECK(rects[i].x == meter.x && rects[i].width == 68 && rects[i].height == 3);
 	}
 	CHECK((hdmi::Rect{104 + 224 + 4, 176 + 92, 132, 57} == rects[2]));
+}
+
+// Section 12: a volume turned moves its fader mark alone: two rectangles of 10 x 19, 380 of the screen's 2 million
+// pixels, however many strips there are; a turn that doesn't move the mark's row, and a page drawn again, nothing.
+TEST(HdmiMixPageRedraws, AVolumeTurnTouchesOnlyItsFaderMark) {
+	cases::Case c = cases::straight("normal");
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.draw(c.view, c.push, px);
+	int const x = 104 + 224 + 4 + 140 + 68 + 2;
+	auto const place = [&](int volume) {
+		return hdmi::Rect{x, 938 - page::faderHeight(volume, 702) - 9, 10, 19};
+	};
+	c.view.strips[1].volume = 64; // was 96
+	std::vector<hdmi::Rect> rects = painter.draw(c.view, c.push, px);
+	CHECK_EQUAL(2, rects.size());
+	CHECK(rects[0] == place(96));
+	CHECK(rects[1] == place(64));
+	CHECK(Picture(c).px == px);
+	c.view.strips[1].volume = 5; // both under the scale's bottom
+	painter.draw(c.view, c.push, px);
+	c.view.strips[1].volume = 0;
+	CHECK(painter.draw(c.view, c.push, px).empty());
+	c.view.strips[1].volume.reset(); // its clip gone: no volume
+	CHECK_EQUAL(1, painter.draw(c.view, c.push, px).size());
+	CHECK(Picture(c).px == px);
+	// All of 64 strips' volumes at once (another song): what one frame costs at the most
+	c = cases::straight("normal", 64, 63, 64);
+	page::Painter many;
+	many.draw(c.view, c.push, px);
+	for (page::Strip& s : c.view.strips) {
+		if (s.volume) {
+			s.volume = *s.volume < 64 ? 128 : 20;
+		}
+	}
+	int pixels = 0;
+	for (hdmi::Rect const& r : many.draw(c.view, c.push, px)) {
+		pixels += r.width * r.height;
+	}
+	CHECK(pixels > 0 && pixels <= 64 * 2 * 6 * 11); // 0.4 % of the screen
+	CHECK(Picture(c).px == px);
 }
 
 // Section 12: drawn change by change, the picture is what a fresh draw makes of the last page: the banner and panel

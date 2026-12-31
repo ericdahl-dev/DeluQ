@@ -1,5 +1,6 @@
 // The surface adapter (surface::Link) between the Push 2 and the running firmware: its Push 2 side a recording of
 // what the adapter sends, its other side the PIC's plug in the serial ports module.
+#include "board_only.h"
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "headless_song.h"
@@ -205,10 +206,10 @@ TEST(SurfaceLink, APumpSaysWhetherTheFirmwareShowedANewOledImage) {
 TEST_GROUP(SurfaceLinkPadPress){};
 
 TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
-	char const* device = std::getenv("HEADLESS_AUDIO");
-	if (device == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
+	if (board_only::skipped("SurfaceLinkPadPress.APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns", true)) {
 		return;
 	}
+	char const* device = std::getenv("HEADLESS_AUDIO");
 	double const baselineSeconds = envSeconds("SURFACE_BASELINE_SECONDS", 2);
 	double const pressSeconds = envSeconds("SURFACE_PRESS_SECONDS", 2);
 	double const releasedSeconds = envSeconds("SURFACE_RELEASED_SECONDS", 1);

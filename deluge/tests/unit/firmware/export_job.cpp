@@ -23,6 +23,8 @@ namespace fs = std::filesystem;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double kRate = 44100;
+/// What the exporter adds to the folder's name if the WAVs are there, but not all of the lists and the set (export_folder.h).
+constexpr char const* kIncomplete = " INCOMPLETE";
 
 double secondsSince(Clock::time_point then) {
 	return std::chrono::duration<double>(Clock::now() - then).count();
@@ -34,10 +36,11 @@ std::optional<uint64_t> freeOnDisk(std::string const& folder) {
 	return error ? std::nullopt : std::optional<uint64_t>(space.available);
 }
 
-/// The exports folder is there and takes files.
+/// The exports folder is there and takes files. It is made if it isn't, but not the share round it: if that isn't there, its disk isn't, and
+/// another would be filled.
 bool canWrite(std::string const& folder) {
 	std::error_code error;
-	fs::create_directories(folder, error);
+	fs::create_directory(folder, error);
 	return fs::is_directory(folder, error) && ::access(folder.c_str(), W_OK | X_OK) == 0;
 }
 
@@ -60,8 +63,9 @@ public:
 			return false;
 		}
 		::fcntl(ends[0], F_SETFL, O_NONBLOCK);
-		// By way of a shell, which takes its real-time rights from it for good.
-		std::vector<std::string> words{"/bin/sh", "-c", "ulimit -r 0 2> /dev/null; exec \"$@\"", "sh"};
+		// By way of a shell, which takes its real-time rights from it for good, and has the kernel end it first should memory run
+		// out, not the instrument.
+		std::vector<std::string> words{"/bin/sh", "-c", "ulimit -r 0 2> /dev/null; echo 1000 > /proc/self/oom_score_adj; exec \"$@\"", "sh"};
 		words.insert(words.end(), command.begin(), command.end());
 		std::vector<char*> arguments;
 		for (std::string& word : words) {
@@ -80,7 +84,7 @@ public:
 		sigset_t none, usual;
 		sigemptyset(&none);
 		sigemptyset(&usual);
-		for (int const signal : {SIGTERM, SIGINT, SIGHUP, SIGPIPE}) {
+		for (int const signal : {SIGTERM, SIGINT, SIGHUP, SIGPIPE, SIGCHLD}) {
 			sigaddset(&usual, signal);
 		}
 		posix_spawnattr_setsigmask(&how, &none);
@@ -110,7 +114,11 @@ public:
 	Child(Child const&) = delete;
 	Child& operator=(Child const&) = delete;
 
-	void signal(int which) const { ::kill(pid_, which); }
+	void signal(int which) const {
+		if (pid_ > 0) {
+			::kill(pid_, which);
+		}
+	}
 
 	/// Waits for lines, for this long at most.
 	void read(std::chrono::milliseconds atMost, std::function<void(std::string_view)> const& line) {
@@ -133,10 +141,11 @@ public:
 		}
 		atEnd_ = true;
 	}
-	/// Its status as waitpid() has it, once it has ended.
+	/// Its status as waitpid() has it, once it has ended. If nobody can tell, it has, and its number may be another's by now.
 	std::optional<int> ended() {
 		int status = 0;
-		if (::waitpid(pid_, &status, WNOHANG) != pid_) {
+		pid_t const which = ::waitpid(pid_, &status, WNOHANG);
+		if (which == 0 || (which < 0 && errno == EINTR)) {
 			return std::nullopt;
 		}
 		pid_ = -1;
@@ -369,10 +378,10 @@ std::pair<Phase, Why> ExportJob::run() {
 	// A folder that is there, by the same date and time, is never written into.
 	std::string const name = export_files::inAFileName(order_.song).substr(0, 80) + "-" + order_.stamp; // a long name leaves the time whole
 	std::string folder = name;
-	for (int n = 2; fs::exists(fs::path(exports) / folder, error); n++) {
+	for (int n = 2; fs::exists(fs::path(exports) / folder, error) || fs::exists(fs::path(exports) / (folder + kIncomplete), error); n++) {
 		folder = name + "-" + std::to_string(n);
 	}
-	std::string const whole = (fs::path(exports) / folder).string();
+	std::string whole = (fs::path(exports) / folder).string();
 
 	Child child;
 	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--progress", "--temp", temp.path()})) {
@@ -437,6 +446,15 @@ std::pair<Phase, Why> ExportJob::run() {
 	}
 	child.read(std::chrono::milliseconds(0), hear); // what it said last
 
+	bool incomplete = false;
+	if (!fs::is_directory(whole, error) && fs::is_directory(whole + kIncomplete, error)) {
+		whole += kIncomplete;
+		folder += kIncomplete;
+		incomplete = true;
+		if (std::ranges::find(check, Kind::missing, &Thing::kind) == check.end()) {
+			check.push_back({Kind::missing, "THE LISTS OR THE SET"}); // it ended before it could say what
+		}
+	}
 	// It gives the folder its name last. If it was asked to end just after that, the export is whole, and stays.
 	if (fs::is_directory(whole, error)) {
 		fs::remove(fs::path(whole) / export_files::kMark, error); // killed before it could
@@ -444,6 +462,7 @@ std::pair<Phase, Why> ExportJob::run() {
 		change([&](State& state) {
 			state.folder = folder;
 			state.check = check;
+			state.incomplete = incomplete;
 			state.done = 1;
 			count(whole, state);
 		});

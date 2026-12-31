@@ -5,6 +5,7 @@
 // of Load change no track, and a folder that can't be read leaves the drum there was (engine patch 0117). Needs the card
 // image (HEADLESS_CARD).
 #include "sampled_song.h"
+#include "filled_memory.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
@@ -239,6 +240,42 @@ TEST(DrumPresetBack, TheDrumIsAsItWasInEveryClip) {
 		LONGS_EQUAL(40, static_cast<SoundDrum*>(had[0])->hazeShare.percent);
 		CHECK(clip(1)->noteRows.getElement(0)->paramManager.getPatchedParamSet()->params[params::LOCAL_LPF_FREQ].isAutomated());
 		same(before, saved());
+	}
+}
+
+// Memory runs out as a preset is tried, at each piece it asks for in turn: the preset is there in every clip, or none of it
+// is, and after Back the drum is as it was. A clip's row whose sound got no memory to be kept in lost it, its automation too, and
+// one that got none for the preset's froze (E101; engine patch 0146).
+TEST(DrumPresetBack, WithMemoryShortTheDrumIsAsItWasToo) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	std::string const before = saved();
+	std::vector<Drum*> const had = drums();
+	auto const triedWith = [&](uint32_t given) {
+		browseFor(0);
+		Drum* const opened = clip(1)->noteRows.getElement(0)->drum;
+		uint32_t requests = 0;
+		{
+			filled_memory::RefusedAfter const refused(given);
+			getCurrentUI()->selectEncoderAction(1);
+			requests = filled_memory::RefusedAfter::requests();
+		}
+		std::string const when = std::to_string(given) + " pieces given";
+		Drum* const tried = clip(1)->noteRows.getElement(0)->drum;
+		POINTERS_EQUAL_TEXT(tried, clip(2)->noteRows.getElement(0)->drum, when.c_str());
+		CHECK_TEXT(tried != opened || requests > given, when.c_str());
+		inTheKit(when.c_str());
+		press(deluge::hid::button::BACK);
+		CHECK_TEXT(drums() == had, when.c_str());
+		same(before, saved());
+		return requests;
+	};
+	uint32_t const all = triedWith(UINT32_MAX);
+	CHECK(all > 5);
+	for (uint32_t given = 0; given <= all; given++) {
+		triedWith(given);
 	}
 }
 
