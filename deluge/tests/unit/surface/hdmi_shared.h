@@ -29,7 +29,7 @@ struct WavTake {
 	uint8_t state; ///< take::State: 0 idle, 1 starting, 2 recording, 3 stopping, 4 error
 	uint8_t gap;   ///< Frames dropped in this take (the disk too slow; in the file as silence in their place)
 	uint8_t error; ///< take::Error: 0 none, 1 cantCreate, 2 diskFull, 3 sizeCap, 4 cantFinish, 5 noRoom
-	uint8_t low;   ///< The disk is low (docs/ux/disk-low.md; version 18): 0 no, or not known; 1 it is; 2 its word shows
+	uint8_t low;   ///< The disk is low (docs/ux/disk-low.md; version 19): 0 no, or not known; 1 it is; 2 its word shows
 	uint32_t left; ///< Seconds of WAV left on the disk, while low isn't 0
 	uint64_t frames;  ///< In the file so far (the last take's, in error)
 	char name[32];    ///< The file's name without .WAV
@@ -51,15 +51,15 @@ struct DashboardData {
 	WavTake wav;
 };
 
-/// The shared memory's layout, version 18 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// The shared memory's layout, version 19 (3: the Mix page's fields in engine_status::Status; 4: the popup in
 /// DashboardData; 5: the WAV take in DashboardData; 6: each track's volume in engine_status::Track; 7: its pan,
 /// where spare bytes were; 8: the Device page's engine_status::Device; 9: the gold knobs in it; 10 to 15: more of
-/// the engine's state; 16: HAZE, engine_status::Haze; 17: another branch's; 18: the room left for WAV takes, in
+/// the engine's state; 16: HAZE, engine_status::Haze; 17 and 18: other branches' (#428, #426); 19: the room left for WAV takes, in
 /// WavTake). Both sides are the same armhf build, so the layout is the same on both. Raise kVersion with any change
 /// to it: the version is in the magic and in the file's name (hdmi_shm.h), so a kiosk and an engine of different
 /// versions never map each other's memory, and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 18;
+	static constexpr uint32_t kVersion = 19;
 	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM:"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
@@ -86,7 +86,7 @@ static_assert(std::is_trivially_copyable_v<DashboardData>);
 static_assert(std::is_standard_layout_v<SharedMirror>);
 static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
 static_assert(sizeof(WavTake) == 72, "WavTake changed: raise SharedMirror::kVersion");
-static_assert(sizeof(engine_status::Status) == 5928 + 308 && SharedMirror::kVersion == 18,
+static_assert(sizeof(engine_status::Status) == 5928 + 308 && SharedMirror::kVersion == 19,
               "engine_status::Status changed: raise SharedMirror::kVersion, then the size and the version here");
 
 /// What came from the engine over some time.
