@@ -173,3 +173,30 @@ TEST(ArpNoteOffTests, AKitRowBelowAHeldOneDeletedLeavesItsNoteToBeSwitchedOff) {
 	LONGS_EQUAL(2, instruction.noteCodeOffPostArp[0]);
 	CHECK_FALSE(arp.hasAnyInputNotesActive());
 }
+
+// A key pressed while the arp runs takes a place in the arp's list that a released key may have left its record in:
+// the note the arp played for that key, and that it was arpeggiated. The new key's record starts clean. Otherwise,
+// with the arp switched off while the key is held, the new key is taken for one the arp was playing and the released
+// key's note is started again, and no release ever ends it.
+TEST(ArpNoteOffTests, ANewKeyDoesNotStartTheNoteOfAKeyReleasedBeforeIt) {
+	constexpr int32_t kG = 67;
+	constexpr int32_t kA = 69;
+	Played played;
+	Arpeggiator arp;
+	played.on(arp, kC);
+	played.on(arp, kG);
+	played.steps(arp, 4); // Both keys have been played by the arp
+	played.off(arp, kG);
+	played.on(arp, kA); // Takes G's place in the list, before any step plays it
+
+	played.settings.mode = ArpMode::OFF; // The arp is switched off with C and A held
+	for (int32_t r = 0; r < 4; r++) {
+		played.render(arp);
+	}
+	CHECK(played.sounding.notes.count(kG) == 0);
+
+	played.off(arp, kC);
+	played.off(arp, kA);
+	played.render(arp);
+	CHECK(played.sounding.notes.empty());
+}
