@@ -341,6 +341,24 @@ TEST(UsbMidiOut, APortOfNoKnownDeviceGetsIdsFromItsName) {
 	CHECK(a.second != b.second);
 }
 
+// The real product ID goes with a device's first port alone: its other ports, and one of no USB device, have none.
+TEST(UsbMidiOut, OnlyADevicesFirstPortHasItsRealProductId) {
+	CHECK_EQUAL(0x0061, usb_midi::usbProductId({.address = "hw:2,0,0", .name = "XL MIDI 1", .usbId = "1235:0061"}));
+	CHECK_EQUAL(0, usb_midi::usbProductId({.address = "hw:2,0,1", .name = "XL MIDI 2", .usbId = "1235:0061"}));
+	CHECK_EQUAL(0, usb_midi::usbProductId({.address = "hw:2,1,0", .name = "XL MIDI 3", .usbId = "1235:0061"}));
+	CHECK_EQUAL(0, usb_midi::usbProductId({.address = "hw:2,0,0", .name = "Some Port"}));
+
+	Plugs plugs;
+	plugs.there = {{.address = "hw:2,0,0", .name = "XL MIDI 1", .usbId = "1235:0061"},
+	               {.address = "hw:2,0,1", .name = "XL MIDI 2", .usbId = "1235:0061", .subdevice = 1}};
+	Out out(plugs.options());
+	out.pump(1.0);
+	auto const found = events(out);
+	CHECK_EQUAL(2, found.size());
+	CHECK_EQUAL(0x0061, found[0].usbProductId);
+	CHECK_EQUAL(0, found[1].usbProductId);
+}
+
 // A port that won't open (busy: another program has it) is tried again every second, and said once, not every time.
 TEST(UsbMidiOut, APortThatWontOpenIsSaidOnce) {
 	Plugs plugs;

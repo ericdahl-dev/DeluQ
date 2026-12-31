@@ -12,10 +12,15 @@
 #include "host_usb_midi.h"
 #include "instruments.h"
 #include "io/midi/cable_types/usb_hosted.h"
+#include "io/midi/device_specific/midi_device_launch_control_xl.h"
 #include "io/midi/midi_device_manager.h"
+#include "io/midi/midi_engine.h"
 #include "processing/engines/audio_engine.h"
 #include "usb_midi_link.h"
 #include "usb_midi_out.h"
+#include "util/misc.h"
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +29,10 @@
 #include <thread>
 #include <vector>
 
+namespace MIDIDeviceManager {
+// The device manager's (midi_device_manager.cpp): what a song's or the settings' reference to a device becomes.
+MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_t vendorId, uint16_t productId);
+} // namespace MIDIDeviceManager
 namespace AudioEngine {
 void tickSongFinalizeWindows(size_t& numSamples);
 void scheduleMidiGateOutISR(size_t numSamples);
@@ -199,9 +208,129 @@ MIDICableUSBHosted* hostedByName(char const* name) {
 	}
 	return nullptr;
 }
+
+/// A device as a song or SETTINGS/MIDIDevices.XML names it.
+MIDICableUSBHosted* fromAFile(char const* name, uint16_t vendorId, uint16_t productId) {
+	String string;
+	string.set(name);
+	return MIDIDeviceManager::getOrCreateHostedMIDIDeviceFromDetails(&string, vendorId, productId);
+}
+
+/// A device as a command learned to it is kept in the settings: its IDs, no name.
+MIDICableUSBHosted* fromTheSettings(uint16_t vendorId, uint16_t productId) {
+	return MIDIDeviceManager::getOrCreateHostedMIDIDeviceFromDetails(nullptr, vendorId, productId);
+}
+
+/// Whether the engine sent this port ROLI's sysex, which it sends to a LUMI Keys alone, as it was plugged in.
+bool gotLumiSetup(UsbMidiWorld& w, char const* name) {
+	MIDIDeviceManager::slowRoutine();
+	w.deliver();
+	std::vector<uint8_t> const& bytes = w.wire(name).bytes;
+	std::array<uint8_t, 4> const roli{0xF0, 0x00, 0x21, 0x10};
+	return std::search(bytes.begin(), bytes.end(), roli.begin(), roli.end()) != bytes.end();
+}
 } // namespace
 
 TEST_GROUP(UsbMidiOutInTheFirmware){};
+
+// A Launch Control XL is known by its USB ID, for its mute and solo lights: by its first port, its second a device of
+// its own beside it.
+TEST(UsbMidiOutInTheFirmware, ALaunchControlXLIsRecognizedByItsFirstPort) {
+	UsbMidiWorld w;
+	w.there = {{.address = "hw:4,0,0", .name = "Launch Control XL MIDI 1", .usbId = "1235:0061", .subdevice = 0},
+	           {.address = "hw:4,0,1", .name = "Launch Control XL MIDI 2", .usbId = "1235:0061", .subdevice = 1}};
+	w.look();
+	MIDICableUSBHosted* const first = hostedByName("Launch Control XL MIDI 1");
+	MIDICableUSBHosted* const second = hostedByName("Launch Control XL MIDI 2");
+	CHECK(first != nullptr);
+	CHECK(second != nullptr);
+	CHECK(first != second);
+	CHECK(first->connectionFlags != 0);
+	CHECK(second->connectionFlags != 0);
+	POINTERS_EQUAL(first, MIDIDeviceLaunchControlXL::findConnected());
+}
+
+// The settings and songs of an earlier DeluQ hold a product ID made from the port's name (0x624e for "Launch Control
+// XL", 0x0322 for "LUMI Keys BLOCK"). What was learned to such a controller is still its own, now that it is known by
+// its real ID, and a song of then, loaded as it is plugged in, doesn't make it an unknown one again.
+TEST(UsbMidiOutInTheFirmware, WhatAnEarlierDeluQSavedOfASpecialControllerIsStillIts) {
+	UsbMidiWorld w;
+	MIDICableUSBHosted* const learned = fromTheSettings(0x1235, 0x624e);
+	w.there = {{.address = "hw:4,0,0", .name = "Launch Control XL", .usbId = "1235:0061"}};
+	w.look();
+	POINTERS_EQUAL(learned, hostedByName("Launch Control XL"));
+	POINTERS_EQUAL(learned, MIDIDeviceLaunchControlXL::findConnected());
+	POINTERS_EQUAL(learned, fromAFile("Launch Control XL", 0x1235, 0x624e));
+	usb_midi_link::service();
+	POINTERS_EQUAL(learned, MIDIDeviceLaunchControlXL::findConnected());
+}
+
+// SETTINGS/MIDIDevices.XML saved since with the real ID, the settings still with the earlier one: a command learned to the
+// controller stays learned to it.
+TEST(UsbMidiOutInTheFirmware, ACommandLearnedUnderTheEarlierIdIsTheNamedDevices) {
+	UsbMidiWorld w;
+	MIDICableUSBHosted* const saved = fromAFile("Launch Control XL B", 0x1235, 0x0061);
+	usb_midi::PortInfo const port{.address = "hw:4,0,0", .name = "Launch Control XL B", .usbId = "1235:0061"};
+	MIDICableUSBHosted* const learned = fromTheSettings(0x1235, usb_midi::engineIds(port).second);
+	CHECK(learned != saved);
+	LearnedMIDI& play = midiEngine.globalMIDICommands[util::to_underlying(GlobalMIDICommand::PLAY)];
+	LearnedMIDI const before = play;
+	play.cable = learned;
+	w.there = {port};
+	w.look();
+	MIDICable* const now = play.cable;
+	play = before;
+	POINTERS_EQUAL(hostedByName("Launch Control XL B"), now);
+	CHECK(hostedByName("Launch Control XL B")->connectionFlags != 0);
+}
+
+// The same for a LUMI Keys, whose set-up the engine sends as it is plugged in: a device made for an earlier DeluQ's
+// song or settings, before it was plugged in, becomes a LUMI Keys, and keeps its settings.
+TEST(UsbMidiOutInTheFirmware, ALumiKeysOfAnEarlierDeluQsSettingsIsSetUp) {
+	UsbMidiWorld w;
+	MIDICableUSBHosted* const saved = fromAFile("LUMI Keys BLOCK", 0x2af4, 0x0322);
+	saved->sendClock = false;
+	saved->defaultVelocityToLevel = 1234;
+	saved->ports[MIDI_DIRECTION_INPUT_TO_DELUGE].mpeLowerZoneLastMemberChannel = 7;
+	w.there = {{.address = "hw:4,0,0", .name = "LUMI Keys BLOCK", .usbId = "2af4:0e00"}};
+	w.look();
+	POINTERS_EQUAL(saved, hostedByName("LUMI Keys BLOCK"));
+	CHECK(gotLumiSetup(w, "LUMI Keys BLOCK"));
+	CHECK_FALSE(saved->sendClock);
+	CHECK_EQUAL(1234, saved->defaultVelocityToLevel);
+	CHECK_EQUAL(7, saved->ports[MIDI_DIRECTION_INPUT_TO_DELUGE].mpeLowerZoneLastMemberChannel);
+}
+
+// Another device of a LUMI Keys's name (a song brought from elsewhere names it) isn't sent a LUMI Keys's sysex.
+TEST(UsbMidiOutInTheFirmware, ADeviceOnlyNamedLikeALumiKeysIsNotSetUpAsOne) {
+	UsbMidiWorld w;
+	CHECK(fromAFile("Plain Keyboard", 0x2af4, 0x0e00) != nullptr);
+	w.there = {{.address = "hw:4,0,0", .name = "Plain Keyboard", .usbId = "1234:5678"}};
+	w.look();
+	CHECK(hostedByName("Plain Keyboard")->connectionFlags != 0);
+	CHECK_FALSE(gotLumiSetup(w, "Plain Keyboard"));
+}
+
+// Names whose ID would be a Launch Control XL's ("Controller 12299") or a LUMI Keys's ("Keyboard 43785"), and two
+// names that make one ID ("Controller 1508" and "Controller 2404"): none is taken for another.
+TEST(UsbMidiOutInTheFirmware, ANameIsNeverTakenForAnotherDevice) {
+	UsbMidiWorld w;
+	w.there = {{.address = "hw:4,0,0", .name = "Controller 12299", .usbId = "1235:1111"},
+	           {.address = "hw:5,0,0", .name = "Keyboard 43785", .usbId = "2af4:2222"},
+	           {.address = "hw:6,0,0", .name = "Controller 1508", .usbId = "1235:3333"},
+	           {.address = "hw:7,0,0", .name = "Controller 2404", .usbId = "1235:3333"}};
+	w.look();
+	POINTERS_EQUAL(nullptr, MIDIDeviceLaunchControlXL::findConnected());
+	CHECK(hostedByName("Keyboard 43785") != nullptr);
+	CHECK_FALSE(gotLumiSetup(w, "Keyboard 43785"));
+	MIDICableUSBHosted* const one = hostedByName("Controller 1508");
+	MIDICableUSBHosted* const two = hostedByName("Controller 2404");
+	CHECK(one != nullptr);
+	CHECK(two != nullptr);
+	CHECK(one != two);
+	CHECK(one->connectionFlags != 0);
+	CHECK(two->connectionFlags != 0);
+}
 
 // Each of a Midihub's four ports is a hosted USB device of its own in the engine, named as the system names it, and
 // a port unplugged and plugged back is the same device again (its settings are the engine's by name).
