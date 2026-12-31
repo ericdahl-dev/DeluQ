@@ -1759,6 +1759,10 @@ hold. A sound that has one of these patched to something, and a volume release l
 part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
 open it took off a little there.
 
+**A kit or an audio track with a filter, or with DECIMATION,** starts each time without what it last held. While nothing of the
+track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
+track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
