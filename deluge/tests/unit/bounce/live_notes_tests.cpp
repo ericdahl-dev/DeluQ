@@ -58,11 +58,11 @@ TEST_GROUP(LiveNotes) {
 	}
 	void teardown() override { fs::remove_all(share); }
 
-	Tag setOf(std::string const& song, bool allAudio = false) {
+	Tag setOf(std::string const& song, bool withNotes = true) {
 		fs::remove_all(share / "OUT");
 		std::ofstream(share / "SONG.XML", std::ios::binary) << song;
 		auto const result = bounce::run({.card = bounceTestCard(), .songFile = (share / "SONG.XML").string(), .tracks = (share / "OUT").string(), .clips = true,
-		                                 .allAudio = allAudio, .bars = 0.25, .tailSeconds = 0});
+		                                 .withNotes = withNotes, .bars = 0.25, .tailSeconds = 0});
 		CHECK_TEXT(result.ok, result.error.c_str());
 		text = exported::unzipped(exported::bytesOf(share / "OUT" / "SONG.als"));
 		states.clear();
@@ -166,8 +166,9 @@ TEST(LiveNotes, EveryTargetInTheSetHasANumberOfItsOwn) {
 	});
 }
 
-TEST(LiveNotes, AskedForAllAudioThereAreNoNotes) {
-	Tag const set = setOf(acid(row(33, note(0, 48))), true);
+TEST(LiveNotes, NotAskedForThereAreNoNotes) {
+	CHECK_FALSE(bounce::Options{}.withNotes);
+	Tag const set = setOf(acid(row(33, note(0, 48))), false);
 	STRCMP_EQUAL("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str());
 	CHECK(states.empty());
 	reports("  1 0: audio, 1 looping clip\n");

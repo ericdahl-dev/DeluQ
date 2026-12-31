@@ -366,7 +366,7 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 					loops.clips.push_back(std::move(loop));
 					continue;
 				}
-				if (!loops.allAudio) {
+				if (loops.withNotes) {
 					loop.asNotes = std::make_shared<ClipNotes const>(notesOf(clip));
 				}
 				std::vector<Clip*> const others = clipsOf(here[n]);

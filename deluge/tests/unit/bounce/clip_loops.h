@@ -81,7 +81,7 @@ struct SectionOfClips {
 };
 
 struct ClipLoops {
-	bool allAudio = false; ///< Asked for: no clip is looked at for its notes
+	bool withNotes = false; ///< Asked for: each clip is looked at for its notes
 	std::string song;
 	double tempo = 0; ///< Quarter notes a minute
 	int beatsInABar = 4;

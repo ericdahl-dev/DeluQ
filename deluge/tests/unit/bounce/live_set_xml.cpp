@@ -299,6 +299,7 @@ private:
 		std::map<int, Element> keys;
 		int id = 0;
 		for (PlayedNote const& note : loop.notes) {
+			// As Live 12.4.16 saves a note itself: it leaves out VelocityDeviation, Probability and IsEnabled where they are 0, 1 and true.
 			Element& notes = keys.try_emplace(note.key, element("Notes")).first->second;
 			notes.add({"MidiNoteEvent", {{"Time", number(note.at)}, {"Duration", number(note.length)}, {"Velocity", std::to_string(note.velocity)}, {"OffVelocity", "64"},
 			                             {"NoteId", std::to_string(++id)}}, {}, {}});

@@ -6,7 +6,8 @@
 // in the set, and the plugin has a reverb inside that would come on top. The plugin, with its trim at 0 dB, is as loud as a track's file.
 //
 // The plugin has the engine of the Deluge's firmware 1.3 around DeluQ's synths. It reads a setting that it doesn't know without a word and plays
-// something else, so only what is known to play the same there is let through; anything else is named in `unknown`.
+// something else. So what is known to play otherwise there is refused, by name in `unknown`. That is a list of what has been found: a setting that nobody
+// has compared yet is let through.
 //
 // On the firmware's thread only.
 #pragma once

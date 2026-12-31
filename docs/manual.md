@@ -2660,7 +2660,7 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 Built and tested on a PC; **not yet tried on the board.**
 
 ```
-scripts/bounce.sh --clips [--all-audio] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+scripts/bounce.sh --clips [--notes] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
 ```
 
 This makes the folder that `--tracks` makes, with all that is in it, and more:
@@ -2707,11 +2707,11 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
 
 `bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
 
-**Notes or audio.** A track that the DeluQ plugin plays as DeluQ does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's
-sound, so you can change both. **Not yet tried in Live.** It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Every other track is audio. For a set that needs no plugin, all audio:
-`bounce.sh --clips --all-audio MYSONG`. The loops of the tracks with notes are in `Clips` in either case.
+**Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a track that the DeluQ plugin plays as DeluQ
+does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. **Not yet tried in Live,** which is why you have to ask
+for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
 
-A track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
+With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
 
 - It plays one of DeluQ's own synths: FM1-8P, 303, MINI, DRUM, RXL or M24. The Deluge's own synths, kits and recordings are audio.
 - All its clips have the very same sound, since there is one plugin on the track. A clip with a knob set differently makes the track audio.

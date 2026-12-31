@@ -3,14 +3,14 @@
 # deluge/tests/unit/bounce), beside the live engine (Dex liw2iywv). Run it on the board (or any Linux host with
 # deluq-bounce built for it). docs/manual.md, "Bounce".
 #   bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]
-#   bounce.sh --tracks | --clips [--all-audio] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+#   bounce.sh --tracks | --clips [--notes] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
 # --tracks: a folder with a WAV for each track that sounds, a kit's drums each by itself, the reverb's and HAZE's, in place of the mix. A bare name goes in
 #   $DELUQ_SHARE/EXPORTS; left out, EXPORTS/<song>-YYYYMMDD-HHMMSS. It must not be there yet, and shows once it is whole. A
 #   song without an arrangement lasts until the loops of the clips that are on meet, 64 bars at most. With no --tail, the
 #   files go on until all has died away, 60 seconds at most.
 # --clips: the same folder, with every clip of the song view as a loop as well, in Clips, a list of them (CLIPS.TXT, CLIPS.JSON),
-#   and a set for Ableton Live 12.4 (<song>.als), with REPORT.TXT, which says what is in it. A track that the DeluQ plugin plays as DeluQ
-#   does is notes there, with the plugin on it; the others are those loops. --all-audio, with it: all are, so the set needs no plugin.
+#   and a set for Ableton Live 12.4 (<song>.als), with REPORT.TXT, which says what is in it. Its tracks are those loops. --notes,
+#   with it: a track that the DeluQ plugin plays as DeluQ does is notes there, with the plugin on it. Not yet tried in Live.
 # <song>: a song file on this host (e.g. ~/deluq-share/SONGS/MYSONG.XML: copied into the bounce's snapshot of the
 #   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
 #   (in SONGS).
@@ -29,7 +29,7 @@
 # Exit status: 0 bounced (deluq-bounce's line says how long and how loud); 1 it failed (no WAV left); 2 bad arguments.
 usage() {
 	echo "bounce.sh: $1" >&2
-	echo "usage: bounce.sh [--tracks | --clips [--all-audio]] [--tail <seconds>] [--card <card.img>] <song> [<out.wav, or folder>] [<bars>]" >&2
+	echo "usage: bounce.sh [--tracks | --clips [--notes]] [--tail <seconds>] [--card <card.img>] <song> [<out.wav, or folder>] [<bars>]" >&2
 	exit 2
 }
 # number <text>: whether it's a plain decimal number (digits, at most one point).
@@ -42,20 +42,20 @@ share=${DELUQ_SHARE:-$HOME/deluq-share}
 tail=''
 kind=--out
 clips=''
-allAudio=''
+notes=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	--tail) [ $# -ge 2 ] && number "$2" && atMost "$2" 600 || usage "--tail takes seconds, at most 600"; tail=$2; shift 2 ;;
 	--tracks) kind=--tracks; shift ;;
 	--clips) kind=--tracks; clips=1; shift ;;
-	--all-audio) allAudio=1; shift ;;
+	--notes) notes=1; shift ;;
 	--card) [ $# -ge 2 ] || usage "--card takes a card image"; card=$2; shift 2 ;;
 	--) shift; break ;;
 	-*) usage "unknown option $1" ;;
 	*) break ;;
 	esac
 done
-[ -z "$allAudio" ] || [ -n "$clips" ] || usage "--all-audio goes with --clips"
+[ -z "$notes" ] || [ -n "$clips" ] || usage "--notes goes with --clips"
 [ $# -ge 1 ] && [ $# -le 3 ] || usage "a song, then optionally the WAV and the bars"
 song=$1; out=${2:-}; bars=${3:-0}
 if [ $# = 3 ]; then
@@ -100,7 +100,7 @@ set -- nice -n 19 "$bin" --card "$card" "$songArgs" "$songValue" "$kind" "$out" 
 	--temp "${BOUNCE_TEMP:-/tmp}"
 [ -z "$tail" ] || set -- "$@" --tail "$tail"
 [ -z "$clips" ] || set -- "$@" --clips
-[ -z "$allAudio" ] || set -- "$@" --all-audio
+[ -z "$notes" ] || set -- "$@" --notes
 command -v ionice > /dev/null && set -- ionice -c 3 "$@"
 command -v taskset > /dev/null && set -- taskset -c "${BOUNCE_CPUS:-0}" "$@"
 exec "$@"

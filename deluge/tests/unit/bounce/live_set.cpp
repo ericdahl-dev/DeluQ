@@ -280,7 +280,7 @@ std::string trackReport(ClipLoops const& loops, LiveSet const& set, TrackOfClips
 	}
 	else if (clips > 0) {
 		text += "audio, " + counted(clips, "looping clip") + "\n";
-		if (!loops.allAudio) {
+		if (loops.withNotes) {
 			for (std::string const& why : asNotes(loops, of).why) {
 				text += "    - audio, since " + why + "\n";
 			}
@@ -371,8 +371,8 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 		text += note + "\n";
 	}
 	if (std::any_of(set.tracks.begin(), set.tracks.end(), [](LiveTrack const& track) { return track.plugin.has_value(); })) {
-		text += "Tracks with notes need the DeluQ plugin, 0.1.82 or later, as VST3 on the computer. Without it they are silent: their audio is in Clips too, and an export with\n"
-		        "--all-audio has it in the set. The plugin adds no reverb: that is in REVERB AND HAZE, as for the other tracks.\n";
+		text += "Tracks with notes need the DeluQ plugin, 0.1.82 or later, as VST3 on the computer. Without it they are silent: their audio is in Clips too, and an export\n"
+		        "without --notes has it in the set. The plugin adds no reverb: that is in REVERB AND HAZE, as for the other tracks.\n";
 	}
 
 	text += "\nTRACKS\n";
