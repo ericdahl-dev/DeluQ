@@ -14,6 +14,7 @@
 #include <charconv>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -151,14 +152,36 @@ private:
 		sum = (sum ^ 0x1FF) * 0x100000001B3ull; // where one ends
 	}
 	void open(char const* tag) {
+		if (std::string_view(tag) == "noteRow") {
+			rowAt_ = sums;
+			rowsOwn_ = 0;
+			rowsValues_.clear();
+			inARow_ = true;
+		}
+		else if (inARow_) {
+			rowsOwn_++; // a kit row's sound
+		}
 		path_.emplace_back(tag);
 		add(sums.work, tag); // a clip or a note row made or deleted
 	}
 	void close() {
+		bool const rowEnds = inARow_ && !path_.empty() && path_.back() == "noteRow";
 		if (!path_.empty()) {
 			path_.pop_back();
 		}
 		add(sums.work, ">");
+		if (!rowEnds) {
+			return;
+		}
+		inARow_ = false;
+		// A row with nothing but its pitch: a note put in and undone, or taken out, leaves one, and a save writes it. No work.
+		if (rowsOwn_ == 0) {
+			sums = rowAt_;
+			return;
+		}
+		for (auto const& [kind, where, text] : rowsValues_) {
+			each(kind, where, text);
+		}
 	}
 	[[nodiscard]] Kind kindOf(std::string_view name, std::string_view text) const {
 		if (has(kView, name) || has(kViewToo, name)) {
@@ -198,7 +221,15 @@ private:
 			for (std::string const& tag : path_) {
 				where += tag + "/";
 			}
-			each(kind, where + std::string(name), std::string(text));
+			if (inARow_) {
+				rowsValues_.emplace_back(kind, where + std::string(name), std::string(text)); // said if the row counts
+			}
+			else {
+				each(kind, where + std::string(name), std::string(text));
+			}
+		}
+		if (inARow_ && name != "y") {
+			rowsOwn_++;
 		}
 		if (++values_ % 32 == 0) {
 			sound();
@@ -224,6 +255,10 @@ private:
 	std::string pieces_;
 	bool inQuotes_ = false;
 	uint32_t values_ = 0;
+	bool inARow_ = false;                 ///< Between a note row's start and its end
+	song_changes::Song rowAt_;            ///< The sums before that row
+	int rowsOwn_ = 0;                     ///< What it has besides its pitch
+	std::vector<std::tuple<Kind, std::string, std::string>> rowsValues_; ///< Its values, for each, held until it counts
 	std::vector<Drum*> drums_; ///< Of the kit written last
 	std::unordered_map<Drum const*, int32_t> drumIndexes_; ///< Of every kit so far, in the file's order
 };
