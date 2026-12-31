@@ -47,6 +47,9 @@ void say(std::string const& what) {
 	std::fflush(stdout);
 	std::array<void*, 64> frames{};
 	backtrace_symbols_fd(frames.data(), backtrace(frames.data(), frames.size()), STDOUT_FILENO);
+	// Once more at the end: scripts/pc-suites.sh shows only a log's last lines.
+	printf("WILD SESSION STOP: %s (WILD_SEED=%u WILD_SONG=%d WILD_STEPS=%d)\n", why, theSeed, theSong, theStep);
+	std::fflush(stdout);
 	_exit(3);
 }
 void stopAtASignal(int) {
