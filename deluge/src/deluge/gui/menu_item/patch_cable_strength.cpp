@@ -442,6 +442,12 @@ void PatchCableStrength::setPatchCablePolarity(Polarity newPolarity) {
 		patchCableSet->patchCables[index].polarity = newPolarity;
 		// A unipolar cable can make a level or feedback at 0 audible, which decides which cables are usable
 		soundEditor.currentSound->setupPatchingForAllParamManagers(currentSong);
+		// DeluQ patch 0141: for the notes held now, whose source may never move again, as a change of strength does
+		if (Clip* clip = getCurrentClip(); clip != nullptr && clip->isActiveOnOutput()) {
+			soundEditor.currentSound->recalculatePatchingToParam(
+			    getDestinationDescriptor().getJustTheParam(),
+			    static_cast<ParamManagerForTimeline*>(soundEditor.currentParamManager));
+		}
 	}
 }
 

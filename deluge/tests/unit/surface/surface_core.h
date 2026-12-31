@@ -449,7 +449,8 @@ private:
 	}
 	bool selectable_ = false;
 	bool muteHeld_ = false;
-	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again, the page changes or another song plays
+	uint32_t latchSong_ = 0;   ///< The song it was latched on
 	bool soloHeld_ = false;
 	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
 	std::optional<command_path::SwitchTrack::What> tap_;

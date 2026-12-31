@@ -1780,8 +1780,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {
 	return clip;
 }
 
+// DeluQ patch 0145: room in the song's list for one more clip, made before the clip and its track are. With none to insert it, the
+// clip was freed with its new track in the song, whose active clip it still was
+static bool roomForAClip() {
+	if (currentSong->sessionClips.ensureEnoughSpaceAllocated(1)) {
+		return true;
+	}
+	display->displayError(Error::INSUFFICIENT_RAM);
+	return false;
+}
+
 Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	// Allocate memory for audio clip
 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(AudioClip));
@@ -1817,6 +1830,9 @@ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
 
 Clip* SessionView::createNewInstrumentClip(OutputType outputType, int32_t yDisplay) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	// Allocate memory for instrument clip
 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
@@ -3899,6 +3915,9 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
 
 Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, Clip* sourceClip) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	Clip* newClip = nullptr;
 
@@ -4020,7 +4039,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, 
 			if (targetOutput == nullptr) {
 				AudioOutput* newOutput = currentSong->createNewAudioOutput();
 				if (!newOutput) {
-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+					// DeluQ patch 0145: there is no copy then, as with a synth's clip. It stayed on the track it was copied from
+					currentSong->sessionClips.deleteAtIndex(0);
+					newClip->~Clip();
+					delugeDealloc(newClip);
+					display->displayError(Error::INSUFFICIENT_RAM);
+					return nullptr;
 				}
 				else {
 					// Only a new output takes the source's settings. cloneFrom() copies its baselines too, which would
@@ -4067,8 +4091,10 @@ void SessionView::gridClonePad(uint32_t sourceX, uint32_t sourceY, uint32_t targ
 		return;
 	}
 
-	gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip);
-	display->popupTextTemporary("COPIED");
+	// DeluQ patch 0145: COPIED only if it was; why not has been said
+	if (gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip) != nullptr) {
+		display->popupTextTemporary("COPIED");
+	}
 }
 
 void SessionView::gridStartSection(uint32_t section, bool instant) {

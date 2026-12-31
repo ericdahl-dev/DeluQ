@@ -3,12 +3,15 @@
 #include "definitions_cxx.hpp"
 #include "engine_status.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/performance_view.h"
+#include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "haze_command_engine.h"
 #include "mix_command.h"
@@ -29,6 +32,10 @@
 #include <utility>
 
 namespace params = deluge::modulation::params;
+
+namespace deluge::gui {
+extern UI* lastUIBeforeNullifying; // ui.cpp: getCurrentUI(), while none is open
+}
 
 namespace mix_command {
 namespace {
@@ -214,16 +221,31 @@ Output* selectedTrack() {
 	                                                                                                : nullptr;
 }
 
+/// Whether the song that plays waits for a loaded one to take its place. No view is up then, but presses still go to the one
+/// that was (getCurrentUI(); LoadSongUI::performLoad()).
+bool songWaits() {
+	return getRootUI() == nullptr && currentSong != nullptr && preLoadedSong != nullptr && preLoadedSongIsComplete;
+}
+
+/// Whether what gets the presses in that wait is a view, or the browser the song was chosen in, and no menu.
+bool viewWaits() {
+	UI* const was = getCurrentUI();
+	return was != nullptr
+	       && (was == &loadSongUI || was == &sessionView || was == &arrangerView || was == &performanceView
+	           || was->toClipMinder() != nullptr);
+}
+
 /// The view for a clip that is shown in place of another: the same view, if the clip has it, else the one it had last.
 RootUI* viewFor(Clip* clip) {
-	if (getRootUI() == &automationView) {
+	UI* const up = getCurrentUI(); // the root UI, or in the wait the view that was
+	if (up == &automationView) {
 		return &automationView;
 	}
 	if (clip->type != ClipType::INSTRUMENT) {
 		return &audioClipView;
 	}
-	if (getRootUI() == &deluge::gui::keyboardScreen || getRootUI() == &instrumentClipView) {
-		return getRootUI();
+	if (up == &deluge::gui::keyboardScreen || up == &instrumentClipView) {
+		return static_cast<RootUI*>(up);
 	}
 	return static_cast<InstrumentClip*>(clip)->onKeyboardScreen ? static_cast<RootUI*>(&deluge::gui::keyboardScreen)
 	                                                            : &instrumentClipView;
@@ -241,11 +263,21 @@ HeldStep::~HeldStep() {
 }
 
 bool menuOpen() {
+	if (songWaits()) {
+		return !viewWaits();
+	}
 	return getRootUI() == nullptr || getCurrentUI() != static_cast<UI*>(getRootUI());
 }
 
 bool canSelect() {
-	return !menuOpen() && isNoUIModeActive();
+	if (menuOpen()) {
+		return false;
+	}
+	// The wait for a loaded song is a mode of its own, and another beside it a hold
+	return isNoUIModeActive()
+	       || (songWaits()
+	           && (isUIModeActiveExclusively(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+	               || isUIModeActiveExclusively(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)));
 }
 
 ModelStackWithAutoParam* parameterOf(Param param, char* memory, Output* output) {
@@ -341,6 +373,14 @@ bool act(SelectTrack const& command) {
 		return false;
 	}
 	currentSong->setCurrentClip(clip);
+	if (songWaits()) {
+		// Nothing is drawn, nor a view opened, but the presses still go to the one that was: it has to be one of this clip's
+		if (getCurrentUI()->toClipMinder() != nullptr) {
+			deluge::gui::lastUIBeforeNullifying = viewFor(clip);
+		}
+		view.sendMidiFollowFeedback();
+		return true;
+	}
 	if (!rootUIIsClipMinderScreen()) {
 		// Session and the Arranger, as SessionView::gridSelectPressedClipIfHeld() has it: the song's clips are drawn again,
 		// and a controller that follows is told the clip's values
