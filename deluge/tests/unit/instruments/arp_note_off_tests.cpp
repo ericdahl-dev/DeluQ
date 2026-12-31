@@ -2,6 +2,7 @@
 // playing, in whatever order the notes are released, and when a kit's row below a held one is deleted.
 #include "CppUTest/TestHarness.h"
 #include "instruments.h"
+#include "mocks/memory.h"
 #include "modulation/arpeggiator.h"
 #include <set>
 
@@ -78,6 +79,33 @@ public:
 	}
 };
 } // namespace
+
+// With no memory for the notes in the PATTERN mode's order, the arp read them from where they weren't. It plays them from low to
+// high, and in their order once there is memory (engine patch 0145).
+TEST(ArpNoteOffTests, APatternThatMemoryIsShortForPlaysTheNotesInTurn) {
+	Played played;
+	played.settings.noteMode = ArpNoteMode::PATTERN;
+	played.settings.notePattern.fill(0); // Each note before the ones already there: from high to low
+	Arpeggiator arp;
+	constexpr int32_t kG = 67;
+	for (int32_t const note : {kC, kE, kG}) {
+		played.on(arp, note);
+	}
+	auto const next = [&] {
+		played.steps(arp, 1);
+		LONGS_EQUAL(1, played.sounding.notes.size());
+		return *played.sounding.notes.begin();
+	};
+	parameter_test::resetAllocator();
+	parameter_test::failAllocationsAfter(0, 1 << 20);
+	for (int32_t const note : {kC, kE, kG}) {
+		LONGS_EQUAL(note, next());
+	}
+	parameter_test::resetAllocator();
+	for (int32_t const note : {kG, kE, kC}) {
+		LONGS_EQUAL(note, next());
+	}
+}
 
 // Bass steps play the lowest note whichever note the arp is on. The bass note, released first, then the other one in
 // the same tick (as a sequenced chord ends): the bass note is switched off, not left on.

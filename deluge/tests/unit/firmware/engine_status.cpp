@@ -142,6 +142,9 @@ void collect(Status& status) {
 				track.volume = position(*volume);
 				track.pan = position(mix_command::knobPosition(Param::pan, output).value_or(0));
 			}
+			if (trackOutputOf != nullptr) {
+				status.trackOutput[status.trackCount] = trackOutputOf(status.trackCount);
+			}
 			if (output == currentOutput) {
 				status.currentTrack = status.trackCount;
 			}

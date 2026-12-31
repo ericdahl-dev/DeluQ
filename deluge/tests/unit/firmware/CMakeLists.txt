@@ -241,6 +241,7 @@ set(headless_host_SOURCES
   song_clock.cpp
   host_main.cpp
   host_realtime.cpp
+  memory_lock.cpp
   engine_status.cpp
   engine_late_engine.cpp
   host_stop.cpp

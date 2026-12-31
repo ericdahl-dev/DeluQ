@@ -1293,7 +1293,11 @@ void Arpeggiator::rebuildNotesByPatternIfStale() {
 		// insert at the position in the array indicated by the pattern
 		error = notesByPattern.insertAtIndex(notesByPatternIndex);
 		if (error != Error::NONE) {
-			continue;
+			// DeluQ patch 0145: with no memory for all of them there are none, and switchNoteOn() does without: the next
+			// index might be past the end. Tried again at the next note
+			notesByPattern.empty();
+			notesByPatternStale = true;
+			return;
 		}
 		// Save arpNote
 		ArpNote* arpNote = (ArpNote*)notes.getElementAddress(i);
@@ -1345,9 +1349,10 @@ void Arpeggiator::switchNoteOn(ArpeggiatorSettings* settings, ArpReturnInstructi
 			arpNote = (ArpNote*)notes.getElementAddress(0);
 		}
 	}
-	else if (settings->noteMode == ArpNoteMode::PATTERN) {
+	else if (settings->noteMode == ArpNoteMode::PATTERN
+	         // DeluQ patch 0145: the notes from low to high, below, if there is no memory for the pattern
+	         && (rebuildNotesByPatternIfStale(), whichNoteCurrentlyOnPostArp < notesByPattern.getNumElements())) {
 		// Defined-pattern step
-		rebuildNotesByPatternIfStale();
 		ArpJustNoteCode* arpByPatternNote =
 		    (ArpJustNoteCode*)notesByPattern.getElementAddress(whichNoteCurrentlyOnPostArp);
 		int32_t notesKey = notes.search(arpByPatternNote->noteCode, GREATER_OR_EQUAL);
