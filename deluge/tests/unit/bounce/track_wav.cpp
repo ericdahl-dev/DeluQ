@@ -55,7 +55,7 @@ void TrackWav::flush() {
 		for (size_t i = 0; i < count; i++) {
 			int32_t const loud = loudest(block_[i]);
 			peak_ = std::max(peak_, loud);
-			soundsUntil_ = loud > kQuiet ? at_ + i + 1 : soundsUntil_;
+			soundsUntil_ = loud > quiet_ ? at_ + i + 1 : soundsUntil_;
 		}
 		if (failed_.empty()) {
 			writeBlock();

@@ -33,8 +33,12 @@ struct Cycle {
 struct Listener {
 	std::vector<Cycle> cycles;
 	std::vector<std::string> notes;
+	Drum const* only = nullptr; ///< Of a kit, the one that is told of; null: all
+	bool heeds = true;
+	/// What comes next is about this drum. Null: about the whole clip.
+	void about(Drum const* drum) { heeds = only == nullptr || drum == nullptr || drum == only; }
 	void tell(std::string const& note) {
-		if (std::find(notes.begin(), notes.end(), note) == notes.end()) {
+		if (heeds && std::find(notes.begin(), notes.end(), note) == notes.end()) {
 			notes.push_back(note);
 		}
 	}
@@ -60,6 +64,7 @@ void forEachRow(Clip& clip, std::function<void(NoteRow&)> const& call) {
 /// The clip's rows and notes: when they come round, and what they leave to chance or to the player.
 void listenToNotes(Clip& clip, Listener& listener) {
 	forEachRow(clip, [&](NoteRow& row) {
+		listener.about(row.drum);
 		int64_t const length = row.loopLengthIfIndependent != 0 ? row.loopLengthIfIndependent : clip.loopLength;
 		listener.cycles.push_back({thereAndBack(length, row.sequenceDirectionMode == SequenceDirection::OBEY_PARENT
 		                                                    ? clip.sequenceDirectionMode : row.sequenceDirectionMode),
@@ -87,6 +92,7 @@ void listenToNotes(Clip& clip, Listener& listener) {
 			}
 		}
 	});
+	listener.about(nullptr);
 }
 
 /// Whether one note or another is held all the way round, so that nothing begins afresh with the loop.
@@ -269,24 +275,29 @@ void listenToSounds(Clip& clip, Listener& listener) {
 	forEachDrum(clip, [&](SoundDrum& drum, NoteRow& row) {
 		int32_t const length = row.loopLengthIfIndependent != 0 ? row.loopLengthIfIndependent : clip.loopLength;
 		bool const drone = row.notes.getElement(0)->isDrone(length);
+		listener.about(&drum);
 		listenToSound(drum, row.paramManager, drone, listener);
 		listenToArpeggio(&drum.arpSettings, *row.paramManager.getUnpatchedParamSet(), drone, listener);
 	});
+	listener.about(nullptr);
 	auto& unpatched = *clip.paramManager.getUnpatchedParamSet();
 	if (clip.output->type == OutputType::KIT) {
 		listenToArpeggio(&static_cast<InstrumentClip&>(clip).arpSettings, unpatched, held, listener);
+	}
+	if (listener.only != nullptr) {
+		return; // The kit's own effects aren't on its drums
 	}
 	auto& effectable = clip.output->type == OutputType::KIT ? static_cast<GlobalEffectable&>(static_cast<Kit&>(*clip.output))
 	                                                       : static_cast<GlobalEffectable&>(static_cast<AudioOutput&>(*clip.output));
 	listenToModFX(effectable.getModFXType(), unpatched.params[params::UNPATCHED_MOD_FX_DEPTH].containsSomething(-2147483648), listener);
 }
 
-bool isDucked(Clip& clip) {
+bool isDucked(Clip& clip, Drum const* only) {
 	if (clip.output->type == OutputType::SYNTH) {
 		return uses(clip.paramManager, PatchSource::SIDECHAIN);
 	}
 	bool ducked = clip.paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_SIDECHAIN_VOLUME].containsSomething(-2147483648);
-	forEachDrum(clip, [&](SoundDrum&, NoteRow& row) { ducked |= uses(row.paramManager, PatchSource::SIDECHAIN); });
+	forEachDrum(clip, [&](SoundDrum& drum, NoteRow& row) { ducked |= (only == nullptr || &drum == only) && uses(row.paramManager, PatchSource::SIDECHAIN); });
 	return ducked;
 }
 bool ducksOthers(Clip& clip) {
@@ -299,7 +310,7 @@ bool ducksOthers(Clip& clip) {
 }
 
 void listenToDucking(Clip& clip, std::vector<Clip*> const& others, Listener& listener) {
-	if (!isDucked(clip)) {
+	if (!isDucked(clip, listener.only)) {
 		return;
 	}
 	bool ducks = ducksOthers(clip);
@@ -321,9 +332,13 @@ void listenToDucking(Clip& clip, std::vector<Clip*> const& others, Listener& lis
 	if (ducks) {
 		return;
 	}
+	// A track with a clip here that leaves the ducking notes out doesn't duck in the song either while the section plays.
+	auto const playsHere = [&](Output const* output) {
+		return output == clip.output || std::any_of(others.begin(), others.end(), [&](Clip const* other) { return other->output == output; });
+	};
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		Clip& other = *currentSong->sessionClips.getClipAtIndex(i);
-		if (ducksOthers(other)) {
+		if (!playsHere(other.output) && ducksOthers(other)) {
 			listener.tell(std::string("it isn't ducked: what ducks it (") + other.output->name.get() + ") has no clip in its section");
 			return;
 		}
@@ -331,8 +346,9 @@ void listenToDucking(Clip& clip, std::vector<Clip*> const& others, Listener& lis
 }
 } // namespace
 
-Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others) {
+Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* drum) {
 	Listener listener;
+	listener.only = drum;
 	listenToNotes(clip, listener);
 	if (currentSong->hasAnySwing()) {
 		listener.cycles.push_back({3 << std::max(10 - currentSong->swingInterval, 0), "swing doesn't come round with the clip within 64 "

@@ -155,12 +155,8 @@ void Open303::noteOn(int32_t note, int32_t velocity) {
 	if (note < 0 || note > 127 || velocity < 1 || velocity > 127) {
 		return;
 	}
-	if (heldCount_ == kHeldMax) {
-		std::memmove(held_, held_ + 1, kHeldMax - 1);
-		heldCount_--;
-	}
-	const bool slide = heldCount_ > 0 && voice_.gate != 0;
-	held_[heldCount_++] = static_cast<int8_t>(note);
+	const bool slide = !held_.empty() && voice_.gate != 0;
+	held_.press(note);
 	accent_ = velocity >= kAccentVelocity;
 	bass303_note_on(&voice_, note, accent_ ? 1 : 0, slide ? 1 : 0);
 	voice_.osc_freq *= bendRatio_; // the port set the plain pitch
@@ -170,18 +166,12 @@ void Open303::noteOn(int32_t note, int32_t velocity) {
 }
 
 void Open303::noteOff(int32_t note) {
-	for (int32_t i = heldCount_ - 1; i >= 0; i--) {
-		if (held_[i] == note) {
-			std::memmove(held_ + i, held_ + i + 1, static_cast<size_t>(heldCount_ - 1 - i));
-			heldCount_--;
-			break;
-		}
-	}
-	if (heldCount_ == 0) {
+	held_.remove(note);
+	if (held_.empty()) {
 		bass303_note_off(&voice_);
 	}
 	else if (voice_.gate != 0) {
-		bass303_note_on(&voice_, held_[heldCount_ - 1], accent_ ? 1 : 0, 1); // back to the note still held
+		bass303_note_on(&voice_, held_.latest(), accent_ ? 1 : 0, 1); // back to the note still held
 		voice_.osc_freq *= bendRatio_;
 	}
 }
@@ -196,7 +186,7 @@ void Open303::pitchBend(int32_t bend) {
 }
 
 void Open303::allNotesOff() {
-	heldCount_ = 0;
+	held_.clear();
 	bass303_all_off(&voice_);
 }
 
@@ -209,7 +199,7 @@ void Open303::allSoundOff() {
 	for (int32_t id = 0; id < kParamCount; id++) {
 		bass303_set(&voice_, id, pots[id]);
 	}
-	heldCount_ = 0;
+	held_.clear();
 	at_ = kChunk;
 	live_ = false;
 }

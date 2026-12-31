@@ -4,10 +4,14 @@
 #include "export_folder.h"
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
+#include "model/clip/audio_clip.h"
 #include "model/clip/clip.h"
 #include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "processing/sound/sound_drum.h"
+#include "processing/sound/sound_instrument.h"
+#include "storage/multi_range/multisample_range.h"
 #include "track_tap.h"
 #include <algorithm>
 #include <charconv>
@@ -15,6 +19,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -31,14 +36,17 @@ constexpr uint64_t kMostTail = 60 * kRate;
 /// A tail is over once nothing was louder than -72 dBFS for this long: longer than an echo of a bar takes to come.
 constexpr uint64_t kQuietFor = 5 * kRate;
 
+/// The reverb rings longer than most clips do: a return is played for this long first, to be rendered once.
+constexpr uint64_t kLeastBeforeAReturn = 10 * kRate;
+
 /// A tail has to end a second within what played before it, or the clip is rendered again. With chance in the sound it may be longer each time.
 constexpr int kMostAgain = 2;
 
-/// A clip that a render keeps.
+/// A loop that a render keeps.
 struct Kept {
-	size_t loop;     ///< In ClipLoops::clips
-	int32_t clip;    ///< In the song's
-	size_t column;
+	bool ofReturns;  ///< One of ClipLoops::returns, else of its clips
+	size_t loop;     ///< Which of them
+	std::vector<size_t> sources; ///< The tap's that are in it
 	int64_t ticks;   ///< The file's length
 	uint64_t before = kLeastBefore; ///< It plays at least this long first
 	int again = 0;                  ///< How often it was rendered again for its tail
@@ -60,10 +68,29 @@ Frames framesOf(int64_t ticks) {
 	return {uint64_t(ticks) * (perTick >> 32) + (low >> 32), uint32_t(low)};
 }
 
-/// One clip's file as it is rendered: hears its track from the song's first frame on.
+/// All that the tap hears: each track, a kit's drums after it, then the reverb and HAZE. In the same order at every load of the song.
+struct Sources {
+	std::vector<TrackTap::Source> all;
+	std::vector<size_t> ofColumn; ///< Where each of columns() is among them
+	[[nodiscard]] size_t reverb() const { return all.size(); }
+	[[nodiscard]] size_t haze() const { return all.size() + 1; }
+};
+Sources sourcesOf(std::vector<Column> const& all) {
+	Sources sources;
+	for (Column const& column : all) {
+		sources.ofColumn.push_back(sources.all.size());
+		sources.all.push_back({column.output});
+		for (DrumOfKit const& drum : column.drums()) {
+			sources.all.push_back({column.output, drum.drum});
+		}
+	}
+	return sources;
+}
+
+/// One loop's file as it is rendered: hears its sources from the song's first frame on.
 class Loop {
 public:
-	Loop(Kept const& kept, master_record::Files& files, std::string const& path) : wav(files, path) {
+	Loop(Kept const& kept, master_record::Files& files, std::string const& path) : wav(files, path), sources_(kept.sources) {
 		Frames const length = framesOf(kept.ticks);
 		frames = length.whole + (length.part >> 31);
 		int64_t rounds = 1;
@@ -77,9 +104,39 @@ public:
 	}
 	[[nodiscard]] uint64_t end() const { return start_ + frames; }
 	[[nodiscard]] uint64_t before() const { return start_; }
+	/// Of any source, in the tap's order.
+	void hear(size_t source, StereoSample const* heard, size_t count) {
+		if (std::find(sources_.begin(), sources_.end(), source) == sources_.end()) {
+			return;
+		}
+		if (sources_.size() == 1) {
+			hear(heard, count);
+			return;
+		}
+		if (source == sources_.front()) {
+			sum_.assign(count, {});
+		}
+		for (size_t i = 0; i < count; i++) {
+			sum_[i].l = add_saturate(sum_[i].l, heard[i].l);
+			sum_[i].r = add_saturate(sum_[i].r, heard[i].r);
+		}
+		if (source == sources_.back()) {
+			hear(sum_.data(), count);
+		}
+	}
+	/// How long its sound went on after this frame.
+	[[nodiscard]] uint64_t tailAfter(uint64_t frame) const { return soundsUntil_ > frame ? soundsUntil_ - frame : 0; }
+	/// It hasn't been silent so far.
+	[[nodiscard]] bool sounded() const { return soundsUntil_ > 0; }
+
+	TrackWav wav;
+	uint64_t frames = 0;
+	int32_t quiet = kQuiet; ///< No louder than this isn't a sound
+
+private:
 	void hear(StereoSample const* heard, size_t count) {
 		for (size_t i = 0; i < count; i++, at_++) {
-			soundsUntil_ = loudest(heard[i]) > kQuiet ? at_ + 1 : soundsUntil_;
+			soundsUntil_ = loudest(heard[i]) > quiet ? at_ + 1 : soundsUntil_;
 			if (at_ >= start_ && at_ < end()) {
 				uint64_t const place = at_ - start_;
 				StereoSample frame = heard[i];
@@ -95,19 +152,14 @@ public:
 			}
 		}
 	}
-	/// How long its sound went on after this frame.
-	[[nodiscard]] uint64_t tailAfter(uint64_t frame) const { return soundsUntil_ > frame ? soundsUntil_ - frame : 0; }
-
-	TrackWav wav;
-	uint64_t frames = 0;
-
-private:
 	/// From one to the other; at the last frame it is the other.
 	[[nodiscard]] int32_t faded(int32_t from, int32_t to, size_t at) const {
 		return int32_t((int64_t(from) * int64_t(fade_ - 1 - at) + int64_t(to) * int64_t(at + 1)) / int64_t(fade_));
 	}
 	uint64_t start_ = 0;
 	uint64_t fade_ = 0;
+	std::vector<size_t> sources_;
+	std::vector<StereoSample> sum_;  ///< Of the sources, if there are several
 	std::vector<StereoSample> lead_; ///< What the song played ahead of the file's first frame
 	uint64_t at_ = 0;
 	uint64_t soundsUntil_ = 0;
@@ -160,6 +212,103 @@ char const* kindOf(OutputType type) {
 	}
 }
 
+constexpr char const* kReturns = "REVERB AND HAZE";
+
+std::string placeInAFileName(int section, int inSection) {
+	return " - SECTION " + std::to_string(section) + (inSection > 1 ? " CLIP " + std::to_string(inSection) : "") + ".WAV";
+}
+std::vector<Clip*> clipsOf(Scene const& scene) {
+	std::vector<Clip*> clips;
+	for (int32_t const clip : scene.clips) {
+		clips.push_back(&clipAt(clip));
+	}
+	return clips;
+}
+
+/// Until these clips, playing together, come round together, and what of their reverb and HAZE doesn't.
+Rounds roundsOfAReturn(std::vector<Clip*> const& clips) {
+	Rounds all{1, {}};
+	int64_t longest = 1;
+	bool same = true;
+	std::vector<int64_t> each;
+	for (Clip* const clip : clips) {
+		Rounds const its = roundsOf(*clip, clips);
+		each.push_back(its.ticks);
+		longest = std::max(longest, its.ticks);
+		same &= its.notes.empty();
+	}
+	int64_t const most = std::max<int64_t>(longest, kMostBarsToComeRound * int64_t(currentSong->timeSignature.barLength(currentSong->getBarLength())));
+	for (int64_t const ticks : each) {
+		all.ticks = std::lcm(all.ticks, ticks);
+		if (all.ticks > most) {
+			all.ticks = longest;
+			all.notes.emplace_back("the section's clips don't come round together within 64 bars: it jumps where the loop starts again");
+			break;
+		}
+	}
+	if (!same) {
+		all.notes.emplace_back("some of the section's clips aren't the same every time round, so what they send here may be from another round than their loops");
+	}
+	bool const hazeHears = std::any_of(clips.begin(), clips.end(), [](Clip const* clip) { return clip->output->hazeSend.amount != 0; });
+	auto const& haze = currentSong->haze.settings;
+	if (hazeHears && !haze.off() && haze.mode == hosted::haze::Mode::granular) {
+		all.notes.emplace_back("HAZE's grains are strewn by chance: the loop has them as they fell this once");
+	}
+	return all;
+}
+
+/// The files of the card that the tracks play.
+std::vector<SampleOfClips> samplesOf(std::vector<Column> const& all) {
+	std::map<std::string, std::vector<std::string>> byFile;
+	auto const add = [&](String& file, std::string const& track) {
+		if (file.isEmpty()) {
+			return;
+		}
+		auto& tracks = byFile[file.get()];
+		if (std::find(tracks.begin(), tracks.end(), track) == tracks.end()) {
+			tracks.push_back(track);
+		}
+	};
+	auto const addSound = [&](Sound& sound, std::string const& track) {
+		for (Source& source : sound.sources) {
+			if (source.oscType != OscType::SAMPLE && source.oscType != OscType::WAVETABLE) {
+				continue;
+			}
+			for (int32_t i = 0; i < source.ranges.getNumElements(); i++) {
+				MultiRange& range = *source.ranges.getElement(i);
+				add(range.getAudioFileHolder()->filePath, track);
+				for (uint8_t slot = 1; source.hasMultisampleRanges() && slot < kMaxRoundRobinSlots; slot++) {
+					if (auto* const other = static_cast<MultisampleRange&>(range).getVariantHolder(slot); other != nullptr) {
+						add(other->filePath, track);
+					}
+				}
+			}
+		}
+	};
+	for (Column const& column : all) {
+		std::string const name = column.output->name.get();
+		if (column.output->type == OutputType::SYNTH) {
+			addSound(static_cast<SoundInstrument&>(*const_cast<Output*>(column.output)), name);
+		}
+		for (DrumOfKit const& drum : column.drums()) {
+			addSound(*const_cast<SoundDrum*>(drum.drum), name + ", " + drum.name);
+		}
+	}
+	for (ClipArray* const clips : {&currentSong->sessionClips, &currentSong->arrangementOnlyClips}) {
+		for (int32_t i = 0; i < clips->getNumElements(); i++) {
+			Clip* const clip = clips->getClipAtIndex(i);
+			if (clip->type == ClipType::AUDIO) {
+				add(static_cast<AudioClip*>(clip)->sampleHolder.filePath, clip->output->name.get());
+			}
+		}
+	}
+	std::vector<SampleOfClips> samples;
+	for (auto& [file, tracks] : byFile) {
+		samples.push_back({file, std::move(tracks)});
+	}
+	return samples;
+}
+
 /// The list of all clips, and the renders that they take.
 std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 	double const ticksInABeat = currentSong->getBarLength() / 4.0;
@@ -169,10 +318,18 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 	loops.beatsInABar = currentSong->timeSignature.beats;
 	loops.beatUnit = currentSong->timeSignature.unit;
 	std::vector<Column> const all = columns();
+	Sources const sources = sourcesOf(all);
+	loops.samples = samplesOf(all);
 	for (Column const& column : all) {
 		loops.tracks.push_back({column.number, column.output->name.get(), kindOf(column.output->type), hex(RGB::fromHue(column.output->colour))});
+		loops.tracks.back().drumsElsewhere = column.drumsElsewhere();
 	}
 
+	auto const setLength = [&](ClipLoop& loop, int64_t ticks) {
+		loop.beats = ticks / ticksInABeat;
+		Frames const exact = framesOf(ticks);
+		loop.exactFrames = double(exact.whole) + std::ldexp(double(exact.part), -32);
+	};
 	std::map<int, std::map<size_t, std::vector<int32_t>>> sections; // the clips of each, by column
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		size_t const column = size_t(std::find_if(all.begin(), all.end(), [&](Column const& c) { return c.output == clipAt(i).output; }) - all.begin());
@@ -208,24 +365,39 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 					loops.clips.push_back(std::move(loop));
 					continue;
 				}
-				std::vector<Clip*> others;
-				for (int32_t const other : here[n].clips) {
-					others.push_back(&clipAt(other));
+				std::vector<Clip*> const others = clipsOf(here[n]);
+				std::string const place = placeInAFileName(section + 1, int(n + 1));
+				// The whole of it, and then its drums if it is a kit.
+				std::vector<DrumOfKit> const drums = all[column].drums();
+				for (size_t which = 0; which <= drums.size(); which++) {
+					DrumOfKit const* const drum = which == 0 ? nullptr : &drums[which - 1];
+					Rounds rounds = roundsOf(clip, others, drum == nullptr ? nullptr : drum->drum);
+					ClipLoop its = loop;
+					its.drum = drum == nullptr ? 0 : drum->number;
+					its.drumName = drum == nullptr ? "" : drum->name;
+					its.file = "Clips/" + all[column].fileName() + (drum == nullptr ? "" : " " + drum->fileName()) + place;
+					setLength(its, rounds.ticks);
+					its.notes = std::move(rounds.notes);
+					here[n].kept.push_back({false, loops.clips.size(), {sources.ofColumn[column] + which}, rounds.ticks});
+					loops.clips.push_back(std::move(its));
 				}
-				Rounds rounds = roundsOf(clip, others);
-				loop.file = "Clips/" + all[column].fileName() + " - SECTION " + std::to_string(section + 1)
-				            + (n > 0 ? " CLIP " + std::to_string(n + 1) : "") + ".WAV";
-				loop.beats = rounds.ticks / ticksInABeat;
-				Frames const exact = framesOf(rounds.ticks);
-				loop.exactFrames = double(exact.whole) + std::ldexp(double(exact.part), -32);
-				loop.notes = std::move(rounds.notes);
-				here[n].kept.push_back({loops.clips.size(), clips[n], column, rounds.ticks});
-				loops.clips.push_back(std::move(loop));
 			}
+		}
+		for (size_t n = 0; n < most; n++) {
+			Rounds rounds = roundsOfAReturn(clipsOf(here[n]));
+			ClipLoop loop{.track = kReturns, .section = section + 1, .inSection = int(n + 1), .file = std::string("Clips/") + kReturns + placeInAFileName(section + 1, int(n + 1)),
+			              .clipBeats = rounds.ticks / ticksInABeat, .notes = std::move(rounds.notes)};
+			setLength(loop, rounds.ticks);
+			here[n].kept.push_back({true, loops.returns.size(), {sources.reverb(), sources.haze()}, rounds.ticks, kLeastBeforeAReturn});
+			loops.returns.push_back(std::move(loop));
 		}
 		std::move(here.begin(), here.end(), std::back_inserter(scenes));
 	}
 	return scenes;
+}
+
+ClipLoop& told(ClipLoops& loops, Kept const& kept) {
+	return (kept.ofReturns ? loops.returns : loops.clips)[kept.loop];
 }
 
 /// Renders the scene, and takes from its list each clip that is done. One that is left has a tail longer than it had played.
@@ -236,20 +408,20 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 	}
 	turnOn(scene.clips);
 	std::vector<std::unique_ptr<Loop>> kept;
-	uint64_t end = 0;
-	for (Kept const& clip : scene.kept) {
-		kept.push_back(std::make_unique<Loop>(clip, folder.files(), folder.pathOf(loops.clips[clip.loop].file)));
-		end = std::max(end, kept.back()->end());
+	uint64_t end = 0;        // of the clips' loops
+	uint64_t returnsEnd = 0;
+	for (Kept const& loop : scene.kept) {
+		kept.push_back(std::make_unique<Loop>(loop, folder.files(), folder.pathOf(told(loops, loop).file)));
+		uint64_t& its = loop.ofReturns ? returnsEnd : end;
+		its = std::max(its, kept.back()->end());
 	}
-	std::vector<Output const*> outputs;
-	for (Column const& column : columns()) {
-		outputs.push_back(column.output);
-	}
-	TrackTap tap(outputs, [&](size_t which, StereoSample const* frames, size_t count) {
-		for (size_t i = 0; i < kept.size(); i++) {
-			if (scene.kept[i].column == which) {
-				kept[i]->hear(frames, count);
-			}
+	std::vector<Column> const all = columns();
+	Sources const sources = sourcesOf(all);
+	KitChecks kits(sources.all);
+	TrackTap tap(sources.all, [&](size_t which, StereoSample const* frames, size_t count) {
+		kits.hear(which, frames, count);
+		for (auto& loop : kept) {
+			loop->hear(which, frames, count);
 		}
 	});
 	auto const take = [&](uint64_t ahead, uint64_t frames) {
@@ -259,8 +431,18 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 	};
 	uint64_t const ahead = player.ahead();
 	player.play();
-	bool ok = take(ahead, end);
+	bool ok = take(ahead, std::max(end, kLeastBefore));
+	end = std::max(end, kLeastBefore);
+	// On until the returns come round, unless nothing has been sent to them while all clips went round.
+	bool const returns = std::any_of(kept.begin(), kept.end(), [&](auto const& loop) { return scene.kept[size_t(&loop - kept.data())].ofReturns && loop->sounded(); });
+	if (ok && returns && returnsEnd > end) {
+		ok = take(0, returnsEnd - end);
+		end = returnsEnd;
+	}
 	player.stop();
+	for (size_t i = 0; i < kept.size(); i++) {
+		kept[i]->quiet = scene.kept[i].ofReturns ? tap.reverbsQuiet() : kQuiet;
+	}
 	uint64_t longest = 0;
 	for (uint64_t rung = 0; ok && rung < kMostTail && rung < longest + kQuietFor;) {
 		ok = take(0, kRate);
@@ -275,7 +457,7 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 	std::vector<Kept> again;
 	for (size_t i = 0; i < kept.size(); i++) {
 		Loop& loop = *kept[i];
-		ClipLoop& told = loops.clips[scene.kept[i].loop];
+		ClipLoop& told = bounce::told(loops, scene.kept[i]);
 		uint64_t const tail = loop.tailAfter(end);
 		if (tail + kRate > loop.before() && scene.kept[i].again < kMostAgain) {
 			loop.wav.remove();
@@ -306,7 +488,57 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		}
 	}
 	scene.kept = std::move(again);
+	for (size_t i = 0; i < all.size(); i++) {
+		loops.tracks[i].kitEffects |= kits.hasEffects(sources.ofColumn[i]);
+	}
 	return "";
+}
+
+bool isThere(ClipLoop const& loop) {
+	return !loop.file.empty() || !loop.missing.empty();
+}
+bool sameClip(ClipLoop const& a, ClipLoop const& b) {
+	return a.column == b.column && a.section == b.section && a.inSection == b.inSection;
+}
+
+/// Once all is rendered: takes whole kits that have no effects, drums of a kit's clip that is silent, and returns without a sound off the list, and
+/// their files out of the folder.
+void tidy(ExportFolder& folder, ClipLoops& loops) {
+	std::vector<ClipLoop> clips;
+	for (size_t i = 0; i < loops.clips.size();) {
+		size_t end = i + 1; // of the clip's: it, or a kit and its drums
+		while (end < loops.clips.size() && loops.clips[end].drum > 0 && sameClip(loops.clips[i], loops.clips[end])) {
+			end++;
+		}
+		auto const whole = loops.clips.begin() + ptrdiff_t(i);
+		auto const drums = whole + 1;
+		auto const last = loops.clips.begin() + ptrdiff_t(end);
+		auto const track = std::find_if(loops.tracks.begin(), loops.tracks.end(), [&](TrackOfClips const& of) { return of.column == whole->column; });
+		if (drums == last || std::none_of(whole, last, isThere)) {
+			clips.push_back(std::move(*whole));
+		}
+		else {
+			if (track->kitEffects) {
+				whole->wholeKit = true;
+				clips.push_back(std::move(*whole));
+			}
+			else if (!whole->file.empty()) {
+				folder.files().remove(folder.pathOf(whole->file)); // All of it is in the drums' files
+			}
+			std::move(drums, last, std::back_inserter(clips));
+		}
+		i = end;
+	}
+	loops.clips = std::move(clips);
+	// A second clip that makes no sound has no scene to launch, so nothing to put its reverb in.
+	std::erase_if(loops.returns, [&](ClipLoop const& its) {
+		bool const launched = its.inSection == 1 || std::any_of(loops.clips.begin(), loops.clips.end(), [&](ClipLoop const& clip) {
+			return clip.section == its.section && clip.inSection == its.inSection && !clip.file.empty(); });
+		if (!launched && !its.file.empty()) {
+			folder.files().remove(folder.pathOf(its.file));
+		}
+		return !launched || !isThere(its);
+	});
 }
 
 /// As short as it is exact.
@@ -356,6 +588,7 @@ std::string renderClipLoops(ExportFolder& folder, Player const& player, std::str
 			}
 		}
 	}
+	tidy(folder, loops);
 	if (!folder.write("CLIPS.JSON", loopsAsJson(loops)) || !folder.write("CLIPS.TXT", loopsAsText(loops))) {
 		return "the list of the clips couldn't be written: the disk is full, or a write failed";
 	}
@@ -378,41 +611,67 @@ std::string loopsAsJson(ClipLoops const& loops) {
 		        + (section.beatsInABar == 0 ? "" : ", \"timeSignature\": [" + std::to_string(section.beatsInABar) + ", " + std::to_string(section.beatUnit) + "]") + "}";
 		next = ",\n";
 	}
-	json += "\n  ],\n  \"clips\": [";
-	next = "\n";
-	for (ClipLoop const& clip : loops.clips) {
-		json += next + std::string("    {\"track\": ") + std::to_string(clip.column) + ", \"trackName\": " + quoted(clip.track)
-		        + ", \"section\": " + std::to_string(clip.section) + ", \"clipInSection\": " + std::to_string(clip.inSection) + ", \"name\": " + quoted(clip.name)
-		        + ", \"on\": " + (clip.on ? "true" : "false") + ", \"clipBeats\": " + number(clip.clipBeats);
-		if (!clip.file.empty()) {
-			json += ",\n     \"file\": " + quoted(clip.file) + ", \"beats\": " + number(clip.beats) + ", \"frames\": " + std::to_string(clip.frames)
-			        + ", \"exactFrames\": " + number(clip.exactFrames) + ", \"channels\": " + (clip.stereo ? "2" : "1") + ", \"peakDb\": "
-			        + rounded(decibels(clip.peak), 2);
+	auto const list = [&json](char const* name, std::vector<ClipLoop> const& loops, bool ofTracks) {
+		json += std::string("\n  ],\n  \"") + name + "\": [";
+		char const* next = "\n";
+		for (ClipLoop const& clip : loops) {
+			json += next + std::string("    {");
+			if (ofTracks) {
+				json += "\"track\": " + std::to_string(clip.column) + ", \"trackName\": " + quoted(clip.track) + ", ";
+			}
+			if (clip.drum > 0) {
+				json += "\"drum\": " + std::to_string(clip.drum) + ", \"drumName\": " + quoted(clip.drumName) + ", ";
+			}
+			if (clip.wholeKit) {
+				json += "\"wholeKit\": true, ";
+			}
+			json += "\"section\": " + std::to_string(clip.section) + ", \"clipInSection\": " + std::to_string(clip.inSection);
+			if (ofTracks) {
+				json += ", \"name\": " + quoted(clip.name) + ", \"on\": " + (clip.on ? "true" : "false") + ", \"clipBeats\": " + number(clip.clipBeats);
+			}
+			if (!clip.file.empty()) {
+				json += ",\n     \"file\": " + quoted(clip.file) + ", \"beats\": " + number(clip.beats) + ", \"frames\": " + std::to_string(clip.frames)
+				        + ", \"exactFrames\": " + number(clip.exactFrames) + ", \"channels\": " + (clip.stereo ? "2" : "1") + ", \"peakDb\": "
+				        + rounded(decibels(clip.peak), 2);
+			}
+			else {
+				json += ",\n     \"file\": null";
+			}
+			json += std::string(", \"exact\": ") + (!clip.file.empty() && clip.notes.empty() ? "true" : "false") + ", \"notes\": [";
+			char const* comma = "";
+			for (std::string const& note : clip.notes) {
+				json += comma + quoted(note);
+				comma = ", ";
+			}
+			if (!clip.missing.empty()) {
+				json += comma + quoted("MISSING, " + clip.missing);
+			}
+			json += "]}";
+			next = ",\n";
 		}
-		else {
-			json += ",\n     \"file\": null";
-		}
-		json += std::string(", \"exact\": ") + (!clip.file.empty() && clip.notes.empty() ? "true" : "false") + ", \"notes\": [";
-		char const* comma = "";
-		for (std::string const& note : clip.notes) {
-			json += comma + quoted(note);
-			comma = ", ";
-		}
-		if (!clip.missing.empty()) {
-			json += comma + quoted("MISSING, " + clip.missing);
-		}
-		json += "]}";
-		next = ",\n";
+	};
+	list("clips", loops.clips, true);
+	if (!loops.returns.empty()) {
+		list("returns", loops.returns, false);
 	}
 	return json + "\n  ]\n}\n";
 }
 
+std::string nameOf(ClipLoop const& loop) {
+	return loop.track + (loop.drum > 0 ? ", " + loop.drumName : "");
+}
+bool isSilentDrum(ClipLoop const& loop) {
+	return loop.drum > 0 && !isThere(loop);
+}
+
 std::string loopsAsText(ClipLoops const& loops) {
 	std::string all = loops.song + ", " + shortened(loops.tempo) + " BPM, every clip of the song view as a loop\n";
-	for (ClipLoop const& clip : loops.clips) {
+	auto const place = [](ClipLoop const& clip) {
+		return ", section " + std::to_string(clip.section) + (clip.inSection > 1 ? ", clip " + std::to_string(clip.inSection) : "");
+	};
+	auto const tell = [&](ClipLoop const& clip) {
 		if (clip.file.empty()) {
-			all += "  " + clip.track + ", section " + std::to_string(clip.section)
-			       + (clip.inSection > 1 ? ", clip " + std::to_string(clip.inSection) : "");
+			all += "  " + nameOf(clip) + place(clip);
 		}
 		else {
 			all += "  " + clip.file + ": " + times(clip.beats);
@@ -425,6 +684,26 @@ std::string loopsAsText(ClipLoops const& loops) {
 		for (std::string const& note : clip.notes) {
 			all += "    - " + note + "\n";
 		}
+	};
+	std::string silent; // the drums of the kit's clip so far
+	for (size_t i = 0; i < loops.clips.size(); i++) {
+		ClipLoop const& clip = loops.clips[i];
+		if (isSilentDrum(clip)) {
+			silent += (silent.empty() ? "" : ", ") + clip.drumName;
+		}
+		else {
+			tell(clip);
+		}
+		bool const last = i + 1 == loops.clips.size() || !sameClip(clip, loops.clips[i + 1]);
+		if (clip.wholeKit) {
+			all += "    - the whole kit, with its effects over all its drums. The drums' own files are without those: use it or them\n";
+		}
+		if (last && !silent.empty()) {
+			all += "  " + clip.track + place(clip) + ": these drums make no sound, so they have no file: " + std::exchange(silent, "") + "\n";
+		}
+	}
+	for (ClipLoop const& its : loops.returns) {
+		tell(its);
 	}
 	return all;
 }

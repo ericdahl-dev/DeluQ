@@ -714,13 +714,9 @@ void M24::noteOn(int32_t key, int32_t velocity) {
 	const int32_t voices = voiceLimit();
 	if (voices == 1) {
 		Note& note = notes_[0];
-		const bool tied = keyCount_ > 0 && note.on && note.down && note.voice.number() == heardFor(chosen()).number
+		const bool tied = !keys_.empty() && note.on && note.down && note.voice.number() == heardFor(chosen()).number
 		                  && !Voice::ownEnvelope(note.voice.number());
-		if (keyCount_ == static_cast<int32_t>(sizeof keys_)) {
-			std::memmove(keys_, keys_ + 1, sizeof keys_ - 1);
-			keyCount_--;
-		}
-		keys_[keyCount_++] = static_cast<uint8_t>(key);
+		keys_.press(key);
 		strike(note, key, velocity, tied);
 		return;
 	}
@@ -756,18 +752,12 @@ void M24::release(Note& note) {
 
 void M24::noteOff(int32_t key) {
 	const bool one = voiceLimit() == 1;
+	keys_.remove(key); // VOICES may have changed since this key went down
 	if (one) {
-		int32_t kept = 0;
-		for (int32_t i = 0; i < keyCount_; i++) {
-			if (keys_[i] != key) {
-				keys_[kept++] = keys_[i];
-			}
-		}
-		keyCount_ = kept;
 		Note& note = notes_[0];
 		if (note.on && note.down && note.key == key) {
-			if (keyCount_ > 0 && !Voice::ownEnvelope(note.voice.number())) {
-				strike(note, keys_[keyCount_ - 1], 0, true); // back to the key still down
+			if (!keys_.empty() && !Voice::ownEnvelope(note.voice.number())) {
+				strike(note, keys_.latest(), 0, true); // back to the key still down
 			}
 			else {
 				release(note);
@@ -783,7 +773,7 @@ void M24::noteOff(int32_t key) {
 
 void M24::allNotesOff() {
 	pedal_ = false;
-	keyCount_ = 0;
+	keys_.clear();
 	for (Note& note : notes_) {
 		release(note);
 	}
@@ -807,7 +797,7 @@ void M24::allSoundOff() {
 		note.held = false;
 		note.rest = 0;
 	}
-	keyCount_ = 0;
+	keys_.clear();
 	fadeRest_ = 0;
 }
 
@@ -818,7 +808,7 @@ void M24::choke() {
 			fade(note);
 		}
 	}
-	keyCount_ = 0;
+	keys_.clear();
 }
 
 bool M24::sounding() const {

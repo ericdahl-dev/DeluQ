@@ -96,9 +96,10 @@ int main(int argc, char** argv) {
 			std::printf("  %s: %s\n", track.name.c_str(), track.missing.empty() ? "silent, no file" : ("MISSING, " + track.missing).c_str());
 			continue;
 		}
-		std::printf("  %s: %s, peak %.1f dBFS%s%s\n", track.file.c_str(), track.stereo ? "stereo" : "mono",
+		std::printf("  %s: %s, peak %.1f dBFS%s%s%s\n", track.file.c_str(), track.stereo ? "stereo" : "mono",
 		            20 * std::log10((double)track.peak / 2147483647.0), track.clipped ? ", CLIPPED: too loud for a file" : "",
-		            track.cutOff ? ", CUT OFF: it still sounds at the end" : "");
+		            track.cutOff ? ", CUT OFF: it still sounds at the end" : "",
+		            track.wholeKit ? ", the whole kit with its own effects, which its drums' files are without: use it or them" : "");
 	}
 	if (!result.loopsMeet) {
 		std::printf("  the loops don't meet within %d bars: the files end there\n", (int)bounce::kMostBarsToMeet);

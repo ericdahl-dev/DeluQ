@@ -23,6 +23,53 @@ std::vector<int32_t> play(hosted::Slot& slot, int32_t note, int32_t velocity) {
 
 TEST_GROUP(MiniHosted){};
 
+TEST(MiniHosted, twiceOnTheSameKeyIsLegatoAndOneReleaseEndsIt) {
+	auto phrase = [](bool repeat) {
+		hosted::Slot slot;
+		slot.set(hosted::Kind::MINI);
+		CHECK(static_cast<hosted::Mini*>(slot.get())->loadPreset(4)); // SAW LEAD, with glide
+		std::vector<int32_t> out(2 * 131072, 0);
+		slot->noteOn(60, 100);
+		slot.renderAdd(out.data(), 4096);
+		if (repeat) {
+			slot->noteOn(60, 100);
+		}
+		slot.renderAdd(out.data() + 2 * 4096, 4096);
+		slot->noteOff(60);
+		slot.renderAdd(out.data() + 2 * 8192, 131072 - 8192);
+		CHECK_FALSE(slot.sounding());
+		return out;
+	};
+	CHECK(phrase(false) == phrase(true));
+}
+
+TEST(MiniHosted, aRepeatedKeyMovesToTheTopWithoutTakingAnotherPlace) {
+	auto phrase = [](bool repeat) {
+		hosted::Slot slot;
+		slot.set(hosted::Kind::MINI);
+		CHECK(static_cast<hosted::Mini*>(slot.get())->loadPreset(4));
+		std::vector<int32_t> out(2 * 3 * 4096, 0);
+		for (int key = 60; key < 68; key++) {
+			slot->noteOn(key, 100);
+		}
+		slot.renderAdd(out.data(), 4096);
+		if (!repeat) {
+			slot->noteOff(64); // same glide to 64, from 67, with a place free
+		}
+		slot->noteOn(64, 100);
+		slot.renderAdd(out.data() + 2 * 4096, 4096);
+		slot->noteOff(64);
+		for (int key = 67; key > 60; key--) {
+			if (key != 64) {
+				slot->noteOff(key);
+			}
+		}
+		slot.renderAdd(out.data() + 2 * 8192, 4096); // back to 60
+		return out;
+	};
+	CHECK(phrase(false) == phrase(true));
+}
+
 TEST(MiniHosted, theSlotMakesItByItsSavedNameAndItIsOneVoice) {
 	hosted::Slot slot;
 	CHECK(slot.readTag("hostedEngine", "mini"));

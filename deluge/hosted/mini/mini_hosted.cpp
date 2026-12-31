@@ -320,7 +320,6 @@ void Mini::controlText(int32_t control, int32_t position, std::span<char> text) 
 }
 
 Mini::Mini() {
-	std::memset(held_, 0, sizeof held_);
 	loadPreset(0);
 }
 
@@ -426,30 +425,20 @@ void Mini::noteOn(int32_t note, int32_t velocity) {
 	if (note < 0 || note > 127 || velocity < 1 || velocity > 127) {
 		return;
 	}
-	if (heldCount_ == kHeldMax) {
-		std::memmove(held_, held_ + 1, kHeldMax - 1);
-		heldCount_--;
-	}
-	const bool legato = heldCount_ > 0 && gate_;
-	held_[heldCount_++] = static_cast<int8_t>(note);
+	const bool legato = !held_.empty() && gate_;
+	held_.press(note);
 	trigger(note, legato);
 }
 
 void Mini::noteOff(int32_t note) {
-	for (int32_t i = heldCount_ - 1; i >= 0; i--) {
-		if (held_[i] == note) {
-			std::memmove(held_ + i, held_ + i + 1, static_cast<size_t>(heldCount_ - 1 - i));
-			heldCount_--;
-			break;
-		}
-	}
-	if (heldCount_ == 0) {
+	held_.remove(note);
+	if (held_.empty()) {
 		if (gate_) {
 			release();
 		}
 	}
 	else if (gate_) {
-		trigger(held_[heldCount_ - 1], true); // back to the note still held
+		trigger(held_.latest(), true); // back to the note still held
 	}
 }
 
@@ -459,14 +448,14 @@ void Mini::pitchBend(int32_t bend) {
 }
 
 void Mini::allNotesOff() {
-	heldCount_ = 0;
+	held_.clear();
 	if (gate_) {
 		release();
 	}
 }
 
 void Mini::allSoundOff() {
-	heldCount_ = 0;
+	held_.clear();
 	release();
 	filter_.level = 0.0f;
 	loudness_.level = 0.0f;

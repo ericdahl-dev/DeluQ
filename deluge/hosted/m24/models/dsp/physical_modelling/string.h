@@ -54,6 +54,7 @@ class String {
   
   void Init(m24lib::BufferAllocator* allocator);
   void Reset();
+  void Strike();
   void Process(
       float f0,
       float non_linearity_amount,
@@ -80,6 +81,11 @@ class String {
   m24lib::Svf iir_damping_filter_;
   m24lib::DCBlocker dc_blocker_;
   
+  float feedback_;
+  float energy_;
+  float previous_energy_;
+  size_t frames_;
+
   float delay_;
   float dispersion_noise_;
   float curved_bridge_;

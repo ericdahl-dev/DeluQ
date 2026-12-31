@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string_view>
+#include <strings.h>
 #include <utility>
 
 namespace bounce {
@@ -20,6 +22,18 @@ constexpr std::array<uint32_t, 70> kPalette = {
 /// Live's own limits.
 constexpr double kSlowest = 20;
 constexpr double kFastest = 999;
+
+constexpr char const* kWholeKit = "WHOLE KIT";
+
+/// A file in one of the folders that the Deluge records to.
+bool isARecording(std::string const& file) {
+	for (char const* const folder : {"SAMPLES/RECORD/", "SAMPLES/CLIPS/", "SAMPLES/RESAMPLE/"}) {
+		if (strncasecmp(file.c_str(), folder, std::strlen(folder)) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
 
 bool sounds(TrackOfClips const& track) {
 	return std::string_view(track.kind) == "synth" || std::string_view(track.kind) == "kit" || std::string_view(track.kind) == "audio";
@@ -74,7 +88,7 @@ int liveColor(std::string const& color) {
 	return int(std::min_element(kPalette.begin(), kPalette.end(), [&](uint32_t a, uint32_t b) { return off(a) < off(b); }) - kPalette.begin());
 }
 
-LiveSet liveSetOf(ClipLoops const& loops) {
+LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups) {
 	LiveSet set;
 	set.tempo = std::clamp(loops.tempo, kSlowest, kFastest);
 	if (set.tempo != loops.tempo) {
@@ -109,22 +123,216 @@ LiveSet liveSetOf(ClipLoops const& loops) {
 		}
 	}
 
-	for (TrackOfClips const& from : byColumn(loops.tracks)) {
-		LiveTrack track{nameOf(from), liveColor(from.color), std::vector<LiveSlot>(set.scenes.size())};
+	auto const isIn = [&](int column, std::pair<int, int> const& place, auto const& which) {
+		return std::any_of(loops.clips.begin(), loops.clips.end(), [&](ClipLoop const& clip) {
+			return clip.column == column && clip.section == place.first && clip.inSection == place.second && which(clip); });
+	};
+	auto const put = [&](LiveTrack& track, ClipLoop const& clip) {
+		uint64_t const sound = clip.frames * (clip.stereo ? 6 : 3);
+		track.slots[sceneOf.at({clip.section, clip.inSection})].loop =
+		    AudioLoop{clip.name.empty() ? placeName(clip) : clip.name, clip.file, 44 + sound + sound % 2, clip.frames, clip.beats};
+	};
+	// drum: its number in the kit; 0: all of the track.
+	auto const add = [&](TrackOfClips const& from, std::string const& name, int drum) -> LiveTrack& {
+		LiveTrack track{name, liveColor(from.color), std::vector<LiveSlot>(set.scenes.size())};
+		track.column = from.column;
 		for (ClipLoop const& clip : loops.clips) {
-			if (clip.column == from.column && !clip.file.empty()) {
-				uint64_t const sound = clip.frames * (clip.stereo ? 6 : 3);
-				track.slots[sceneOf.at({clip.section, clip.inSection})].loop =
-				    AudioLoop{clip.name.empty() ? placeName(clip) : clip.name, clip.file, 44 + sound + sound % 2, clip.frames, clip.beats};
+			if (clip.column == from.column && clip.drum == drum && !clip.file.empty()) {
+				put(track, clip);
 			}
 		}
-		for (auto const& [which, scene] : sceneOf) {
-			track.slots[scene].stops = which.second == 1 || track.slots[scene].loop.has_value() || !track.slots[sceneOf.at({which.first, 1})].loop.has_value();
+		// In the scene of a further clip in a section, a track without such a clip plays on. One that has it, but silent, stops: a drum too, if its kit has it.
+		for (auto const& [place, scene] : sceneOf) {
+			bool const playsOn = place.second > 1 && !isIn(from.column, place, [](auto const&) { return true; })
+			                     && isIn(from.column, {place.first, 1}, [](ClipLoop const& clip) { return !clip.file.empty(); });
+			track.slots[scene].stops = !playsOn;
 		}
 		set.tracks.push_back(std::move(track));
+		return set.tracks.back();
+	};
+	for (TrackOfClips const& from : byColumn(loops.tracks)) {
+		std::map<int, std::string> drums; // those that sound in any clip, by their place in the kit
+		bool whole = false;
+		for (ClipLoop const& clip : loops.clips) {
+			if (clip.column == from.column && clip.drum > 0 && !clip.file.empty()) {
+				drums.emplace(clip.drum, clip.drumName);
+			}
+			whole |= clip.column == from.column && clip.drum == 0 && !clip.file.empty();
+		}
+		std::string const name = nameOf(from);
+		if (drums.empty()) {
+			add(from, name, 0);
+			continue;
+		}
+		if (kitsAreGroups) {
+			LiveTrack group{name, liveColor(from.color), std::vector<LiveSlot>(set.scenes.size())};
+			group.isGroup = true;
+			group.column = from.column;
+			set.tracks.push_back(std::move(group));
+		}
+		std::string const before = kitsAreGroups ? "" : name + " ";
+		for (auto const& [number, drum] : drums) {
+			add(from, before + drum, number).inGroup = kitsAreGroups;
+		}
+		if (whole) {
+			LiveTrack& kit = add(from, before + kWholeKit, 0);
+			kit.inGroup = kitsAreGroups;
+			kit.muted = true;
+		}
+	}
+	if (!loops.returns.empty()) {
+		LiveTrack returns{loops.returns.front().track, liveColor("#ffffff"), std::vector<LiveSlot>(set.scenes.size())};
+		for (ClipLoop const& clip : loops.returns) {
+			if (!clip.file.empty()) {
+				put(returns, clip);
+			}
+		}
+		set.tracks.push_back(std::move(returns));
 	}
 	return set;
 }
+
+namespace {
+size_t clipsOn(LiveTrack const& track) {
+	return size_t(std::count_if(track.slots.begin(), track.slots.end(), [](LiveSlot const& slot) { return slot.loop.has_value(); }));
+}
+/// What the loops don't have, each thing once, and where: "SECTION 1, SECTION 2".
+std::string whatIsntThere(std::vector<ClipLoop const*> const& loops) {
+	std::vector<std::pair<std::string, std::string>> all; // what, where
+	for (ClipLoop const* clip : loops) {
+		for (std::string const& note : clip->notes) {
+			auto const same = std::find_if(all.begin(), all.end(), [&](auto const& told) { return told.first == note; });
+			std::string const where = placeName(*clip) + (clip->drum > 0 ? " " + clip->drumName : "");
+			if (same == all.end()) {
+				all.emplace_back(note, where);
+			}
+			else {
+				same->second += ", " + where;
+			}
+		}
+	}
+	std::string text;
+	for (auto const& [what, where] : all) {
+		text += "    - " + where + ": " + what + "\n";
+	}
+	return text;
+}
+std::string trackReport(ClipLoops const& loops, LiveSet const& set, TrackOfClips const& of) {
+	std::vector<LiveTrack const*> its;
+	size_t clips = 0;
+	bool group = false;
+	for (LiveTrack const& track : set.tracks) {
+		if (track.column == of.column) {
+			group |= track.isGroup;
+			clips += clipsOn(track);
+			if (!track.isGroup) {
+				its.push_back(&track);
+			}
+		}
+	}
+	std::string text = "  " + std::to_string(of.column) + " " + nameOf(of) + ": ";
+	if (!sounds(of)) {
+		return text + "an empty track: it plays another instrument over MIDI or CV\n";
+	}
+	std::vector<ClipLoop const*> all;
+	std::vector<ClipLoop const*> sounding;
+	std::map<int, std::pair<std::string, bool>> drums; // each: its name, and whether it sounds or should
+	for (ClipLoop const& clip : loops.clips) {
+		if (clip.column == of.column) {
+			all.push_back(&clip);
+			if (!clip.file.empty()) {
+				sounding.push_back(&clip);
+			}
+			if (clip.drum > 0) {
+				auto& drum = drums[clip.drum];
+				drum.first = clip.drumName;
+				drum.second |= !isSilentDrum(clip);
+			}
+		}
+	}
+	bool const isKit = std::any_of(sounding.begin(), sounding.end(), [](ClipLoop const* clip) { return clip->drum > 0; });
+	if (isKit) {
+		text += std::string("a kit, as ") + (group ? "a group of " : "") + counted(its.size(), "audio track") + ", " + counted(clips, "looping clip") + "\n";
+	}
+	else if (clips > 0) {
+		text += "audio, " + counted(clips, "looping clip") + "\n";
+	}
+	else {
+		text += all.empty() ? "an empty track: it has no clip in the song view\n" : "an empty track\n";
+	}
+	if (of.kitEffects && isKit) {
+		text += std::string("    - The kit has effects over all of its drums together, which can't be split: the drums are without them. ") + kWholeKit
+		        + " has the kit with\n      them, and is muted. To hear the kit as on DeluQ, unmute it and mute the drums.\n";
+	}
+	std::string silent;
+	for (auto const& [number, drum] : drums) {
+		silent += drum.second ? "" : (silent.empty() ? "" : ", ") + drum.first;
+	}
+	if (!silent.empty()) {
+		text += "    - no track for " + silent + ": " + (silent.find(", ") == std::string::npos ? "it makes" : "they make") + " no sound\n";
+	}
+	if (of.drumsElsewhere > 0) {
+		text += "    - no track for " + counted(size_t(of.drumsElsewhere), "drum") + " that " + (of.drumsElsewhere == 1 ? "plays" : "play") + " another instrument over MIDI or a gate\n";
+	}
+	for (ClipLoop const* clip : all) {
+		if (clip->file.empty() && !isSilentDrum(*clip)) {
+			text += "    - no clip for " + placeName(*clip) + (clip->drum > 0 ? " " + clip->drumName : "") + ": "
+			        + (clip->missing.empty() ? "it makes no sound" : "MISSING, " + clip->missing) + "\n";
+		}
+	}
+	return text + whatIsntThere(sounding);
+}
+std::string returnsReport(ClipLoops const& loops, LiveSet const& set) {
+	std::vector<ClipLoop const*> there;
+	std::string text;
+	for (ClipLoop const& clip : loops.returns) {
+		if (!clip.file.empty()) {
+			there.push_back(&clip);
+		}
+		else {
+			text += "    - no clip for " + placeName(clip) + ": MISSING, " + clip.missing + "\n";
+		}
+	}
+	if (loops.returns.empty()) {
+		return "  No track for the reverb and HAZE: nothing in the song view sends to them.\n";
+	}
+	return "  " + set.tracks.back().name + ": audio, " + counted(there.size(), "looping clip") + ", one for each scene that sends to them\n" + text
+	       + "    - It is what the scene as a whole sends, as on DeluQ. So a track that you mute, turn down or change, or a clip from another scene, is still\n"
+	         "      heard, or missing, in it. Mute it if you put a reverb of your own on.\n"
+	         "    - At a scene's start it has the reverb of the round before in it already, and at a stop its tail is cut off.\n"
+	       + whatIsntThere(there);
+}
+/// What DeluQ can know of where the audio comes from: the files that the tracks play, and by their folder the ones that were recorded on it.
+std::string samplesReport(ClipLoops const& loops) {
+	std::string text = "\nBEFORE YOU PASS IT ON\n";
+	if (loops.samples.empty()) {
+		return text + "  No track plays a sample or a wavetable from a file.\n";
+	}
+	auto const list = [&](bool recorded) {
+		std::string files;
+		for (SampleOfClips const& sample : loops.samples) {
+			if (isARecording(sample.file) == recorded) {
+				files += "    " + sample.file + ":";
+				char const* next = " ";
+				for (std::string const& track : sample.tracks) {
+					files += next + track;
+					next = "; ";
+				}
+				files += "\n";
+			}
+		}
+		return files;
+	};
+	if (std::string const files = list(false); !files.empty()) {
+		text += "  These tracks have audio made from files on the card. DeluQ can't know whose they are. The samples that come with a Deluge, and most sample\n"
+		        "  packs, may not be passed on as they are, and a drum by itself comes close to that: look at their terms first.\n" + files;
+	}
+	if (std::string const files = list(true); !files.empty()) {
+		text += "  These were recorded on DeluQ or a Deluge, going by their folder. They are yours if what was recorded was:\n" + files;
+	}
+	return text;
+}
+} // namespace
 
 std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::string const& file, std::vector<std::string> const& fullLength) {
 	std::string text = loops.song + " as a set for Ableton Live\n\n";
@@ -132,52 +340,19 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 		text += "There is no set: no clip of the song view has a loop.\n";
 	}
 	else {
-		text += file + ": " + counted(set.tracks.size(), "track") + ", " + counted(set.scenes.size(), "scene") + ", " + tempoAsText(set.tempo) + " BPM, "
-		        + signatureAsText(set.signature) + ". Made for Live 12.4. It needs the folder it is in; move them together.\n";
+		size_t const groups = size_t(std::count_if(set.tracks.begin(), set.tracks.end(), [](LiveTrack const& track) { return track.isGroup; }));
+		text += file + ": " + counted(set.tracks.size() - groups, "track") + (groups > 0 ? " and " + counted(groups, "group") : "") + ", " + counted(set.scenes.size(), "scene")
+		        + ", " + tempoAsText(set.tempo) + " BPM, " + signatureAsText(set.signature) + ". Made for Live 12.4. It needs the folder it is in; move them together.\n";
 	}
 	for (std::string const& note : set.notes) {
 		text += note + "\n";
 	}
 
 	text += "\nTRACKS\n";
-	std::vector<TrackOfClips> const tracks = byColumn(loops.tracks);
-	for (size_t i = 0; i < tracks.size(); i++) {
-		auto const& slots = set.tracks[i].slots;
-		size_t const audio = size_t(std::count_if(slots.begin(), slots.end(), [](LiveSlot const& slot) { return slot.loop.has_value(); }));
-		text += "  " + std::to_string(tracks[i].column) + " " + set.tracks[i].name + ": ";
-		std::vector<ClipLoop const*> without;
-		std::vector<ClipLoop const*> inexact;
-		bool any = false;
-		for (ClipLoop const& clip : loops.clips) {
-			if (clip.column == tracks[i].column) {
-				any = true;
-				if (clip.file.empty()) {
-					without.push_back(&clip);
-				}
-				else if (!clip.notes.empty()) {
-					inexact.push_back(&clip);
-				}
-			}
-		}
-		if (audio > 0) {
-			text += "audio, " + counted(audio, "looping clip") + "\n";
-		}
-		else if (!sounds(tracks[i])) {
-			text += "an empty track: it plays another instrument over MIDI or CV\n";
-			continue;
-		}
-		else {
-			text += any ? "an empty track\n" : "an empty track: it has no clip in the song view\n";
-		}
-		for (ClipLoop const* clip : without) {
-			text += "    - no clip for " + placeName(*clip) + ": " + (clip->missing.empty() ? "it makes no sound" : "MISSING, " + clip->missing) + "\n";
-		}
-		for (ClipLoop const* clip : inexact) {
-			for (std::string const& note : clip->notes) {
-				text += "    - " + placeName(*clip) + ": " + note + "\n";
-			}
-		}
+	for (TrackOfClips const& track : byColumn(loops.tracks)) {
+		text += trackReport(loops, set, track);
 	}
+	text += returnsReport(loops, set);
 
 	text += "\nSCENES\n";
 	for (size_t i = 0; i < set.scenes.size(); i++) {
@@ -187,9 +362,10 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 		            ? ", in place of the same track's in the scene of the section; the section's other clips play on\n"
 		            : "\n";
 	}
+	text += "  A scene as it is launched adds up to the same on DeluQ ahead of the song's own effects, to within about 66 dB under full scale, but for what is told of\n"
+	        "  above.\n";
 
 	text += "\nNOT IN THE SET\n";
-	text += "  - The song's reverb and HAZE. The clips are without them.\n";
 	text += "  - The song's own effects, compressor, volume and master.\n";
 	text += "  - The arrangement.\n";
 	if (!fullLength.empty()) {
@@ -199,7 +375,7 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 			text += "    " + name + "\n";
 		}
 	}
-	return text;
+	return text + samplesReport(loops);
 }
 
 std::string gzipped(std::string const& bytes) {
