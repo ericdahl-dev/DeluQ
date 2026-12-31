@@ -177,67 +177,45 @@ TEST(ArpNoteOffTests, AKitRowBelowAHeldOneDeletedLeavesItsNoteToBeSwitchedOff) {
 	CHECK_FALSE(arp.hasAnyInputNotesActive());
 }
 
-// A key pressed while the arp runs takes a place in the arp's list that a released key may have left its record in:
-// the note the arp played for that key, and that it was arpeggiated. The new key's record starts clean. Otherwise,
-// with the arp switched off while the key is held, the new key is taken for one the arp was playing and the released
-// key's note is started again, and no release ever ends it.
-TEST(ArpNoteOffTests, ANewKeyDoesNotStartTheNoteOfAKeyReleasedBeforeIt) {
+// A key pressed while others are held takes a place in the arp's list, and the records beside it are moved to make
+// room: the new key's place keeps a copy of one of them, with the note the arp played for that key, marked as
+// arpeggiated. With the arp switched off then, each key the arp was playing is started once as its own note. The new
+// key, which the arp never played, starts nothing; with the copy left in its record it started another key's note a
+// second time. Below, between and above the held keys, since which record is copied depends on where the room is made.
+TEST(ArpNoteOffTests, AKeyPressedBesideHeldOnesStartsNoNoteOfTheirs) {
 	constexpr int32_t kG = 67;
-	constexpr int32_t kA = 69;
-	Played played;
-	Arpeggiator arp;
-	played.on(arp, kC);
-	played.on(arp, kG);
-	played.steps(arp, 4); // Both keys have been played by the arp
-	played.off(arp, kG);
-	played.on(arp, kA); // Takes G's place in the list, before any step plays it
+	constexpr int32_t kB = 71;
+	for (int32_t newKey : {55, 62, 65, 69, 76}) {
+		Played played;
+		Arpeggiator arp;
+		played.on(arp, kC);
+		played.on(arp, kG);
+		played.on(arp, kB);
+		played.steps(arp, 6);     // All three keys have been played by the arp
+		played.on(arp, newKey);   // Before any step plays it
 
-	played.settings.mode = ArpMode::OFF; // The arp is switched off with C and A held
-	for (int32_t r = 0; r < 4; r++) {
-		played.render(arp);
-	}
-	CHECK(played.sounding.notes.count(kG) == 0);
-
-	played.off(arp, kC);
-	played.off(arp, kA);
-	played.render(arp);
-	CHECK(played.sounding.notes.empty());
-}
-
-// A key pressed between two held ones moves the upper one's record up a place, and the new key's place keeps a copy
-// of it: the note the arp played for the upper key, marked as arpeggiated. With the arp switched off then, each key
-// the arp was playing is started once as its own note. The new key, which the arp never played, starts nothing; with
-// the copy left in its record it started the upper key's note a second time.
-TEST(ArpNoteOffTests, AKeyPressedBetweenTwoHeldOnesStartsNoNoteOfTheUpperOne) {
-	constexpr int32_t kG = 67;
-	Played played;
-	Arpeggiator arp;
-	played.on(arp, kC);
-	played.on(arp, kG);
-	played.steps(arp, 4); // Both keys have been played by the arp
-	played.on(arp, kE);   // Between C and G, before any step plays it
-
-	played.settings.mode = ArpMode::OFF; // The arp is switched off with all three held
-	int32_t startsOfG = 0;
-	int32_t startsOfOtherNotesThanTheHeldOnes = 0;
-	for (int32_t r = 0; r < 6; r++) {
-		ArpReturnInstruction instruction;
-		arp.render(&played.settings, &instruction, 128, 0x80000000, 0);
-		if (instruction.arpNoteOn != nullptr) {
-			int32_t note = instruction.arpNoteOn->noteCodeOnPostArp[0];
-			startsOfG += (note == kG);
-			startsOfOtherNotesThanTheHeldOnes += (note != kC && note != kE && note != kG);
+		played.settings.mode = ArpMode::OFF; // The arp is switched off with all four held
+		std::multiset<int32_t> starts;
+		for (int32_t r = 0; r < 8; r++) {
+			ArpReturnInstruction instruction;
+			arp.doTickForward(&played.settings, &instruction, r, false); // A tick hands back one held note
+			if (instruction.arpNoteOn != nullptr) {
+				starts.insert(instruction.arpNoteOn->noteCodeOnPostArp[0]);
+			}
+			played.sounding.handle(instruction);
 		}
-		played.sounding.handle(instruction);
-	}
-	CHECK(startsOfG <= 1);
-	LONGS_EQUAL(0, startsOfOtherNotesThanTheHeldOnes);
+		for (int32_t note : {kC, kG, kB}) {
+			CHECK_TEXT(starts.count(note) <= 1, "a held key's note was started twice");
+		}
+		CHECK_TEXT(starts.count(newKey) == 0, "the new key, which the arp never played, was started");
+		LONGS_EQUAL(starts.size(), starts.count(kC) + starts.count(kG) + starts.count(kB));
 
-	played.off(arp, kC);
-	played.off(arp, kE);
-	played.off(arp, kG);
-	played.render(arp);
-	CHECK(played.sounding.notes.empty());
+		for (int32_t key : {kC, kG, kB, newKey}) {
+			played.off(arp, key);
+		}
+		played.render(arp);
+		CHECK(played.sounding.notes.empty());
+	}
 }
 
 // Bass steps play the lowest key in place of the one whose turn it is. Four keys pressed in every order, played for
