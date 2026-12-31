@@ -519,6 +519,49 @@ TEST(ClipLoops, AudioClipsAndKitsLoopToo) {
 	tellsNothing(all.clips[1]);
 }
 
+// Samples that take turns, one to a note: a loud one, a quiet one and one in between.
+TEST(ClipLoops, SamplesThatTakeTurnsComeRound) {
+	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok); // makes the card that the samples go to
+	f_mkdir("SAMPLES");
+	// Names that no other test has: the engine keeps a file that it has loaded, whatever is written over it.
+	for (auto const& [name, level] : std::vector<std::pair<std::string, double>>{{"TURNLOUD", 0.4}, {"TURNQUIET", 0.1}, {"TURNMIDDLE", 0.2}}) {
+		auto const wav = sampled_song::wavFile(0.1, [level = level](double t, int) { return level * std::sin(2 * M_PI * 440 * t); });
+		sampled_song::writeCardFile("SAMPLES/" + name + ".WAV", wav.data(), wav.size());
+	}
+	auto const turns = [](std::vector<std::string> const& others, std::string const& notes, int mode = 0, char const* bands = "", int ticks = 384) {
+		std::string const zone = "<zone startSamplePos=\"0\" endSamplePos=\"4410\" />\n";
+		std::string tags = zone + "<rrMode>" + std::to_string(mode) + "</rrMode>\n<roundRobinAlternates>\n";
+		for (std::string const& other : others) {
+			tags += "<alternate fileName=\"SAMPLES/" + other + ".WAV\" " + bands + ">\n" + zone + "</alternate>\n";
+		}
+		return SongFile(240).synth("type=\"sample\" loopMode=\"1\" fileName=\"SAMPLES/TURNLOUD.WAV\"", tags + "</roundRobinAlternates>\n", notes, ticks).text();
+	};
+	// A bar is a second here, of 4 beats. One note a bar, two samples: two bars, in which both are.
+	auto const two = loop(turns({"TURNQUIET"}, row(60, note(96, 24))));
+	DOUBLES_EQUAL(8, two.beats, 0);
+	tellsNothing(two);
+	auto const heard = audio(two);
+	int32_t const first = heard.peak(11025, 11025 + 4000);
+	int32_t const second = heard.peak(44100 + 11025, 44100 + 11025 + 4000);
+	CHECK(std::min(first, second) > kSounds);
+	DOUBLES_EQUAL(4, double(std::max(first, second)) / std::min(first, second), 0.1);
+	// Two notes a bar are both samples in a bar. Three samples need three bars for them.
+	DOUBLES_EQUAL(4, loop(turns({"TURNQUIET"}, row(60, note(0, 24) + note(96, 24)))).beats, 0);
+	DOUBLES_EQUAL(12, loop(turns({"TURNQUIET", "TURNMIDDLE"}, row(60, note(0, 24) + note(96, 24)))).beats, 0);
+	// A note of every second round: the samples have had their turns after four.
+	DOUBLES_EQUAL(16, loop(turns({"TURNQUIET"}, row(60, note(96, 24, "15")))).beats, 0);
+	// Picked by chance; and by velocity, where the second sample is for softer notes than these.
+	tells(loop(turns({"TURNQUIET"}, row(60, note(0, 24)), 1)), "samples are picked by chance");
+	auto const byVelocity = loop(turns({"TURNQUIET"}, row(60, note(0, 24)), 3, "velocityRangeMin=\"1\" velocityRangeMax=\"40\""));
+	DOUBLES_EQUAL(4, byVelocity.beats, 0);
+	tellsNothing(byVelocity);
+	DOUBLES_EQUAL(8, loop(turns({"TURNQUIET"}, row(60, note(0, 24)), 3)).beats, 0);
+	// Two rounds of 33 bars are too many.
+	auto const tooLong = loop(turns({"TURNQUIET"}, row(60, note(0, 24)), 0, "", 33 * 384));
+	DOUBLES_EQUAL(33 * 4, tooLong.beats, 0);
+	tells(tooLong, "take turns don't come round");
+}
+
 TEST(ClipLoops, ASongWithNothingOnHasLoopsAndNoTracks) {
 	std::string song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).text();
 	replace(song, "isPlaying=\"1\"", "isPlaying=\"0\"");

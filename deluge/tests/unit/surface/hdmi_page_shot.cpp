@@ -5,7 +5,8 @@
 // writes <folder>/<state>.png, 1920 x 1080, for each state named, or all of them: normal, few-tracks, one-track,
 // four-tracks, two-tracks, tracks-16, tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping,
 // overload, underrun-past, recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting,
-// engine-not-running, and haze-frozen (docs/ux/push-haze.md). Each is the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
+// engine-not-running, haze-frozen (docs/ux/push-haze.md), and help-1 to help-11, the help pages in help::View's order over 32
+// tracks (docs/ux/hdmi-help-page.md). Each is the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
 // are uncompressed.
 #include "hdmi_mix_page.h"
 #include "hdmi_mix_page_cases.h"
@@ -110,12 +111,22 @@ int main(int argc, char** argv) {
 	std::vector<std::string> known = page::cases::names();
 	constexpr char const* kHaze = "haze-frozen"; // The normal state, with HAZE frozen
 	known.emplace_back(kHaze);
+	auto const helpOf = [](int n) { return "help-" + std::to_string(n); };
+	std::vector<std::string> helps;
+	for (int n = 1; n <= int(surface::hdmi::help::View::menu); n++) {
+		helps.push_back(helpOf(n));
+	}
+	known.insert(known.end(), helps.begin(), helps.end());
 	for (std::string const& state : states) {
 		if (std::find(known.begin(), known.end(), state) == known.end()) {
 			std::fprintf(stderr, "no state %s\n", state.c_str());
 			return 2;
 		}
-		page::cases::Case c = page::cases::throughModel(state == kHaze ? "normal" : state);
+		auto const help = std::find(helps.begin(), helps.end(), state);
+		page::cases::Case c = page::cases::throughModel(state == kHaze ? "normal" : help != helps.end() ? "tracks-32" : state);
+		if (help != helps.end()) {
+			c.view.help = surface::hdmi::help::View(help - helps.begin() + 1);
+		}
 		c.view.frozen = state == kHaze;
 		std::vector<uint32_t> picture(size_t(page::kWidth) * page::kHeight);
 		page::Painter painter;

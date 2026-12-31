@@ -11,6 +11,7 @@
 // levels, holds and names are readout.h's, the colors the Push page's (push_mix_page.h), the font font5x7.h's.
 #pragma once
 #include "engine_status.h"
+#include "hdmi_help.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "popup_text.h"
@@ -114,6 +115,14 @@ struct WavBlock {
 	std::string detail;
 	bool operator==(WavBlock const&) const = default;
 };
+/// An export's block, there too (docs/ux/push-export-page.md section 5), ahead of the take's and HAZE's. Nothing sets it yet: the shared
+/// memory comes with the page's way in.
+struct ExportBlock {
+	enum class Kind : uint8_t { none, working, done, failed } kind = Kind::none;
+	int percent = 0; ///< Working: 99 at most
+	int things = 0;  ///< Done, but so many things to check
+	bool operator==(ExportBlock const&) const = default;
+};
 /// The screen as shown: everything Painter draws.
 struct View {
 	Message message = Message::starting;
@@ -126,6 +135,7 @@ struct View {
 	std::string selected; ///< The selected track's name, at most 10; empty for none
 	bool frozen = false;  ///< HAZE is: said in SELECTED's place, or in the second line of the WAV take's
 	WavBlock wav;         ///< The WAV take: shown in place of mode and selected when its state isn't idle
+	ExportBlock exporting; ///< Shown in place of all three
 	mix::Play play = mix::Play::none; ///< none: no transport (no engine, no song)
 	std::string position; ///< "12.3", "COUNT", "STOP"
 	std::string bpm;
@@ -138,6 +148,8 @@ struct View {
 	std::string reduction;
 	std::optional<Banner> banner;
 	bool panel = false;
+	/// The help page in the mix's place (hdmi_help.h), or none. The panel doesn't show with it
+	help::View help = help::View::none;
 	uint64_t frames = 0; ///< The Push picture's: the panel is drawn again when it moves on
 	bool operator==(View const&) const = default;
 };

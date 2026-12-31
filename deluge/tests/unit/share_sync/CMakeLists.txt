@@ -27,6 +27,8 @@ target_link_options(ShareSyncTests PRIVATE LINKER:--wrap=rename LINKER:--wrap=re
   # A computer that writes just as the sync asks who does, and how many reads a piece makes. By whichever name the C
   # library has for its files' offsets and times.
   LINKER:--wrap=fcntl LINKER:--wrap=fcntl64 LINKER:--wrap=__fcntl_time64
-  LINKER:--wrap=pread LINKER:--wrap=pread64 LINKER:--wrap=unlinkat)
+  LINKER:--wrap=pread LINKER:--wrap=pread64 LINKER:--wrap=unlinkat
+  # A share that is slow, or hangs
+  LINKER:--wrap=write LINKER:--wrap=openat LINKER:--wrap=openat64)
 set_target_properties(ShareSyncTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME ShareSyncTests COMMAND ShareSyncTests)
