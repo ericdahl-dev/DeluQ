@@ -334,10 +334,10 @@ TEST(ClipLoops, SwingComesRoundWithTheClip) {
 }
 
 TEST(ClipLoops, AnLfoInTimeComesRoundAndAFreeOneIsToldOf) {
-	auto const with = [&](std::string const& lfo, std::string const& source, std::string const& notes) {
+	auto const with = [&](std::string const& lfo, std::string const& source, std::string const& notes, char const* destination = "volume") {
 		std::string song = SongFile(480).synth(kSine, "", row(69, notes)).text();
 		replace(song, "<unison ", lfo + "\n<unison ");
-		cable(song, source, "volume");
+		cable(song, source, destination);
 		return song;
 	};
 	std::string const plain = note(0, 192);
@@ -352,7 +352,8 @@ TEST(ClipLoops, AnLfoInTimeComesRoundAndAFreeOneIsToldOf) {
 	// One that starts with each note is the same each time, unless the note is held for ever.
 	tellsNothing(loop(with("<lfo2 type=\"triangle\" syncLevel=\"0\" />", "lfo2", plain)));
 	tells(loop(with("<lfo2 type=\"triangle\" syncLevel=\"0\" />", "lfo2", note(0, 384))), "LFO runs at a speed of its own");
-	tells(loop(with("", "random", plain)), "from note to note");
+	// Not the volume: by chance the only note could be silent.
+	tells(loop(with("", "random", plain, "pan")), "from note to note");
 }
 
 TEST(ClipLoops, EffectsAndArpeggiosThatDontComeRoundAreToldOf) {
