@@ -1809,8 +1809,11 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - If there isn't enough memory for the synth, or for its sound, the song, kit or preset isn't loaded: the screen says
-  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The same goes for 303, MINI, DRUM, RXL and M24.
+  "Insufficient RAM" and the file stays as it was, so it loads whole another time. The song that plays stays whole too: its clips that
+  are off, its arrangement and its undo steps. The same goes for 303, MINI, DRUM, RXL and M24.
   Tested on a PC; not yet tried on the board.
+- If there isn't enough memory for one that you choose as the synth mode, the sound is a plain FM synth and the screen says
+  "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 

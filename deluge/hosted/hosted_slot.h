@@ -271,6 +271,9 @@ public:
 	/// Whether there was no memory for what a file's tags asked for: the engine, or a text to keep. The sound isn't the file's
 	/// then, and a save would lose it, so whoever reads the file gives it up. To be asked after each readTag().
 	[[nodiscard]] bool outOfMemory() const { return outOfMemory_; }
+	/// How often that has been so for any slot. An engine's memory is the host's, so room made in the firmware's gives none of it:
+	/// who reads a file and sees this go up need not try again.
+	[[nodiscard]] static uint32_t timesOutOfMemory() { return timesOutOfMemory_; }
 
 	/// For tests of what a host does with an engine no build has yet (more pages of settings than DRUM's): the slot
 	/// takes this engine as its own, in place of any it had, and frees it as its own. Its kind is NONE, so no file
@@ -308,6 +311,10 @@ private:
 	void dropKept();
 	/// Memory of its own; nullptr for a text far too long to be a record, or without memory (outOfMemory()).
 	char* copyOf(const char* text);
+	void noMemory() {
+		outOfMemory_ = true;
+		timesOutOfMemory_++;
+	}
 	void forgetApplied();
 	/// The settings as they are now are the loaded sound's.
 	void settingsLoaded();
@@ -331,6 +338,7 @@ private:
 	static inline Lack lack_ = Lack::NOTHING; ///< NoMemoryForTest
 	static inline uint32_t refused_ = 0;
 	static inline uint32_t unread_ = 0;
+	static inline uint32_t timesOutOfMemory_ = 0;
 
 	/// Loads the record into the engine, or keeps the text if the engine refuses it. Takes over `owned` if given.
 	void loadOrKeep(const char* text, char* owned);

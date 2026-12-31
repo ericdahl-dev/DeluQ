@@ -3624,6 +3624,31 @@ TEST(TrackLinkTests, UndoingAnEditWhichDeletedARouteRestoresItsPolarity) {
 	CHECK(LinkedWorld::polarity(world.b.paramManager, kRoute) == original);
 }
 
+// Of a level at its minimum only a unipolar cable is heard, so whether the cable is used goes by its polarity: one that
+// undo gives back is used again, with the polarity it had and not its source's default.
+TEST(TrackLinkTests, UndoingAnEditWhichDeletedAUnipolarRouteToASilentLevelIsHeard) {
+	constexpr int32_t route = routeId(PatchSource::LFO_GLOBAL_2, params::LOCAL_NOISE_VOLUME);
+	LinkedWorld world;
+	world.output.trackLink = false;
+	CHECK(PatchCable::getDefaultPolarity(PatchSource::LFO_GLOBAL_2) == Polarity::BIPOLAR);
+	world.b.paramManager.getPatchedParamSet()->params[params::LOCAL_NOISE_VOLUME].setCurrentValueBasicForSetup(
+	    std::numeric_limits<int32_t>::min());
+	world.addRoute(world.b, route, kStrength);
+	LinkedWorld::setPolarity(world.b.paramManager, route, Polarity::UNIPOLAR);
+	world.sound.setupPatchingForAllParamManagers(&world.song);
+	PatchCableSet& cables = LinkedWorld::cables(world.b.paramManager);
+	CHECK(cables.doesParamHaveSomethingPatchedToIt(params::LOCAL_NOISE_VOLUME));
+	LinkedWorld::forgetUndo();
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	cables.setValueFromControl(0, world.stack(memory, world.b, route));
+	actionLogger.closeAction(ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE);
+	CHECK_FALSE(LinkedWorld::hasRoute(world.b.paramManager, route));
+	LinkedWorld::undo();
+	CHECK(LinkedWorld::polarity(world.b.paramManager, route) == Polarity::UNIPOLAR);
+	CHECK(cables.doesParamHaveSomethingPatchedToIt(params::LOCAL_NOISE_VOLUME));
+	CHECK(cables.getDestinationForParam(params::LOCAL_NOISE_VOLUME) != nullptr);
+}
+
 // A reset which neither deletes nor recreates a route needs no memory to rebuild patching, so with only enough for its
 // undo record it resets a clip with an unchanged route as it does one without.
 TEST(TrackLinkTests, AResetChangingNoRouteNeedsNoPatchingMemory) {

@@ -44,7 +44,7 @@ char* Slot::copyOf(const char* text) {
 		std::memcpy(copy, text, length + 1);
 	}
 	else {
-		outOfMemory_ = true;
+		noMemory();
 	}
 	return copy;
 }
@@ -149,7 +149,7 @@ bool Slot::readTag(const char* name, const char* value) {
 		else {
 			keptRecord_ = record;
 			if (kind != Kind::NONE) {
-				outOfMemory_ = true;
+				noMemory();
 			}
 			else if (value[0] != 0) {
 				keptName_ = copyOf(value);
