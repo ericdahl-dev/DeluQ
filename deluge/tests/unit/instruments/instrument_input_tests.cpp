@@ -1850,7 +1850,7 @@ struct LeaveTheSongView {
 };
 } // namespace
 
-// A new audio clip in the song view, with one piece of memory after another refused: it is there with its track, or neither is. With no
+// A new audio clip in the song view, with memory running out at one piece after another: it is there with its track, or neither is. With no
 // room for it in the song's list it was freed, and its new track, whose active clip it was, stayed (engine patch 0145).
 TEST(InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs) {
 	size_t refused = 0;
@@ -1860,7 +1860,7 @@ TEST(InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs) {
 		deluge::gui::setRootUILowLevel(&sessionView);
 		currentSong->sessionClips.shrinkAllocationToFit(); // so that the list has to grow
 		parameter_test::resetAllocator();
-		parameter_test::failAllocationsAfter(n, 1);
+		parameter_test::failAllocationsAfter(n, 1 << 20); // for good, as the list asks twice
 		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, 3);
 		bool const enough = parameter_test::allocationAttempts() <= n;
 		parameter_test::resetAllocator();
