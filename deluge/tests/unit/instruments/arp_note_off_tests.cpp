@@ -4,6 +4,9 @@
 #include "instruments.h"
 #include "mocks/memory.h"
 #include "modulation/arpeggiator.h"
+#include <algorithm>
+#include <array>
+#include <limits>
 #include <set>
 
 TEST_GROUP(ArpNoteOffTests){};
@@ -199,4 +202,71 @@ TEST(ArpNoteOffTests, ANewKeyDoesNotStartTheNoteOfAKeyReleasedBeforeIt) {
 	played.off(arp, kA);
 	played.render(arp);
 	CHECK(played.sounding.notes.empty());
+}
+
+// A key pressed between two held ones moves the upper one's record up a place, and the new key's place keeps a copy
+// of it: the note the arp played for the upper key, marked as arpeggiated. With the arp switched off then, each key
+// the arp was playing is started once as its own note. The new key, which the arp never played, starts nothing; with
+// the copy left in its record it started the upper key's note a second time.
+TEST(ArpNoteOffTests, AKeyPressedBetweenTwoHeldOnesStartsNoNoteOfTheUpperOne) {
+	constexpr int32_t kG = 67;
+	Played played;
+	Arpeggiator arp;
+	played.on(arp, kC);
+	played.on(arp, kG);
+	played.steps(arp, 4); // Both keys have been played by the arp
+	played.on(arp, kE);   // Between C and G, before any step plays it
+
+	played.settings.mode = ArpMode::OFF; // The arp is switched off with all three held
+	int32_t startsOfG = 0;
+	int32_t startsOfOtherNotesThanTheHeldOnes = 0;
+	for (int32_t r = 0; r < 6; r++) {
+		ArpReturnInstruction instruction;
+		arp.render(&played.settings, &instruction, 128, 0x80000000, 0);
+		if (instruction.arpNoteOn != nullptr) {
+			int32_t note = instruction.arpNoteOn->noteCodeOnPostArp[0];
+			startsOfG += (note == kG);
+			startsOfOtherNotesThanTheHeldOnes += (note != kC && note != kE && note != kG);
+		}
+		played.sounding.handle(instruction);
+	}
+	CHECK(startsOfG <= 1);
+	LONGS_EQUAL(0, startsOfOtherNotesThanTheHeldOnes);
+
+	played.off(arp, kC);
+	played.off(arp, kE);
+	played.off(arp, kG);
+	played.render(arp);
+	CHECK(played.sounding.notes.empty());
+}
+
+// Bass steps play the lowest key in place of the one whose turn it is. Four keys pressed in every order, played for
+// a while and released one by one with steps and renders between: once every key is up, nothing sounds.
+TEST(ArpNoteOffTests, WithBassStepsNothingSoundsOnceEveryKeyIsUp) {
+	Played played;
+	played.settings.bassProbability = std::numeric_limits<uint32_t>::max();
+	Arpeggiator arp;
+	std::array<int32_t, 4> keys{60, 64, 67, 71};
+	int32_t roundsLeftSounding = 0;
+	for (int32_t round = 0; round < 96; round++) {
+		std::next_permutation(keys.begin(), keys.end());
+		for (int32_t key : keys) {
+			played.on(arp, key);
+		}
+		played.steps(arp, 1 + round % 7);
+		for (int32_t key : keys) {
+			played.off(arp, key);
+			if (round % 3 == 1) {
+				played.steps(arp, 1);
+			}
+			else if (round % 3 == 2) {
+				played.render(arp);
+			}
+		}
+		played.render(arp);
+		CHECK_FALSE(arp.hasAnyInputNotesActive());
+		roundsLeftSounding += !played.sounding.notes.empty();
+		played.sounding.notes.clear();
+	}
+	LONGS_EQUAL(0, roundsLeftSounding);
 }
