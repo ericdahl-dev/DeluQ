@@ -73,6 +73,8 @@ public:
 	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
 	/// ATTACK, DECAY and SUSTAIN shape nothing while the playing CONTOUR is 0: the contour then moves no cutoff.
 	[[nodiscard]] bool controlIdle(int32_t control) const override;
+	/// "CONTOUR 0" for those three then, "" for every other control and every other time.
+	[[nodiscard]] const char* controlIdleWhy(int32_t control) const override;
 	/// What plays now for a param: the record's value, or a live control's.
 	[[nodiscard]] int32_t playing(int32_t id) const { return (id >= 0 && id < kParamCount) ? play_[id] : 0; }
 

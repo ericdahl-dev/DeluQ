@@ -75,7 +75,7 @@ void service() {
 		int const slot = event.slot;
 		if (event.kind == usb_midi::Event::Kind::found) {
 			streams[slot].reset();
-			host_usb_midi::attach(slot, event.name, event.vendorId, event.productId);
+			host_usb_midi::attach(slot, event.name, event.vendorId, event.productId, event.usbProductId);
 			attached[slot] = true;
 		}
 		else if (attached[slot]) {
@@ -87,6 +87,7 @@ void service() {
 			waiting = !detachIfRead(slot);
 		}
 	}
+	host_usb_midi::keepIds();
 	// All notes off owed for a note off a full ring dropped.
 	out->sendOwed();
 	// Playback stopped: the engine sends its own note offs; all notes off as well, for any it didn't.

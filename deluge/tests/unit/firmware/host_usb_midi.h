@@ -23,7 +23,16 @@ void setSink(Sink sink, void* context);
 /// A port found: the engine gets a hosted USB device in this slot, known by this name (its settings are saved by
 /// name) and these IDs, as a Deluge does when a device is plugged into its USB host port. Anything the slot held for
 /// an earlier device is dropped.
-void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId);
+/// productId is the port's own, made from its name: the engine takes two devices of the same IDs for one, renamed, so
+/// the ports of one device need different ones, and songs, SETTINGS/MIDIDevices.XML and the settings' learned commands
+/// (which keep the IDs alone, without the name) hold it. usbProductId is the device's real one, or 0. The engine gets
+/// it instead if it is that of a controller the engine has code for (a Launch Control XL, a LUMI Keys), and no other
+/// port has that controller now; and what was saved of the port under its own ID stays the port's.
+void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId, uint16_t usbProductId = 0);
+/// The attached ports' IDs put back as attach() gave them, where a song or a settings file loaded since has written over
+/// them (the engine takes a file's IDs for a device it finds by name): a file of an earlier DeluQ has a special
+/// controller's port under the port's own ID. One put back is set up again, as if just plugged in. Often, cheap.
+void keepIds();
 /// The port in this slot went: the engine sends it nothing more.
 void detach(int slot);
 

@@ -269,18 +269,22 @@ void Mini::setControl(int32_t control, int32_t position) {
 	}
 }
 
-bool Mini::controlIdle(int32_t control) const {
+const char* Mini::controlIdleWhy(int32_t control) const {
 	if (!isControl(control)) {
-		return false;
+		return "";
 	}
 	switch (kLiveControls[control]) {
 	case kFilterAttack:
 	case kFilterDecay:
 	case kFilterSustain:
-		return play_[kContour] == 0;
+		return play_[kContour] == 0 ? "CONTOUR 0" : "";
 	default:
-		return false;
+		return "";
 	}
+}
+
+bool Mini::controlIdle(int32_t control) const {
+	return controlIdleWhy(control)[0] != 0;
 }
 
 void Mini::controlText(int32_t control, int32_t position, std::span<char> text) const {

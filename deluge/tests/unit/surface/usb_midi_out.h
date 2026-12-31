@@ -70,6 +70,10 @@ bool wanted(PortInfo const& port);
 /// number, as each of a card's rawmidi devices numbers its own from 0). So: the device's own vendor ID (0 for a port of
 /// no USB device known), and a product ID from the port's name, so that only the name ever matches.
 std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port);
+/// The device's real USB product ID, by which the engine recognizes the few controllers it has code for (a Launch
+/// Control XL, a LUMI Keys), for the device's first port; 0 for its other ports and for a port of no USB device known.
+/// host_usb_midi::attach() says when the engine gets it in place of the one from the name.
+uint16_t usbProductId(PortInfo const& port);
 
 /// As many ports as the engine has hosted USB device slots (MAX_NUM_USB_MIDI_DEVICES).
 constexpr int kSlots = 6;
@@ -86,7 +90,8 @@ struct Event {
 	int slot = 0;
 	char name[64] = {};
 	uint16_t vendorId = 0;
-	uint16_t productId = 0;
+	uint16_t productId = 0;    ///< From the port's name (engineIds())
+	uint16_t usbProductId = 0; ///< The device's own (usbProductId())
 };
 
 /// A ring of bytes with one writer thread and one reader thread, lock-free.
@@ -218,6 +223,7 @@ private:
 		char name[64] = {};
 		uint16_t vendorId = 0;
 		uint16_t productId = 0;
+		uint16_t usbProductId = 0;
 		bool attached = false;        ///< The engine's attach marker read since the port opened
 		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet; reserved
 		bool inMarkerWaiting = false;  ///< The input ring had no room for this connection's start yet
@@ -236,6 +242,7 @@ private:
 		char name[64] = {};
 		uint16_t vendorId = 0;
 		uint16_t productId = 0;
+		uint16_t usbProductId = 0;
 	};
 	/// Writer to finder: a port given back, to close.
 	struct Returned {
