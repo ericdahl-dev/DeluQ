@@ -85,6 +85,12 @@ LoadSongUI::LoadSongUI() {
 	qwertyCurrentlyDrawnOnscreen = false;
 }
 
+// DeluQ patch 0133 begin
+static bool hasSongExtension(String const& name) {
+	return FatFS::hasExtension(name.get(), "xml") || FatFS::hasExtension(name.get(), "json");
+}
+// DeluQ patch 0133 end
+
 bool LoadSongUI::opened() {
 
 	qwertyAlwaysVisible = false;
@@ -117,7 +123,7 @@ gotError:
 	String searchFilename;
 	searchFilename.set(&currentSong->name);
 
-	if (!searchFilename.isEmpty() && !searchFilename.contains(".XML")) {
+	if (!searchFilename.isEmpty() && !hasSongExtension(searchFilename)) { // DeluQ patch 0133
 		error = searchFilename.concatenate(".XML");
 		if (error != Error::NONE) {
 			goto gotError;
@@ -312,7 +318,7 @@ bool LoadSongUI::selectSongNextToCurrent(int8_t offset) {
 	// Song names are stored without their extension, but file items are sorted by their full filenames
 	String currentFilename;
 	currentFilename.set(&currentSong->name);
-	if (!currentFilename.contains(".XML") && currentFilename.concatenate(".XML") != Error::NONE) {
+	if (!hasSongExtension(currentFilename) && currentFilename.concatenate(".XML") != Error::NONE) { // DeluQ patch 0133
 		return false;
 	}
 

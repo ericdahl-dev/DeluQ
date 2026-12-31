@@ -116,7 +116,10 @@ inline FRESULT replaceFile(char const* from, char const* to) {
 		return result;
 	}
 	FILINFO info;
-	result = takePlace(source, to, f_stat(to, &info) == FR_NO_FILE);
+	result = f_stat(to, &info);
+	if (result == FR_OK || result == FR_NO_FILE) {
+		result = takePlace(source, to, result == FR_NO_FILE);
+	}
 	f_close(&source);
 	if (result == FR_OK) {
 		f_unlink(from); // left behind it does no harm

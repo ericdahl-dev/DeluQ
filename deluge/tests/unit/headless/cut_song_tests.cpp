@@ -223,7 +223,33 @@ TEST(CutSong, WholeSongsLoad) {
 	CHECK_EQUAL(6, notes());
 }
 
-// The browser lists songs in JSON too, which this firmware reads but doesn't write. By MIDI, as the browser opens on XML ones.
+TEST(CutSong, AJsonSongLoadsInAnyCase) {
+	if (!card) {
+		return;
+	}
+	for (char const* path : {"SONGS/SONG.JSON", "SONGS/song.json", "SONGS/SONG.jSoN"}) {
+		put(path, R"({"song": {"firmwareVersion": "c1.4.0", "rootNote": 5, "swingAmount": 3}})");
+		loadSong(path);
+		CHECK_EQUAL_TEXT(FR_OK, f_unlink(path), path);
+		CHECK_TEXT(currentSong->name.equalsCaseIrrespective("SONG"), path);
+		CHECK_EQUAL_TEXT(5, currentSong->key.rootNote, path);
+	}
+}
+
+TEST(CutSong, JsonInTheMiddleOfAnXmlNameDoesNotChooseTheReader) {
+	if (!card) {
+		return;
+	}
+	for (char const* path : {"SONGS/MY.JSON SONG.XML", "SONGS/MY.Json SONG.XML"}) {
+		put(path, wholeSong());
+		loadSong(path);
+		CHECK_EQUAL_TEXT(FR_OK, f_unlink(path), path);
+		CHECK_TEXT(currentSong->name.equalsCaseIrrespective("MY.JSON SONG"), path);
+		CHECK_EQUAL_TEXT(6, notes(), path);
+	}
+}
+
+// The browser lists songs in JSON too, which this firmware reads but doesn't write.
 TEST(CutSong, AJsonSongLoadsWholeAndIsRefusedCutOff) {
 	if (!card) {
 		return;

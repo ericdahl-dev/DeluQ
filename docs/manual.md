@@ -109,8 +109,10 @@ any more:
   power goes while you save over an old song, you have the old one or the new one, whole. A file `TEMP0000` may then be
   left in `SONGS`, empty or with the old song in it: delete it if you like. The same holds for a kit, a synth or a kit
   row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
-  the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
-  an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
+  the save fails, the old one is as it was. If the card can't check for the old song or preset, you see `SD card error`
+  and the save stops before it writes anything (not yet tried on the board). A preset or song saved under a new name
+  is there once it says it is saved. A recording under way, a resample or an audio clip's, is saved every 5 seconds,
+  so a power cut costs at most about its last 5: what is there plays. A
   resample is then in `SAMPLES/RESAMPLE` as always. One that is the same on both sides is made mono once it is over, as on
   the Deluge: if the power goes during that, you have the stereo one or the mono one, whole. The mono one is written beside the stereo
   one first, so on a card with no room for both it stays stereo. It also stays as it was recorded if the sample browser or a

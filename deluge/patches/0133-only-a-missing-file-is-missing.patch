@@ -1,0 +1,464 @@
+Subject: Only a missing file is missing, and the extension alone says what reads a file
+Purpose: fileExists() took any error of the card for "it isn't there". So a card that failed for a moment as a preset was saved over
+  an old one had the old one opened and cut to nothing before the new one was written. Now only a missing file or folder is missing;
+  any other error ends the save, is told, and leaves the old file as it was. A song that couldn't be saved over an old one leaves no
+  TEMPnnnn.XML behind. And the browser listed .JSON and .json, but only .Json was read as JSON: SONG.JSON was refused as damaged
+  XML, and a preset in JSON always was. Now the extension decides, in any case, for songs and presets
+Why not host-side: the engine's own saving and loading
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: 0dnxd25r, 36k1erg5
+Test: HeadlessTests, PowerCut, CutSong and CutPreset (deluge/tests/unit/headless)
+
+diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
+index 56e1ca035815baf1d3b703241560316505062aa1..764857d6868cb18246728ea50a02d4e881c4faa0 100644
+--- a/deluge/src/deluge/deluge.cpp
++++ b/deluge/src/deluge/deluge.cpp
+@@ -72,6 +72,7 @@
+ #include "storage/storage_manager.h"
+ #include "util/misc.h"
+ #include "util/pack.h"
++#include "util/try.h" // DeluQ patch 0133
+ #include <array>
+ #include <stdlib.h>
+ 
+@@ -627,14 +628,19 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+ 	replace_char(replaced, filename, '/', '_');
+ 	failSafePath.concatenate(replaced);
+ 
+-	if (StorageManager::fileExists(failSafePath.get())) {
++	if (StorageManager::fileExists(failSafePath.get()).value_or(false)) { // DeluQ patch 0133: if the card can't say, go on
+ 		// canary exists, previous boot failed?
+ 		display->consoleText("Startup fault F1");
+ 		return; // no cleanup, keep canary!
+ 	}
+ 	switch (startupSongMode) {
+ 	case StartupSongMode::TEMPLATE: {
+-		if (!StorageManager::fileExists(defaultSongFullPath)) {
++		// DeluQ patch 0133 begin
++		if (!D_TRY_CATCH(StorageManager::fileExists(defaultSongFullPath), error, {
++			    display->displayError(error);
++			    return;
++		    })) {
++			// DeluQ patch 0133 end
+ 			display->consoleText("Creating template");
+ 			currentSong->writeTemplateSong(defaultSongFullPath);
+ 		}
+@@ -655,7 +661,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+ 			return; // no canary, no cleanup
+ 		}
+ 		// Handle missing song
+-		if (!StorageManager::fileExists(filename)) {
++		// DeluQ patch 0133 begin
++		if (!D_TRY_CATCH(StorageManager::fileExists(filename), error, {
++			    f_unlink(failSafePath.get());
++			    display->displayError(error);
++			    return;
++		    })) {
++			// DeluQ patch 0133 end
+ 			if (startupSongMode == StartupSongMode::TEMPLATE) {
+ 				// we tried to create it earlier, but didn't happen?
+ 				display->consoleText("Startup fault F3");
+@@ -665,7 +677,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
+ 			}
+ 			display->consoleText("Song missing");
+ 			// user didn't ask for the template, but if it exists let's use it instead
+-			if (StorageManager::fileExists(defaultSongFullPath)) {
++			// DeluQ patch 0133 begin
++			if (D_TRY_CATCH(StorageManager::fileExists(defaultSongFullPath), error, {
++				    f_unlink(failSafePath.get());
++				    display->displayError(error);
++				    return;
++			    })) {
++				// DeluQ patch 0133 end
+ 				display->consoleText("Using template");
+ 				filename = defaultSongFullPath;
+ 				startupSongMode = StartupSongMode::TEMPLATE;
+diff --git a/deluge/src/deluge/gui/ui/browser/slot_browser.cpp b/deluge/src/deluge/gui/ui/browser/slot_browser.cpp
+index 16326bad60c8b7c4ff58f1a3641e2545e16e1bcf..59cc8b1c66f8c9d5c20e2e77762db11515e72605 100644
+--- a/deluge/src/deluge/gui/ui/browser/slot_browser.cpp
++++ b/deluge/src/deluge/gui/ui/browser/slot_browser.cpp
+@@ -129,6 +129,20 @@ Error SlotBrowser::getCurrentFilePath(String* path) {
+ 	if (error != Error::NONE) {
+ 		return error;
+ 	}
++	// DeluQ patch 0133 begin
++	// A load, clone or favorite uses the selected file's extension. Back can ask for a different preset.
++	if (!mayDefaultToBrandNewNameOnEntry) {
++		FileItem* item = getCurrentFileItem();
++		if (item && !item->isFolder && item->filePointer.isJson) {
++			char const* filename = item->filename.get();
++			char const* dot = strrchr(filename, '.');
++			if (dot && size_t(dot - filename) == enteredText.getLength()
++			    && !strncasecmp(filename, enteredText.get(), dot - filename)) {
++				return path->concatenate(dot);
++			}
++		}
++	}
++	// DeluQ patch 0133 end
+ 	if (writeJsonFlag) {
+ 		error = path->concatenate(".Json");
+ 	}
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index ac48186115ff02a459a9aa1d1942e08ebee5397d..7ecdcc36179684a0aedb4a89ba73e412e680c54a 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -85,6 +85,12 @@ LoadSongUI::LoadSongUI() {
+ 	qwertyCurrentlyDrawnOnscreen = false;
+ }
+ 
++// DeluQ patch 0133 begin
++static bool hasSongExtension(String const& name) {
++	return FatFS::hasExtension(name.get(), "xml") || FatFS::hasExtension(name.get(), "json");
++}
++// DeluQ patch 0133 end
++
+ bool LoadSongUI::opened() {
+ 
+ 	qwertyAlwaysVisible = false;
+@@ -117,7 +123,7 @@ gotError:
+ 	String searchFilename;
+ 	searchFilename.set(&currentSong->name);
+ 
+-	if (!searchFilename.isEmpty() && !searchFilename.contains(".XML")) {
++	if (!searchFilename.isEmpty() && !hasSongExtension(searchFilename)) { // DeluQ patch 0133
+ 		error = searchFilename.concatenate(".XML");
+ 		if (error != Error::NONE) {
+ 			goto gotError;
+@@ -312,7 +318,7 @@ bool LoadSongUI::selectSongNextToCurrent(int8_t offset) {
+ 	// Song names are stored without their extension, but file items are sorted by their full filenames
+ 	String currentFilename;
+ 	currentFilename.set(&currentSong->name);
+-	if (!currentFilename.contains(".XML") && currentFilename.concatenate(".XML") != Error::NONE) {
++	if (!hasSongExtension(currentFilename) && currentFilename.concatenate(".XML") != Error::NONE) { // DeluQ patch 0133
+ 		return false;
+ 	}
+ 
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index 5640a3caa5a658435c00bfe5e0f7217f2c9d3afc..82303d6c7d987c20f297539789b435e9b1e2a262 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -146,7 +146,12 @@ gotError:
+ 		return false;
+ 	}
+ 
+-	bool fileAlreadyExisted = StorageManager::fileExists(filePath.get());
++	// DeluQ patch 0133 begin
++	bool const fileAlreadyExisted = D_TRY_CATCH(StorageManager::fileExists(filePath.get()), failure, {
++		error = failure;
++		goto gotError;
++	});
++	// DeluQ patch 0133 end
+ 
+ 	if (!mayOverwrite && fileAlreadyExisted) {
+ 		context_menu::overwriteFile.currentSaveUI = this;
+@@ -381,9 +386,14 @@ gotError:
+ 				// DeluQ patch 0069: written beside its place, and in it only once it is whole: a piece left there by a full
+ 				// card was taken for the sample at the next try
+ 				std::string const saving = hosted::savingPath(destFilePath);
+-				auto created = StorageManager::fileExists(destFilePath)
+-				                   ? std::expected<FatFS::File, Error>(std::unexpected(Error::FILE_ALREADY_EXISTS))
+-				                   : StorageManager::createFile(saving.c_str(), true);
++				// DeluQ patch 0133 begin
++				auto created = [&]() -> std::expected<FatFS::File, Error> {
++					if (D_TRY(StorageManager::fileExists(destFilePath))) {
++						return std::unexpected(Error::FILE_ALREADY_EXISTS);
++					}
++					return StorageManager::createFile(saving.c_str(), true);
++				}();
++				// DeluQ patch 0133 end
+ 				if (!created) {
+ 					if (created.error() == Error::FILE_ALREADY_EXISTS) {
+ 						// No problem - the audio file was already there from
+@@ -510,9 +520,16 @@ gotError:
+ 				goto gotError;
+ 			}
+ 
+-			if (!StorageManager::fileExists(filePathDuringWrite.get())) {
++			// DeluQ patch 0133 begin
++			auto const taken = StorageManager::fileExists(filePathDuringWrite.get());
++			if (!taken) {
++				error = taken.error();
++				goto gotError;
++			}
++			if (!*taken) {
+ 				break;
+ 			}
++			// DeluQ patch 0133 end
+ 
+ 			tempFileNumber++;
+ 		}
+@@ -546,11 +563,16 @@ gotError:
+ 	    filePathDuringWrite.get(),
+ 	    writeJsonFlag ? "{\"song\": {\n" : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n");
+ 	if (error != Error::NONE) {
+-		// A write which couldn't be done fully, e.g. for lack of memory, leaves a closed, incomplete file: remove it,
+-		// so neither it nor a temporary file stays. Other errors may leave the file open.
+-		if (error == Error::INSUFFICIENT_RAM) {
++		// DeluQ patch 0133 begin
++		// Created with FA_CREATE_NEW above. A failed write may have left it open.
++		if (fileAlreadyExisted || error == Error::INSUFFICIENT_RAM) {
++			FIL& file = writeJsonFlag ? smJsonSerializer.writeFIL : smSerializer.writeFIL;
++			if (file.obj.fs) {
++				f_close(&file);
++			}
+ 			f_unlink(filePathDuringWrite.get());
+ 		}
++		// DeluQ patch 0133 end
+ 		goto gotError;
+ 	}
+ 
+@@ -560,6 +582,7 @@ gotError:
+ 		// DeluQ patch 0068: put in the old one's place in one step, not deleted and renamed: a cut leaves one of the two
+ 		error = fresultToDelugeErrorCode(hosted::replaceFile(filePathDuringWrite.get(), filePath.get()));
+ 		if (error != Error::NONE) {
++			f_unlink(filePathDuringWrite.get()); // DeluQ patch 0133
+ 			goto gotError;
+ 		}
+ 	}
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index 56e98fefa170e7ec9871bbfead25746d3a1a5d9b..93f8e43729fb212895edabb4be451b36bdf422a2 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -386,7 +386,7 @@ scanFolder:
+ 			if (!formatPath(namedPath, filePath.get())) {
+ 				return Error::UNSPECIFIED;
+ 			}
+-			while (StorageManager::fileExists(namedPath)) {
++			while (D_TRY_CATCH(StorageManager::fileExists(namedPath), failure, { return failure; })) { // DeluQ patch 0133
+ 				if (!formatPath(namedPath, filePath.get())) {
+ 					return Error::UNSPECIFIED;
+ 				}
+@@ -398,7 +398,7 @@ scanFolder:
+ 					return Error::UNSPECIFIED;
+ 				}
+ 
+-				while (StorageManager::fileExists(tempPath)) {
++				while (D_TRY_CATCH(StorageManager::fileExists(tempPath), failure, { return failure; })) { // DeluQ patch 0133
+ 					if (!formatPath(tempPath, tempFilePathForRecording->get())) {
+ 						return Error::UNSPECIFIED;
+ 					}
+diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
+index c921988b5fb8f7967225bab9277c45822731225a..3b1690ebe5096d3743b04c34ef63a588ffe34d9b 100644
+--- a/deluge/src/deluge/storage/storage_manager.cpp
++++ b/deluge/src/deluge/storage/storage_manager.cpp
+@@ -184,9 +184,16 @@ Error StorageManager::createXMLFile(char const* filePath, XMLSerializer& writer,
+                                     bool displayErrors) {
+ 	// DeluQ patch 0068: over a file there is, written beside it, and in its place only once it is whole
+ 	// (FileWriter::closeAfterWriting())
+-	writer.replaces = mayOverwrite && fileExists(filePath) ? filePath : "";
+-	std::string const saving = hosted::savingPath(filePath);
+-	auto created = createFile(writer.replaces.empty() ? filePath : saving.c_str(), mayOverwrite);
++	// DeluQ patch 0133 begin
++	writer.replaces.clear();
++	auto created = [&]() -> std::expected<FatFS::File, Error> {
++		if (mayOverwrite && D_TRY(fileExists(filePath))) {
++			writer.replaces = filePath;
++			return createFile(hosted::savingPath(filePath).c_str(), true);
++		}
++		return createFile(filePath, false);
++	}();
++	// DeluQ patch 0133 end
+ 	writer.reset();
+ 	if (!created) {
+ 		writer.replaces.clear();
+@@ -220,15 +227,23 @@ Error StorageManager::createJsonFile(char const* filePath, JsonSerializer& write
+ 	return Error::NONE;
+ }
+ 
+-bool StorageManager::fileExists(char const* pathName) {
++// DeluQ patch 0133 begin
++std::expected<bool, Error> StorageManager::fileExists(char const* pathName) {
+ 	Error error = initSD();
+ 	if (error != Error::NONE) {
+-		return false;
++		return std::unexpected(error);
+ 	}
+ 
+ 	FRESULT result = f_stat(pathName, &staticFNO);
+-	return (result == FR_OK);
++	if (result == FR_NO_FILE || result == FR_NO_PATH) {
++		return false;
++	}
++	if (result != FR_OK) {
++		return std::unexpected(fresultToDelugeErrorCode(result));
++	}
++	return true;
+ }
++// DeluQ patch 0133 end
+ 
+ // Lets you get the FilePointer for the file.
+ bool StorageManager::fileExists(char const* pathName, FilePointer* fp) {
+@@ -245,6 +260,7 @@ bool StorageManager::fileExists(char const* pathName, FilePointer* fp) {
+ 
+ 	fp->sclust = fil.obj.sclust;
+ 	fp->objsize = fil.obj.objsize;
++	fp->isJson = FatFS::hasExtension(pathName, "json"); // DeluQ patch 0133
+ 
+ 	f_close(&fil);
+ 	return true;
+@@ -339,19 +355,25 @@ Error StorageManager::openInstrumentFile(OutputType outputType, FilePointer* fil
+ 		firstTagName = "kit";
+ 	}
+ 
+-	Error error = openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
++	// DeluQ patch 0133 begin
++	Error error = filePointer->isJson ? openJsonFile(filePointer, smJsonDeserializer, firstTagName, altTagName)
++	                                  : openXMLFile(filePointer, smDeserializer, firstTagName, altTagName);
+ 	// DeluQ patch 0085: a preset that was cut off would load as far as it goes
+-	if (error == Error::NONE && hosted::cutOff(smDeserializer.readFIL)) {
+-		smDeserializer.closeWriter();
++	if (error == Error::NONE && hosted::cutOff(activeDeserializer->readFIL)) {
++		activeDeserializer->closeWriter();
+ 		return Error::PRESET_FILE_CUT_OFF;
+ 	}
+ 	// DeluQ patch 0092: one damaged in the middle would load without what is there, and perhaps all after it
+ 	if (error == Error::NONE) {
+ 		bool suspect = false;
+-		error = lookThroughPreset(smDeserializer.readFIL, &suspect);
++		error = lookThroughPreset(activeDeserializer->readFIL, &suspect);
++		if (error == Error::NONE && filePointer->isJson && !activeDeserializer->match('{')) {
++			error = Error::FILE_CORRUPTED;
++		}
+ 		if (error != Error::NONE) {
+-			smDeserializer.closeWriter();
++			activeDeserializer->closeWriter();
+ 		}
++		// DeluQ patch 0133 end
+ 		static bool toBeSaid = false;
+ 		if (suspect && !toBeSaid) {
+ 			// Once the preset has loaded: until then "Loading" would take its place
+@@ -400,13 +422,13 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O
+ 	Instrument* newInstrument = createNewInstrument(outputType);
+ 
+ 	if (!newInstrument) {
+-		smDeserializer.closeWriter();
++		activeDeserializer->closeWriter(); // DeluQ patch 0133
+ 		D_PRINTLN("Allocating instrument file failed -  %d", name->get());
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
+ 
+ 	try {
+-		error = newInstrument->readFromFile(smDeserializer, song, clip, 0);
++		error = newInstrument->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+ 	} catch (deluge::exception e) {
+ 		// Reading an instrument also allocates through the STL - drum names, for one - and that goes through
+ 		// the throwing operator new (memory/operators.cpp), not the checked allocator calls guarded below.
+@@ -657,7 +679,7 @@ Error StorageManager::loadSynthToDrum(Song* song, InstrumentClip* clip, bool may
+ 	AudioEngine::logAction("loadInstrumentFromFile");
+ 
+ 	try {
+-		error = newDrum->readFromFile(smDeserializer, song, clip, 0);
++		error = newDrum->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+ 	} catch (deluge::exception e) {
+ 		// Out of memory in an STL allocation while reading - see the catch in loadInstrumentFromFile() above.
+ 		error = Error::INSUFFICIENT_RAM;
+@@ -838,7 +860,7 @@ Error StorageManager::openJsonFile(FilePointer* filePointer, JsonDeserializer& r
+ Error StorageManager::openDelugeFile(FileItem* currentFileItem, char const* firstTagName, char const* altTagName,
+                                      bool ignoreIncorrectFirmware) {
+ 	Error error;
+-	if (currentFileItem->filename.contains(".Json")) {
++	if (FatFS::hasExtension(currentFileItem->filename.get(), "json")) { // DeluQ patch 0133
+ 		error = StorageManager::openJsonFile(&currentFileItem->filePointer, smJsonDeserializer, firstTagName,
+ 		                                     altTagName, ignoreIncorrectFirmware);
+ 	}
+@@ -1135,12 +1157,18 @@ Error FileWriter::closeAfterWriting(char const* path, char const* beginningStrin
+ 	if (!replaces.empty()) {
+ 		std::string const target = std::exchange(replaces, {});
+ 		std::string const saving = hosted::savingPath(target.c_str());
+-		Error const error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
++		// DeluQ patch 0133 begin
++		Error error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
+ 		if (error == Error::NONE) {
+-			return fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
++			error = fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
++		}
++		else {
++			f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
++		}
++		if (error != Error::NONE) {
++			f_unlink(saving.c_str());
+ 		}
+-		f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
+-		f_unlink(saving.c_str());
++		// DeluQ patch 0133 end
+ 		return error;
+ 	}
+ 
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index 953586420ed10734e59045acc2547a464c67ed14..6bd1fe5f2112f8a21e56d61ddffb919b4dbf4b19 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -428,7 +428,10 @@ Error openDelugeFile(FileItem* currentFileItem, char const* firstTagName, char c
+                      bool ignoreIncorrectFirmware = false);
+ Error initSD();
+ 
+-bool fileExists(char const* pathName);
++// DeluQ patch 0133 begin
++/// Only a missing file or folder gives false. Check for an error before using the value.
++std::expected<bool, Error> fileExists(char const* pathName);
++// DeluQ patch 0133 end
+ bool fileExists(char const* pathName, FilePointer* fp);
+ /// takes a full path/to/file.text and makes sure the directories exist
+ bool buildPathToFile(const char* fileName);
+diff --git a/deluge/src/fatfs/fatfs.cpp b/deluge/src/fatfs/fatfs.cpp
+index 3cf6688d0984c582ced73dfd645491822a50fbd2..907e2cf19c7268592af533af8e8e3d22399095d8 100644
+--- a/deluge/src/fatfs/fatfs.cpp
++++ b/deluge/src/fatfs/fatfs.cpp
+@@ -1,5 +1,9 @@
+ #include "fatfs.hpp"
+ #include "ff.h"
++// DeluQ patch 0133 begin
++#include <cstring>
++#include <strings.h>
++// DeluQ patch 0133 end
+ extern "C" {
+ FRESULT f_readdir_get_filepointer(
+     DIR *dp,      /* Pointer to the open directory object */
+@@ -17,6 +21,13 @@ FRESULT f_readdir_get_filepointer(
+ 
+ namespace FatFS {
+ 
++// DeluQ patch 0133 begin
++bool hasExtension(char const* path, char const* extension) {
++  char const* dot = std::strrchr(path, '.');
++  return dot && !strcasecmp(dot + 1, extension);
++}
++// DeluQ patch 0133 end
++
+ std::expected<File, Error> File::open(std::string_view path,
+                                       FileAccessMode mode) {
+   File file{};
+@@ -80,6 +91,7 @@ Directory::read_and_get_filepointer() {
+   FileInfo info;
+   FilePointer fp;
+   FF_TRY(f_readdir_get_filepointer(&dir_, &info, &fp));
++  fp.isJson = hasExtension(info.fname, "json"); // DeluQ patch 0133
+   return std::make_pair(info, fp);
+ }
+ 
+diff --git a/deluge/src/fatfs/fatfs.hpp b/deluge/src/fatfs/fatfs.hpp
+index d777f437334b685b05b42bfda119c0b857f40e65..f296cfc56c28ea495229ebd6c5195b3cc448737e 100644
+--- a/deluge/src/fatfs/fatfs.hpp
++++ b/deluge/src/fatfs/fatfs.hpp
+@@ -8,6 +8,8 @@ extern "C" {
+ }
+ 
+ namespace FatFS {
++bool hasExtension(char const* path, char const* extension); // DeluQ patch 0133
++
+ enum class Error {
+   DISK_ERR = FR_DISK_ERR,
+   INT_ERR = FR_INT_ERR,
+diff --git a/deluge/src/fatfs/ff.h b/deluge/src/fatfs/ff.h
+index 11a7b18264c96c6c7e213c9f5ba58e210d609a2e..88ddfa74d5c3ee1cd1e0b5285116cdde0bdbe7d9 100644
+--- a/deluge/src/fatfs/ff.h
++++ b/deluge/src/fatfs/ff.h
+@@ -303,6 +303,7 @@ typedef enum {
+ typedef struct {
+ 	DWORD	sclust;
+ 	FSIZE_t	objsize;
++	BYTE	isJson; // DeluQ patch 0133: a preset's name loses its extension before the load
+ } FilePointer;
+ 
+ /*--------------------------------------------------------------*/
