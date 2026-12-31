@@ -157,3 +157,24 @@ TEST(MiniHosted, theSlotAppliesTheEightControlsOnTopOfTheRecord) {
 	LONGS_EQUAL(hosted::Mini::kPreset[0].pots[hosted::Mini::kEmphasis], engine.param(hosted::Mini::kEmphasis));
 	STRCMP_EQUAL("EMPHASIS", slot->controlInfo(1).name);
 }
+
+// With CONTOUR at 0 the contour's ATTACK, DECAY and SUSTAIN say why they do nothing, and no other control says anything
+TEST(MiniHosted, theContourKnobsSayContourZeroWhileTheContourIsAtNothing) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::MINI);
+	auto& engine = *static_cast<hosted::Mini*>(slot.get());
+	engine.setParam(hosted::Mini::kContour, 0);
+	for (int32_t control = 0; control < 8; control++) {
+		const bool contours = control >= 3 && control <= 5;
+		STRCMP_EQUAL(contours ? "CONTOUR 0" : "", slot.controlIdleWhy(control));
+		CHECK(slot.controlIdle(control) == contours);
+		CHECK(std::strlen(slot.controlIdleWhy(control)) <= 9); // as wide as the Push's words go (M24's are the same)
+	}
+	STRCMP_EQUAL("", slot.controlIdleWhy(-1));
+	STRCMP_EQUAL("", slot.controlIdleWhy(8));
+	engine.setParam(hosted::Mini::kContour, 64);
+	for (int32_t control = 0; control < 8; control++) {
+		STRCMP_EQUAL("", slot.controlIdleWhy(control));
+		CHECK_FALSE(slot.controlIdle(control));
+	}
+}
