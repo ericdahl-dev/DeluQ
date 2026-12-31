@@ -170,6 +170,7 @@ public:
 	                       InstrumentClip* favourClipForCloningParamManager = nullptr,
 	                       bool keepNoteRowsWithMIDIInput = true, bool giveMidiAssignmentsToNewInstrument = false);
 	[[nodiscard]] int32_t numParamManagersToBackUp(); // DeluQ patch 0148
+	Error makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into); // DeluQ patch 0148
 	void detachFromOutput(ModelStackWithTimelineCounter* modelStack, bool shouldRememberDrumName,
 	                      bool shouldDeleteEmptyNoteRowsAtEndOfList = false, bool shouldRetainLinksToSounds = false,
 	                      bool keepNoteRowsWithMIDIInput = true, bool shouldGrabMidiCommands = false,

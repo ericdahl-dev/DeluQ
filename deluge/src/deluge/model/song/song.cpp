@@ -3849,7 +3849,10 @@ Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
 		auto* const modControllable = static_cast<ModControllableAudio*>(newOutput->toModControllable());
 		// The first Clip takes this one; each other its own, if there is one, or a copy
 		ParamManager* const first = getBackedUpParamManagerPreferablyWithClip(modControllable, clipsToMove[0]);
-		for (size_t i = 1; first != nullptr && i < clipsToMove.size(); i++) {
+		if (first == nullptr) {
+			return Error::UNSPECIFIED; // Whoever makes the Instrument backs its params up
+		}
+		for (size_t i = 1; i < clipsToMove.size(); i++) {
 			ParamManager* const itsOwn = getBackedUpParamManagerForExactClip(modControllable, clipsToMove[i]);
 			if (itsOwn != nullptr && itsOwn != first) {
 				continue;
@@ -3859,7 +3862,12 @@ Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
 			}
 		}
 	}
-	size_t clipsMoved = 0;
+	for (size_t i = 0; i < clipsToMove.size(); i++) {
+		if (Error const error = static_cast<InstrumentClip*>(clipsToMove[i])->makeParamsForMIDI(newOutput, newParams[i]);
+		    error != Error::NONE) {
+			return error;
+		}
+	}
 	// DeluQ patch 0148 end
 
 	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
@@ -3942,16 +3950,23 @@ traverseClips:
 
 			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
 
-			// DeluQ patch 0148: with the params made for it above
-			ParamManagerForTimeline* itsParams = clipsMoved < newParams.size() ? &newParams[clipsMoved] : nullptr;
-			clipsMoved++;
-			if (itsParams != nullptr && !itsParams->containsAnyMainParamCollections()) {
-				itsParams = nullptr;
+			// DeluQ patch 0148: with the params made for it above, if it needed any
+			ParamManagerForTimeline* itsParams = nullptr;
+			for (size_t i = 0; i < clipsToMove.size(); i++) {
+				if (clipsToMove[i] == clip && newParams[i].containsAnyMainParamCollections()) {
+					itsParams = &newParams[i];
+					break;
+				}
 			}
 			Error error = instrumentClip->changeInstrument(
 			    modelStackWithTimelineCounter, newOutput, itsParams, InstrumentRemoval::NONE,
 			    (InstrumentClip*)favourClipForCloningParamManager, keepNoteRowsWithMIDIInput,
 			    true); // Will call audio routine
+			// DeluQ patch 0148: only params that it can't get are an error, and all have been seen to above. There is no way
+			// back from here, with some Clips moved
+			if (error != Error::NONE) {
+				FREEZE_WITH_ERROR("E039");
+			}
 		}
 
 		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one

@@ -24,6 +24,7 @@
 #include "hid/buttons.h"
 #include "instruments.h"
 #include "mocks/memory.h"
+#include "model/clip/clip_instance.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/flash_storage.h"
@@ -1846,6 +1847,110 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInEveryClipOrInNone) {
 		}
 	}
 	CHECK(refused > 1);
+}
+
+// The same for a track with clips in the session and clips that only the arrangement has, among other tracks' clips and instances with none.
+// One clip has parameters of its own waiting for the new synth, from when it last had it: it gets those, and the others the synth's.
+TEST(InstrumentInputTests, ASharedSynthIsReplacedInTheSessionAndTheArrangementAlike) {
+	constexpr int32_t p = params::LOCAL_PAN;
+	constexpr int32_t kOwn = 1 << 29;
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		InstrumentClip* const second = world.addSynthClip(); // after the kit's and the audio clip
+		InstrumentClip* const own = world.addArrangementClip();
+		InstrumentClip* const last = world.addArrangementClip();
+		int32_t pos = 0;
+		for (Clip* const clip : {static_cast<Clip*>(second), static_cast<Clip*>(last), static_cast<Clip*>(nullptr),
+		                         static_cast<Clip*>(own)}) { // not in the order of the song's own list
+			int32_t const i = world.synth->clipInstances.insertAtKey(pos);
+			CHECK(i >= 0);
+			ClipInstance* const instance = world.synth->clipInstances.getElement(i);
+			instance->length = 96;
+			instance->clip = clip;
+			pos += 96;
+		}
+		std::array<InstrumentClip*, 4> const clips{world.synth_clip, second, own, last};
+
+		ParamManagerForTimeline new_params;
+		auto* replacement =
+		    static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
+		CHECK(replacement != nullptr);
+		replacement->setupAsBlankSynth(&new_params);
+		ParamManagerForTimeline its_own;
+		CHECK(its_own.cloneParamCollectionsFrom(&new_params, false, true) == Error::NONE);
+		world.song->backUpParamManager(replacement, nullptr, &new_params, true);
+		its_own.getPatchedParamSet()->params[p].setCurrentValueBasicForSetup(kOwn);
+		world.song->backUpParamManager(replacement, own, &its_own, true);
+
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20);
+		Error const error = world.song->replaceInstrument(world.synth, replacement, false);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+
+		CHECK_FALSE(AudioEngine::audioRoutineLocked);
+		SoundInstrument* const has = error == Error::NONE ? replacement : world.synth;
+		for (InstrumentClip* const clip : clips) {
+			CHECK(clip->output == has);
+			CHECK(clip->paramManager.containsAnyMainParamCollections());
+			CHECK(has->isBoundToPresetValues(&clip->paramManager));
+			LONGS_EQUAL(clip == own && error == Error::NONE ? kOwn : 0,
+			            clip->paramManager.getPatchedParamSet()->params[p].getCurrentValue());
+		}
+		LONGS_EQUAL(4, has->clipInstances.getNumElements());
+		if (error != Error::NONE) {
+			world.song->deleteOutput(replacement);
+			refused++;
+		}
+		world.synth = has;
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+	}
+	CHECK(refused > 1);
+}
+
+// A synth's track becomes a MIDI track, whole or with one clip alone: with no memory for a clip's MIDI parameters it froze half way
+// (E052), with the audio routine locked (engine patch 0148).
+TEST(InstrumentInputTests, ASynthsClipsGoToMidiOrStay) {
+	for (bool const whole : {true, false}) {
+		size_t refused = 0;
+		for (size_t n = 0;; n++) {
+			Instruments world;
+			InstrumentClip* const second = world.addSynthClip();
+			Instrument* const midi = StorageManager::createNewNonAudioInstrument(OutputType::MIDI_OUT, 5, -1);
+			CHECK(midi != nullptr);
+			std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+			parameter_test::resetAllocator();
+			parameter_test::failAllocationsAfter(n, 1 << 20);
+			Error const error =
+			    whole ? world.song->replaceInstrument(world.synth, midi)
+			          : second->changeInstrument(world.stack(memory)->addTimelineCounter(second), midi, nullptr,
+			                                     InstrumentRemoval::NONE);
+			bool const enough = parameter_test::allocationAttempts() <= n;
+			parameter_test::resetAllocator();
+			CHECK_FALSE(AudioEngine::audioRoutineLocked);
+			Output* const synth = world.synth;
+			CHECK(second->output == (error == Error::NONE ? static_cast<Output*>(midi) : synth));
+			CHECK(world.synth_clip->output == (error == Error::NONE && whole ? static_cast<Output*>(midi) : synth));
+			CHECK(second->paramManager.containsAnyMainParamCollections());
+			CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
+			if (error != Error::NONE) {
+				world.song->deleteOutput(midi);
+				refused++;
+			}
+			else if (!whole) {
+				world.song->addOutput(midi);
+			}
+			if (enough) {
+				CHECK(error == Error::NONE);
+				break;
+			}
+		}
+		CHECK(refused > 0);
+	}
 }
 
 // The last clip of a track is deleted to make room, with no memory at all: by the loader of a song that doesn't fit beside the one that plays

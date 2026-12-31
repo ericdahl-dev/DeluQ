@@ -1663,6 +1663,14 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 				newParamManager = &copied;
 			}
 		}
+		if (newParamManager == nullptr) {
+			if (Error const error = makeParamsForMIDI(newInstrument, copied); error != Error::NONE) {
+				return error;
+			}
+			if (copied.containsAnyMainParamCollections()) {
+				newParamManager = &copied;
+			}
+		}
 	}
 	// DeluQ patch 0148 end
 
@@ -2208,6 +2216,15 @@ int32_t InstrumentClip::numParamManagersToBackUp() {
 	default:
 		return 0;
 	}
+}
+
+// DeluQ patch 0148: the params that setNonAudioInstrument() would make, once there is no way back
+Error InstrumentClip::makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into) {
+	if (newOutput->type != OutputType::MIDI_OUT || backedUpParamManagerMIDI.containsAnyMainParamCollections()
+	    || (output->type == OutputType::MIDI_OUT && paramManager.containsAnyMainParamCollections())) {
+		return Error::NONE; // It has its own, or none are needed
+	}
+	return into.setupMIDI();
 }
 
 // Can assume there always was an old Instrument to begin with.
