@@ -50,7 +50,7 @@ std::string shortened(std::string_view name, size_t characters) {
 	return std::string(name.substr(0, characters - digits)) + std::string(name.substr(name.size() - digits));
 }
 
-constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART", "WAV FULL"};
+constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART", "DISK FULL"};
 /// 8 MIN, or 42 S under a minute.
 std::string amount(uint32_t seconds) {
 	return seconds >= 60 ? std::to_string(seconds / 60) + " MIN" : std::to_string(seconds) + " S";

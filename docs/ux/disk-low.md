@@ -46,9 +46,9 @@ HDMI: `disk-low/hdmi/` (1920 x 1080) and `disk-low/hdmi-headers.png` (the part t
 | **4. Gets low in a take** | Word: `DISK LOW`, BLACK on AMBER ([picture](disk-low/2x/07-low-during-word.png)) | `DISK LOW`, BLACK on AMBER ([picture](disk-low/hdmi/04-low-during-word.png)) | 4 s |
 | after it | `LEFT 9:41` in a RED outline ([picture](disk-low/2x/08-low-during.png)) | `LEFT 9:41`, and `WAV 12:53` under it ([picture](disk-low/hdmi/05-low-during.png)) | To the end of the take |
 | **5. Last minute** | `LEFT 0:42`, BLACK on AMBER ([picture](disk-low/2x/11-last-minute.png)) | The same ([picture](disk-low/hdmi/06-last-minute.png)) | From 0:59 on |
-| **6. Full in a take** | `WAV FULL`, then `SAVED 22:34`, BLACK on RED. **No banner** ([one](disk-low/2x/13-full-during.png), [two](disk-low/2x/14-full-during-saved.png)) | `WAV DISK FULL`, BLACK on RED, and `WAV SAVED 22:34` ([picture](disk-low/hdmi/09-full-during.png)) | 5 s each; HDMI 10 s |
+| **6. Full in a take** | `DISK FULL`, then `SAVED 22:34`, BLACK on RED. **No banner** ([one](disk-low/2x/13-full-during.png), [two](disk-low/2x/14-full-during-saved.png)) | `WAV DISK FULL`, BLACK on RED, and `WAV SAVED 22:34` ([picture](disk-low/hdmi/09-full-during.png)) | 5 s each; HDMI 10 s |
 | **7. Setup held, full** | `DISK FULL`, BLACK on AMBER ([picture](disk-low/2x/05-setup-held-full.png)) | `DISK FULL: NO WAV`, AMBER on black, for as long as it is full ([picture](disk-low/hdmi/03-idle-full.png)) | While Setup is held |
-| **8. Setup and Record when full** | `WAV FULL`, BLACK on RED, and the banner `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` ([picture](disk-low/2x/16-full-before.png)) | `WAV DISK FULL`, BLACK on RED, and `NO WAV STARTED` ([picture](disk-low/hdmi/10-full-before.png)) | Tag and HDMI 5 s, banner 4 s |
+| **8. Setup and Record when full** | `DISK FULL`, BLACK on RED, and the banner `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` ([picture](disk-low/2x/16-full-before.png)) | `WAV DISK FULL`, BLACK on RED, and `NO WAV STARTED` ([picture](disk-low/hdmi/10-full-before.png)) | Tag and HDMI 5 s, banner 4 s |
 | **9. Room again** | In a take the tag goes back to `WAV 22:34` ([picture](disk-low/2x/17-room-again.png)); else nothing | As without this ([picture](disk-low/hdmi/11-room-again.png)) | |
 
 - **What is kept when it fills up:** the whole take up to that moment, finished and under its own name in `RECORDINGS`. The song plays on; the sound isn't touched.
@@ -87,7 +87,7 @@ Drawn last but for a banner, over every page, as the tag is today. Everything in
 
 | What | x | Color | Longest, and its end |
 |---|---|---|---|
-| Words: `DISK LOW`, `DISK FULL`, `WAV FULL`, `SAVED ...` | 8 | BLACK on AMBER; `WAV FULL` and `SAVED` BLACK on RED | `SAVED 59:59`, 138 |
+| Words: `DISK LOW`, `DISK FULL`, `SAVED ...` | 8 | BLACK on AMBER; `SAVED`, and `DISK FULL` in states 6 and 8, BLACK on RED | `SAVED 59:59`, 138 |
 | `LEFT` | 8 | AMBER; BLACK in a filled tag | 54 |
 | The time | 62 | WHITE; BLACK in a filled tag | `10:00`, 120 |
 | Outline, 2 px | 0 | RED in a take, DIM with Setup held. A filled tag has none | |

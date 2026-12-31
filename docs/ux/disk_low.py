@@ -89,7 +89,7 @@ def tag(s, kind, left=0, taken=0, gap=False):
     elif kind == "recording":
         left_tag(s, left, RED, gap or left < LAST)
     elif kind == "full":
-        filled(s, "WAV FULL", RED)
+        filled(s, "DISK FULL", RED)
     elif kind == "saved":
         filled(s, saved(taken), RED)
 

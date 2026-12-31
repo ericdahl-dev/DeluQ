@@ -2373,7 +2373,7 @@ board with `scp`. The board's storage had about
 - **The disk gets low:** DeluQ keeps 32 MB of the disk that holds the takes free, so that your songs and settings can
   still be saved. A take you start with 10 minutes or less left before that says so in its banner:
   `WAV STARTED. DISK LOW: 8 MIN LEFT`. A take that reaches the 32 MB stops there and is saved whole; the song plays on. The Push shows
-  a red `WAV FULL` tag with no banner, the HDMI screen `WAV DISK FULL` and `WAV SAVED <time>`. With under 10 seconds left no take
+  a red `DISK FULL` tag with no banner, the HDMI screen `WAV DISK FULL` and `WAV SAVED <time>`. With under 10 seconds left no take
   starts: `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` (HDMI: `NO WAV STARTED`). The log says
   `disk low: 10:00 of WAV left` and `disk low: room again` (at 12 minutes). Tested on a PC only: **not yet tried on the Push or the
   board.**
