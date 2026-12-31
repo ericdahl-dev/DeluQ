@@ -29,7 +29,7 @@ TEST_GROUP(ExportJobReal) {
 	void teardown() override { fs::remove_all(root); }
 	Order order(int bars) {
 		std::ofstream(root / "SONG.XML", std::ios::binary) << SongFile(120).synth("type=\"sine\"", "", SongFile::row(69, {{0, 24}}), 384 * bars).text();
-		return {.song = "REAL", .songFile = (root / "SONG.XML").string(), .stamp = "20261231-143005", .tracksSeconds = 2. * bars + 60, .loopsSeconds = 4. * bars + 5};
+		return {.song = "REAL", .songFile = (root / "SONG.XML").string(), .stamp = "20261231-143005", .tracksOf = Of::songView, .tracksSeconds = 2. * bars + 60, .loopsSeconds = 4. * bars + 5};
 	}
 	Places places() { return {.exporter = DELUQ_BOUNCE, .card = bounceTestCard(), .exports = exports.string(), .temp = (root / "temp").string()}; }
 	/// Looks until this is so. An emulated exporter takes its time.
@@ -62,6 +62,22 @@ TEST(ExportJobReal, AnExportIsMadeAndItsProgressRises) {
 	CHECK(state.check.empty());
 	CHECK(fs::exists(exports / state.folder / "REPORT.TXT"));
 	CHECK(fs::is_empty(root / "temp"));
+	LONGS_EQUAL(1, std::distance(fs::directory_iterator(exports), {}));
+}
+
+TEST(ExportJobReal, TheLoopsAloneAndAnArrangementThatIsntThere) {
+	ExportJob job(places());
+	Order wanted = order(1);
+	wanted.tracksOf = Of::nothing;
+	job.start(wanted);
+	CHECK(until(job, [&] { return ended(); }));
+	CHECK(state.phase == Phase::done);
+	LONGS_EQUAL(0, state.trackFiles);
+	CHECK(state.loopFiles >= 1);
+	wanted.tracksOf = Of::arrangement;
+	job.start(wanted);
+	CHECK(until(job, [&] { return state.run == 2 && ended(); }));
+	CHECK(state.phase == Phase::failed);
 	LONGS_EQUAL(1, std::distance(fs::directory_iterator(exports), {}));
 }
 

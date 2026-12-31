@@ -1,6 +1,7 @@
 #include "export_job.h"
 #include "export_files.h"
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <csignal>
@@ -23,6 +24,7 @@ namespace fs = std::filesystem;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double kRate = 44100;
+constexpr std::array<char const*, 3> kOf{"arrangement", "song-view", "nothing"};
 /// What the exporter adds to the folder's name if the WAVs are there, but not all of the lists and the set (export_folder.h).
 constexpr char const* kIncomplete = " INCOMPLETE";
 
@@ -394,11 +396,7 @@ std::pair<Phase, Why> ExportJob::run() {
 	std::string whole = (fs::path(exports) / folder).string();
 
 	Child child;
-	std::vector<std::string> command{places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--progress", "--temp", temp.path()};
-	if (!order_.of.empty()) {
-		command.insert(command.end(), {"--of", order_.of});
-	}
-	if (!child.start(command)) {
+	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--of", kOf[size_t(order_.tracksOf)], "--progress", "--temp", temp.path()})) {
 		return End{Phase::failed, errno == ENOMEM || errno == EAGAIN ? Why::memory : Why::ended};
 	}
 	Done done(order_);

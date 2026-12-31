@@ -277,7 +277,7 @@ void start(ExportPage const& command) {
 	    *std::ranges::find_if(now.song.choices, [&](Choice const& c) { return uint8_t(c.tracks) == command.tracks; });
 	std::string const name = now.song.name.empty() ? "UNNAMED" : now.song.name;
 	export_job::Order order{.song = name, .stamp = stamp()};
-	order.of = choice.tracks == Tracks::arrangement ? "arrangement" : choice.tracks == Tracks::songView ? "song-view" : "nothing";
+	order.tracksOf = export_job::Of(uint8_t(choice.tracks)); // the same three, in the same order
 	double const loops = choice.rendered - (choice.tracks == Tracks::none ? 0 : choice.seconds + kTailAtMost);
 	order.tracksSeconds = choice.tracks == Tracks::none ? 0 : choice.rendered - std::max(loops, 0.0);
 	order.loopsSeconds = std::max(loops, 0.0);
