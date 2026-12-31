@@ -11,6 +11,7 @@
 // levels, holds and names are readout.h's, the colors the Push page's (push_mix_page.h), the font font5x7.h's.
 #pragma once
 #include "engine_status.h"
+#include "hdmi_help.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "popup_text.h"
@@ -147,6 +148,8 @@ struct View {
 	std::string reduction;
 	std::optional<Banner> banner;
 	bool panel = false;
+	/// The help page in the mix's place (hdmi_help.h), or none. The panel doesn't show with it
+	help::View help = help::View::none;
 	uint64_t frames = 0; ///< The Push picture's: the panel is drawn again when it moves on
 	bool operator==(View const&) const = default;
 };

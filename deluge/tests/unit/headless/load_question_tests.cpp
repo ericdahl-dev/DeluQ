@@ -559,6 +559,25 @@ TEST(LoadQuestion, TheNameIsTheNextOneFree) {
 	CHECK(songFiles().contains("DELUQTST 3.XML"));
 }
 
+// A song saved as JSON has the name too (engine patch 0133: a song file is .XML or .Json): with DELUQTST 2.Json on the
+// card the save goes to DELUQTST 3, not to a DELUQTST 2.XML beside it, two songs of one name in the browser.
+TEST(LoadQuestion, ANameASongInJsonHasIsNotFree) {
+	if (!card) {
+		return;
+	}
+	std::string const taken = "as it was";
+	writeCardFile("SONGS/DELUQTST 2.Json", taken.data(), taken.size());
+	editANote();
+	chooseTheOther();
+	STRCMP_EQUAL("DELUQTST 3", load_question::state().saveAs.data());
+	CHECK(load_question::answer(Choice::saveThenLoad));
+	host_main::run(0.2);
+	CHECK_EQUAL(1, tracks());
+	CHECK(taken == readCardFile("SONGS/DELUQTST 2.Json"));
+	CHECK(songFiles().contains("DELUQTST 3.XML"));
+	CHECK_FALSE(songFiles().contains("DELUQTST 2.XML"));
+}
+
 // A save that can't be made (overdubs pending): nothing is loaded, the question stays and says why, and CANCEL is first.
 TEST(LoadQuestion, ASaveThatFailsLoadsNothingAndPutsCancelFirst) {
 	if (!card) {

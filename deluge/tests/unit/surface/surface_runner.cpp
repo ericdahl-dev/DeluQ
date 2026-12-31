@@ -276,11 +276,11 @@ void Runner::run(Options options) {
 			wavTake.emplace(*options.wav, [](std::string const& line) { std::printf("%s\n", line.c_str()); });
 		}
 		hdmi::MirrorPublisher::DashboardSource dashboard = options.dashboard;
-		// And an export's line (docs/ux/push-export-page.md section 5), as the Push session has it after each step
-		PushSession::ExportLine exportLine;
+		PushSession const* shown = nullptr; // the session, once it is made: which help page the HDMI screen shows
 		if (dashboard) {
-			dashboard = [&wavTake, &exportLine, source = options.dashboard](hdmi::DashboardData& data) {
+			dashboard = [&wavTake, &shown, source = options.dashboard](hdmi::DashboardData& data) {
 				source(data);
+				data.help = shown != nullptr ? hdmi::help::viewOf(shown->core(), data.status) : hdmi::help::View::none;
 				if (wavTake) {
 					take::View const& view = wavTake->view();
 					data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
@@ -288,9 +288,11 @@ void Runner::run(Options options) {
 					std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
 					std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
 				}
-				data.wav.exportKind = exportLine.kind;
-				data.wav.exportPercent = exportLine.percent;
-				data.wav.exportThings = exportLine.things;
+				// An export's line (docs/ux/push-export-page.md section 5), as the Push's session has it
+				PushSession::ExportLine const line = shown != nullptr ? shown->exportLine() : PushSession::ExportLine{};
+				data.wav.exportKind = line.kind;
+				data.wav.exportPercent = line.percent;
+				data.wav.exportThings = line.things;
 			};
 		}
 		EngineFeed feed(options.levels, dashboard); // the one reader of the engine's levels
@@ -298,6 +300,7 @@ void Runner::run(Options options) {
 		Link link; // plugs into the PIC link, from this thread, which uses it from now on
 		PushSession session(link.panel(), &note_repeat::surfaceRepeater(), factoryColors.kept(),
 		                    {.replyTimeoutSeconds = options.replyTimeoutSeconds, .logInput = options.logPush2Midi, .startBuild = options.startBuild});
+		shown = &session;
 		PushQueue toPush;
 		toPush.setPort(midi.get());
 		unsigned connections = midi ? 1 : 0;   // numbers given out, one for each port found
@@ -415,7 +418,6 @@ void Runner::run(Options options) {
 			in.displayConnection = display ? stats_.displayOpens : 0;
 			in.take = wavTake ? &*wavTake : nullptr;
 			auto const& out = session.step(in, now);
-			exportLine = session.exportLine();
 			carryOut(out);
 			if (midi) {
 				factoryColors.look(session.palette());

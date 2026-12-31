@@ -25,6 +25,8 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/push_screen.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_mirror.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_shared.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/hdmi_help.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/hdmi_help_view.cpp
   ${CMAKE_CURRENT_LIST_DIR}/font5x7.cpp
   ${CMAKE_CURRENT_LIST_DIR}/readout.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_page.cpp

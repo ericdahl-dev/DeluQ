@@ -38,8 +38,30 @@ thread_local fs::path openAtRename; ///< Opened for writing as beforeRename() is
 thread_local int clientWriter = -1;
 }
 
+namespace {
+// The share's disk, as slow as a test says, or hanging. The card's image isn't on it.
+std::atomic<unsigned> shareCallTakesUs{0};
+std::atomic<bool> shareHangs{false};
+std::atomic<ino_t> slowBut{0}; ///< The card's image
+std::atomic<unsigned> shareCalls{0};
+thread_local unsigned shareCallsHere = 0;
+void shareCall(int fd) {
+	struct stat st{};
+	if (slowBut == 0 || (fd >= 0 && fstat(fd, &st) == 0 && st.st_ino == slowBut)) {
+		return;
+	}
+	shareCalls++;
+	shareCallsHere++;
+	usleep(shareCallTakesUs);
+	while (shareHangs) {
+		usleep(1000);
+	}
+}
+} // namespace
+
 extern "C" int __real_fsync(int fd);
 extern "C" int __wrap_fsync(int fd) {
+	shareCall(fd);
 	struct stat st{};
 	ino_t const failInode = failDirectorySync.load();
 	if (failInode != 0 && fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_ino == failInode) {
@@ -60,6 +82,7 @@ void countRead(int fd) {
 }
 thread_local unsigned names = 0; ///< Tried for a file in the share
 void clientFinishes(int fd, int command) {
+	shareCall(fd);
 	struct stat asked{}, open{};
 	if (command == F_SETLEASE && !lastWords.empty() && clientWriter >= 0 && fstat(fd, &asked) == 0
 	    && fstat(clientWriter, &open) == 0 && asked.st_ino == open.st_ino) {
@@ -89,18 +112,38 @@ int __wrap_fcntl64(int fd, int command, long value) {
 ssize_t __real_pread(int fd, void* to, size_t size, off_t offset);
 ssize_t __real_pread64(int fd, void* to, size_t size, off64_t offset);
 ssize_t __wrap_pread(int fd, void* to, size_t size, off_t offset) {
+	shareCall(fd);
 	countRead(fd);
 	return __real_pread(fd, to, size, offset);
 }
 ssize_t __wrap_pread64(int fd, void* to, size_t size, off64_t offset) {
+	shareCall(fd);
 	countRead(fd);
 	return __real_pread64(fd, to, size, offset);
+}
+ssize_t __real_write(int fd, void const* from, size_t size);
+ssize_t __wrap_write(int fd, void const* from, size_t size) {
+	shareCall(fd);
+	return __real_write(fd, from, size);
+}
+int __real_openat(int folder, char const* name, int flags, mode_t mode);
+int __real_openat64(int folder, char const* name, int flags, mode_t mode);
+int __wrap_openat(int folder, char const* name, int flags, mode_t mode) {
+	shareCall(-1);
+	return __real_openat(folder, name, flags, mode);
+}
+int __wrap_openat64(int folder, char const* name, int flags, mode_t mode) {
+	shareCall(-1);
+	return __real_openat64(folder, name, flags, mode);
 }
 }
 // NOLINTEND(readability-identifier-naming)
 
 extern "C" int __real_rename(char const* from, char const* to);
 namespace share_sync_test {
+void shareRead(int fd) {
+	shareCall(fd);
+}
 // After the sync has checked the destination, just before the kernel moves the files.
 void beforeRename(char const* name) {
 	if (!replaceAtRename.empty() && replaceAtRename.filename() == name) {
@@ -124,12 +167,14 @@ void stopHere() {
 
 extern "C" int __real_unlinkat(int folder, char const* name, int flags);
 extern "C" int __wrap_unlinkat(int folder, char const* name, int flags) {
+	shareCall(-1);
 	stopHere();
 	return __real_unlinkat(folder, name, flags);
 }
 
 extern "C" int __real_renameat2(int fromFolder, char const* from, int toFolder, char const* to, unsigned flags);
 extern "C" int __wrap_renameat2(int fromFolder, char const* from, int toFolder, char const* to, unsigned flags) {
+	shareCall(-1);
 	names++;
 	stopHere();
 	share_sync_test::beforeRename(to);
@@ -2097,7 +2142,7 @@ void inAProcess(std::string const& image, std::function<void()> const& work) {
 
 // A sync stopped after each of its steps in turn, by the power or by the engine's end, and the next two starts: what the
 // musician made is still there, no .bak repeats the file beside it, and the third sync has nothing to do.
-TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) {
+static void stoppedAtAnyStep(bool stopOwnThread) {
 	std::string const base = bigSong("base");
 	std::string const mine = bigSong("the computer's");
 	std::string const saved = bigSong("the instrument's");
@@ -2131,6 +2176,7 @@ TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) 
 		::run("cp -a " + at + "/share " + at + "/share0 && cp -a " + sides.image + " " + at + "/card0");
 		auto o = sides.options();
 		o.chunkBytes = 4096;
+		o.ownShareThread = stopOwnThread;
 		auto const run1 = [&](unsigned steps, bool tidy) { // whether it was done by then
 			auto stepped = [&](std::unique_ptr<Sync> s) {
 				bool done = false;
@@ -2165,6 +2211,9 @@ TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) 
 		constexpr unsigned kEvery = 7;
 #endif
 		for (Stop const stop : {Stop::cut, Stop::ended, Stop::inAStep}) {
+			if (stopOwnThread && stop != Stop::inAStep) {
+				continue; // its steps are as many as the wait for the thread takes
+			}
 			static char const* const kinds[] = {"cut after step ", "ended after step ", "cut before change "};
 			bool ended = false;
 			unsigned point = 1;
@@ -2211,4 +2260,204 @@ TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) 
 		}
 	}
 	printf("\n");
+}
+
+TEST(ShareSync, StoppedAtAnyStepASyncLosesNothingAndTheNextTwoStartsPutItRight) {
+	stoppedAtAnyStep(false);
+}
+
+TEST(ShareSync, StoppedAtAnyChangeOfItsOwnThreadASyncLosesNothing) {
+	stoppedAtAnyStep(true);
+}
+
+namespace {
+/// While one lives, each of the share's file calls takes this long.
+struct SlowShare {
+	SlowShare(Sides const& sides, unsigned callUs) {
+		struct stat st{};
+		CHECK_EQUAL(0, stat(sides.image.c_str(), &st));
+		shareCallTakesUs = callUs;
+		slowBut = st.st_ino;
+		shareCalls = shareCallsHere = 0;
+	}
+	~SlowShare() {
+		shareHangs = false;
+		CHECK(Sync::waitForShare(std::chrono::seconds(60)));
+		slowBut = 0;
+		shareCallTakesUs = 0;
+	}
+};
+/// Steps a sync to its end, as the engine does. The longest that one step held this thread up, in ms.
+double stepped(Sync& sync) {
+	double longest = 0;
+	EndsInTime const ends;
+	for (bool done = false; !done;) {
+		auto const from = std::chrono::steady_clock::now();
+		done = sync.step([from] { return std::chrono::steady_clock::now() - from >= std::chrono::milliseconds(1); });
+		longest = std::max(longest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+		ends.check();
+	}
+	return longest;
+}
+/// Something of everything a sync does.
+void makeWork(Sides& sides) {
+	sides.newCard(4096, "-F 16 -s 1");
+	for (char const* name : {"EDITED", "SAVED", "BOTH", "HOLED"}) {
+		writeFile(sides.share / "SONGS" / (std::string(name) + ".XML"), bigSong("base"), 900);
+	}
+	sides.sync();
+	engineWrites("SONGS/SAVED.XML", bigSong("saved"));
+	engineWrites("SONGS/BOTH.XML", bigSong("the instrument's"));
+	engineWrites("SONGS/NEW.XML", bigSong("new on the card"));
+	std::string holed = bigSong("base");
+	holed.replace(5000, 600, 600, '\0');
+	writeFile(sides.share / "SONGS/HOLED.XML", holed);
+	writeFile(sides.share / "SONGS/EDITED.XML", bigSong("edited"));
+	writeFile(sides.share / "SONGS/BOTH.XML", bigSong("the computer's"), -60);
+	writeFile(sides.share / "KITS/PACK/K.XML", songOf(kNote));
+	writeFile(sides.share / "SONGS/.deluq-sync.old.GONE.XML", bigSong("hidden"));
+	writeFile(sides.share / "SONGS/.deluq-sync.old.SAVED.XML", bigSong("saved")); // the card's has the same in it
+}
+void checkWork(Sides& sides) {
+	for (char const* name : {"EDITED", "SAVED", "BOTH", "NEW"}) {
+		std::string const file = std::string("SONGS/") + name + ".XML";
+		CHECK_TEXT(sides.card(file) == readFile(sides.share / file), name);
+	}
+	CHECK(sides.card("SONGS/EDITED.XML") == bigSong("edited"));
+	CHECK(sides.card("SONGS/SAVED.XML") == bigSong("saved"));
+	CHECK(sides.card("SONGS/BOTH.XML") == bigSong("the computer's"));
+	CHECK(sides.card("SONGS/HOLED.XML") == bigSong("base"));
+	CHECK(sides.card("KITS/PACK/K.XML") == songOf(kNote));
+	CHECK(readFile(sides.share / "SONGS/BOTH.XML.bak") == bigSong("the instrument's"));
+	CHECK(readFile(sides.share / "SONGS/GONE.XML.bak") == bigSong("hidden"));
+	CHECK(!fs::exists(sides.share / "SONGS/SAVED.XML.bak"));
+	for (auto const& name : namesIn(sides.share / "SONGS")) {
+		CHECK_TEXT(!name.starts_with("."), name.c_str());
+	}
+}
+} // namespace
+
+// Each of the share's file calls takes 3 ms, a slow card reader's or a network's. The thread that steps the sync, the
+// firmware's, makes none of them. Measured the other way too: what a step held it up before.
+TEST(ShareSync, ASlowShareDoesntHoldTheThreadUpThatStepsTheSync) {
+	for (bool const own : {false, true}) {
+		Sides sides;
+		makeWork(sides);
+		auto o = sides.options();
+		o.chunkBytes = 4096;
+		o.ownShareThread = own;
+		double whole = 0;
+		double exported = 0;
+		unsigned here = 0;
+		unsigned all = 0;
+		{
+			SlowShare const slow(sides, 3000);
+			{
+				Sync sync(o);
+				whole = stepped(sync);
+				CHECK_TEXT(!sync.result().failed, logOf(sync.result()).c_str());
+			}
+			engineWrites("SONGS/NEW.XML", bigSong("saved again"));
+			Sync sync(o, {"SONGS/NEW.XML"});
+			exported = stepped(sync);
+			CHECK_EQUAL(1, sync.result().copied);
+			here = shareCallsHere;
+			all = shareCalls;
+		}
+		printf("\nshare calls of 3 ms, %s: %u of %u on the sync's thread, longest step %.1f ms, of an export %.1f ms\n",
+		       own ? "a thread of their own" : "the sync's thread", here, all, whole, exported);
+		checkWork(sides);
+		CHECK(all > 50);
+		if (own) {
+			CHECK_EQUAL(0, here);
+		}
+	}
+}
+
+// A share that hangs at any call: the steps go on, the sync can be dropped, and the next one waits its turn. Nothing is lost.
+TEST(ShareSync, AShareThatHangsHoldsNobodyUp) {
+	for (unsigned after = 0; after < 400; after += 13) {
+		Sides sides;
+		makeWork(sides);
+		auto o = sides.options();
+		o.chunkBytes = 4096;
+		o.ownShareThread = true;
+		{
+			SlowShare const slow(sides, 0);
+			auto sync = std::make_unique<Sync>(o);
+			bool done = false;
+			while (!done && shareCalls < after) {
+				done = sync->step([] { return true; });
+			}
+			shareHangs = true;
+			for (int i = 0; i < 20; i++) {
+				done = sync->step([] { return true; }) || done;
+			}
+			sync.reset();
+			Sync next(o);
+			for (int i = 0; i < 20; i++) {
+				CHECK(!next.step([] { return true; }));
+			}
+			CHECK_EQUAL(0, shareCallsHere);
+			shareHangs = false;
+			stepped(next);
+			CHECK_TEXT(!next.result().failed, logOf(next.result()).c_str());
+		}
+		sides.sync();
+		checkWork(sides);
+	}
+}
+
+// The engine's stop with a share that hangs for good: it gives the export up and goes on. The thread may outlive the wait.
+TEST(ShareSync, AShareThatHangsForGoodIsGivenUp) {
+	using namespace std::chrono_literals;
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "base");
+	sides.sync();
+	engineWrites("SONGS/A.XML", "box save");
+	auto o = sides.options();
+	o.ownShareThread = true;
+	{
+		SlowShare const slow(sides, 0);
+		shareHangs = true;
+		auto const from = std::chrono::steady_clock::now();
+		auto exported = std::make_unique<Sync>(o, std::vector<std::string>{"SONGS/A.XML"});
+		CHECK_FALSE(exported->run(100ms, 60s)); // one call too long
+		CHECK_FALSE(exported->run(60s, 100ms)); // all of it too long
+		exported.reset();
+		CHECK_FALSE(Sync::waitForShare(100ms));
+		CHECK(std::chrono::steady_clock::now() - from < 30s);
+	}
+	STRCMP_EQUAL("base", readFile(sides.share / "SONGS/A.XML").c_str());
+	Sync again(o, {"SONGS/A.XML"}); // and one that has the time is done
+	CHECK(again.run(60s, 60s));
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML").c_str());
+}
+
+// Saved as the export's copy is put into the share, on the other thread: the save is the next export's, and a whole sync
+// sees it even if it has the size and time of the one before.
+TEST(ShareSync, ASaveMadeWhileTheShareIsWrittenIsTheNextSyncs) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "base");
+	sides.sync();
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", "one");
+	auto o = sides.options();
+	o.ownShareThread = true;
+	uint64_t writes = 1;
+	o.cardWrites = [&writes](std::string const&) { return writes; };
+	{
+		SlowShare const slow(sides, 2000);
+		Sync exported(o, {"SONGS/A.XML"});
+		while (!exported.step([] { return true; })) {
+			if (writes == 1 && readFile(sides.share / "SONGS/A.XML") == "one") {
+				engineWrites("SONGS/A.XML", "two");
+				writes++;
+			}
+		}
+	}
+	CHECK_EQUAL(2, writes);
+	sides.sync();
+	STRCMP_EQUAL("two", readFile(sides.share / "SONGS/A.XML").c_str());
+	STRCMP_EQUAL("two", sides.card("SONGS/A.XML").c_str());
 }
