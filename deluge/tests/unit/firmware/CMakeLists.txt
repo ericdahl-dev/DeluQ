@@ -322,6 +322,8 @@ set(bounce_host_SOURCES ${headless_host_SOURCES})
 list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_clock.cpp track_outputs.cpp) # the last two: no sound card
 deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})
 # In track_outputs.cpp's place, ../bounce/track_tap.cpp: a song's tracks for the files of an export. HAZE's return is taken from around the
-# engine's call of it.
+# engine's call of it, a kit's drums from around a drum's render and the kit's volume.
 target_link_options(HostBounceProfile INTERFACE "LINKER:--wrap=_ZN6hosted4haze7returnsERNS0_4PartEPijRKNS0_6MomentE"
+  "LINKER:--wrap=_ZN5Sound6renderEP29ModelStackWithThreeMainThingsSt4spanI12StereoSampleLj4294967295EEPiiibiP14SampleRecorder"
+  "LINKER:--wrap=_ZN20ModControllableAudio26processReverbSendAndVolumeESt4spanI12StereoSampleLj4294967295EEPiiiiib"
   "LINKER:--wrap=_ZN6hosted10unplayable4noteEPKcNS0_3WhyE") # and of the samples it couldn't load (../bounce/bounce.cpp)

@@ -5,7 +5,8 @@
 //   Ableton Project Info/  empty: with it Live takes the folder for a project, and finds the files wherever the folder is moved
 //   REPORT.TXT             what became of each track and scene, and what isn't in the set
 //
-// A track for each of the song's tracks, in the song view's order; a scene for each section. A track plays one clip at a time, so its
+// A track for each of the song's tracks, in the song view's order, a kit's as a group with a track for each of its drums that sounds (Dex ne7w19tr); after
+// them one with what the reverb and HAZE add; a scene for each section. A track plays one clip at a time, so its
 // second clip in a section has a scene of its own after the section's. Launched there, it takes the first one's place, and the section's
 // other clips go on: their slots in that scene have no stop button.
 //
@@ -38,7 +39,11 @@ struct LiveSlot {
 struct LiveTrack {
 	std::string name;
 	int color = 0; ///< Of Live's palette
-	std::vector<LiveSlot> slots; ///< One a scene
+	std::vector<LiveSlot> slots; ///< One a scene; a group's are empty
+	bool isGroup = false;        ///< The tracks after it that are in one are its
+	bool inGroup = false;
+	bool muted = false;
+	int column = 0;              ///< The song's track that it is, or is of; 0: the returns
 };
 struct Signature {
 	int beats = 4;
@@ -60,7 +65,11 @@ struct LiveSet {
 	std::vector<std::string> notes; ///< What of the song Live can't have as it is
 };
 
-LiveSet liveSetOf(ClipLoops const& loops);
+/// The one switch for sets without groups: Live has opened no set of ours with one yet (2026-12-30). Without them a kit's drums are ordinary tracks
+/// side by side, named by their kit too.
+constexpr bool kKitsAreGroups = true;
+
+LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups = kKitsAreGroups);
 
 /// The nearest of Live's 70 colors to this one (#rrggbb).
 int liveColor(std::string const& color);

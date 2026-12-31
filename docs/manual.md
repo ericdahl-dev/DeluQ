@@ -2594,13 +2594,16 @@ scripts/bounce.sh --tracks [--tail <seconds>] [--card <card.img>] <song> [<folde
 the song. `EXPORTS` isn't synced: its files stay in the shared folder and never go onto the card.
 
 - **The files:** `01 BASS.WAV`, `02 DRUMS.WAV` and so on, numbered as the columns of the song view. A track that makes no
-  sound has none, and neither has a MIDI or CV track, so those numbers are missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`. A kit is one
-  file for now.
+  sound has none, and neither has a MIDI or CV track, so those numbers are missing. What the song's reverb gives back is `REVERB.WAV`, and HAZE's sound `HAZE.WAV`.
+- **A kit** is a file for each of its drums that sounds: `02 DRUMS 01 KICK.WAV`, by the kit's number and name and the drum's place in the kit. Drums that choke each
+  other do so in their files. The kit's volume, pan and ducking are on each drum. What the kit does to all its drums together, with a filter, a delay or a compressor of
+  its own, can't be split: the drums' files are without it, and the whole kit is there too, as `02 DRUMS.WAV`. Use that or the drums, not both.
 - **What is in a track's file:** what the track adds to the mix, with its own effects, delay, volume, pan and ducking. Without
   reverb, HAZE, and the song's effects, volume, compressor, master glue and master limiter.
 - **They fit together:** all begin with the song's first beat and are equally long. The tracks and `HAZE.WAV` add up to the mix as it is ahead
-  of the reverb and the song's effects, exactly; a track with a compressor of its own may be a rounding step of 24 bits off. So it isn't the
-  sound of a bounce of the mix, which has those effects.
+  of the reverb and the song's effects, exactly, but for a few rounding steps of 24 bits from a kit's drums or a track with a compressor of its own. A kit with effects
+  over all its drums does so with its own file, not its drums'. `REVERB.WAV` is as loud against them as the reverb is in the song. So together they aren't the
+  sound of a bounce of the mix, which has the song's effects.
 - **How long:** as above, but for a song without an arrangement: the clips that are on in the song view play until all
   their loops start together again, 64 bars at most (it says so if they haven't met by then).
 - **The tail:** the files go on until everything has died away (nothing above -72 dB for 5 seconds), 60 seconds at
@@ -2630,6 +2633,9 @@ This makes the folder that `--tracks` makes, with all that is in it, and more:
   from 1 as the [Master knob](#the-master-knob) does. A second clip of the track in that section ends in `CLIP 2`. The names stay the same from one
   export to the next, unless you move, add or rename tracks, or move the clip to another section. It doesn't matter whether a clip is on, off,
   soloed or waiting to start. Clips that are only in the arrangement aren't here: the tracks' own files have those.
+- **`Clips/02 DRUMS 01 KICK - SECTION 1.WAV`:** each drum of a kit has a loop of its own, all as long as the kit's clip. A drum that makes no sound in a section has none
+  there, and the list names it. A kit with effects over all its drums has its whole loops too, as for the tracks.
+- **`Clips/REVERB AND HAZE - SECTION 1.WAV`:** what the song's reverb and HAZE give back of all the section's clips together, as a loop.
 - **`CLIPS.TXT`:** the list of them, with what isn't in a loop as the clip plays it. The command prints the same.
 - **`CLIPS.JSON`:** the same for other programs, with each file's exact length in beats and the song's tempo.
 - **`MYSONG.als`** and **`REPORT.TXT`:** [a set for Ableton Live](#a-set-for-ableton-live) that has the loops in place.
@@ -2648,22 +2654,30 @@ drifts by up to half a sample each time round: for a bar at 97 BPM that is 13 ms
 **The clips of a section play together** while they are rendered, so a kick ducks the bass as it does in the song. Tracks without a clip in the section are
 silent: what isn't ducked for that reason is told of.
 
+**The reverb and HAZE** loop is as long as it takes until all the section's clips come round together, 64 bars at most, and the reverb of its end is in its start. It belongs to
+the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
+
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
 an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
-minute. The loop then has one round of it as it fell.
+minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
 render. A minute of loops takes the room that a minute of a track does.
 
 ### A set for Ableton Live
 
-A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, timing over
+A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, a kit's group, the muted track, timing over
 minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4 won't open it.
 
 `bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
   CV track, or one that is silent.
+- **A kit is a group** of its name, with a track for each of its drums that sounds in the song view. If the kit has effects over all its drums, the drums are without
+  them, and the group has one more track, `WHOLE KIT`, muted. To hear the kit as on DeluQ, unmute that and mute the drums.
+- **`REVERB AND HAZE`,** the last track, has what both add, with a clip for each scene that sends to them. It goes with the scene as a whole: a track that you mute or
+  change goes on sounding in it, as does the reverb of the round before as you launch a scene. Mute it to put a reverb of your own on. A song that sends nothing to
+  either has no such track.
 - **A scene for each section,** `SECTION 1` and so on, in its color. Launching one stops the tracks that have no clip in it.
 - **A looping clip where they cross,** with the clip's own name if it has one, warped, and as long as the clip to the beat. Clips of different lengths in a scene
   go on looping against each other.
@@ -2672,11 +2686,17 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
 - **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
   nearest, and the report says so.
 - **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already.
+- **A scene adds up** to the same section on DeluQ ahead of the song's own effects, to within 66 dB under full scale (tested with a song made for it, with the kit's
+  `WHOLE KIT` where it has effects). What plays by chance or at a speed of its own is off by more, and the report names it. In a song whose own volume is turned far
+  down, the reverb's faint noise comes up with it.
 - **`REPORT.TXT`** says for each track what became of it, clip by clip where something is missing or isn't as on DeluQ, and what the set leaves
   out.
+- **Before you pass a set on,** look at the report's last part. It lists the files from the card that are in the audio, samples and wavetables, and the tracks that play them. Those in
+  the folders that the Deluge records to are named apart. DeluQ can't know whose the others are. The Deluge's own samples, and most sample packs, may not be passed on as
+  they are, and a drum in a file of its own comes close to that.
 
-**Not in the set:** the song's reverb and HAZE, its own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
-`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. A kit is one track for now, and all is audio, no notes.
+**Not in the set:** the song's own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
+`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. All is audio, no notes.
 
 **Move the whole folder,** not the set alone: it finds its files by their place in the folder, `Ableton Project Info` (empty) included.
 
@@ -2836,8 +2856,7 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **Exporting a song from the Push,** each drum of a kit as a file, and more in the Ableton Live set. That is notes with plugins,
-  reverb and HAZE. Until then, with a command:
+- **Exporting a song from the Push,** and synth tracks as notes with a plugin in the Ableton Live set. Until then, with a command:
   [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
