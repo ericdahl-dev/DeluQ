@@ -19,6 +19,7 @@
 #include "processing/vector_rendering_function.h"
 #include "util/fixedpoint.h"
 #include "util/waves.h"
+#include <algorithm> // DeluQ patch 0163
 #include <argon.hpp>
 #include <arm_neon.h>
 
@@ -39,7 +40,10 @@ renderOscSync(auto storageFunction, auto extraInstructionsForCrossoverSampleRedo
 	uint32_t samplesIncludingNextCrossoverSample = 1;
 startRenderingASync:
 	uint32_t distanceTilNextCrossoverSample = -resetterPhase - (resetterPhaseIncrement >> 1);
-	samplesIncludingNextCrossoverSample += (uint32_t)(distanceTilNextCrossoverSample - 1) / resetterPhaseIncrement;
+	// DeluQ patch 0163: at the lowest pitches the increment can be 0, a division by zero, or 1, where the count wrapped
+	// around to 0 and the render wrote past its buffer. Every other increment gives what it gave
+	samplesIncludingNextCrossoverSample += std::min<uint32_t>(
+	    (uint32_t)(distanceTilNextCrossoverSample - 1) / std::max<uint32_t>(resetterPhaseIncrement, 1u), 0x7FFFFFFFu);
 	bool shouldBeginNextSyncAfter = (numSamplesThisOscSyncSession >= samplesIncludingNextCrossoverSample);
 	int32_t numSamplesThisSyncRender = shouldBeginNextSyncAfter
 	                                       ? samplesIncludingNextCrossoverSample
