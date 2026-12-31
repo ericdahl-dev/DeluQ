@@ -1,0 +1,38 @@
+Subject: A clip taken out of a playing arrangement plays no more
+Purpose: A clip that an undo, a redo or a pad took out of the arrangement while it played fell silent but stayed marked as playing, though
+  no tick moved it any more: pitch bends were still recorded into it, and other code took it for a clip that sounds. It now ends as it
+  does at the end of its place in the arrangement. A clip put back, or one that takes its place, plays on from where the song is, as before
+Why not host-side: the arrangement decides what plays inside its own functions
+Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
+Files: none
+Ticket: gzx8dw88
+Test: HeadlessTests, AutomationPastTheEnd (deluge/tests/unit/headless/automation_past_the_end_tests.cpp):
+  AClipTakenOutOfThePlayingArrangementIsRecordedIntoNoMore
+
+diff --git a/deluge/src/deluge/playback/mode/arrangement.cpp b/deluge/src/deluge/playback/mode/arrangement.cpp
+index 164763071577cb0a5373766f997b63b072a4149e..4840557f38cce8bd2546ecf10adc274192ac9edf 100644
+--- a/deluge/src/deluge/playback/mode/arrangement.cpp
++++ b/deluge/src/deluge/playback/mode/arrangement.cpp
+@@ -479,6 +479,14 @@ void Arrangement::reversionDone() {
+ 
+ 		int32_t i = output->clipInstances.search(actualPos + 1, LESS);
+ 		ClipInstance* clipInstance = output->clipInstances.getElement(i);
++		// DeluQ patch 0151: the Clip that played, if the arrangement has it here no more, ends as at the end of its instance
++		bool const plays = clipInstance && clipInstance->pos + clipInstance->length > actualPos + 1;
++		Clip* const before = output->getActiveClip();
++		if (hasPlaybackActive() && !output->recordingInArrangement && before && before->activeIfNoSolo
++		    && !(plays && clipInstance->clip == before)) {
++			before->expectNoFurtherTicks(currentSong);
++			before->activeIfNoSolo = false;
++		}
+ 		if (clipInstance && clipInstance->pos + clipInstance->length > actualPos + 1) {
+ 			resumeClipInstancePlayback(clipInstance);
+ 		}
+@@ -515,6 +523,7 @@ void Arrangement::rowEdited(Output* output, int32_t startPos, int32_t endPos, Cl
+ 	if (hasPlaybackActive() && actualPos >= startPos && actualPos < endPos) {
+ 		if (clipRemoved) {
+ 			clipRemoved->expectNoFurtherTicks(currentSong);
++			clipRemoved->activeIfNoSolo = false; // DeluQ patch 0151: as at the end of its instance
+ 		}
+ 
+ 		if (clipInstanceAdded) {

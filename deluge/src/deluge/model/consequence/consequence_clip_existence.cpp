@@ -38,6 +38,7 @@ ConsequenceClipExistence::ConsequenceClipExistence(Clip* newClip, ClipArray* new
 	clip = newClip;
 	clipArray = newClipArray;
 	type = newType;
+	Consequence::type = Consequence::CLIP_EXISTENCE; // DeluQ patch 0153
 }
 
 void ConsequenceClipExistence::prepareForDestruction(int32_t whichQueueActionIn, Song* song) {

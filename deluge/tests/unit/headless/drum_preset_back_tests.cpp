@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <climits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace sampled_song;
@@ -269,6 +270,56 @@ TEST(DrumPresetBack, WithMemoryShortTheDrumIsAsItWasToo) {
 		inTheKit(when.c_str());
 		press(deluge::hid::button::BACK);
 		CHECK_TEXT(drums() == had, when.c_str());
+		same(before, saved());
+		return requests;
+	};
+	uint32_t const all = triedWith(UINT32_MAX);
+	CHECK(all > 5);
+	for (uint32_t given = 0; given <= all; given++) {
+		triedWith(given);
+	}
+}
+
+// A track of two clips, whose synth is browsed for in the arranger, with memory running out in the same way: both clips have the
+// preset, or both the synth they had, and after Back the song is as it was. The second clip's parameters are a copy; without
+// memory for it the engine froze (E050) with the audio routine locked (engine patch 0148).
+TEST(DrumPresetBack, WithMemoryShortATracksClipsKeepOneSynth) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.endPlayback();
+	std::string text = SongFile(120).synth("type=\"sine\"", "", "").text();
+	size_t const from = text.find("<instrumentClip");
+	constexpr std::string_view kEnd = "</instrumentClip>\n";
+	size_t const to = text.find(kEnd, from) + kEnd.size();
+	CHECK(from != std::string::npos && to > from + kEnd.size());
+	text.insert(to, text.substr(from, to - from));
+	writeCardFile("SONGS/ZZDRUM.XML", text.data(), text.size());
+	loadSong("SONGS/ZZDRUM.XML");
+	auto* const synth = static_cast<Instrument*>(clip(0)->output);
+	POINTERS_EQUAL(synth, clip(1)->output);
+	synth->name.set("ZZD0");
+	synth->dirPath.set("SYNTHS");
+	synth->editedByUser = true;
+	std::string const before = saved();
+	auto const triedWith = [&](uint32_t given) {
+		std::string const when = std::to_string(given) + " pieces given";
+		loadInstrumentPresetUI.setupLoadInstrument(OutputType::SYNTH, static_cast<Instrument*>(clip(0)->output), nullptr);
+		CHECK(openUI(&loadInstrumentPresetUI));
+		Output* const opened = clip(0)->output;
+		uint32_t requests = 0;
+		{
+			filled_memory::RefusedAfter const refused(given);
+			getCurrentUI()->selectEncoderAction(1);
+			requests = filled_memory::RefusedAfter::requests();
+		}
+		CHECK_FALSE_TEXT(AudioEngine::audioRoutineLocked, when.c_str());
+		POINTERS_EQUAL_TEXT(clip(0)->output, clip(1)->output, when.c_str());
+		CHECK_TEXT(currentSong->getOutputIndex(clip(0)->output) >= 0, when.c_str());
+		CHECK_TEXT(clip(0)->output != opened || requests > given, when.c_str());
+		host_main::run(0.02);
+		tap(deluge::hid::button::BACK);
+		STRCMP_EQUAL_TEXT("ZZD0", clip(0)->output->name.get(), when.c_str());
 		same(before, saved());
 		return requests;
 	};
