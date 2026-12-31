@@ -43,7 +43,7 @@
 #                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
 #                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
 #                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-17) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-18) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
