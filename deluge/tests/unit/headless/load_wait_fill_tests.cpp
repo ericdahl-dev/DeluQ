@@ -15,7 +15,7 @@
 #include "scheduler_api.h"
 #include "serial_ports.h"
 #include "gui/views/view.h"
-#include <chrono>
+#include "simulated_song_wait.h"
 #include <functional>
 #include <optional>
 
@@ -30,13 +30,13 @@ char const* const kNext = "SONGS/WAITB.XML"; ///< The one after it in the folder
 struct Waiting {
 	std::vector<std::function<void()>> steps;
 	size_t next = 0;
-	std::chrono::steady_clock::time_point last;
+	double last = 0;
 } waiting;
 
 void look() {
-	auto const now = std::chrono::steady_clock::now();
+	double const now = getSystemTime();
 	if (currentUIMode != UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED || waiting.next == waiting.steps.size()
-	    || now - waiting.last < std::chrono::milliseconds(60)) {
+	    || now - waiting.last < 0.06) {
 		return;
 	}
 	waiting.last = now;
@@ -92,6 +92,7 @@ int offAtTheLaunch(int which) {
 TEST_GROUP(LoadWaitFill) {
 	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
 	std::optional<deluq::Instance> instance;
+	std::optional<SongWaitLoop> player;
 
 	void setup() override { waiting = {}; }
 	void teardown() override {
@@ -117,6 +118,9 @@ TEST_GROUP(LoadWaitFill) {
 		command_path::install();
 		instance->run(0.3);
 		CHECK(playbackHandler.isEitherClockActive());
+		// Keep the instance's normal startup and housekeeping. From here the test sets the card's pace.
+		host_audio::stop();
+		player.emplace();
 		before();
 		waiting.steps = std::move(steps);
 		TaskID const looker = addRepeatingTask(&look, 45, 0.005, 0.01, 0.02, "look", RESOURCE_NONE);
@@ -128,6 +132,8 @@ TEST_GROUP(LoadWaitFill) {
 		    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 		instance->run(20);
 		removeTask(looker);
+		player->checkWait();
+		player.reset();
 		CHECK(!waiting.steps.empty());
 		CHECK_EQUAL(waiting.steps.size(), waiting.next);
 		// The new song, as its file has it
@@ -146,7 +152,7 @@ TEST_GROUP(LoadWaitFill) {
 	/// Plays on until this tick of the song.
 	void until(int tick) {
 		for (int i = 0; i < 500 && playbackHandler.getActualSwungTickCount() < tick; i++) {
-			instance->run(0.01);
+			player->run(0.01);
 		}
 	}
 };
@@ -174,7 +180,7 @@ TEST(LoadWaitFill, FillAndOnceClipsThatPlayAreMutedAndSoloed) {
 			}
 		};
 	};
-	// Clips of two bars, 4 s, so that a slow machine too has loaded the song before they end
+	// Clips of two bars, with the FILL in the second bar
 	playIntoTheWait({{.ticks = 768}, {.style = "fill", .on = false}, {.style = "once", .on = false, .ticks = 768}},
 	                [&] {
 		                session.toggleClipStatus(clip(2), nullptr, false, 0); // from the next loop, once

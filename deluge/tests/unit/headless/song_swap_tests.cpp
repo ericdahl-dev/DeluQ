@@ -8,9 +8,9 @@
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
 #include "hid/button.h"
-#include "host_audio.h"
 #include "model/output.h"
 #include "serial_test_peer.h"
+#include "simulated_song_wait.h"
 #include <functional>
 
 using namespace sampled_song;
@@ -143,9 +143,9 @@ TEST(SongSwap, AMenuIsNotOpenedWhileTheLoadedSongWaitsToStart) {
 	host_main::run(0.05);
 	serial_ports::Plug pic(serial_ports::Item::pic);
 	serial_test_peer::drainAll(pic, UART_ITEM_PIC);
-	CHECK(host_audio::start("null"));
+	SongWaitLoop loop;
 	playbackHandler.setupPlaybackUsingInternalClock();
-	host_main::run(0.1);
+	loop.run(0.1);
 	static bool pressed;
 	static bool loaded;
 	static serial_ports::Plug* plug;
@@ -170,12 +170,12 @@ TEST(SongSwap, AMenuIsNotOpenedWhileTheLoadedSongWaitsToStart) {
 	    },
 	    50, 0.001, 0.001, 0.01, "press", RESOURCE_NONE);
 	for (int i = 0; i < 500 && !loaded; i++) {
-		host_main::run(0.01);
+		loop.run(0.01);
 	}
 	removeTask(presser);
-	host_main::run(0.1);
+	loop.checkWait();
+	loop.run(0.1);
 	playbackHandler.endPlayback();
-	host_audio::stop();
 	CHECK(pressed);
 	CHECK(loaded);
 	CHECK(getCurrentUI() == getRootUI());
