@@ -1,0 +1,378 @@
+Subject: A song or preset that memory runs out for is refused, whole or not at all
+Purpose: Memory that ran out as a song was read had several ends. Every sound puts itself in the engine's list as it is made, which throws
+  if the list can't grow, and nothing caught that: the engine stopped. A kit row's parameters without memory were used all the same,
+  and an audio track without clips kept none (E170). A name, a folder or an audio clip's file that got no memory was left empty
+  without a word, for the next save to lose, or the song was called damaged for it; and the reader stood in the middle of it (BBBB
+  at the next tag). A synth's, a kit's or an audio track's own parameters, and learned knobs, went without a word too. Each is now an
+  error that refuses the file: "Insufficient RAM", and the song that plays, or the sound the track has, stays. A preset's loader asks
+  for the reader's reported errors too, as the song's did. With memory enough nothing changes
+Why not host-side: the firmware's own readers
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: avdzlsq3
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp): ASongIsLoadedWholeOrNotAtAll. It
+  fails without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 7ecdcc36179684a0aedb4a89ba73e412e680c54a..68eb019e2fb7c0aeeb4588fa1b6797bc2d3a82e1 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -596,8 +596,9 @@ gotErrorAfterCreatingSong:
+ 	// it rather than returning it, so the song fails to load rather than losing the curve.
+ 	static_cast<void>(activeDeserializer->takeReportedError());
+ 	error = preLoadedSong->readFromFile(*activeDeserializer);
+-	if (error == Error::NONE) {
+-		error = activeDeserializer->takeReportedError();
++	// DeluQ patch 0144: that first: with a name that got no memory the song looks damaged further on
++	if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
++		error = reported;
+ 	}
+ 	// DeluQ patch 0089: read with too little memory, neither a good song nor a damaged one is sure to be that
+ 	if (bothFit && !hosted::roomWasEnough()) {
+diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
+index eaf80b673d6564141adf3ff4569ed2ce92f882ed..4a9c7271891f43e05e41cccfcc7c62109fa3f534 100644
+--- a/deluge/src/deluge/model/instrument/kit.cpp
++++ b/deluge/src/deluge/model/instrument/kit.cpp
+@@ -49,6 +49,7 @@
+ #include "storage/audio/audio_file_manager.h"
+ #include "storage/storage_manager.h"
+ #include <cstring>
++#include "util/exceptions.h" // DeluQ patch 0144
+ 
+ namespace params = deluge::modulation::params;
+ 
+@@ -364,7 +365,9 @@ doReadDrum:
+ 
+ 	if (paramManager.containsAnyMainParamCollections()) {
+ 		compensateInstrumentVolumeForResonance(&paramManager, song);
+-		song->backUpParamManager(this, clip, &paramManager, true);
++		if (!song->backUpParamManager(this, clip, &paramManager, true)) {
++			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
++		}
+ 	}
+ 
+ 	return Error::NONE;
+@@ -378,9 +381,14 @@ Error Kit::readDrumFromFile(Deserializer& reader, Song* song, Clip* clip, DrumTy
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
+ 
+-	Error error = newDrum->readFromFile(
+-	    reader, song, clip,
+-	    readAutomationUpToPos); // Will create and "back up" a new ParamManager if anything to read into it
++	Error error;
++	try { // DeluQ patch 0144: so that the drum goes too
++		error = newDrum->readFromFile(
++		    reader, song, clip,
++		    readAutomationUpToPos); // Will create and "back up" a new ParamManager if anything to read into it
++	} catch (deluge::exception) {
++		error = Error::INSUFFICIENT_RAM;
++	}
+ 	if (error != Error::NONE) {
+ 		void* toDealloc = dynamic_cast<void*>(newDrum);
+ 		newDrum->~Drum();
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+index a8035cedbd4045aa0cd38183e67dcf18e2c94d4a..9b7e57cff3885f6ba699080fa5b95c5ee8a4be8e 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+@@ -1356,9 +1356,8 @@ doReadPatchedParam:
+ 						}
+ 					} catch (deluge::exception e) {
+ 						if (e == deluge::exception::BAD_ALLOC) {
+-							// If we run out of memory, we just ignore the knob
+-							// TODO(@stellar-aria): This is bad practice, we should handle this better, but it
+-							//  currently follows the previous implementation
++							// DeluQ patch 0144: the knob was left out, and lost with the next save
++							return Error::INSUFFICIENT_RAM;
+ 						}
+ 						else {
+ 							throw e;
+diff --git a/deluge/src/deluge/model/note/note_row.cpp b/deluge/src/deluge/model/note/note_row.cpp
+index b13423255cc951c2d9bd5c0d934e56bc5d497980..0973ee6fac0bdd2b17b439e69d0103f716ab9d4e 100644
+--- a/deluge/src/deluge/model/note/note_row.cpp
++++ b/deluge/src/deluge/model/note/note_row.cpp
+@@ -3570,7 +3570,10 @@ Error NoteRow::readFromFile(Deserializer& reader, int32_t* minY, InstrumentClip*
+ 				}
+ 			}
+ 
+-			paramManager.setupWithPatching();
++			// DeluQ patch 0144: with no memory for them the song doesn't fit. Going on froze
++			if (Error const error = paramManager.setupWithPatching(); error != Error::NONE) {
++				return error;
++			}
+ 			Sound::initParams(&paramManager);
+ 
+ finishedNormalStuff:
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 5eed547691d047ff9b87b827ac2eafc8fcf328a2..40e042f4951a4929219586b9243fbe2e7cb4c976 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -73,6 +73,7 @@
+ #include "processing/stem_export/stem_export.h"
+ #include "storage/flash_storage.h"
+ #include "storage/storage_manager.h"
++#include "util/exceptions.h" // DeluQ patch 0144
+ #include "util/lookuptables/lookuptables.h"
+ #include "util/try.h"
+ #include <array>
+@@ -2215,7 +2216,12 @@ unknownTag:
+ 							return Error::INSUFFICIENT_RAM;
+ 						}
+ 						reader.match('{');
+-						newOutput = new (memory) SoundInstrument();
++						try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
++							newOutput = new (memory) SoundInstrument();
++						} catch (deluge::exception) {
++							delugeDealloc(memory);
++							return Error::INSUFFICIENT_RAM;
++						}
+ 						defaultDirPath = "SYNTHS";
+ 
+ setDirPathFirst:
+@@ -2228,9 +2234,15 @@ gotError:
+ 						}
+ 
+ loadOutput:
+-						error = newOutput->readFromFile(
+-						    reader, this, nullptr,
+-						    0); // If it finds any default params, it'll make a ParamManager and "back it up"
++						// DeluQ patch 0144: what reads into the standard library's containers throws. Not caught, it ended the engine;
++						// for a preset the loader catches it (StorageManager::loadInstrumentFromFile())
++						try {
++							error = newOutput->readFromFile(
++							    reader, this, nullptr,
++							    0); // If it finds any default params, it'll make a ParamManager and "back it up"
++						} catch (deluge::exception) {
++							error = Error::INSUFFICIENT_RAM;
++						}
+ 
+ 						if (error != Error::NONE) {
+ 							goto gotError;
+@@ -2430,7 +2442,10 @@ loadOutput:
+ 				}
+ 				GlobalEffectable::initParams(&paramManager);
+ 
+-				this->backUpParamManager(modControllable, nullptr, &paramManager);
++				// DeluQ patch 0144: without them the track froze as it was rendered (E170)
++				if (!this->backUpParamManager(modControllable, nullptr, &paramManager)) {
++					return Error::INSUFFICIENT_RAM;
++				}
+ 			}
+ 		}
+ 
+@@ -2622,7 +2637,12 @@ readClip:
+ 			// DeluQ patch 0123: as long as a new song's, for a file that gives it no length
+ 			newClip->loopLength = increaseMagnitude(kDefaultClipLength, insideWorldTickMagnitude);
+ 
+-			Error error = newClip->readFromFile(reader, this);
++			Error error;
++			try { // DeluQ patch 0144
++				error = newClip->readFromFile(reader, this);
++			} catch (deluge::exception) {
++				error = Error::INSUFFICIENT_RAM;
++			}
+ 			if (error != Error::NONE) {
+ 				newClip->~Clip();
+ 				delugeDealloc(memory);
+@@ -4427,11 +4447,12 @@ returnFirstForModControllableEvenIfNotRightClip:
+ // Steals stuff.
+ // shouldStealExpressionParamsToo should only be true to save expression params from being destructed (e.g. if the
+ // Clip is being destructed).
+-void Song::backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
++// DeluQ patch 0144: false if there was no memory to keep them: they are gone, and a file being read isn't loaded whole
++bool Song::backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
+                               bool shouldStealExpressionParamsToo) {
+ 
+ 	if (!paramManager->containsAnyMainParamCollections()) {
+-		return;
++		return true; // DeluQ patch 0144
+ 	}
+ 
+ 	modControllable->bindPresetValues(paramManager);
+@@ -4468,6 +4489,7 @@ doStealing:
+ 
+ 			// Destroy paramManager
+ 			paramManager->destructAndForgetParamCollections();
++			return false; // DeluQ patch 0144
+ 		}
+ 
+ 		// Or if that went fine...
+@@ -4479,6 +4501,7 @@ doStealing:
+ 			goto doStealing;
+ 		}
+ 	}
++	return true; // DeluQ patch 0144
+ }
+ 
+ void Song::deleteBackedUpParamManagersForClip(Clip* clip) {
+diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
+index 62da9151147f232962fa66fe9422361eb5419679..456365f5a1078d7fc58036b7a260f09ecbc9c7c7 100644
+--- a/deluge/src/deluge/model/song/song.h
++++ b/deluge/src/deluge/model/song/song.h
+@@ -340,7 +340,8 @@ public:
+ 	                                                  ParamManager* stealInto = nullptr);
+ 	ParamManager* getBackedUpParamManagerPreferablyWithClip(ModControllableAudio* modControllable, Clip* clip,
+ 	                                                        ParamManager* stealInto = nullptr);
+-	void backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
++	// DeluQ patch 0144: false if there was no memory to keep them
++	bool backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
+ 	                        bool shouldStealExpressionParamsToo = false);
+ 	void moveInstrumentToHibernationList(Instrument* instrument);
+ 	void deleteOrHibernateOutputIfNoClips(Output* output);
+diff --git a/deluge/src/deluge/processing/audio_output.cpp b/deluge/src/deluge/processing/audio_output.cpp
+index 489399cf5a59cd87462828e04f0da2bd2d4f2b59..02118cfe686ec4ee368b53fc648de95c4639866f 100644
+--- a/deluge/src/deluge/processing/audio_output.cpp
++++ b/deluge/src/deluge/processing/audio_output.cpp
+@@ -395,7 +395,9 @@ Error AudioOutput::readFromFile(Deserializer& reader, Song* song, Clip* clip, in
+ 	}
+ 
+ 	if (paramManager.containsAnyMainParamCollections()) {
+-		song->backUpParamManager(this, NULL, &paramManager);
++		if (!song->backUpParamManager(this, NULL, &paramManager)) {
++			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
++		}
+ 	}
+ 
+ 	return Error::NONE;
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 669e7a7a0c232b317da8d7d3eb8e6d0888b9577d..576963a8cfe9f32c64a46d2eaec985348cbf9951 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -4215,8 +4215,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
+ 		possiblySetupDefaultExpressionPatching(&paramManager);
+ 
+ 		// And, we file it with the Song
+-		modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
+-		                                     true);
++		if (!modelStack->song->backUpParamManager(this, (Clip*)modelStack->getTimelineCounterAllowNull(), &paramManager,
++		                                          true)) {
++			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
++		}
+ 	}
+ 
+ 	doneReadingFromFile();
+diff --git a/deluge/src/deluge/storage/Deserializer.cpp b/deluge/src/deluge/storage/Deserializer.cpp
+index 5bc759f86096c3bdaf18806dd794ce2bf18bd40c..a1b5e004f1167c038ec20c238c60c1dc59adb953 100644
+--- a/deluge/src/deluge/storage/Deserializer.cpp
++++ b/deluge/src/deluge/storage/Deserializer.cpp
+@@ -380,9 +380,7 @@ Error XMLDeserializer::readAttributeValueString(String* string) {
+ 		return Error::NONE;
+ 	}
+ 	Error error = readStringUntilChar(string, charAtEndOfValue);
+-	if (error == Error::NONE) {
+-		xmlArea = IN_TAG_PAST_NAME;
+-	}
++	xmlArea = IN_TAG_PAST_NAME; // DeluQ patch 0144: after an error too: the value has been passed over
+ 	return error;
+ }
+ 
+@@ -402,7 +400,8 @@ void XMLDeserializer::skipUntilChar(char endChar) {
+ 	readDone();
+ }
+ 
+-// Returns memory error. If error, caller must deal with the fact that the end-character hasn't been reached
++// Returns memory error, and reports it, as few callers look at what this returns. DeluQ patch 0144: the end-character has been
++// passed then too, so that the reader knows where it is (it froze at the next tag, BBBB)
+ Error XMLDeserializer::readStringUntilChar(String* string, char endChar) {
+ 
+ 	int32_t newStringPos = 0;
+@@ -422,6 +421,8 @@ Error XMLDeserializer::readStringUntilChar(String* string, char endChar) {
+ 			fileReadBufferCurrentPos = bufferPosNow;
+ 
+ 			if (error != Error::NONE) {
++				reportError(error); // DeluQ patch 0144: a name or a path that is left empty is lost with the next save
++				skipUntilChar(endChar);
+ 				return error;
+ 			}
+ 
+@@ -725,9 +726,7 @@ Error XMLDeserializer::readTagOrAttributeValueString(String* string) {
+ 	switch (xmlArea) {
+ 	case BETWEEN_TAGS:
+ 		error = readStringUntilChar(string, '<');
+-		if (error == Error::NONE) {
+-			xmlArea = IN_TAG_NAME;
+-		}
++		xmlArea = IN_TAG_NAME; // DeluQ patch 0144: after an error too
+ 		return error;
+ 
+ 	case PAST_ATTRIBUTE_NAME:
+diff --git a/deluge/src/deluge/storage/JsonDeserializer.cpp b/deluge/src/deluge/storage/JsonDeserializer.cpp
+index 99255247a986f7ff2462e3918672312f6c3c04c2..6e4fcd3b39eed6651a0c2e2342366e5cc55096a3 100644
+--- a/deluge/src/deluge/storage/JsonDeserializer.cpp
++++ b/deluge/src/deluge/storage/JsonDeserializer.cpp
+@@ -238,7 +238,8 @@ void JsonDeserializer::skipUntilChar(char endChar) {
+ }
+ 
+ // A non-destructive (to the fileClusterBuffer contents) routine to read into a String object.
+-// Returns memory error. If error, caller must deal with the fact that the end-character hasn't been reached.
++// Returns memory error, and reports it, as few callers look at what this returns. DeluQ patch 0144: the end-character has been
++// passed then too, so that the reader knows where it is.
+ Error JsonDeserializer::readStringUntilChar(String* string, char endChar) {
+ 
+ 	int32_t newStringPos = 0;
+@@ -258,6 +259,9 @@ Error JsonDeserializer::readStringUntilChar(String* string, char endChar) {
+ 			fileReadBufferCurrentPos = bufferPosNow;
+ 
+ 			if (error != Error::NONE) {
++				reportError(error); // DeluQ patch 0144: a name or a path that is left empty is lost with the next save
++				skipUntilChar(endChar);
++				readState = JsonState::ValueRead;
+ 				return error;
+ 			}
+ 
+diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
+index 3b1690ebe5096d3743b04c34ef63a588ffe34d9b..7b655da05c58fa629f569833c52891f521cfc55c 100644
+--- a/deluge/src/deluge/storage/storage_manager.cpp
++++ b/deluge/src/deluge/storage/storage_manager.cpp
+@@ -427,8 +427,12 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O
+ 		return Error::INSUFFICIENT_RAM;
+ 	}
+ 
++	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144: of a file before
+ 	try {
+ 		error = newInstrument->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
++		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
++			error = reported; // DeluQ patch 0144: a name or curve that got no memory, as for a song
++		}
+ 	} catch (deluge::exception e) {
+ 		// Reading an instrument also allocates through the STL - drum names, for one - and that goes through
+ 		// the throwing operator new (memory/operators.cpp), not the checked allocator calls guarded below.
+@@ -678,8 +682,12 @@ Error StorageManager::loadSynthToDrum(Song* song, InstrumentClip* clip, bool may
+ 
+ 	AudioEngine::logAction("loadInstrumentFromFile");
+ 
++	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144
+ 	try {
+ 		error = newDrum->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
++		if (Error const reported = activeDeserializer->takeReportedError(); reported != Error::NONE) {
++			error = reported; // DeluQ patch 0144
++		}
+ 	} catch (deluge::exception e) {
+ 		// Out of memory in an STL allocation while reading - see the catch in loadInstrumentFromFile() above.
+ 		error = Error::INSUFFICIENT_RAM;
+@@ -744,7 +752,11 @@ paramManagerSetupError:
+ 			}
+ 			Sound::initParams(paramManager);
+ 		}
+-		newInstrument = new (instrumentMemory) SoundInstrument();
++		try { // DeluQ patch 0144: a Sound puts itself in the engine's list, which throws if it can't grow
++			newInstrument = new (instrumentMemory) SoundInstrument();
++		} catch (deluge::exception) {
++			goto paramManagerSetupError;
++		}
+ 	}
+ 
+ 	else if (newOutputType == OutputType::MIDI_OUT) {
+@@ -808,7 +820,12 @@ Drum* StorageManager::createNewDrum(DrumType drumType) {
+ 
+ 	Drum* newDrum = nullptr;
+ 	if (drumType == DrumType::SOUND)
+-		newDrum = new (drumMemory) SoundDrum();
++		try { // DeluQ patch 0144: as createNewInstrument() does
++			newDrum = new (drumMemory) SoundDrum();
++		} catch (deluge::exception) {
++			delugeDealloc(drumMemory);
++			return nullptr;
++		}
+ 	else if (drumType == DrumType::MIDI)
+ 		newDrum = new (drumMemory) MIDIDrum();
+ 	else if (drumType == DrumType::GATE)
