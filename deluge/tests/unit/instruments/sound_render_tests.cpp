@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <span>
 #include <tuple>
@@ -783,4 +784,98 @@ TEST(SoundRender, PatchedParamsAreNoted) {
 		CHECK_TRUE(copy.cloneParamCollectionsFrom(&params_, false) == Error::NONE);
 		check(*copy.getPatchCableSet());
 	}
+}
+
+// --- What a filter still holds, long after what it filtered has gone ---
+namespace {
+// A track as a kit is one: its drums, here a loud burst or silence, through the whole track's filter
+class BurstTrack final : public GlobalEffectableForClip {
+public:
+	bool sounding = false; ///< Whether a drum renders
+	int32_t level = 0;     ///< What it renders
+	Output* toOutput() override { return nullptr; }
+
+	int32_t render(ParamManager& params) {
+		std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+		std::array<StereoSample, kBlock> out{};
+		std::array<int32_t, 2 * kBlock> reverb{};
+		renderOutput(setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(nullptr), &params, out,
+		             reverb.data(), 0, 0, false, true, OutputType::KIT, nullptr);
+		AudioEngine::audioSampleTimer += kBlock;
+		int32_t peak = 0;
+		for (StereoSample const& sample : out) {
+			peak = std::max({peak, std::abs(sample.l), std::abs(sample.r)});
+		}
+		return peak;
+	}
+
+protected:
+	bool renderGlobalEffectableForClip(ModelStackWithTimelineCounter* /*modelStack*/, std::span<StereoSample> buffer,
+	                                   int32_t* /*bufferToTransferTo*/, int32_t* /*reverbBuffer*/,
+	                                   RenderAdjustments& /*adjustments*/, int32_t /*sideChainHitPending*/,
+	                                   bool /*shouldLimitDelayFeedback*/, bool /*isClipActive*/,
+	                                   int32_t /*amplitudeAtStart*/, int32_t /*amplitudeAtEnd*/) override {
+		if (sounding) {
+			std::ranges::fill(buffer, StereoSample{level, level});
+		}
+		return sounding;
+	}
+};
+} // namespace
+
+// A kick through the kit's resonant lowpass, two seconds of nothing, then a drum that is silent: nothing of the kick
+// is heard with it
+TEST(SoundRender, AKitsFilterDoesNotRingOnWithTheNextDrum) {
+	ParamManagerForTimeline track_params;
+	CHECK(track_params.setupUnpatched() == Error::NONE);
+	GlobalEffectable::initParams(&track_params);
+	auto* const values = track_params.getUnpatchedParamSet()->params;
+	values[params::UNPATCHED_LPF_FREQ].setCurrentValueBasicForSetup(-0x20000000);
+	values[params::UNPATCHED_LPF_RES].setCurrentValueBasicForSetup(0x60000000);
+	BurstTrack track;
+	track.sounding = true;
+	track.level = 1 << 24;
+	int32_t loudest = 0;
+	for (int32_t block = 0; block < 100; block++) {
+		loudest = std::max(loudest, track.render(track_params));
+	}
+	CHECK(loudest > 100000);
+	track.sounding = false;
+	for (int32_t block = 0; block < 2 * kSampleRate / int32_t(kBlock); block++) {
+		track.render(track_params);
+	}
+	track.sounding = true;
+	track.level = 0;
+	int32_t left_over = 0;
+	for (int32_t block = 0; block < 4; block++) {
+		left_over = std::max(left_over, track.render(track_params));
+	}
+	CHECK(left_over < loudest / 10000);
+}
+
+// The highpass's FM makes an offset, which a slow filter takes out. FM turned down for a second of silence, then up
+// again: nothing of the old offset is heard
+TEST(SoundRender, AHighPassesFmTurnedUpAgainHasNoOldOffset) {
+	using namespace deluge::dsp::filter;
+	FilterSet filters;
+	const int32_t cutoff = 40000000;
+	std::array<q31_t, kBlock> samples{};
+	auto render = [&](int32_t morph, bool loud) {
+		filters.setConfig(0, 0, FilterMode::OFF, 0, cutoff, 0, FilterMode::HPLADDER, morph, 1 << 28,
+		                  FilterRoute::HIGH_TO_LOW, false, nullptr);
+		for (size_t i = 0; i < samples.size(); i++) {
+			samples[i] = loud ? static_cast<q31_t>(std::sin(2 * std::numbers::pi * double(i) / 32) * (1 << 27)) : 0;
+		}
+		filters.renderLong(samples.data(), samples.data() + samples.size(), samples.size());
+		return std::abs(*std::ranges::max_element(samples, {}, [](q31_t v) { return std::abs(v); }));
+	};
+	int32_t loudest = 0;
+	for (int32_t block = 0; block < kSampleRate / int32_t(kBlock); block++) {
+		loudest = std::max(loudest, render(1 << 28, true));
+	}
+	for (int32_t block = 0; block < kSampleRate / int32_t(kBlock); block++) {
+		render(0, false);
+	}
+	const int32_t left_over = render(1 << 28, false);
+	CHECK(left_over < loudest / 10000);
 }
