@@ -739,7 +739,13 @@ gotAnInstrument:
 	if (oldInstrumentShouldBeReplaced && needToAddInstrumentToSong) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
-		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
+		// DeluQ patch 0148: with no memory to go back, the one previewed stays
+		if (Error const error = currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
+		    error != Error::NONE) {
+			currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
+			display->displayError(error);
+			return;
+		}
 
 		replacedWholeInstrument = true;
 	}
@@ -760,7 +766,14 @@ gotAnInstrument:
 
 		Error error = instrumentClipToLoadFor->changeInstrument(modelStack, initialInstrument, nullptr,
 		                                                        InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED);
-		// TODO: deal with errors!
+		// DeluQ patch 0148
+		if (error != Error::NONE) {
+			if (needToAddInstrumentToSong) {
+				currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
+			}
+			display->displayError(error);
+			return;
+		}
 
 		if (needToAddInstrumentToSong) {
 			currentSong->addOutput(initialInstrument);
@@ -1092,11 +1105,27 @@ giveUsedError:
 		}
 	}
 
+	// DeluQ patch 0148: with no memory for it there is the one there was
+	uint8_t const itsDefaultVelocity = newInstrument->defaultVelocity;
+	auto const refused = [&](Error why) {
+		newInstrument->defaultVelocity = itsDefaultVelocity;
+		if (loadedFromFile) {
+			currentSong->deleteOutput(newInstrument);
+		}
+		else if (needToAddInstrumentToSong) {
+			currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+		}
+		return why;
+	};
+
 	// If swapping whole Instrument...
 	if (shouldReplaceWholeInstrument) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
-		currentSong->replaceInstrument(instrumentToReplace, newInstrument);
+		// DeluQ patch 0148
+		if (error = currentSong->replaceInstrument(instrumentToReplace, newInstrument); error != Error::NONE) {
+			return refused(error);
+		}
 
 		replacedWholeInstrument = true;
 	}
@@ -1111,7 +1140,9 @@ giveUsedError:
 
 		Error error = instrumentClipToLoadFor->changeInstrument(
 		    modelStack, newInstrument, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
-		// TODO: deal with errors!
+		if (error != Error::NONE) { // DeluQ patch 0148
+			return refused(error);
+		}
 
 		if (needToAddInstrumentToSong) {
 			currentSong->addOutput(newInstrument);

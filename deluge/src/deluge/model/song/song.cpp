@@ -73,6 +73,7 @@
 #include "processing/stem_export/stem_export.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
+#include "util/containers.h" // DeluQ patch 0148
 #include "util/exceptions.h" // DeluQ patch 0144
 #include "util/lookuptables/lookuptables.h"
 #include "util/try.h"
@@ -3808,13 +3809,66 @@ allDone:
 // Hibernates or deletes old one.
 // Any audio routine calls that happen during the course of this function won't have access to either the old or new
 // Instrument, because neither will be in the master list when they happen
-void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
+// DeluQ patch 0148: an error if there is no memory for it, and nothing has changed then
+Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
 	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
 		if (thisOutput == newOutput) {
 			display->cancelPopup();
 			FREEZE_WITH_ERROR("i009");
 		}
 	}
+
+	// DeluQ patch 0148 begin: all that the Clips will need, before any is touched. One without froze half way (E050), with the
+	// audio routine locked
+	deluge::vector<Clip*> clipsToMove;
+	deluge::vector<ParamManagerForTimeline> newParams; // One for each of them, left empty where it will find its own
+	try {
+		for (int32_t c = 0; c < sessionClips.getNumElements(); c++) {
+			if (Clip* const clip = sessionClips.getClipAtIndex(c); clip->output == oldOutput) {
+				clipsToMove.push_back(clip);
+			}
+		}
+		for (int32_t c = 0; c < oldOutput->clipInstances.getNumElements(); c++) {
+			Clip* const clip = oldOutput->clipInstances.getElement(c)->clip;
+			if (clip != nullptr && clip->isArrangementOnlyClip()) {
+				clipsToMove.push_back(clip);
+			}
+		}
+		newParams = deluge::vector<ParamManagerForTimeline>(clipsToMove.size());
+	} catch (deluge::exception) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	int32_t toBackUp = 0;
+	for (Clip* const clip : clipsToMove) {
+		toBackUp += static_cast<InstrumentClip*>(clip)->numParamManagersToBackUp();
+	}
+	if (toBackUp != 0 && !backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	if (!clipsToMove.empty() && (newOutput->type == OutputType::SYNTH || newOutput->type == OutputType::KIT)) {
+		auto* const modControllable = static_cast<ModControllableAudio*>(newOutput->toModControllable());
+		// The first Clip takes this one; each other its own, if there is one, or a copy
+		ParamManager* const first = getBackedUpParamManagerPreferablyWithClip(modControllable, clipsToMove[0]);
+		if (first == nullptr) {
+			return Error::UNSPECIFIED; // Whoever makes the Instrument backs its params up
+		}
+		for (size_t i = 1; i < clipsToMove.size(); i++) {
+			ParamManager* const itsOwn = getBackedUpParamManagerForExactClip(modControllable, clipsToMove[i]);
+			if (itsOwn != nullptr && itsOwn != first) {
+				continue;
+			}
+			if (Error const error = newParams[i].cloneParamCollectionsFrom(first, false, true); error != Error::NONE) {
+				return error;
+			}
+		}
+	}
+	for (size_t i = 0; i < clipsToMove.size(); i++) {
+		if (Error const error = static_cast<InstrumentClip*>(clipsToMove[i])->makeParamsForMIDI(newOutput, newParams[i]);
+		    error != Error::NONE) {
+			return error;
+		}
+	}
+	// DeluQ patch 0148 end
 
 	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
 	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
@@ -3896,11 +3950,23 @@ traverseClips:
 
 			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
 
+			// DeluQ patch 0148: with the params made for it above, if it needed any
+			ParamManagerForTimeline* itsParams = nullptr;
+			for (size_t i = 0; i < clipsToMove.size(); i++) {
+				if (clipsToMove[i] == clip && newParams[i].containsAnyMainParamCollections()) {
+					itsParams = &newParams[i];
+					break;
+				}
+			}
 			Error error = instrumentClip->changeInstrument(
-			    modelStackWithTimelineCounter, newOutput, nullptr, InstrumentRemoval::NONE,
+			    modelStackWithTimelineCounter, newOutput, itsParams, InstrumentRemoval::NONE,
 			    (InstrumentClip*)favourClipForCloningParamManager, keepNoteRowsWithMIDIInput,
 			    true); // Will call audio routine
-			           // TODO: deal with errors!
+			// DeluQ patch 0148: only params that it can't get are an error, and all have been seen to above. There is no way
+			// back from here, with some Clips moved
+			if (error != Error::NONE) {
+				FREEZE_WITH_ERROR("E039");
+			}
 		}
 
 		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one
@@ -3960,6 +4026,7 @@ traverseClips:
 
 	midiFollow.trackFeedbackChanged(); // Tracks renumbered
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
+	return Error::NONE; // DeluQ patch 0148
 }
 
 // NOTE: for Instruments not currently in any list
@@ -5591,7 +5658,13 @@ removeWorkingAnimationAndGetOut:
 		Instrument* newInstrument = results.fileItem->instrument;
 		Browser::emptyFileItems();
 
-		currentSong->replaceInstrument(oldInstrument, newInstrument);
+		// DeluQ patch 0148: with no memory for it the track keeps the one it has
+		if (Error const error = currentSong->replaceInstrument(oldInstrument, newInstrument); error != Error::NONE) {
+			currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+			display->removeLoadingAnimation();
+			display->displayError(error);
+			return output;
+		}
 
 		oldInstrument = newInstrument;
 		display->removeLoadingAnimation();
@@ -5751,7 +5824,12 @@ gotAnInstrument: {}
 		display->removeWorkingAnimation();
 	}
 
-	replaceInstrument(oldInstrument, newInstrument);
+	// DeluQ patch 0148: with no memory for it the track keeps the one it has
+	if (Error const error = replaceInstrument(oldInstrument, newInstrument); error != Error::NONE) {
+		deleteOrAddToHibernationListOutput(newInstrument);
+		display->displayError(error);
+		return nullptr;
+	}
 	if (display->have7SEG()) {
 		view.displayOutputName(newInstrument);
 	}
@@ -6054,6 +6132,8 @@ void Song::leaveCurrentClip() {
 
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
+	Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152: its row may be another below
+
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
 		leaveCurrentClip(); // DeluQ patch 0087
@@ -6165,6 +6245,8 @@ lookAtNextOne:
 	if (forceClipsAboveToMoveVertically || amountOfStuffAbove > amountOfStuffBelow) {
 		songViewYScroll--;
 	}
+
+	sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
 	    true; // Necessary? Maybe the Instrument would get deleted from the master list?
@@ -6311,10 +6393,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
 
 		if (newClip && newClip != clip) {
 			newClip->overdubNature = newOverdubNature;
+			Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152
 			sessionClips.insertClipAtIndex(newClip, clipIndex);
 			if (clipIndex != songViewYScroll) {
 				songViewYScroll++;
 			}
+			sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 			// use root UI in case this is called from performance view
 			sessionView.requestRendering(getRootUI());

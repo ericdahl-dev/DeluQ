@@ -45,10 +45,14 @@ struct Limits {
 	std::function<std::optional<uint64_t>(std::string const& folder)> freeBytes;
 };
 
+/// What the full-length files are of. What the song doesn't have fails the export.
+enum class Of : uint8_t { arrangement, songView, nothing };
+
 struct Order {
 	std::string song;     ///< Its name, for the folder's
 	std::string songFile; ///< The song as it is now, a file that stays until the export has ended
 	std::string stamp;    ///< The date and time in the folder's name
+	Of tracksOf = Of::arrangement;
 	double tracksSeconds = 0; ///< Reckoned beforehand, tails counted: sound rendered for the full-length files
 	double loopsSeconds = 0;  ///< And for the loops
 };

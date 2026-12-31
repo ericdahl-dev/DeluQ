@@ -1,0 +1,182 @@
+Subject: A drum made by hand is there, or the screen says why not
+Purpose: A sound puts itself in the engine's list of sounds, which throws if it can't grow. Where a drum is made by hand (a new row's, a
+  slice's, a sample's of a folder made into a kit) nothing caught that, and the engine ended. SoundDrum::make() gives null then, as with
+  no memory for the drum itself, which each of the three already answers with "Insufficient RAM". A folder's sample whose name got no
+  memory leaves its drum without one
+Why not host-side: the firmware's own drums
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: avdzlsq3
+Test: InstrumentTests (deluge/tests/unit/instruments/instrument_input_tests.cpp): ANewRowsDrumIsMadeOrRefused, which fails without the
+  patch (an exception). The slicer's and the folder's are by reading
+
+diff --git a/deluge/src/deluge/gui/ui/browser/sample_browser.cpp b/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
+index 0c838fcf32550715678024ec70c085a9a202b48a..81289118417947166d42e28d3db5bb0e8f8d3369 100644
+--- a/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
++++ b/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
+@@ -77,6 +77,7 @@
+ #include "storage/multi_range/multisample_range.h"
+ #include "storage/storage_manager.h"
+ #include "util/d_string.h"
++#include "util/exceptions.h" // DeluQ patch 0149
+ #include "util/functions.h"
+ #include "util/sample_velocity_parse.h"
+ #include <algorithm>
+@@ -2486,18 +2487,17 @@ getOut:
+ 					goto getOut;
+ 				}
+ 
+-				void* drumMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
+-				if (!drumMemory) {
++				drum = SoundDrum::make(); // DeluQ patch 0149
++				if (!drum) {
+ 					goto getOut;
+ 				}
+-
+-				drum = new (drumMemory) SoundDrum();
+ 				source = &drum->sources[0];
+ 
+ 				range = source->getOrCreateFirstRange();
+ 				if (!range) {
++					void* toDealloc = dynamic_cast<void*>(drum); // DeluQ patch 0149
+ 					drum->~SoundDrum();
+-					delugeDealloc(drumMemory);
++					delugeDealloc(toDealloc);
+ 					goto getOut;
+ 				}
+ 
+@@ -2561,7 +2561,10 @@ getOut:
+ 					}
+ 				}
+ 
+-				drum->drumName = newName.get();
++				try { // DeluQ patch 0149: a long name asks for memory, and throws without
++					drum->drumName = newName.get();
++				} catch (deluge::exception) {
++				}
+ 			}
+ skipNameStuff:
+ 
+diff --git a/deluge/src/deluge/gui/ui/slicer.cpp b/deluge/src/deluge/gui/ui/slicer.cpp
+index 626fa07bac74882bfbbd8e0212eb347019722a9f..e94b07a1962a0c8bcd8091a662ebc76974fe05fc 100644
+--- a/deluge/src/deluge/gui/ui/slicer.cpp
++++ b/deluge/src/deluge/gui/ui/slicer.cpp
+@@ -708,20 +708,19 @@ getOut:
+ 				goto getOut;
+ 			}
+ 
+-			void* drumMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
+-			if (!drumMemory) {
++			SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
++			if (!newDrum) {
+ ramError:
+ 				error = Error::INSUFFICIENT_RAM;
+ 				goto getOut;
+ 			}
+ 
+-			SoundDrum* newDrum = new (drumMemory) SoundDrum();
+-
+ 			MultisampleRange* range = (MultisampleRange*)newDrum->sources[0].getOrCreateFirstRange();
+ 			if (!range) {
+ ramError2:
++				void* toDealloc = dynamic_cast<void*>(newDrum); // DeluQ patch 0149
+ 				newDrum->~SoundDrum();
+-				delugeDealloc(drumMemory);
++				delugeDealloc(toDealloc);
+ 				goto ramError;
+ 			}
+ 
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index 972bf4ad1430f039dbc8f914df02f40a0939cf40..4bf701a0c1ea711617d677c6b9b3588cf0a083e1 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -6110,24 +6110,28 @@ doDisplayError:
+ 		return false;
+ 	}
+ 
+-	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
+-	if (!memory) {
+-		error = Error::INSUFFICIENT_RAM;
+-		goto doDisplayError;
+-	}
+-
+ 	ParamManagerForTimeline paramManager;
+ 	error = paramManager.setupWithPatching();
+ 	if (error != Error::NONE) {
+-		delugeDealloc(memory);
+ 		goto doDisplayError;
+ 	}
+ 
+ 	Sound::initParams(&paramManager);
+-	SoundDrum* newDrum = new (memory) SoundDrum();
++	SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
++	if (!newDrum) {
++		error = Error::INSUFFICIENT_RAM;
++		goto doDisplayError;
++	}
+ 	newDrum->setupAsSample(&paramManager);
+ 
+-	modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true);
++	// DeluQ patch 0149
++	if (!modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true)) {
++		void* toDealloc = dynamic_cast<void*>(newDrum);
++		newDrum->~SoundDrum();
++		delugeDealloc(toDealloc);
++		error = Error::INSUFFICIENT_RAM;
++		goto doDisplayError;
++	}
+ 
+ 	newDrum->drumName = soundName.get();
+ 	newDrum->nameIsDiscardable = true;
+diff --git a/deluge/src/deluge/processing/sound/sound_drum.cpp b/deluge/src/deluge/processing/sound/sound_drum.cpp
+index 4f535e05d0b165fd861824fe2093bc871e62b8ed..1c72e76de64c78956df1cae8d6de292eff82d174 100644
+--- a/deluge/src/deluge/processing/sound/sound_drum.cpp
++++ b/deluge/src/deluge/processing/sound/sound_drum.cpp
+@@ -21,6 +21,7 @@
+ #include "gui/views/instrument_clip_view.h"
+ #include "gui/views/view.h"
+ #include "mem_functions.h"
++#include "memory/general_memory_allocator.h" // DeluQ patch 0149
+ #include "model/action/action_logger.h"
+ #include "model/clip/clip.h"
+ #include "model/drum/choke_group.h"
+@@ -29,9 +30,24 @@
+ #include "model/voice/voice.h"
+ #include "processing/engines/audio_engine.h"
+ #include "storage/storage_manager.h"
++#include "util/exceptions.h" // DeluQ patch 0149
+ #include "util/misc.h"
+ #include <new>
+ 
++// DeluQ patch 0149
++SoundDrum* SoundDrum::make() {
++	void* const memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
++	if (memory == nullptr) {
++		return nullptr;
++	}
++	try {
++		return new (memory) SoundDrum();
++	} catch (deluge::exception) {
++		delugeDealloc(memory);
++		return nullptr;
++	}
++}
++
+ bool SoundDrum::readTagFromFile(Deserializer& reader, char const* tagName) {
+ 	if (!strcmp(tagName, "path")) {
+ 		reader.readTagOrAttributeValueString(&path);
+diff --git a/deluge/src/deluge/processing/sound/sound_drum.h b/deluge/src/deluge/processing/sound/sound_drum.h
+index a07b37adad23a833a897deb93d25e9e99c4d6ac1..1a18d3074c2f248484ceeb0d89ac521008c98b46 100644
+--- a/deluge/src/deluge/processing/sound/sound_drum.h
++++ b/deluge/src/deluge/processing/sound/sound_drum.h
+@@ -42,6 +42,10 @@ public:
+ 
+ 	SoundDrum() : Drum(DrumType::SOUND) {}
+ 
++	/// DeluQ patch 0149: a new one in the firmware's memory, or null if there is none for it, or for its place in the engine's list of
++	/// sounds, which throws if it can't grow
++	static SoundDrum* make();
++
+ 	using Sound::allowNoteTails;
+ 	using Sound::anyNoteIsOn;
+ 	using Sound::hasActiveVoices;

@@ -35,6 +35,7 @@ public:
 		CLIP_VALUE_CHANGE = 5,
 		RESET_PARAM_ENTRY = 6,
 		PRESET_PARAM_CHANGE = 7,
+		CLIP_EXISTENCE = 8, // DeluQ patch 0153
 	};
 
 	Consequence();

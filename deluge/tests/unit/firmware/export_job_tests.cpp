@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace export_job;
@@ -115,7 +116,20 @@ TEST(ExportJob, AFinishedExportIsInAFolderOfItsOwnByNameAndTime) {
 	CHECK(fs::is_empty(root / "temp"));
 	std::string const arguments = textOf(root / "arguments");
 	CHECK(arguments.find("--card " + (root / "card.img").string() + " --song-file " + (root / "SONG.XML").string()) != std::string::npos);
-	CHECK(arguments.find("--clips --progress") != std::string::npos);
+	CHECK(arguments.find("--clips --of arrangement --progress") != std::string::npos);
+}
+
+TEST(ExportJob, TheTracksAreOfWhatIsChosen) {
+	for (auto const& [of, says] : std::vector<std::pair<Of, std::string>>{{Of::arrangement, "arrangement"}, {Of::songView, "song-view"}, {Of::nothing, "nothing"}}) {
+		with(std::string(kBegin) + kFinish);
+		state = {};
+		Order wanted = order();
+		wanted.tracksOf = of;
+		job->start(wanted);
+		CHECK(untilIn(Phase::done));
+		std::string const arguments = textOf(root / "arguments");
+		CHECK_TEXT(arguments.find("--of " + says + " ") != std::string::npos, arguments.c_str());
+	}
 }
 
 TEST(ExportJob, ASecondExportDoesntTouchTheFirst) {

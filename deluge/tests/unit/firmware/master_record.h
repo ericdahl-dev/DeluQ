@@ -20,7 +20,12 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <optional>
 #include <vector>
+
+namespace free_room {
+class Reader;
+}
 
 namespace master_record {
 
@@ -72,6 +77,7 @@ enum class Stop : uint8_t {
 	diskFull,   ///< A write failed (ENOSPC, or any other error): what was written is kept
 	sizeCap,    ///< The WAV format's 4 GB limit (kMaxWavDataBytes, or Options::maxDataBytes)
 	cantFinish, ///< The file couldn't be finished or renamed: kept under its .part name
+	noRoom,     ///< The disk is down to the room kept free (free_room.h): stopped before it, or no take started
 };
 char const* stopText(Stop stop);
 
@@ -97,6 +103,8 @@ public:
 	/// has stopped taking frames (stopped()); frames that didn't fit are not written, and part of a frame a full disk
 	/// took is cut off at finish().
 	bool write(int32_t const* frames, size_t count, size_t stride);
+	/// The most frames the file may have, from now on: at it, it stops taking them (Stop::noRoom).
+	void stopAt(uint64_t frames) { stopAt_ = frames; }
 	/// Finishes the file, then renames it only if that worked. The path it has now ("" if there is no file).
 	/// If it couldn't be finished or renamed, stopped() is cantFinish and the .part is left for recovery.
 	std::string finish();
@@ -118,6 +126,7 @@ private:
 	std::string path_;
 	uint64_t frames_ = 0;
 	uint64_t framesAtHeader_ = 0;
+	uint64_t stopAt_ = UINT64_MAX;
 	Stop stopped_ = Stop::none;
 	std::vector<uint8_t> packed_;
 };
@@ -195,6 +204,8 @@ public:
 		std::function<void(std::string const&)> log;
 		/// How long the writer sleeps when the ring is empty.
 		double pollSeconds = 0.01;
+		/// The free room on the folder's disk, or none: then a take runs until a write fails.
+		free_room::Reader* room = nullptr;
 	};
 	struct Status {
 		bool recording;
@@ -204,6 +215,9 @@ public:
 		uint32_t dropped; ///< Frames lost to a full ring (the disk too slow), in the file as silence
 		uint32_t gaps;    ///< Times frames were dropped
 		uint64_t lastGapAt; ///< Where in the file the last gap begins, in frames
+		/// Seconds of WAV left before the disk is down to the room kept free: in a take counted down with its frames.
+		/// Nothing if the free room isn't known.
+		std::optional<uint32_t> left;
 	};
 	struct Result {
 		std::string path; ///< "" if no file was made
@@ -220,8 +234,8 @@ public:
 
 	void period(int32_t const* frames, size_t count) noexcept override { ring_.push(frames, count); }
 	/// Starts a file named by recordingName(), making the folder if missing.
-	/// False if recording (and no stop asked for), after shutdown(), or if the file can't be made (status().stopped
-	/// says so). A take still being finished (a stop asked for, or stopped by itself) is waited for first.
+	/// False if recording (and no stop asked for), after shutdown(), with under 10 s of room, or if the file can't be made
+	/// (status().stopped says so). A take still being finished (a stop asked for, or stopped by itself) is waited for first.
 	bool start(std::string_view song = {});
 	/// Asks the writer to stop and returns at once: what the player handed on before this goes in the file, which the
 	/// writer then finishes and renames (its line logged), and status().recording turns false. Never waits on the disk.
@@ -247,6 +261,9 @@ private:
 	void write();
 	bool writeSilence(uint32_t frames);
 	void finished();
+	std::optional<uint64_t> framesLeft() const;
+	void countRoom();
+	void say(std::string const& line) const;
 	Options options_;
 	mutable std::mutex control_; // start(), stop() and name() from more than one thread
 	std::string name_;
@@ -262,6 +279,9 @@ private:
 	std::atomic<uint64_t> frames_{0};
 	std::atomic<uint32_t> gaps_{0};
 	std::atomic<uint64_t> lastGapAt_{0};
+	/// Where the take must stop for the room kept free, in its frames; UINT64_MAX if the room isn't known.
+	std::atomic<uint64_t> endAt_{UINT64_MAX};
+	std::atomic<uint32_t> roomSeen_{0}; ///< The last reading endAt_ has taken in
 	uint32_t silenced_ = 0; // the writer's: dropped frames written as silence
 	Result result_{};
 };
