@@ -368,6 +368,7 @@ void ExportPage::open(double now) {
 
 void ExportPage::see(Song const& song, export_job::State const& job, double now) {
 	bool const began = song.playing && !song_.playing;
+	settled_ = settled_ || (song_.playing && !song.playing); // a song that stops puts no start under the hand
 	song_ = song;
 	job_ = job;
 	if (!open_) {
@@ -375,6 +376,9 @@ void ExportPage::see(Song const& song, export_job::State const& job, double now)
 	}
 	if (at_ == At::working) {
 		if (job.run == runBefore_) {
+			if (now - startedAt_ >= kBeginSeconds) {
+				refused(now);
+			}
 			return;
 		}
 		switch (job.phase) {
@@ -386,6 +390,10 @@ void ExportPage::see(Song const& song, export_job::State const& job, double now)
 			break;
 		default: changed(now); // canceling: its key goes
 		}
+		return;
+	}
+	if (at_ == At::ready && job.run != runBefore_ && (job.phase == Phase::working || job.phase == Phase::canceling)) {
+		go(At::working, now); // one that began later than was waited for
 		return;
 	}
 	if (at_ == At::ready) {
@@ -428,6 +436,7 @@ void ExportPage::press(int key, double now) {
 	else {
 		command_ = {.kind = Command::Kind::start, .tracks = tracks_, .saidStop = song_.playing};
 		runBefore_ = job_.run;
+		startedAt_ = now;
 		notice_ = Notice::none;
 		go(At::working, now);
 	}
@@ -505,6 +514,7 @@ bool ExportPage::leave() {
 void ExportPage::refused(double now) {
 	if (open_ && at_ == At::working && job_.run == runBefore_) {
 		go(At::ready, now);
+		chosen_ = 2;
 	}
 }
 

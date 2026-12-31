@@ -297,6 +297,21 @@ TEST(PushExportPage, MasterMovesByItselfOnlyToClose) {
 	LONGS_EQUAL(2, it.chosen());
 }
 
+TEST(PushExportPage, ASongThatStopsPutsNoStartUnderTheHand) {
+	Opened it = kCases.at("06-stops-the-song")(); // it played as the page opened
+	it.song.playing = false;
+	it.see();
+	STRCMP_EQUAL("EXPORT", it.page.page().keys[0]->words.c_str());
+	LONGS_EQUAL(2, it.chosen());
+	// Nor while the room isn't known yet as it stops.
+	Opened early = blockedBy([](Song& song, auto&) { song.playing = true; song.choices[0].cost.reset(); });
+	early.song.playing = false;
+	early.see();
+	early.song = nightBus();
+	early.see();
+	LONGS_EQUAL(2, early.chosen());
+}
+
 TEST(PushExportPage, MasterMovesBetweenTheKeysThatAreThere) {
 	Opened it(fourEngines());
 	it.page.turnMaster(-1, 1);
@@ -382,6 +397,24 @@ TEST(PushExportPage, AnExportThatHasntBegunShowsTheFirstStep) {
 	CHECK_FALSE(it.page.working());
 	STRCMP_EQUAL("STOP AND EXPORT", it.page.page().keys[0]->words.c_str());
 	LONGS_EQUAL(2, it.chosen());
+}
+
+// Whatever becomes of a start, the Push isn't held for good: no export began, and nobody said so.
+TEST(PushExportPage, AStartThatYieldsNoExportGivesThePushBack) {
+	Opened it;
+	it.page.lowerButton(0, 1);
+	it.page.see(it.song, it.job, 1);
+	CHECK(it.page.working());
+	it.page.see(it.song, it.job, 1 + ExportPage::kBeginSeconds - 0.1);
+	CHECK(it.page.working());
+	it.page.see(it.song, it.job, 1 + ExportPage::kBeginSeconds);
+	CHECK_FALSE(it.page.working());
+	CHECK(it.has(0)); // it can be tried again
+	LONGS_EQUAL(2, it.chosen());
+	// One that did begin is waited for, however long it takes.
+	Opened begun = working();
+	begun.page.see(begun.song, begun.job, 1000);
+	CHECK(begun.page.working());
 }
 
 TEST(PushExportPage, OneUnderWayIsShownAsThePageOpens) {
