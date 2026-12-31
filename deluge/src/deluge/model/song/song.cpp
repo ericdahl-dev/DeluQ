@@ -2763,6 +2763,8 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
 
+	AudioOutput::sharedRenders.nextBlock(); // DeluQ patch 0137
+
 	AudioEngine::logAction("Start output render");
 	// DeluQ patch 0007 begin: per-output meters
 	// The mix before each output renders, for the tap: one render's worth, as the audio engine renders.
