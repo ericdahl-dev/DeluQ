@@ -5,6 +5,7 @@
 #include "export_job.h"
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -286,6 +287,46 @@ TEST(ExportJob, NothingLeftNothingSaid) {
 	CHECK(until([&] { return state.spare.has_value(); }));
 	CHECK_FALSE(state.cleared);
 	CHECK(*state.spare == 800'000'000);
+}
+
+// Should memory run out, the exporter goes, not the instrument.
+TEST(ExportJob, TheExporterIsTheFirstToGoWhenMemoryRunsOut) {
+	with(std::string(kBegin) + "cat /proc/$$/oom_score_adj > \"$(dirname \"$0\")/score\"\n" + kFinish);
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	STRCMP_EQUAL("1000\n", textOf(root / "score").c_str());
+}
+
+// Then nobody can be asked how the exporter ended, and its number may be another's by now.
+TEST(ExportJob, AnExporterThatIsGoneWithoutATraceHasEnded) {
+	limits.dead = 3'000ms;
+	auto const before = ::signal(SIGCHLD, SIG_IGN);
+	with(std::string(kBegin) + kFinish);
+	auto const start = std::chrono::steady_clock::now();
+	job->start(order());
+	bool const done = untilIn(Phase::done);
+	::signal(SIGCHLD, before);
+	CHECK(done);
+	CHECK(std::chrono::steady_clock::now() - start < 2s);
+}
+
+// The share's disk isn't there: a folder made in its place would fill another disk.
+TEST(ExportJob, TheExportsFolderIsMadeOnlyInAShareThatIsThere) {
+	fs::remove(exports);
+	with(std::string(kBegin) + kFinish);
+	job->watchRoom(true);
+	CHECK(until([&] { return state.spare.has_value() && !state.shareFailed; }));
+	CHECK(fs::exists(exports));
+	job.reset();
+	fs::remove_all(root / "share");
+	with(std::string(kBegin) + kFinish);
+	state = {};
+	job->watchRoom(true);
+	CHECK(until([&] { return state.shareFailed; }));
+	job->start(order());
+	CHECK(untilIn(Phase::failed));
+	CHECK(state.why == Why::share);
+	CHECK_FALSE(fs::exists(root / "share"));
 }
 
 TEST(ExportJob, TheEnginesStopEndsTheExport) {

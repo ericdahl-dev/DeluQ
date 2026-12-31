@@ -86,6 +86,7 @@ bool copyHashing(std::string const& from, int out, std::string const& to, uint64
 		if (n == 0) {
 			break;
 		}
+		progress::copied(uint64_t(n));
 		for (ssize_t i = 0; i < n; i++) {
 			hash = (hash ^ buffer[i]) * 1099511628211ULL;
 		}

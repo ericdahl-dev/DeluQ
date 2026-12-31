@@ -46,6 +46,15 @@ inline void rendered() {
 	}
 	say(line(now.at));
 }
+/// So many bytes of the card's image were read. A sign of life, which can be minutes on a slow disk: how far it is, isn't told.
+inline void copied(uint64_t bytes) {
+	now.at.done += bytes;
+	auto const time = std::chrono::steady_clock::now();
+	if (tell && time - now.said >= std::chrono::milliseconds(250)) {
+		now.said = time;
+		say(line(now.at));
+	}
+}
 /// The section it is in, from 1.
 inline void section(uint32_t which) {
 	now.at.at = which;
