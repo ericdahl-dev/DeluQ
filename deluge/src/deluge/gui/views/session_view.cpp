@@ -3298,6 +3298,27 @@ Clip* SessionView::getClipForLayout() {
 	}
 }
 
+// DeluQ patch 0152 begin
+/// The Clip whose pad is held in the rows, if one is.
+Clip* SessionView::clipHeldInRows() {
+	return getRootUI() == this && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	               && currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeRows
+	           ? getClipForLayout()
+	           : nullptr;
+}
+
+/// After Clips came or went: the hold goes to the row its Clip is in now. Its pad is still the one the finger is on.
+void SessionView::holdGoesWith(Clip const* held) {
+	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
+		return;
+	}
+	if (int32_t const index = currentSong->sessionClips.getIndexForClip(const_cast<Clip*>(held)); index != -1) {
+		selectedClipYDisplay = index - currentSong->songViewYScroll;
+	}
+}
+// DeluQ patch 0152 end
+
 bool SessionView::gridPressIsStillTap() {
 	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
 }
@@ -3339,7 +3360,8 @@ int32_t SessionView::getClipIndexForLayout() {
 	}
 	case SessionLayoutType::SessionLayoutTypeRows:
 	default: {
-		return (sessionView.selectedClipPressYDisplay + currentSong->songViewYScroll);
+		// DeluQ patch 0152: the row the clip is in now, not the one the finger is on
+		return (sessionView.selectedClipYDisplay + currentSong->songViewYScroll);
 	}
 	}
 }

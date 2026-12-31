@@ -874,6 +874,10 @@ currentClipSwitchedOver:
 			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
 		}
 
+		// DeluQ patch 0152: it may be in another row now
+		if (getCurrentUI() == &sessionView) {
+			sessionView.holdGoesWith(held);
+		}
 		// DeluQ patch 0074: gone, or its row another's now, it isn't held any more, nor are the gold knobs its
 		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
 		    && sessionView.getClipForLayout() != held) {

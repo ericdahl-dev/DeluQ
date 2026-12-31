@@ -6054,6 +6054,8 @@ void Song::leaveCurrentClip() {
 
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
+	Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152: its row may be another below
+
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
 		leaveCurrentClip(); // DeluQ patch 0087
@@ -6165,6 +6167,8 @@ lookAtNextOne:
 	if (forceClipsAboveToMoveVertically || amountOfStuffAbove > amountOfStuffBelow) {
 		songViewYScroll--;
 	}
+
+	sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
 	    true; // Necessary? Maybe the Instrument would get deleted from the master list?
@@ -6311,10 +6315,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
 
 		if (newClip && newClip != clip) {
 			newClip->overdubNature = newOverdubNature;
+			Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152
 			sessionClips.insertClipAtIndex(newClip, clipIndex);
 			if (clipIndex != songViewYScroll) {
 				songViewYScroll++;
 			}
+			sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 			// use root UI in case this is called from performance view
 			sessionView.requestRendering(getRootUI());

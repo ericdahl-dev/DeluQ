@@ -1,0 +1,118 @@
+Subject: A clip held in the rows stays held as it moves up
+Purpose: In the song view's rows, a clip held below an overdub that waits to record moves up a row as the overdub is deleted (Stop, the loop
+  command again, the bar's end, an undo). The hold stayed with the row, where there is no clip or another one: the gold knobs were still the
+  held clip's, but Save, the select encoder and a second pad took the wrong clip or none. The hold now goes with its clip, and ends as
+  the pad that was pressed is let go. It does so too as an overdub is put in below the clip, and the loop command puts it there: where
+  the overdub goes was worked out from the finger's row. An undo that takes away an overdub that has begun does the same: before, it let go of the clip (patch 0074)
+Why not host-side: the clip is deleted, and the rows moved, inside the firmware's own functions
+Upstream: not proposed (for Eric to raise): the functions are upstream's own, unchanged
+Files: none
+Ticket: t7hpgu0s
+Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tests.cpp): AClipHeldInTheRowsBelowIsStillHeldARowHigher,
+  AClipHeldInTheRowsBelowIsStillHeldAsARecordingIsUndone and SaveDeletesTheClipHeldThoughItHasMovedUp
+
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..34a400bfc6eddc0a3d8d65e71f64eac4878eb2d9 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -3298,6 +3298,27 @@ Clip* SessionView::getClipForLayout() {
+ 	}
+ }
+ 
++// DeluQ patch 0152 begin
++/// The Clip whose pad is held in the rows, if one is.
++Clip* SessionView::clipHeldInRows() {
++	return getRootUI() == this && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
++	               && currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeRows
++	           ? getClipForLayout()
++	           : nullptr;
++}
++
++/// After Clips came or went: the hold goes to the row its Clip is in now. Its pad is still the one the finger is on.
++void SessionView::holdGoesWith(Clip const* held) {
++	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
++	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
++		return;
++	}
++	if (int32_t const index = currentSong->sessionClips.getIndexForClip(const_cast<Clip*>(held)); index != -1) {
++		selectedClipYDisplay = index - currentSong->songViewYScroll;
++	}
++}
++// DeluQ patch 0152 end
++
+ bool SessionView::gridPressIsStillTap() {
+ 	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
+ }
+@@ -3339,7 +3360,8 @@ int32_t SessionView::getClipIndexForLayout() {
+ 	}
+ 	case SessionLayoutType::SessionLayoutTypeRows:
+ 	default: {
+-		return (sessionView.selectedClipPressYDisplay + currentSong->songViewYScroll);
++		// DeluQ patch 0152: the row the clip is in now, not the one the finger is on
++		return (sessionView.selectedClipYDisplay + currentSong->songViewYScroll);
+ 	}
+ 	}
+ }
+diff --git a/deluge/src/deluge/gui/views/session_view.h b/deluge/src/deluge/gui/views/session_view.h
+index a68908f04000e324deba7c57002bff3939b793d0..dd7d6e2ea9c9a3ebb264afc74412565c011826d8 100644
+--- a/deluge/src/deluge/gui/views/session_view.h
++++ b/deluge/src/deluge/gui/views/session_view.h
+@@ -127,6 +127,8 @@ public:
+ 	int8_t selectedMacro = -1;
+ 
+ 	Clip* getClipForLayout();
++	Clip* clipHeldInRows();          // DeluQ patch 0152
++	void holdGoesWith(Clip const* held); // DeluQ patch 0152
+ 	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
+ 	/// DeluQ patch 0095: no pad is held any more, and what holding one began is over
+ 	void forgetPads() {
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..e889bb5bd3c66c61a7dc32fe22af45ac73722fa3 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -874,6 +874,10 @@ currentClipSwitchedOver:
+ 			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
+ 		}
+ 
++		// DeluQ patch 0152: it may be in another row now
++		if (getCurrentUI() == &sessionView) {
++			sessionView.holdGoesWith(held);
++		}
+ 		// DeluQ patch 0074: gone, or its row another's now, it isn't held any more, nor are the gold knobs its
+ 		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+ 		    && sessionView.getClipForLayout() != held) {
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 40e042f4951a4929219586b9243fbe2e7cb4c976..728eefe76275a732cdd2cb414d9b3596aa1213f7 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -6054,6 +6054,8 @@ void Song::leaveCurrentClip() {
+ 
+ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
+ 
++	Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152: its row may be another below
++
+ 	// If this is the current Clip for the ClipView...
+ 	if (currentClip == clip) {
+ 		leaveCurrentClip(); // DeluQ patch 0087
+@@ -6166,6 +6168,8 @@ lookAtNextOne:
+ 		songViewYScroll--;
+ 	}
+ 
++	sessionView.holdGoesWith(held); // DeluQ patch 0152
++
+ 	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
+ 	    true; // Necessary? Maybe the Instrument would get deleted from the master list?
+ }
+@@ -6311,10 +6315,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+ 
+ 		if (newClip && newClip != clip) {
+ 			newClip->overdubNature = newOverdubNature;
++			Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152
+ 			sessionClips.insertClipAtIndex(newClip, clipIndex);
+ 			if (clipIndex != songViewYScroll) {
+ 				songViewYScroll++;
+ 			}
++			sessionView.holdGoesWith(held); // DeluQ patch 0152
+ 
+ 			// use root UI in case this is called from performance view
+ 			sessionView.requestRendering(getRootUI());
