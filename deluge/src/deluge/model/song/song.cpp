@@ -6054,11 +6054,7 @@ void Song::leaveCurrentClip() {
 
 void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
 
-	// DeluQ patch 0152: another clip held in the rows, whose row may be another below
-	Clip* const held = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
-	                           && sessionLayout == SessionLayoutType::SessionLayoutTypeRows
-	                       ? sessionView.getClipForLayout()
-	                       : nullptr;
+	Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152: its row may be another below
 
 	// If this is the current Clip for the ClipView...
 	if (currentClip == clip) {
@@ -6172,12 +6168,7 @@ lookAtNextOne:
 		songViewYScroll--;
 	}
 
-	// DeluQ patch 0152: the hold goes where its clip went. Its pad is still the one the finger is on
-	if (held != nullptr && held != clip && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)) {
-		if (int32_t const index = sessionClips.getIndexForClip(held); index != -1) {
-			sessionView.selectedClipYDisplay = index - songViewYScroll;
-		}
-	}
+	sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
 	    true; // Necessary? Maybe the Instrument would get deleted from the master list?
@@ -6324,10 +6315,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
 
 		if (newClip && newClip != clip) {
 			newClip->overdubNature = newOverdubNature;
+			Clip* const held = sessionView.clipHeldInRows(); // DeluQ patch 0152
 			sessionClips.insertClipAtIndex(newClip, clipIndex);
 			if (clipIndex != songViewYScroll) {
 				songViewYScroll++;
 			}
+			sessionView.holdGoesWith(held); // DeluQ patch 0152
 
 			// use root UI in case this is called from performance view
 			sessionView.requestRendering(getRootUI());
