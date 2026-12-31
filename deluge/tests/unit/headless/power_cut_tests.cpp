@@ -38,6 +38,7 @@
 #include "model/sample/sample_cluster.h"
 #include "model/sample/sample_recorder.h"
 #include "playback/mode/session.h"
+#include "popup_text.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
 #include "replace_file.h"
@@ -388,7 +389,54 @@ TEST_GROUP(PowerCut) {
 			f_unlink("SONGS/CUT.XML");
 		}
 	}
+
+	// With the save screen already open, the first read is the lookup of the file to replace.
+	void failLookupAndTryAgain(SaveUI& screen, char const* path) {
+		std::string const old = readCardFile(path);
+		currentUIMode = UI_MODE_NONE;
+		CHECK(openUI(&screen));
+		screen.enteredText.set("CUT");
+		display->cancelPopup();
+		CHECK(fileSystem.mount(1).has_value()); // no directory sector cached
+		CardFails card(0, false);
+		bool const saved = screen.performSave(true);
+		card.stop();
+		auto const said = popup_text::slot().read();
+		CHECK_FALSE(saved);
+		CHECK_EQUAL(1, card.asked());
+		CHECK(said.kind == popup_text::Kind::popup);
+		STRCMP_EQUAL("SD card error", said.text.data());
+		theCardGoesOn("SONGS/CUTNEXT.TXT");
+		CHECK(readCardFile(path) == old);
+		display->cancelPopup();
+		CHECK(screen.performSave(true));
+		std::string const now = readCardFile(path);
+		CHECK(now != old);
+		CHECK(now.size() > 1000);
+	}
 };
+
+TEST(PowerCut, AFailedLookupLeavesTheOldPresetAndSaysWhy) {
+	if (!canTest()) {
+		return;
+	}
+	SoundInstrument& synth = loadASynth();
+	CHECK(savePreset("CUT"));
+	synth.transpose += 5;
+	failLookupAndTryAgain(saveInstrumentPresetUI, "SYNTHS/CUT.XML");
+	f_unlink("SYNTHS/CUT.XML");
+	changeRootUI(&sessionView);
+}
+
+TEST(PowerCut, AFailedLookupLeavesTheOldSongAndSaysWhy) {
+	if (!canTest()) {
+		return;
+	}
+	loadSong(SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}})));
+	save("CUT");
+	currentSong->setBPM(currentSong->calculateBPM() + 10, false);
+	failLookupAndTryAgain(saveSongUI, "SONGS/CUT.XML");
+}
 
 // Saved over an old one. The engine writes the new song beside it, and the old one's entry in the folder then says where the
 // new one is (../../../hosted/replace_file.h): there is no moment without a song of that name.
@@ -476,6 +524,31 @@ TEST(PowerCut, AFolderThatGrowsNeverHasOldDataInIt) {
 	f_unlink("CUTFULL/CUT.XML");
 	f_unlink("CUTFULL");
 	oldOrNewAtEachCut(recording, "CUTFULL/CUT.XML", std::string("CUTFULL/") + kSaving, old, now);
+}
+
+TEST(PowerCut, AFailedLookupAtReplacementKeepsBothFiles) {
+	if (!canTest()) {
+		return;
+	}
+	char const* const from = "SONGS/CUTNEW.XML";
+	char const* const to = "SONGS/CUT.XML";
+	writeCardFile(from, "new", 3);
+	writeCardFile(to, "old", 3);
+	// Count the reads to open the source. The next one looks up the destination from the root.
+	CHECK(fileSystem.mount(1).has_value());
+	CardFails count(-1, false);
+	FIL source{};
+	CHECK_EQUAL(FR_OK, f_open(&source, from, FA_WRITE));
+	count.stop();
+	CHECK_EQUAL(FR_OK, f_close(&source));
+	CHECK(fileSystem.mount(1).has_value());
+	CardFails card(count.asked(), false);
+	FRESULT const result = hosted::replaceFile(from, to);
+	card.stop();
+	CHECK_EQUAL(FR_DISK_ERR, result);
+	CHECK(readCardFile(to) == "old");
+	CHECK(readCardFile(from) == "new");
+	f_unlink(from);
 }
 
 // The card fails for a moment as the new file takes the old one's place (../../../hosted/replace_file.h). FatFs still had the
@@ -566,6 +639,7 @@ TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
 	}
 	save("CUT");
 	std::string const old = sampled_song::readCardFile("SONGS/CUT.XML");
+	writeCardFile("SONGS/TEMP0000.XML", "keep", 4); // this one isn't ours to remove
 	fillAPageOf("SONGS", true);
 	currentSong->setBPM(currentSong->calculateBPM() + 10, false);
 	int asked = 0;
@@ -586,7 +660,14 @@ TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
 		std::string const when = "access " + std::to_string(at) + (saved ? ", saved" : ", not saved");
 		std::string const has = sampled_song::readCardFile("SONGS/CUT.XML");
 		CHECK_TEXT(saved ? has != old && has.size() > 1000 : has == old, when.c_str());
-		f_unlink("SONGS/TEMP0000.XML");
+		CHECK_TEXT(readCardFile("SONGS/TEMP0000.XML") == "keep", when.c_str());
+		if (!saved) {
+			FILINFO info{};
+			CHECK_EQUAL_TEXT(FR_NO_FILE, f_stat("SONGS/TEMP0001.XML", &info), when.c_str());
+		}
+		else {
+			f_unlink("SONGS/TEMP0001.XML"); // the last unlink itself can fail after the replacement
+		}
 		return saved;
 	};
 	CHECK(savedWith(1 << 30));
@@ -596,6 +677,7 @@ TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
 		failures += savedWith(at) ? 0 : 1;
 	}
 	fillAPageOf("SONGS", false);
+	f_unlink("SONGS/TEMP0000.XML");
 	printf("\na card that fails at one of %d accesses in a save: %d times the save failed\n", all, failures);
 	CHECK(failures > 5);
 }

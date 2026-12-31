@@ -72,6 +72,7 @@
 #include "storage/storage_manager.h"
 #include "util/misc.h"
 #include "util/pack.h"
+#include "util/try.h" // DeluQ patch 0133
 #include <array>
 #include <stdlib.h>
 
@@ -627,14 +628,19 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
 	replace_char(replaced, filename, '/', '_');
 	failSafePath.concatenate(replaced);
 
-	if (StorageManager::fileExists(failSafePath.get())) {
+	if (StorageManager::fileExists(failSafePath.get()).value_or(false)) { // DeluQ patch 0133: if the card can't say, go on
 		// canary exists, previous boot failed?
 		display->consoleText("Startup fault F1");
 		return; // no cleanup, keep canary!
 	}
 	switch (startupSongMode) {
 	case StartupSongMode::TEMPLATE: {
-		if (!StorageManager::fileExists(defaultSongFullPath)) {
+		// DeluQ patch 0133 begin
+		if (!D_TRY_CATCH(StorageManager::fileExists(defaultSongFullPath), error, {
+			    display->displayError(error);
+			    return;
+		    })) {
+			// DeluQ patch 0133 end
 			display->consoleText("Creating template");
 			currentSong->writeTemplateSong(defaultSongFullPath);
 		}
@@ -655,7 +661,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
 			return; // no canary, no cleanup
 		}
 		// Handle missing song
-		if (!StorageManager::fileExists(filename)) {
+		// DeluQ patch 0133 begin
+		if (!D_TRY_CATCH(StorageManager::fileExists(filename), error, {
+			    f_unlink(failSafePath.get());
+			    display->displayError(error);
+			    return;
+		    })) {
+			// DeluQ patch 0133 end
 			if (startupSongMode == StartupSongMode::TEMPLATE) {
 				// we tried to create it earlier, but didn't happen?
 				display->consoleText("Startup fault F3");
@@ -665,7 +677,13 @@ PLACE_SDRAM_TEXT void setupStartupSong() {
 			}
 			display->consoleText("Song missing");
 			// user didn't ask for the template, but if it exists let's use it instead
-			if (StorageManager::fileExists(defaultSongFullPath)) {
+			// DeluQ patch 0133 begin
+			if (D_TRY_CATCH(StorageManager::fileExists(defaultSongFullPath), error, {
+				    f_unlink(failSafePath.get());
+				    display->displayError(error);
+				    return;
+			    })) {
+				// DeluQ patch 0133 end
 				display->consoleText("Using template");
 				filename = defaultSongFullPath;
 				startupSongMode = StartupSongMode::TEMPLATE;

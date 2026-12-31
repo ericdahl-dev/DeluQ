@@ -303,6 +303,7 @@ typedef enum {
 typedef struct {
 	DWORD	sclust;
 	FSIZE_t	objsize;
+	BYTE	isJson; // DeluQ patch 0133: a preset's name loses its extension before the load
 } FilePointer;
 
 /*--------------------------------------------------------------*/

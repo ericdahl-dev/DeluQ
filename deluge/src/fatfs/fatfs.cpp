@@ -1,5 +1,9 @@
 #include "fatfs.hpp"
 #include "ff.h"
+// DeluQ patch 0133 begin
+#include <cstring>
+#include <strings.h>
+// DeluQ patch 0133 end
 extern "C" {
 FRESULT f_readdir_get_filepointer(
     DIR *dp,      /* Pointer to the open directory object */
@@ -16,6 +20,13 @@ FRESULT f_readdir_get_filepointer(
   } while (0)
 
 namespace FatFS {
+
+// DeluQ patch 0133 begin
+bool hasExtension(char const* path, char const* extension) {
+  char const* dot = std::strrchr(path, '.');
+  return dot && !strcasecmp(dot + 1, extension);
+}
+// DeluQ patch 0133 end
 
 std::expected<File, Error> File::open(std::string_view path,
                                       FileAccessMode mode) {
@@ -80,6 +91,7 @@ Directory::read_and_get_filepointer() {
   FileInfo info;
   FilePointer fp;
   FF_TRY(f_readdir_get_filepointer(&dir_, &info, &fp));
+  fp.isJson = hasExtension(info.fname, "json"); // DeluQ patch 0133
   return std::make_pair(info, fp);
 }
 

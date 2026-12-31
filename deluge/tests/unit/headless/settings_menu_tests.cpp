@@ -470,7 +470,7 @@ TEST(SettingsRestartChild, PlaysTheCardsSongAllTheSame) {
 	CHECK(FlashStorage::defaultStartupSongMode == StartupSongMode::TEMPLATE);
 	instance->run(0.5);
 	STRCMP_EQUAL("HEADLESS", currentSong->name.get());
-	CHECK_FALSE(StorageManager::fileExists("SONGS/DEFAULT.XML"));
+	CHECK(StorageManager::fileExists("SONGS/DEFAULT.XML") == false);
 }
 
 TEST(SettingsRestartChild, TurnsEverySettingUp) {

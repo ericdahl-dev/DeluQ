@@ -129,6 +129,20 @@ Error SlotBrowser::getCurrentFilePath(String* path) {
 	if (error != Error::NONE) {
 		return error;
 	}
+	// DeluQ patch 0133 begin
+	// A load, clone or favorite uses the selected file's extension. Back can ask for a different preset.
+	if (!mayDefaultToBrandNewNameOnEntry) {
+		FileItem* item = getCurrentFileItem();
+		if (item && !item->isFolder && item->filePointer.isJson) {
+			char const* filename = item->filename.get();
+			char const* dot = strrchr(filename, '.');
+			if (dot && size_t(dot - filename) == enteredText.getLength()
+			    && !strncasecmp(filename, enteredText.get(), dot - filename)) {
+				return path->concatenate(dot);
+			}
+		}
+	}
+	// DeluQ patch 0133 end
 	if (writeJsonFlag) {
 		error = path->concatenate(".Json");
 	}

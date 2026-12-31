@@ -76,7 +76,11 @@ std::string nextFreeName() {
 	std::string const dir = currentSong->dirPath.get();
 	for (int n = from; n < from + 500; n++) {
 		std::string const name = base + " " + std::to_string(n);
-		if (!StorageManager::fileExists((dir + "/" + name + ".XML").c_str())) {
+		auto const exists = StorageManager::fileExists((dir + "/" + name + ".XML").c_str());
+		if (!exists) {
+			return {};
+		}
+		if (!*exists) {
 			return name;
 		}
 	}
@@ -227,12 +231,12 @@ Failed saveAsNew(State const& asked) {
 	}
 	String path;
 	bool ok = !QwertyUI::enteredText.isEmpty() && saveSongUI.getCurrentFilePath(&path) == Error::NONE
-	          && !StorageManager::fileExists(path.get());
+	          && StorageManager::fileExists(path.get()) == false;
 	savedNow = false;
 	bool const written = ok && saveSongUI.performSave(false);
 	ok = written && savedNow;
 	// Not called saved though its file is there: the firmware has said that the song lacks a recording (patches 0070 and 0120)
-	bool const withoutRecording = written && !ok && StorageManager::fileExists(path.get());
+	bool const withoutRecording = written && !ok && StorageManager::fileExists(path.get()) == true;
 	if (getCurrentUI() == &saveSongUI) {
 		saveSongUI.close();
 	}

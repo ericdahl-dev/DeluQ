@@ -428,7 +428,10 @@ Error openDelugeFile(FileItem* currentFileItem, char const* firstTagName, char c
                      bool ignoreIncorrectFirmware = false);
 Error initSD();
 
-bool fileExists(char const* pathName);
+// DeluQ patch 0133 begin
+/// Only a missing file or folder gives false. Check for an error before using the value.
+std::expected<bool, Error> fileExists(char const* pathName);
+// DeluQ patch 0133 end
 bool fileExists(char const* pathName, FilePointer* fp);
 /// takes a full path/to/file.text and makes sure the directories exist
 bool buildPathToFile(const char* fileName);
