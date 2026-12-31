@@ -8,10 +8,11 @@
 # Usage: sh hdmi-kiosk-test.sh
 cd "$(dirname "$0")" || exit 1
 failed=0
+export BOARD=arduino@board.test
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/repo/scripts" "$T/extra/SONGS"
-cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
+cp hdmi-kiosk.sh board-env.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
 cp scripts/card-settings.py scripts/card-swap.py scripts/card-pace.py "$T/repo/scripts/"
 for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.

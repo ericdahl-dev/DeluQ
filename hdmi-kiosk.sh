@@ -49,7 +49,7 @@
 # The board needs libx11-6:armhf (apt, once).
 set -e
 cd "$(dirname "$0")"
-BOARD=arduino@192.168.3.74
+. ./board-env.sh
 CARD_TOOLS="card-settings.py card-swap.py card-pace.py"
 # build <targets...>: cross-builds them in the devvm (deluge-cross, build-cross-main, as headless-run.sh), stripped, and
 # for deluq the card image too.
@@ -234,7 +234,9 @@ share)
 	if [ "${DELUQ_SHARE_GUEST:-1}" = 1 ]; then
 		ssh $BOARD 'DELUQ_SHARE_GUEST=1 sh ~/deluq-kiosk/share-board.sh install' < /dev/null
 	else
-		ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
+		[ -n "${SECRETS_HOST:-}" ] || { [ ! -r "$HOME/.config/deluq/secrets-host" ] || IFS= read -r SECRETS_HOST < "$HOME/.config/deluq/secrets-host"; }
+		[ -n "${SECRETS_HOST:-}" ] || { echo "SECRETS_HOST isn't set: put the machine that has Doppler as user@host in the environment (SECRETS_HOST=user@host), or on one line in ~/.config/deluq/secrets-host" >&2; exit 1; }
+		ssh "$SECRETS_HOST" \
 			'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
 			ssh $BOARD 'DELUQ_SHARE_GUEST=0 sh ~/deluq-kiosk/share-board.sh install --password-stdin'
 	fi

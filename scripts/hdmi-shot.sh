@@ -2,13 +2,13 @@
 # A picture of the board's HDMI screen, as a PNG on this machine.
 # Usage: scripts/hdmi-shot.sh [-o PATH]
 #   Without -o, the picture is hdmi-YYYYMMDD-HHMMSS.png in the current folder.
-#   BOARD=user@host picks another board (default arduino@192.168.3.74, as hdmi-kiosk.sh).
+#   BOARD=user@host picks another board (else the first line of ~/.config/deluq/board, as hdmi-kiosk.sh).
 # hdmi-grab.py goes to the board on ssh's stdin (nothing is left there) and reads the X screen with libX11, niced, as
 # a PPM: read-only, it doesn't stop the sound or take the board's lock. The PNG is made here, with python3's standard
 # library. Tests: scripts/hdmi-shot-test.sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-BOARD=${BOARD:-arduino@192.168.3.74}
+. "$here/../board-env.sh"
 usage() { sed -n 3,5p "$0" | sed 's/^# //'; }
 out=
 while [ $# -gt 0 ]; do
