@@ -6,6 +6,7 @@
 #include "export_progress.h"
 #include "exported_songs.h"
 #include "host_stop.h"
+#include "master_record.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -30,10 +31,10 @@ TEST_GROUP(ExportProgress) {
 		fs::remove_all(share);
 	}
 	/// Two bars in the song view.
-	bounce::Result run(char const* osc = "type=\"sine\"") {
+	bounce::Result run(master_record::Files* files = nullptr) {
 		fs::path const file = share / "SONG.XML";
-		std::ofstream(file, std::ios::binary) << SongFile(120).synth(osc, "", SongFile::row(69, {{0, 24}}), 768).text();
-		auto const result = bounce::run({.card = bounceTestCard(), .songFile = file.string(), .tracks = (share / "EXPORTS" / "SONG").string(), .clips = true});
+		std::ofstream(file, std::ios::binary) << SongFile(120).synth("type=\"sine\"", "", SongFile::row(69, {{0, 24}}), 768).text();
+		auto const result = bounce::run({.card = bounceTestCard(), .songFile = file.string(), .tracks = (share / "EXPORTS" / "SONG").string(), .clips = true, .files = files});
 		bounce::progress::end(result);
 		return result;
 	}
@@ -79,6 +80,16 @@ TEST(ExportProgress, StoppedAtAnyStepItLeavesNothing) {
 		CHECK_FALSE_TEXT(result.ok, export_lines::kSteps[size_t(step)].data());
 		CHECK_TRUE_TEXT(fs::is_empty(share / "EXPORTS"), export_lines::kSteps[size_t(step)].data());
 	}
+}
+
+// The finished WAVs are kept (bounce.h): the export is there, but not all of it, which is what the job goes by (export_job.h).
+TEST(ExportProgress, WhatCouldntBeWrittenOfAnIncompleteExportIsMissing) {
+	fs::create_directory(share / "EXPORTS");
+	bounce::progress::tell = [&](std::string const& line) { lines.push_back(line); };
+	exported::SmallDisk disk("CLIPS.JSON");
+	CHECK_FALSE(run(&disk).ok);
+	CHECK(fs::exists(share / "EXPORTS" / "SONG INCOMPLETE" / "CLIPS.TXT"));
+	STRCMP_EQUAL("export check MISSING CLIPS.JSON", lines.back().c_str());
 }
 
 TEST(ExportProgress, ItSaysWhyThereIsNoFolder) {
