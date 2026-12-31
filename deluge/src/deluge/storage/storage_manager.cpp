@@ -427,8 +427,12 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O
 		return Error::INSUFFICIENT_RAM;
 	}
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144: of a file before
 	try {
 		error = newInstrument->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (error == Error::NONE) {
+			error = activeDeserializer->takeReportedError(); // DeluQ patch 0144: a name or curve that got no memory, as for a song
+		}
 	} catch (deluge::exception e) {
 		// Reading an instrument also allocates through the STL - drum names, for one - and that goes through
 		// the throwing operator new (memory/operators.cpp), not the checked allocator calls guarded below.
@@ -678,8 +682,12 @@ Error StorageManager::loadSynthToDrum(Song* song, InstrumentClip* clip, bool may
 
 	AudioEngine::logAction("loadInstrumentFromFile");
 
+	static_cast<void>(activeDeserializer->takeReportedError()); // DeluQ patch 0144
 	try {
 		error = newDrum->readFromFile(*activeDeserializer, song, clip, 0); // DeluQ patch 0133
+		if (error == Error::NONE) {
+			error = activeDeserializer->takeReportedError(); // DeluQ patch 0144
+		}
 	} catch (deluge::exception e) {
 		// Out of memory in an STL allocation while reading - see the catch in loadInstrumentFromFile() above.
 		error = Error::INSUFFICIENT_RAM;
