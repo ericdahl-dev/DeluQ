@@ -1,5 +1,6 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
+#include "clip_rounds.h"
 #include "export_folder.h"
 #include "live_set.h"
 #include "master_record.h"
@@ -10,8 +11,6 @@
 #include "gui/ui/ui.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
-#include "model/clip/instrument_clip.h"
-#include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "model/voice/voice.h"
@@ -259,31 +258,25 @@ int32_t arrangementEnd() {
 	return end;
 }
 
-int32_t longestClip() {
-	int32_t longest = 0;
-	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
-		longest = std::max(longest, currentSong->sessionClips.getClipAtIndex(i)->loopLength);
-	}
-	return longest;
+int64_t mostTicksToMeet() {
+	return int64_t(kMostBarsToMeet) * currentSong->timeSignature.barLength(currentSong->getBarLength());
 }
 
-// A clip's loop and those of its rows that have a length of their own, in ticks: there and back is twice the way.
-void loopsOf(Clip& clip, std::vector<int64_t>& loops) {
-	auto const add = [&](int32_t ticks, SequenceDirection direction) {
-		loops.push_back(int64_t(ticks) * (direction == SequenceDirection::PINGPONG ? 2 : 1));
-	};
-	add(clip.loopLength, clip.sequenceDirectionMode);
-	if (clip.type != ClipType::INSTRUMENT) {
-		return;
-	}
-	auto& rows = static_cast<InstrumentClip&>(clip).noteRows;
-	for (int32_t i = 0; i < rows.getNumElements(); i++) {
-		NoteRow& row = *rows.getElement(i);
-		if (!row.hasNoNotes()) {
-			add(row.loopLengthIfIndependent != 0 ? row.loopLengthIfIndependent : clip.loopLength,
-			    row.sequenceDirectionMode == SequenceDirection::OBEY_PARENT ? clip.sequenceDirectionMode : row.sequenceDirectionMode);
+// The longest clip's loop. One that is on plays until all its notes have had their turn (clip_rounds.h), within kMostBarsToMeet bars.
+int32_t longestClip() {
+	int64_t longest = 0;
+	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		int64_t ticks = clip->loopLength;
+		if (currentSong->isClipActive(clip)) {
+			for (int64_t const loop : loopsOfNotes(*clip)) {
+				int64_t const together = std::lcm(ticks, std::max<int64_t>(loop, 1));
+				ticks = together <= mostTicksToMeet() ? together : ticks;
+			}
 		}
+		longest = std::max(longest, ticks);
 	}
+	return int32_t(longest);
 }
 
 // How long the clips that are on in the song view play until all their loops start together again, kMostBarsToMeet bars at
@@ -293,10 +286,11 @@ int32_t untilTheLoopsMeet(bool& meet) {
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
 		if (currentSong->isClipActive(clip)) {
-			loopsOf(*clip, loops);
+			std::vector<int64_t> const its = loopsOfNotes(*clip);
+			loops.insert(loops.end(), its.begin(), its.end());
 		}
 	}
-	int64_t const most = int64_t(kMostBarsToMeet) * currentSong->timeSignature.barLength(currentSong->getBarLength());
+	int64_t const most = mostTicksToMeet();
 	int64_t together = loops.empty() ? 0 : 1;
 	for (int64_t const loop : loops) {
 		together = std::lcm(together, std::max<int64_t>(loop, 1));
