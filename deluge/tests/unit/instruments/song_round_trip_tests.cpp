@@ -10,6 +10,7 @@
 #include "gui/views/instrument_clip_view.h"
 #include "instruments.h"
 #include "mocks/memory.h"
+#include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/midi/midi_param.h"
@@ -1083,12 +1084,54 @@ TEST(SongRoundTripTests, ASetHostedControlIsSavedInTheSongAndThePresetAndLoadsBa
 	LONGS_EQUAL(INT32_MAX, hostedControl(synthParams(*loaded.song), 0).getCurrentValue());
 	LONGS_EQUAL(-0x40000000, hostedControl(synthParams(*loaded.song), 7).getCurrentValue());
 	LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(synthParams(*loaded.song), 1).getCurrentValue());
-	// saved again, the clip's values are as they were. (The synth's baseline for a control is now the clip's value: a
-	// baseline the file doesn't have is taken from the clip, as for any param.)
+	// saved again, the clip's values are as they were
 	std::string again = save(*loaded.song);
 	CHECK_TRUE(again.find("hostedControl1=\"1:7FFFFFFF\"") != std::string::npos);
 	CHECK_TRUE(again.find("hostedControl8=\"1:C0000000\"") != std::string::npos);
 	CHECK_EQUAL(std::string::npos, again.find("hostedControl2"));
+}
+
+namespace {
+// Sound > Actions > Reset Param Values, for a sound's clip or kit row: whether it changed anything
+bool resetParamValues(Song& song, ModControllable& sound, TimelineCounter& clip, ParamManager& manager) {
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* stack = setupModelStackWithThreeMainThingsButNoNoteRow(memory.data(), &song, &sound, &clip, &manager);
+	Action* action =
+	    actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED, ActionOrigin::RESET_PARAM_VALUES);
+	CHECK(action != nullptr);
+	bool changed = false;
+	CHECK(manager.resetValuesAsAction(stack, *action, changed) == Error::NONE);
+	actionLogger.deleteAllLogs();
+	return changed;
+}
+} // namespace
+
+// A control edited in the clip alone goes back to the preset's unset, where the engine's own record plays, by Reset
+// Param Values, after a save and a load as before them: the song leaves an unset baseline out, and the edit was once
+// taken for it
+TEST(SongRoundTripTests, AResetHostedControlIsThePresetsAfterALoadToo) {
+	Instruments world;
+	makeFm18p(world);
+	world.drum->setSynthMode(SynthMode::FM, world.song);
+	world.drum->hosted_.set(hosted::Kind::FM1_8P);
+	hostedControl(synthParams(*world.song), 0).setCurrentValueBasicForSetup(0x30000000);
+	hostedControl(world.row->paramManager, 3).setCurrentValueBasicForSetup(0x20000000);
+	std::string text = save(*world.song);
+	CHECK_TRUE(text.find("presetUnpatchedParams") != std::string::npos);
+
+	LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+	LONGS_EQUAL(0x30000000, hostedControl(synthParams(*loaded.song), 0).getCurrentValue());
+	CHECK_TRUE(resetParamValues(*loaded.song, *loaded.synth, *clipFor(*loaded.song, OutputType::SYNTH),
+	                            synthParams(*loaded.song)));
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(synthParams(*loaded.song), control).getCurrentValue());
+	}
+
+	auto* kit_clip = static_cast<InstrumentClip*>(clipFor(*loaded.song, OutputType::KIT));
+	NoteRow* row = kit_clip->noteRows.getElement(0);
+	LONGS_EQUAL(0x20000000, hostedControl(row->paramManager, 3).getCurrentValue());
+	CHECK_TRUE(resetParamValues(*loaded.song, *static_cast<SoundDrum*>(row->drum), *kit_clip, row->paramManager));
+	LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(row->paramManager, 3).getCurrentValue());
 }
 
 // The controls of a sound whose engine this firmware doesn't know are kept as read and saved again, with its record
