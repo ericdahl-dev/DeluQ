@@ -19,6 +19,7 @@
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "playback/playback_handler.h"
+#include "processing/stem_export/stem_export.h"
 #include "util/misc.h"
 #include "push_on_link.h"
 #include <algorithm>
@@ -31,6 +32,7 @@
 #include <thread>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 using namespace sampled_song;
@@ -57,6 +59,25 @@ constexpr char const* kWait = "\nwhile :; do sleep 0.02 9<&-; done\n";
 
 constexpr uint8_t kNew = 87, kRecord = 86, kPlay = 85, kUndo = 119, kFirstLower = 20;
 
+/// Removes the files in this folder of the test's card and below it, and the folder: how many files.
+int removed(std::string const& folder) {
+	int files = 0;
+	std::vector<std::pair<std::string, bool>> all;
+	DIR dir;
+	FILINFO info;
+	if (f_opendir(&dir, folder.c_str()) != FR_OK) {
+		return 0;
+	}
+	while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != 0) {
+		all.emplace_back(folder + "/" + info.fname, (info.fattrib & AM_DIR) != 0);
+	}
+	f_closedir(&dir);
+	for (auto const& [path, isFolder] : all) {
+		files += isFolder ? removed(path) : f_unlink(path.c_str()) == FR_OK;
+	}
+	f_unlink(folder.c_str());
+	return files;
+}
 InstrumentClip& clip(int n) {
 	return *static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(n));
 }
@@ -382,6 +403,7 @@ TEST(ExportCommand, NewAndRecordStartTheDelugesOwnExportOnlyWithoutAnExporter) {
 	}
 	host_main::run(0.1);
 	changeRootUI(&sessionView);
+	bool const toSilence = std::exchange(stemExport.exportToSilence, false); // short files
 	auto const ownExportRan = [] { return getCurrentUI() == &deluge::gui::context_menu::doneStemExport; }; // its menu at the end
 	auto const newAndRecord = [&] {
 		button(kNew, true);
@@ -403,6 +425,8 @@ TEST(ExportCommand, NewAndRecordStartTheDelugesOwnExportOnlyWithoutAnExporter) {
 	CHECK(until(ownExportRan, 60s));
 	CHECK(!page().isOpen());
 	getCurrentUI()->close();
+	stemExport.exportToSilence = toSilence;
+	CHECK(removed("SAMPLES/EXPORTS/DELUQTST") > 0); // the card is small, and other tests need its room
 }
 
 // Names with quotes in them, wherever a song has a name of the player's own: the song written aside is the file that a save
