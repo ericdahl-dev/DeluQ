@@ -22,7 +22,9 @@
 # engine's memory map, which holds the map's lock for a few milliseconds against a thread of the engine that maps or
 # unmaps memory then (not against the audio routine, which doesn't). watch: one awk a second, and no other process but
 # the sleep, that reads some 2 small files a thread and 6 tables; each row starts with the kernel's own clock
-# (/proc/uptime), so a slow sample moves no time. COST_LINE
+# (/proc/uptime), so a slow sample moves no time. Timed on a PC (x86, gawk, 115 threads watched, 100 samples
+# without the sleep, the start included): under 40 ms a sample, against 570 ms for the sed and cut a thread that it
+# replaced. A PC's time says nothing of the board's: there it is not measured; the first rows' times will show it.
 # timerlat: one kernel thread on each of the engine's cores, above every thread of the engine, that wakes every
 # millisecond for a few microseconds: under 1 % of a core, but it can itself cost a late period, so it is a switch.
 # Everything is written to memory (/run), never to the eMMC, whose writes are one of the suspects.
