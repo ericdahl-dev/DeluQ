@@ -15,6 +15,7 @@
 #include "model/output.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h"
+#include "nearly_full.h"
 #include "playback/mode/session.h"
 #include "popup_text.h"
 #include "replace_file.h"
@@ -586,6 +587,150 @@ TEST(FailedTake, ATakeWhoseRestTheCardLacksIsToldOfAtEachSave) {
 	CHECK(save("NOREST"));
 	CHECK_FALSE(isTold("error moving temp files"));
 	CHECK_EQUAL(1, savedCalls);
+}
+
+// The card fails a take that a saved song has, and the player stops before its end. The clip keeps what there is of it, as it does
+// when the card is well: a save after that took the take out of the song without a word. It fails before that first save, or after.
+TEST(FailedTake, ATakeStoppedAfterTheCardFailedItIsStillInTheSong) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const failsBeforeTheSave : {false, true}) {
+		std::string const when = failsBeforeTheSave ? "failed before the save" : "failed after the save";
+		MainLoop loop;
+		SongFile song = aTone();
+		toRecord(song, "mix");
+		loadSong(song);
+		SampleRecorder::millisecondsBetweenSaves = 100;
+		record();
+		loop.run(0.6);
+		AudioClip& clip = audioClip(1);
+		auto const theCardFails = [&] {
+			CardFailsOnce const card(0);
+			for (int i = 0; i < 100 && !clip.recorder->hadCardError; i++) {
+				loop.run(0.01);
+			}
+			CHECK_TEXT(clip.recorder->hadCardError, when.c_str());
+		};
+		if (failsBeforeTheSave) {
+			theCardFails();
+		}
+		CHECK(save("STOPPED"));
+		std::string const take = named("STOPPED");
+		CHECK_TEXT(isThere(take), (when + ": " + take).c_str());
+		if (!failsBeforeTheSave) {
+			theCardFails();
+		}
+		loop.run(0.2);
+		stop(loop);
+		POINTERS_EQUAL_TEXT(nullptr, AudioEngine::firstRecorder, when.c_str());
+		CHECK_FALSE_TEXT(clip.isEmpty(), when.c_str());
+		for (int times = 0; times < 2; times++) {
+			display->cancelPopup();
+			savedCalls = 0;
+			CHECK(save("STOPPED"));
+			STRCMP_EQUAL_TEXT(take.c_str(), named("STOPPED").c_str(), when.c_str());
+			CHECK_TEXT(isTold("error moving temp files"), (when + ": " + told()).c_str());
+			CHECK_EQUAL_TEXT(0, savedCalls, when.c_str());
+		}
+		// As after a restart: what the card has of it
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		loop.run(0.2);
+		forget({});
+		loadSong("SONGS/STOPPED.XML");
+		loop.run(0.2);
+		CHECK_FALSE_TEXT(audioClip(1).isEmpty(), when.c_str());
+		Sample const& sample = static_cast<Sample&>(*audioClip(1).sampleHolder.audioFile);
+		CHECK_COMPARE_TEXT((int)sample.lengthInSamples, >, 44100 / 4, when.c_str());
+		currentSong->sessionClips.getClipAtIndex(0)->activeIfNoSolo = false;
+		playbackHandler.playButtonPressed(0);
+		Heard const heard = loop.hear(0.4);
+		stop(loop);
+		SOUNDS_AS(441, heard, 0.05, 0.25);
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		loop.run(0.2);
+		forget({take});
+	}
+}
+
+// The card filled up during a take, which got to its end all the same: each save said so until the next start, and after that
+// nobody did. The take's file says how long it was to be, so the song says so as it is loaded; and it is as its file then.
+TEST(FailedTake, ATakeWhoseRestTheCardLacksIsToldOfAsItsSongIsLoaded) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const amidIt : {true, false}) { // only saved during the take, or after it too
+		std::string const when = amidIt ? "saved during the take" : "saved after it";
+		MainLoop loop;
+		SongFile song = aTone();
+		toRecord(song, "mix");
+		loadSong(song);
+		SampleRecorder::millisecondsBetweenSaves = 100;
+		record();
+		loop.run(0.3);
+		CHECK(save("CUTSHORT"));
+		std::string const take = named("CUTSHORT");
+		{
+			NearlyFull const full(3);
+			endWithTheBar(audioClip(1));
+			loop.run(2.5);
+			stop(loop);
+		}
+		CHECK_FALSE_TEXT(audioClip(1).isEmpty(), when.c_str());
+		if (!amidIt) {
+			CHECK(save("CUTSHORT"));
+		}
+		std::string const says = "NOT FINISHED: " + take.substr(take.rfind('/') + 1);
+		for (char const* const name : {"CUTSHORT", "CUTAGAIN"}) {
+			std::string const what = when + ", " + name;
+			loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+			loop.run(0.2);
+			forget({});
+			display->cancelPopup();
+			loadSong(std::string("SONGS/") + name + ".XML");
+			loop.run(0.2);
+			CHECK_COMPARE_TEXT((int)static_cast<Sample*>(audioClip(1).sampleHolder.audioFile)->lengthInSamples, <, 2 * 44100, what.c_str());
+			STRCMP_EQUAL_TEXT(says.c_str(), told().c_str(), what.c_str());
+			display->cancelPopup();
+			savedCalls = 0;
+			CHECK(save("CUTAGAIN"));
+			CHECK_FALSE_TEXT(isTold("error moving temp files"), what.c_str());
+			CHECK_EQUAL_TEXT(1, savedCalls, what.c_str());
+		}
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		loop.run(0.2);
+		forget({take});
+	}
+}
+
+// One that is whole says nothing.
+TEST(FailedTake, AWholeTakeIsLoadedWithoutAWord) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song = aTone();
+	toRecord(song, "mix");
+	loadSong(song);
+	record();
+	loop.run(0.3);
+	CHECK(save("WHOLE"));
+	endWithTheBar(audioClip(1));
+	loop.run(2.5);
+	stop(loop);
+	for (bool const again : {false, true}) {
+		if (again) {
+			CHECK(save("WHOLE"));
+		}
+		loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+		loop.run(0.2);
+		forget({});
+		display->cancelPopup();
+		loadSong("SONGS/WHOLE.XML");
+		loop.run(0.2);
+		CHECK_FALSE(audioClip(1).isEmpty());
+		STRCMP_EQUAL("", told().c_str());
+	}
 }
 
 // Collect Media as soon as a take is over, its rest still on its way to a slow card: the copy lacked it, and nothing said so.

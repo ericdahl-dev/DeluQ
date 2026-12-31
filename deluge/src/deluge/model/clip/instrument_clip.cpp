@@ -1836,6 +1836,10 @@ probablyApplyBendRangeMain:
 	// Dispose of old Instrument down here, now that we can breathe (we've done all the stuff above quickly because we
 	// couldn't call the audio routine during it).
 	if (instrumentRemovalInstruction == InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED) {
+		// DeluQ patch 0135: its last clip plays the other instrument now
+		if (oldInstrument->getActiveClip() == nullptr && !modelStack->song->getClipWithOutput(oldInstrument)) {
+			newInstrument->takeOverRecorderOf(*oldInstrument);
+		}
 		modelStack->song->deleteOrHibernateOutputIfNoClips(oldInstrument);
 	}
 	else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {
