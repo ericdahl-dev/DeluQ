@@ -3049,6 +3049,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 			reassessRenderSkippingStatus(modelStackWithSoundFlags);
 		}
 	}
+	if (hosted_) { // DeluQ patch 0019: a hosted engine has no voices, and is panned as their sum is
+		panVoicesTogether = (patchedOn & PAN_ON) != 0 && AudioEngine::renderInStereo
+		                    && shouldDoPanning(patchedValues.get(params::LOCAL_PAN) >> 1, &panL, &panR);
+	}
 
 	int32_t postFXVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
 	int32_t postReverbVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_REVERB_SEND - params::FIRST_GLOBAL];

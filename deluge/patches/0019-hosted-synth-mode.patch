@@ -2,7 +2,7 @@ Subject: Hosted engines: a Sound played by a whole synth of its own (FM1-8P firs
 Purpose: A Sound gets one member, hosted::Slot (deluge/hosted), which holds a hosted engine or nothing. There is no
   new SynthMode: a hosted sound is in the FM mode, and the Slot says which engine plays it. With an engine,
   post-arpeggiator note-ons and note-offs go to it and no Voice is made; Sound::render adds its block where the
-  voices are summed, in stereo, before the Sound's effects; the new isSounding() counts its notes and tails, and is
+  voices are summed, in stereo, before the Sound's pan and effects; the new isSounding() counts its notes and tails, and is
   what render skipping, the delay, the effects, anyNoteIsOn() and a kit row's note held across its clip's loop ask in
   place of voices_.empty() or hasActiveVoices(); killAllVoices() cuts it too;
   writeSynthMode() frees it when the sound leaves the FM mode. Saved after "mode" as hostedEngine (the engine's
@@ -110,7 +110,7 @@ index 76af5fa192e14cf5e3756edde5950331fadd9409..a44292c9700880cca5fd77be06c943fb
  	logAction("AudioDriver::routine");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a3feff304 100644
+index b7ca8f1fedbc5837060474050aa778303dbdc16d..471d1f530068d50946ed896d2459e514b61db9f8 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -566,6 +566,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
@@ -205,7 +205,18 @@ index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a
  	if (!voices_.empty()) {
  
  		// Very often, we'll just apply panning here at the Sound level rather than the Voice level
-@@ -3035,8 +3072,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2979,6 +3016,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 			reassessRenderSkippingStatus(modelStackWithSoundFlags);
+ 		}
+ 	}
++	if (hosted_) { // DeluQ patch 0019: a hosted engine has no voices, and is panned as their sum is
++		panVoicesTogether = (patchedOn & PAN_ON) != 0 && AudioEngine::renderInStereo
++		                    && shouldDoPanning(patchedValues.get(params::LOCAL_PAN) >> 1, &panL, &panR);
++	}
+ 
+ 	int32_t postFXVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
+ 	int32_t postReverbVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_REVERB_SEND - params::FIRST_GLOBAL];
+@@ -3035,8 +3076,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  	}
  	else if (plan.on.has(EffectStage::MOD_FX)) {
  		ensureStereo();
@@ -216,7 +227,7 @@ index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a
  	}
  	if (plan.inMono.has(EffectStage::EQ)) {
  		processEQ(sound_voices, paramManager, bass, treble);
-@@ -3925,6 +3962,9 @@ void Sound::writeSynthMode(SynthMode value) {
+@@ -3925,6 +3966,9 @@ void Sound::writeSynthMode(SynthMode value) {
  	numPhysical_ +=
  	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
  	synthMode = value;
@@ -226,7 +237,7 @@ index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a
  }
  
  void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
-@@ -4063,7 +4103,7 @@ bool Sound::anyNoteIsOn() {
+@@ -4063,7 +4107,7 @@ bool Sound::anyNoteIsOn() {
  		return (getArp()->hasAnyInputNotesActive());
  	}
  
@@ -235,7 +246,7 @@ index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a
  }
  
  bool Sound::hasFilters() {
-@@ -5246,6 +5286,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
+@@ -5246,6 +5290,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
  	}
  
  	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
@@ -257,7 +268,7 @@ index b7ca8f1fedbc5837060474050aa778303dbdc16d..1d4d25e3acc1c82fd442ecf91fed289a
  
  	if (transpose != 0) {
  		writer.writeAttribute("transpose", transpose);
-@@ -6047,6 +6102,9 @@ void Sound::killAllVoices() {
+@@ -6047,6 +6106,9 @@ void Sound::killAllVoices() {
  		voice->setAsUnassigned(nullptr);
  	}
  	voices_.clear();
