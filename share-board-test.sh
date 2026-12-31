@@ -15,7 +15,7 @@ AVAHI=root/etc/avahi/services/deluq-smb.service
 WSDD=root/etc/systemd/system/wsdd2.service.d/deluq.conf
 STATE=root/var/lib/deluq-share/state
 
-# A fresh board: no samba, wlan0 on 192.168.3.74/22, avahi-daemon installed.
+# A fresh board: no samba, wlan0 on 192.168.2.50/22, avahi-daemon installed.
 fresh() {
 	rm -rf "${T:?}/root" "${T:?}/home" "${T:?}/svc" "$T/pkgs" "$T/users" "$T/smbusers" "$T/cmd.log" "$T/smbpasswd.in"
 	mkdir -p "$T/root/etc/avahi/services" "$T/home" "$T/svc" "$T/bin"
@@ -98,9 +98,9 @@ grep -qx "\$2" "$T/users" && echo "\$2:x:999:999::/nonexistent:/usr/sbin/nologin
 EOF
 cat > "$T/bin/ip" <<EOF
 #!/bin/sh
-echo "5: wlan0    inet 192.168.3.74/22 brd 192.168.3.255 scope global dynamic noprefixroute wlan0"
+echo "5: wlan0    inet 192.168.2.50/22 brd 192.168.3.255 scope global dynamic noprefixroute wlan0"
 EOF
-printf '#!/bin/sh\necho "LISTEN 0 50 192.168.3.74:445 0.0.0.0:*"\n' > "$T/bin/ss"
+printf '#!/bin/sh\necho "LISTEN 0 50 192.168.2.50:445 0.0.0.0:*"\n' > "$T/bin/ss"
 chmod +x "$T"/bin/*
 # board runs in password mode (DELUQ_SHARE_GUEST=0) unless G is set; guestboard leaves DELUQ_SHARE_GUEST unset, the default.
 board() { PATH=$T/bin:$PATH SHARE_ROOT=$T/root HOME=$T/home SHARE_SUDO= SHARE_USER=arduino DELUQ_SHARE_GUEST=${G:-0} sh ./share-board.sh "$@" > "$T/out.txt" 2>&1; }

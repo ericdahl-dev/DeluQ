@@ -5,6 +5,7 @@
 cd "$(dirname "$0")" || exit 1
 SHOT=$PWD/hdmi-shot.sh
 failed=0
+export BOARD=arduino@board.test
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/run"
@@ -27,7 +28,7 @@ pixels() { python3 -c 'import sys, zlib; d = open(sys.argv[1], "rb").read(); i =
 (cd "$T/run" && PATH=$T/bin:$PATH sh "$SHOT" -o "$T/out.png" > "$T/said" 2>&1)
 if [ "$(pixels "$T/out.png")" = 00010203040506 ]; then ok "-o writes the board's pixels as a PNG"; else bad "-o PNG ($(cat "$T/said"))"; fi
 grep -q "$T/out.png" "$T/said" && ok "says where it wrote" || bad "says where it wrote: $(cat "$T/said")"
-grep -q '^arduino@192.168.3.74 ' "$T/ssh.log" && ok "runs on the board" || bad "board: $(cat "$T/ssh.log")"
+grep -q '^arduino@board.test ' "$T/ssh.log" && ok "runs on the board" || bad "board: $(cat "$T/ssh.log")"
 grep -q 'DISPLAY=:0' "$T/ssh.log" && grep -qF 'XAUTHORITY=$HOME/.Xauthority' "$T/ssh.log" &&
 	grep -q 'nice' "$T/ssh.log" && ok "the board's display, niced" || bad "display: $(cat "$T/ssh.log")"
 cmp -s "$T/stdin" hdmi-grab.py && ok "sends the grabber on stdin" || bad "grabber not sent"
