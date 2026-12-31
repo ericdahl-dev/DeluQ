@@ -247,6 +247,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			engine_status::Status const& status = in.engine->dashboard.status;
 			emit(core_.tracks(mix::trackKeys(status)));
 			core_.columns(status.gridCount);
+			core_.grid(status.grid, status.gridScroll);
 			master_ = status.master;
 			menu_ = status.menu;
 			emit(core_.selected(mix::selectedKey(status)));
