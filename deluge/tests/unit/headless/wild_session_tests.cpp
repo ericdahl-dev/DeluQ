@@ -8,7 +8,7 @@
 //   - nothing sounds and no voice is left once all is stopped,
 //   - the engine's memory is whole: every block ends as it starts, and the empty ones are the ones on record,
 //   - the song saved and loaded is the same song: every value a save writes, but for the view's and the moment's,
-//   - it plays the same after that save and load as before (loudness, a tenth of a second at a time),
+//   - it plays the same after that save and load as before (loudness, half a second at a time),
 //   - edits in a clip's view, all undone, leave the song as it was,
 //   - and over many songs the memory a small song is left with doesn't keep growing.
 //
@@ -147,28 +147,37 @@ public:
 		say("song " + std::to_string(number));
 		SongFile song(90 + 20 * upTo(6));
 		char const* const kinds[] = {"sine", "saw", "square", "triangle"};
+		std::string has;
 		for (int synths = 1 + upTo(3); synths > 0; synths--) {
+			has += " synth";
+			int const beats = 2 + 2 * upTo(3); // the second note within the clip: one past its end goes when the clip is
+			                                   // made longer and that is undone, which no player's song has
 			song.synth(std::string("type=\"") + kinds[upTo(4)] + "\"", "",
-			           SongFile::row(48 + upTo(24), {{0, 90}, {96 * (1 + upTo(3)), 40 + upTo(50)}}), 96 * (2 + 2 * upTo(3)));
+			           SongFile::row(48 + upTo(24), {{0, 90}, {96 * (1 + upTo(beats - 1)), 40 + upTo(50)}}), 96 * beats);
 		}
 		if (upTo(2) == 0) {
+			has += " kit";
 			aKit(song);
 		}
 		for (char const* engine : {"fm1-8p", "m24", "303", "mini", "drum", "rxl"}) {
 			if (upTo(4) == 0) {
+				has += std::string(" ") + engine;
 				song.hosted(std::string("hostedEngine=\"") + engine + "\"", SongFile::row(40 + upTo(24), {{0, 90}, {192, 60}}));
 			}
 		}
 		if (Cluster::size >= 4096) {
 			static std::string const wav = putWav("WILD", 3, sine(300));
 			if (upTo(3) != 0) {
+				has += " audio";
 				song.audioClip(wav, 0, 100000, 384);
 			}
 			if (upTo(2) == 0) {
+				has += " armed-audio";
 				song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
 				               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
 			}
 		}
+		say("  its tracks:" + has);
 		loadSong(song);
 		loop_.run(0.05);
 		int const steps = std::min(stepCap, 5 + upTo(40));
@@ -363,24 +372,37 @@ private:
 		loop_.run(3);
 		return heard;
 	}
-	/// As loud, a tenth of a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't.
+	/// As loud, half a second at a time: a track that fell silent, came back or changed its level shows; a phase doesn't,
+	/// and neither do a stretched sample's hops or a hosted synth's own chance, which differ from one playing to the next.
 	void playsTheSame(Heard const& before, Heard const& after) {
-		size_t const window = Heard::at(0.1);
-		for (size_t from = 0; from + window <= before.left.size() && from + window <= after.left.size(); from += window) {
-			double was = 0;
-			double is = 0;
-			for (size_t i = from; i < from + window; i++) {
-				was += before.left[i] * before.left[i];
-				is += after.left[i] * after.left[i];
-			}
-			was = std::sqrt(was / window);
-			is = std::sqrt(is / window);
-			if (std::abs(was - is) > 0.25 * std::max(was, is) + 0.003) {
-				stop(("after a save and a load the song plays differently: at " + std::to_string(from / window * 0.1)
-				      + " s its level was " + std::to_string(was) + " and is " + std::to_string(is))
+		std::vector<double> const was = levels(before);
+		std::vector<double> const is = levels(after);
+		for (size_t i = 0; i < was.size() && i < is.size(); i++) {
+			if (std::abs(was[i] - is[i]) > 0.3 * std::max(was[i], is[i]) + 0.01) {
+				std::string both[2];
+				for (size_t j = 0; j < was.size() && j < is.size(); j++) {
+					both[0] += " " + std::to_string(was[j]).substr(0, 5);
+					both[1] += " " + std::to_string(is[j]).substr(0, 5);
+				}
+				say("levels before the save:" + both[0]);
+				say("levels after the load: " + both[1]);
+				stop(("after a save and a load the song plays differently: at " + std::to_string(i * 0.5)
+				      + " s its level was " + std::to_string(was[i]) + " and is " + std::to_string(is[i]))
 				         .c_str());
 			}
 		}
+	}
+	static std::vector<double> levels(Heard const& heard) {
+		std::vector<double> levels;
+		size_t const window = Heard::at(0.5);
+		for (size_t from = 0; from + window <= heard.left.size(); from += window) {
+			double sum = 0;
+			for (size_t i = from; i < from + window; i++) {
+				sum += heard.left[i] * heard.left[i];
+			}
+			levels.push_back(std::sqrt(sum / window));
+		}
+		return levels;
 	}
 
 	/// Edits in a clip's view (notes, its length, gold knobs), then undo until there is nothing left to undo: the song
@@ -397,7 +419,9 @@ private:
 				continue;
 			}
 			tapPad(upTo(16), row);
-			loop_.run(0.1);
+			for (int i = 0; i < 100 && (getRootUI() == &sessionView || currentUIMode != UI_MODE_NONE); i++) {
+				loop_.run(0.02); // the view's way in
+			}
 			if (getRootUI() != &sessionView && getCurrentUI() == getRootUI()) {
 				for (int edits = 1 + upTo(6); edits > 0; edits--) {
 					anEdit();
