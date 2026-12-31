@@ -283,7 +283,8 @@ of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two 
 For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for a shorter sound card buffer, for a test only: on the board
 the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmarks/card-buffer.md)). The engine notices within half a
 minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
-itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
+itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`. `DELUQ_LOCK_MEMORY=touched` there keeps every page
+of the engine's memory in memory once it is used, and `DELUQ_LOCK_MEMORY=1` reads all of it in ahead as well; off unless set, and not yet tried on the board.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.

@@ -7,6 +7,7 @@
 #include "build_version.h"
 #include "deluq_instance.h"
 #include "host_stop.h"
+#include "memory_lock.h"
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -14,6 +15,10 @@
 int main() {
 	host_stop::install(); // first, before any thread starts: SIGTERM, SIGINT and SIGHUP ask for a clean stop
 	std::setvbuf(stdout, nullptr, _IOLBF, 0); // a line at a time, so the journal has each as it is said
+	// Before any other thread: what is locked now, and by the kernel's rule everything mapped later (memory_lock.h).
+	if (auto const locked = memory_lock::apply(std::getenv("DELUQ_LOCK_MEMORY")); !locked.said.empty()) {
+		std::printf("%s\n", locked.said.c_str());
+	}
 	int status = 0;
 	{
 		auto config = deluq::Config::fromEnvironment();
