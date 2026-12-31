@@ -31,10 +31,12 @@ struct Seen {
 /// A knob turned on the Mix page (docs/ux/push-mix-page.md section 12): the track in its strip, found when the command
 /// runs from the song as it is then, and turned only if it is the one the player saw there.
 struct TurnParam {
-	int window;  ///< The Push's window over the Session grid the strips stood for: 0 or 8 columns right (surface_core.h)
-	int strip;   ///< 0 to 7: track encoder 1 to 8
-	Param param;
-	int steps;   ///< Push 2 steps, + clockwise
+	// Each with its start: the first of Command's kinds is what an empty place of the path's queue holds, which is
+	// initialized as the program is built (command_path.h, constinit)
+	int window = 0; ///< The Push's window over the Session grid the strips stood for: 0 or 8 columns right (surface_core.h)
+	int strip = 0;  ///< 0 to 7: track encoder 1 to 8
+	Param param = Param::volume;
+	int steps = 0;  ///< Push 2 steps, + clockwise
 	Seen seen{}; ///< With the strip another track's by now, nothing is turned
 	bool operator==(TurnParam const&) const = default;
 };
