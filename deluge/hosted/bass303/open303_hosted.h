@@ -12,6 +12,7 @@
 // same samples (PIN.md).
 #pragma once
 
+#include "../held_keys.h"
 #include "../hosted_engine.h"
 
 extern "C" {
@@ -78,18 +79,16 @@ public:
 	[[nodiscard]] const char* name() const override { return "303"; }
 
 private:
-	static constexpr int32_t kHeldMax = 8;
 	bass303_t voice_;
 	float chunk_[kChunk];
 	int32_t at_ = kChunk; // frames of chunk_ handed out
 	bool live_ = false;   // the last chunk still had a note or its tail in it
 	bool accent_ = false;
 	float bendRatio_ = 1.0f; // what the port's pitch fields are multiplied by now
-	int8_t held_[kHeldMax];
+	HeldKeys<8> held_;
 	uint8_t record_[kParamCount]; // the pots of the sound as loaded or set: what save() writes
 	bool controlSet_[kControls] = {}; // a live control lies on top of its pot
 	void setRecord(int32_t id, int32_t value);
-	int32_t heldCount_ = 0;
 };
 
 } // namespace hosted

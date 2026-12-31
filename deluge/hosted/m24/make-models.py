@@ -148,6 +148,43 @@ CUTS = [
     ('plaits/resources.cc', 'const uint8_t syx_bank_0[]', 'const float lut_sine[]'),
 ]
 MORE = [
+    # Each of PLUCK's three strings can ring on under the next strike. Watch the energy in each loop separately,
+    # before the output limiter, and normalize the DC blocker only if the string stops dying away (PIN.md).
+    (PM + 'string_voice.cc', [('if (trigger || sustain) {', 'if (trigger || sustain) {\n    string_.Strike();')]),
+    (PM + 'string.h', [
+        ('  void Reset();', '  void Reset();\n  void Strike();'),
+        ('  float delay_;', '''  float feedback_;
+  float energy_;
+  float previous_energy_;
+  size_t frames_;
+
+  float delay_;''')]),
+    (PM + 'string.cc', [
+        ('  src_phase_ = 0.0f;', '''  src_phase_ = 0.0f;
+  Strike();
+}
+
+void String::Strike() {
+  feedback_ = 1.0f;
+  energy_ = previous_energy_ = 0.0f;
+  frames_ = 0;'''),
+        ('  if (non_linearity_amount <= 0.0f) {', '''  // M24: compare successive five-second windows. Leave a decaying
+  // string alone. Once it levels out or grows, keep the DC blocker's
+  // peak gain at unity with (1 + pole) / 2 until the next strike.
+  if (frames_ >= 5 * kCorrectedSampleRate) {
+    if (previous_energy_ > 0.0f && energy_ >= 0.995f * previous_energy_) {
+      feedback_ = 1.0f - 10.0f / kSampleRate;
+    }
+    previous_energy_ = energy_;
+    energy_ = 0.0f;
+    frames_ = 0;
+  }
+  frames_ += size;
+
+  if (non_linearity_amount <= 0.0f) {'''),
+        # At full length the crossfade can round brightness just above one. Keep powf's base nonnegative.
+        ('0.94f - 0.94f * brightness * brightness,', 'max(0.0f, 0.94f - 0.94f * brightness * brightness),'),
+        ('      string_.Write(s);', '      energy_ += s * s;\n      string_.Write(s * feedback_);')]),
     ('plaits/dsp/speech/lpc_speech_synth_controller.cc', [
         ('Init(LPCSpeechSynthWordBank* word_bank)', 'Init()'), ('  word_bank_ = word_bank;\n  \n', ''),
         ('  if (bank != -1) {\n    bool reset_everything = word_bank_->Load(bank);\n    if (reset_everything) {\n'
