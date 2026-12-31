@@ -104,6 +104,9 @@ public:
 	static constexpr double kGuardSeconds = 0.4;
 	/// Master doesn't turn after the page has opened until it is let go, or has rested this long.
 	static constexpr double kRestSeconds = 0.3;
+	/// A start after which no export has begun for this long has come to nothing, whoever should have said so with refused(): the
+	/// Push is held while it works, and mustn't be for good. The song is written aside in that time.
+	static constexpr double kBeginSeconds = 15;
 
 	void open(double now);
 	[[nodiscard]] bool isOpen() const { return open_; }
@@ -159,6 +162,7 @@ private:
 	bool settled_ = false;   ///< The room has been known since the page opened, so Master's place is the player's
 	bool rested_ = false;
 	double turnedAt_ = 0;
+	double startedAt_ = 0;   ///< When the start was given out
 	double guardUntil_ = 0;
 	bool touched_ = false;
 	size_t first_ = 0;       ///< Of the list of things to check

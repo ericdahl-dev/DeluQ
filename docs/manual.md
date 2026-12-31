@@ -352,7 +352,12 @@ nothing is different.
 - **Which track is where:** outputs 1 and 2 are the whole song, as always. Then come the synths, kits and audio tracks in
   the order of the Session grid, left to right: the first on 3 and 4, the second on 5 and 6, and so on. MIDI and CV tracks
   make no sound of their own and take no pair. A track that is only in the arrangement, and not in the grid, takes one
-  too. The Push and the HDMI screen don't show the pairs yet.
+  too. The Push and the HDMI screen don't show the pairs yet: the engine now tells them each track's outputs (`3/4`), and
+  the screens that draw it are still to come.
+- **Nothing of this is kept in the song.** A song saved here is the same file as before, and plays the same on a Deluge,
+  on an interface of two outputs and on one of eighteen: the outputs are given anew each time it is loaded, by the rule
+  above, in the grid's order. So a track added in the middle of the grid, which took the first free pair while you
+  played, moves the tracks to its right by one pair when the song is next loaded.
 - **A track keeps its outputs** until you load another song. A new track takes the first free pair and moves none of the
   others, and neither does moving a track in the grid. Deleting a track leaves its pair free for the next new one.
 - **There are eight pairs at most:** the XR18 has room for the mix and eight tracks. Later tracks are in the mix only.

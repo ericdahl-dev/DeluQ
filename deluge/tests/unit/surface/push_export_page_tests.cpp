@@ -297,6 +297,21 @@ TEST(PushExportPage, MasterMovesByItselfOnlyToClose) {
 	LONGS_EQUAL(2, it.chosen());
 }
 
+TEST(PushExportPage, ASongThatStopsPutsNoStartUnderTheHand) {
+	Opened it = kCases.at("06-stops-the-song")(); // it played as the page opened
+	it.song.playing = false;
+	it.see();
+	STRCMP_EQUAL("EXPORT", it.page.page().keys[0]->words.c_str());
+	LONGS_EQUAL(2, it.chosen());
+	// Nor while the room isn't known yet as it stops.
+	Opened early = blockedBy([](Song& song, auto&) { song.playing = true; song.choices[0].cost.reset(); });
+	early.song.playing = false;
+	early.see();
+	early.song = nightBus();
+	early.see();
+	LONGS_EQUAL(2, early.chosen());
+}
+
 TEST(PushExportPage, MasterMovesBetweenTheKeysThatAreThere) {
 	Opened it(fourEngines());
 	it.page.turnMaster(-1, 1);
@@ -384,6 +399,24 @@ TEST(PushExportPage, AnExportThatHasntBegunShowsTheFirstStep) {
 	LONGS_EQUAL(2, it.chosen());
 }
 
+// Whatever becomes of a start, the Push isn't held for good: no export began, and nobody said so.
+TEST(PushExportPage, AStartThatYieldsNoExportGivesThePushBack) {
+	Opened it;
+	it.page.lowerButton(0, 1);
+	it.page.see(it.song, it.job, 1);
+	CHECK(it.page.working());
+	it.page.see(it.song, it.job, 1 + ExportPage::kBeginSeconds - 0.1);
+	CHECK(it.page.working());
+	it.page.see(it.song, it.job, 1 + ExportPage::kBeginSeconds);
+	CHECK_FALSE(it.page.working());
+	CHECK(it.has(0)); // it can be tried again
+	LONGS_EQUAL(2, it.chosen());
+	// One that did begin is waited for, however long it takes.
+	Opened begun = working();
+	begun.page.see(begun.song, begun.job, 1000);
+	CHECK(begun.page.working());
+}
+
 TEST(PushExportPage, OneUnderWayIsShownAsThePageOpens) {
 	export_job::State job = idle();
 	job.run = 1;
@@ -412,6 +445,20 @@ TEST(PushExportPage, TheEndStaysUntilItIsClosed) {
 	CHECK_FALSE(failed.page.take().has_value());
 	CHECK(failed.has(0)); // the ready page again
 	STRCMP_EQUAL("EXPORT NIGHT BUS", failed.page.page().title.c_str());
+}
+
+// The finished WAVs are there, and the lists aren't: neither exported as if all were well, nor failed with nothing kept.
+TEST(PushExportPage, AnIncompleteExportSaysSo) {
+	Opened it = finished("NIGHT BUS-20261231-143005 INCOMPLETE");
+	it.job.incomplete = true;
+	it.isDone(16, 30, 214, {{Kind::missing, "CLIPS.JSON, REPORT.TXT"}});
+	Page const page = it.page.page();
+	STRCMP_EQUAL("EXPORTED, BUT CHECK 1 THING", page.title.c_str());
+	STRCMP_EQUAL("EXPORTS/NIGHT BUS-20261231-143005 INCOMPLETE", page.words[0].text.c_str());
+	STRCMP_EQUAL("MISSING", page.words[1].text.c_str());
+	STRCMP_EQUAL("CLIPS.JSON, REPORT.TXT: COULDN'T BE WRITTEN", page.words[2].text.c_str());
+	// With no REPORT.TXT there, it isn't pointed to.
+	CHECK(std::ranges::none_of(page.words, [](Words const& words) { return words.text.starts_with("THE FOLDER'S REPORT"); }));
 }
 
 TEST(PushExportPage, WhatWasCutOffIsToldOnce) {
