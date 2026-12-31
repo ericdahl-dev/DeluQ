@@ -21,7 +21,6 @@
 #include "hid/encoders.h"
 #include "hid/matrix/matrix_driver.h"
 #include "hid/matrix/pad.h"
-#include "host_audio.h"
 #include "load_question.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -32,8 +31,8 @@
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "serial_test_peer.h"
+#include "simulated_song_wait.h"
 #include <algorithm>
-#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -49,11 +48,6 @@ char const* const kPlays = "SONGS/PRESSA.XML";
 char const* const kNext = "SONGS/PRESSB.XML"; ///< The one after it in the folder
 constexpr int kLoop = 384;                    ///< Ticks, two seconds
 constexpr int kLongLoop = 960;                ///< Five, for everything()
-constexpr double kTooLong = 10;               ///< Seconds. A wait that doesn't end is ended then, and the test fails
-
-double nowSeconds() {
-	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 /// Something the player does, and whether the firmware has heard it. With no `heard` it is the last: it ends the wait, and
 /// there may be no look after it.
@@ -84,8 +78,8 @@ Step turn(deluge::hid::encoders::DetentedEncoder& encoder, int detents) {
 }
 Step wait(double seconds) {
 	return {[](auto&) {}, [seconds, since = 0.0]() mutable {
-		        since = since == 0 ? nowSeconds() : since;
-		        return nowSeconds() - since >= seconds;
+		        since = since == 0 ? getSystemTime() : since;
+		        return getSystemTime() - since >= seconds;
 	        }};
 }
 Step does(std::function<void()> act) {
@@ -131,13 +125,12 @@ struct Watch {
 	size_t next = 0;
 	bool acted = false;       ///< steps[next] is done, and not heard yet
 	Song* old = nullptr;
-	double since = 0;         ///< When the wait began; 0 before it
+	bool waited = false;
 	int64_t launch = 0;       ///< The tick the new song is to start at
 	int64_t last = 0;         ///< The tick the old song was last seen to play at
 	int moved = 0;            ///< How often that launch was another at a look
 	int otherMode = 0;        ///< How often the wait's mode was gone at a look
 	int views = 0;            ///< How often a view was open at a look: there is none in the wait
-	bool tooLong = false;
 	serial_ports::Plug* pic = nullptr;
 } watch;
 
@@ -148,18 +141,13 @@ void look() {
 		return;
 	}
 	watch.views += getRootUI() != nullptr;
-	watch.since = watch.since == 0 ? nowSeconds() : watch.since;
-	if (nowSeconds() - watch.since > kTooLong) {
-		watch.tooLong = true;
-		playbackHandler.endPlayback();
-		return;
-	}
+	watch.waited = true;
 	bool const armed = isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED);
 	watch.otherMode += !armed && !isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED);
-	if (session.launchEventAtSwungTickCount != 0) {
-		watch.launch = watch.launch == 0 ? session.launchEventAtSwungTickCount : watch.launch;
-		watch.moved += session.launchEventAtSwungTickCount != watch.launch;
+	if (watch.launch == 0) {
+		watch.launch = session.launchEventAtSwungTickCount;
 	}
+	watch.moved += session.launchEventAtSwungTickCount != watch.launch;
 	watch.last = playbackHandler.getActualSwungTickCount();
 	if (watch.next == watch.steps.size()) {
 		return;
@@ -184,6 +172,7 @@ TEST_GROUP(SongWaitPresses) {
 	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
 	serial_ports::Plug* pic = nullptr;
 	int loop_ = kLoop;
+	std::optional<SongWaitLoop> player;
 
 	void teardown() override {
 		if (!card) {
@@ -195,7 +184,7 @@ TEST_GROUP(SongWaitPresses) {
 		playbackHandler.recording = RecordingMode::OFF;
 		performanceView.defaultEditingMode = performanceView.editingParam = false; // Shift and Keyboard there
 		command_path::uninstall();
-		host_audio::stop();
+		player.reset();
 		delete pic;
 	}
 	/// Two songs, a synth and an audio clip in each, the first one playing, and this view of its open.
@@ -214,7 +203,7 @@ TEST_GROUP(SongWaitPresses) {
 		currentSong->setCurrentClip(currentSong->sessionClips.getClipAtIndex(clip));
 		changeRootUI(&sessionView);
 		pic = new serial_ports::Plug(serial_ports::Item::pic);
-		CHECK(host_audio::start("null"));
+		player.emplace();
 		playbackHandler.setupPlaybackUsingInternalClock();
 		changeRootUI(&view); // once the clips play: from the arranger its own arrangement would, which is empty
 		settle(20);
@@ -223,7 +212,7 @@ TEST_GROUP(SongWaitPresses) {
 		for (int i = 0; i < hundredths; i++) {
 			serial_test_peer::drainAll(*pic, UART_ITEM_PIC);
 			serial_test_peer::drainAll(*pic, UART_ITEM_PIC_PADS);
-			host_main::run(0.01);
+			player->run(0.01);
 		}
 	}
 	/// The song browser, on the next song, and its keys on the pads.
@@ -265,15 +254,16 @@ TEST_GROUP(SongWaitPresses) {
 			break;
 		}
 		for (int i = 0; i < 1000 && (!chosen || currentSong == watch.old || getRootUI() == nullptr); i++) {
-			host_main::run(0.01); // the load is within one of these, all of it
+			player->run(0.01); // the load is within one of these, all of it
 		}
 		removeTask(looker);
-		CHECK(watch.since != 0); // it did wait
-		LONGS_EQUAL(watch.steps.size(), watch.next);
-		CHECK_FALSE(watch.tooLong);
+		player->checkWait();
+		CHECK_TEXT(watch.waited, "The load never entered the song wait");
+		LONGS_EQUAL_TEXT(watch.steps.size(), watch.next, "Song wait ended before all steps were heard");
 		LONGS_EQUAL(0, watch.otherMode);
 		LONGS_EQUAL(0, watch.views);
 		if (!endsTheWait) {
+			CHECK(watch.launch > 0);
 			LONGS_EQUAL(0, watch.moved);
 			CHECK(playbackHandler.isEitherClockActive());
 			// The old song played up to the launch: the last look at it was right before
@@ -434,7 +424,7 @@ TEST(SongWaitPresses, PlayEndsTheWait) {
 			serial_test_peer::release(*pic, uint8_t(button));
 		}
 		settle(5);
-		host_audio::stop();
+		player.reset();
 		delete std::exchange(pic, nullptr);
 	}
 }

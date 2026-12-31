@@ -27,6 +27,7 @@
 #include "host_main.h"
 #include "song_changes.h"
 #include "song_file_hooks.h"
+#include "simulated_song_wait.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -360,8 +361,10 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 	}
 	using load_question::Phase;
 	browseToTheOther();
+	host_audio::stop();
+	SongWaitLoop loop;
 	playbackHandler.setupPlaybackUsingInternalClock(); // the loop is 2 s: most of it is left once the song is read
-	host_main::run(0.02);
+	loop.run(0.02);
 	// As the press asks, before the load, which may be too short for any other task to see
 	CHECK_FALSE(hosted::song_file::asksBeforeLoad());
 	bool const loading = load_question::said().phase == Phase::loading;
@@ -395,10 +398,11 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 	    },
 	    50, 0.0005, 0.0005, 0.01, "hand", RESOURCE_NONE);
 	for (int i = 0; i < 1000 && tracks() != 1; i++) {
-		host_main::run(0.01);
+		loop.run(0.01);
 	}
-	host_main::run(0.1);
+	loop.run(0.1);
 	removeTask(hand);
+	loop.checkWait();
 	CHECK(loading);
 	CHECK(seen.armed.playing);
 	STRCMP_EQUAL("DELUQTST", seen.armed.song.data());

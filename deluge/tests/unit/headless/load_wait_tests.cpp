@@ -29,11 +29,13 @@
 #include "scheduler_api.h"
 #include "serial_ports.h"
 #include "share_sync_engine.h"
+#include "simulated_song_wait.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -50,25 +52,27 @@ double nowSeconds() {
 }
 
 // What a test does on the firmware's thread while its task waits: called about every 10 ms, with the seconds since the wait
-// began. A wait that doesn't end is ended after kTooLong, so that a test fails and doesn't hang.
+// began. SongWaitLoop limits simulated waits. Real waits are stopped here after kTooLong.
 constexpr double kTooLong = 6;
 struct Watch {
 	std::function<bool()> waiting;
 	std::function<void(double)> step;
 	double since = 0;
-	bool over = false;    ///< The wait has ended
-	bool tooLong = false; ///< It was ended here
+	bool scripted = false; ///< The commands and the song run in simulated time
+	bool over = false;     ///< The wait has ended
+	bool tooLong = false;  ///< It was ended here
 } watch;
 
 void look() {
 	if (watch.over || !watch.waiting()) {
 		return;
 	}
+	double const now = watch.scripted ? getSystemTime() : nowSeconds();
 	if (watch.since == 0) {
-		watch.since = nowSeconds();
+		watch.since = now;
 	}
-	double const waited = nowSeconds() - watch.since;
-	if (waited > kTooLong) {
+	double const waited = now - watch.since;
+	if (!watch.scripted && waited > kTooLong) {
 		if (!watch.tooLong) {
 			watch.tooLong = true;
 			if (stemExport.processStarted) {
@@ -166,6 +170,21 @@ TEST_GROUP(LoadWait) {
 		writeCardFile(kNext, text.data(), text.size());
 		loadSong(kPlays);
 	}
+	/// Keep the instance's housekeeping in the wait. Card removal and stop timing need the real clock.
+	void runWait(deluq::Instance& instance, TaskID looker) {
+		std::optional<SongWaitLoop> player;
+		if (watch.scripted) {
+			host_audio::stop();
+			player.emplace();
+		}
+		instance.run(20);
+		removeTask(looker);
+		if (player) {
+			player->checkWait();
+			player.reset();
+			CHECK(host_audio::start("null")); // the instance plays on after the swap
+		}
+	}
 	/// The instance plays the first song, the MIDI command loads the next, and step is called while that waits. The run ends
 	/// once the load has.
 	void playIntoTheWait(deluq::Instance& instance, std::function<void(double)> step) {
@@ -183,8 +202,7 @@ TEST_GROUP(LoadWait) {
 			    host_stop::request(); // the run has shown what it is to
 		    },
 		    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
-		instance.run(20);
-		removeTask(looker);
+		runWait(instance, looker);
 		CHECK(watch.since != 0); // it did wait
 	}
 };
@@ -196,6 +214,7 @@ TEST(LoadWait, HazeInTheWaitIsTheOldSongs) {
 	if (!card) {
 		return;
 	}
+	watch.scripted = true;
 	sound = true;
 	auto options = config();
 	options.push2Display = true; // which installs the status
@@ -610,6 +629,7 @@ TEST(LoadWait, MuteAndSoloInTheWaitAreTheOldSongs) {
 	}
 	for (bool const stopped : {false, true}) {
 		watch = {};
+		watch.scripted = true;
 		sound = true;
 		tracks = 3;
 		auto options = config();
@@ -679,6 +699,7 @@ TEST(LoadWait, ATrackComesBackInTheWaitWhereNothingPlays) {
 	if (!card) {
 		return;
 	}
+	watch.scripted = true;
 	sound = true;
 	tracks = 2;
 	deluq::Instance instance(config());
@@ -727,6 +748,7 @@ TEST(LoadWait, SoloInTheWaitSilencesTheArrangementsOwnClips) {
 	if (!card) {
 		return;
 	}
+	watch.scripted = true;
 	sound = true;
 	tracks = 2;
 	deluq::Instance instance(config());
@@ -855,6 +877,7 @@ TEST(LoadWait, AKeyPressedAsTheStripsMoveIsNoOtherTracks) {
 	if (!card) {
 		return;
 	}
+	watch.scripted = true;
 	sound = true;
 	tracks = 3;
 	auto options = config();
@@ -882,8 +905,7 @@ TEST(LoadWait, AKeyPressedAsTheStripsMoveIsNoOtherTracks) {
 		    host_stop::request();
 	    },
 	    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
-	instance.run(20);
-	removeTask(looker);
+	runWait(instance, looker);
 	CHECK(script.finished());
 	LONGS_EQUAL(2, seen.size());
 	STRCMP_EQUAL("11--", seen[0].c_str());
