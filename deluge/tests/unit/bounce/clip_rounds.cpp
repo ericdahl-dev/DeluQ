@@ -43,6 +43,7 @@ struct Turns {
 	};
 	int64_t samples;
 	std::vector<Notes> notes;
+	bool told = true;    ///< The loop's notes are about what plays them
 	bool counted = true; ///< Else it isn't known how many the notes make: an arpeggio plays them, or one sounds on into the next
 
 	/// How many times these ticks, in which all else comes round, until the samples do.
@@ -190,7 +191,7 @@ uint32_t samplesFor(MultisampleRange& zone, Note const& note) {
 	return zone.rrMode != MultisampleRange::RRMode::Velocity ? loaded : inItsBand != 0 ? inItsBand : 1;
 }
 
-/// The samples that these rows play on this sound, where a zone has more than one. note: of a row, as the sound gets it.
+/// The samples that these rows play on this sound, where a zone has more than one. pitchOf: a row's note, as the sound gets it.
 void listenToTurns(Sound& sound, std::vector<NoteRow*> const& rows, std::function<int32_t(NoteRow const&)> const& pitchOf, Clip const& clip, bool arpeggio,
                    Listener& listener) {
 	for (Source& source : sound.sources) {
@@ -228,6 +229,7 @@ void listenToTurns(Sound& sound, std::vector<NoteRow*> const& rows, std::functio
 			}
 		}
 		for (auto& [which, turns] : all) {
+			turns.told = listener.heeds;
 			listener.turns.push_back(std::move(turns));
 		}
 	}
@@ -473,8 +475,9 @@ Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* d
 		if (int64_t const together = rounds.ticks * turns.timesOf(rounds.ticks); together <= most) {
 			rounds.ticks = together;
 		}
-		else {
-			rounds.notes.emplace_back("its samples that take turns don't come round within 64 bars: the loop has the first of the rounds");
+		else if (std::string const note = "its samples that take turns don't come round within 64 bars: the loop has them as they fell this once";
+		         turns.told && std::find(rounds.notes.begin(), rounds.notes.end(), note) == rounds.notes.end()) {
+			rounds.notes.push_back(note);
 		}
 	}
 	int64_t const beat = currentSong->getBarLength() / 4;

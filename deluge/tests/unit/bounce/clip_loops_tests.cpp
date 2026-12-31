@@ -527,13 +527,13 @@ TEST(ClipLoops, SamplesThatTakeTurnsComeRound) {
 		auto const wav = sampled_song::wavFile(0.1, [level = level](double t, int) { return level * std::sin(2 * M_PI * 440 * t); });
 		sampled_song::writeCardFile("SAMPLES/" + name + ".WAV", wav.data(), wav.size());
 	}
-	auto const turns = [](std::vector<std::string> const& others, std::string const& notes, int mode = 0, char const* bands = "") {
+	auto const turns = [](std::vector<std::string> const& others, std::string const& notes, int mode = 0, char const* bands = "", int ticks = 384) {
 		std::string const zone = "<zone startSamplePos=\"0\" endSamplePos=\"4410\" />\n";
 		std::string tags = zone + "<rrMode>" + std::to_string(mode) + "</rrMode>\n<roundRobinAlternates>\n";
 		for (std::string const& other : others) {
 			tags += "<alternate fileName=\"SAMPLES/" + other + ".WAV\" " + bands + ">\n" + zone + "</alternate>\n";
 		}
-		return SongFile(240).synth("type=\"sample\" loopMode=\"1\" fileName=\"SAMPLES/LOUD.WAV\"", tags + "</roundRobinAlternates>\n", notes).text();
+		return SongFile(240).synth("type=\"sample\" loopMode=\"1\" fileName=\"SAMPLES/LOUD.WAV\"", tags + "</roundRobinAlternates>\n", notes, ticks).text();
 	};
 	// A bar is a second here, of 4 beats. One note a bar, two samples: two bars, in which both are.
 	auto const two = loop(turns({"QUIET"}, row(60, note(96, 24))));
@@ -555,6 +555,10 @@ TEST(ClipLoops, SamplesThatTakeTurnsComeRound) {
 	DOUBLES_EQUAL(4, byVelocity.beats, 0);
 	tellsNothing(byVelocity);
 	DOUBLES_EQUAL(8, loop(turns({"QUIET"}, row(60, note(0, 24)), 3)).beats, 0);
+	// Two rounds of 33 bars are too many.
+	auto const tooLong = loop(turns({"QUIET"}, row(60, note(0, 24)), 0, "", 33 * 384));
+	DOUBLES_EQUAL(33 * 4, tooLong.beats, 0);
+	tells(tooLong, "take turns don't come round");
 }
 
 TEST(ClipLoops, ASongWithNothingOnHasLoopsAndNoTracks) {
