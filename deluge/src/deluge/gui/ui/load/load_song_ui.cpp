@@ -58,6 +58,7 @@
 #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
 #include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
 #include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
+#include "hosted_slot.h" // DeluQ patch 0143: deluge/hosted
 
 namespace deluge::gui {
 
@@ -504,6 +505,7 @@ void LoadSongUI::performLoad() {
 		playbackHandler.songSwapShouldPreserveTempo = Buttons::isButtonPressed(deluge::hid::button::TEMPO_ENC);
 	}
 
+	uint32_t const enginesRefused = hosted::Slot::timesOutOfMemory(); // DeluQ patch 0143
 readTheSong: // DeluQ patch 0089
 	void* songMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
 	if (!songMemory) {
@@ -512,7 +514,8 @@ ramError:
 
 someError:
 		// DeluQ patch 0089: they didn't fit after all. Again, with room made
-		if (bothFit && error == Error::INSUFFICIENT_RAM) {
+		// DeluQ patch 0143: but not for a hosted engine: its memory is the host's, of which this frees nothing
+		if (bothFit && error == Error::INSUFFICIENT_RAM && hosted::Slot::timesOutOfMemory() == enginesRefused) {
 			activeDeserializer->closeWriter();
 			makeRoomBesideTheSongThatPlays();
 			bothFit = false;
