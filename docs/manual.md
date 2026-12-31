@@ -1693,9 +1693,9 @@ That file doesn't hold the settings on the card. To reset those without the menu
   seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
   the screen back, whatever was saved.
 - **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
-- **Community features, LCXL Mute/Solo LEDs:** does nothing here. On a Deluge it lights the mute and solo buttons of a
-  Novation Launch Control XL (MK1 or MK2) from MIDI Follow. DeluQ gives every MIDI port a device number of its own, so the
-  Deluge's firmware doesn't recognize the controller. Its knobs and faders can still be learned, as any other's.
+- **Community features, LCXL Mute/Solo LEDs:** lights the mute and solo buttons of a Novation Launch Control XL (MK1 or
+  MK2) from MIDI Follow, as on a Deluge. See [MIDI out](#midi-out). Built and tested on a PC with a stand-in port; not yet
+  tried on the board, nor with the controller itself.
 - **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
   gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
   own firmware.
@@ -2408,6 +2408,15 @@ in use, another isn't used (the log says `<name>: not used`) until one of the 6 
 Two ports of the same name (two Midihubs of one model) aren't told apart: only the first is used, and the log says
 `<name>: another port of this name, at <address>, not used`. A port another program has open is tried again every
 second; the log says `<name>: can't open` once.
+
+The Deluge has code of its own for two controllers, and DeluQ recognizes both by their USB IDs, on the controller's first
+port (tested on a PC with stand-in ports, not yet with the controllers):
+
+- **Novation Launch Control XL** (MK1 or MK2): its mute and solo buttons can light with the tracks', with the community
+  feature LCXL Mute/Solo LEDs on.
+- **ROLI LUMI Keys Block:** set up as it is plugged in, and its keys follow the song's root note, scale and colors.
+
+What you learned to one of them before DeluQ recognized it stays learned.
 
 ### Where a MIDI track's notes go
 

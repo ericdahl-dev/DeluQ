@@ -47,6 +47,19 @@ std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port) {
 	return {uint16_t(vendor), hash == 0 ? uint16_t(1) : hash};
 }
 
+uint16_t usbProductId(PortInfo const& port) {
+	unsigned vendor = 0;
+	unsigned product = 0;
+	int card = 0;
+	int device = 0;
+	int subdevice = 0;
+	if (std::sscanf(port.usbId.c_str(), "%x:%x", &vendor, &product) != 2
+	    || std::sscanf(port.address.c_str(), "hw:%d,%d,%d", &card, &device, &subdevice) != 3) {
+		return 0;
+	}
+	return device == 0 && subdevice == 0 ? uint16_t(product) : uint16_t(0);
+}
+
 Out::Out(Options options) : options_(std::move(options)) {
 	// Reserved here, so the writer's thread doesn't allocate as it writes: a port's pending bytes are at most its
 	// ring's and the CC123s.
@@ -305,7 +318,8 @@ void Out::look() {
 			continue;
 		}
 		auto const [vendor, product] = engineIds(port);
-		Handoff handoff{.slot = slot, .port = opened.get(), .vendorId = vendor, .productId = product};
+		Handoff handoff{.slot = slot, .port = opened.get(), .vendorId = vendor, .productId = product,
+		                .usbProductId = usbProductId(port)};
 		std::snprintf(handoff.name, sizeof(handoff.name), "%s", port.name.c_str());
 		if (!handoffs_.push(std::span<Handoff const>(&handoff, 1))) {
 			continue; // the writer has yet to take what it was handed: next look
@@ -403,6 +417,7 @@ void Out::takeHandoffs() {
 		std::memcpy(writer.name, handoff.name, sizeof(writer.name));
 		writer.vendorId = handoff.vendorId;
 		writer.productId = handoff.productId;
+		writer.usbProductId = handoff.usbProductId;
 		writer.attached = false;
 		rings_[handoff.slot].clear(); // bytes for an earlier connection: the engine attaches only after the event below
 		// USB MIDI in: this connection's start, ahead of anything read from it; if an earlier connection's bytes fill
@@ -416,7 +431,7 @@ void Out::takeHandoffs() {
 		}
 		stats_.found.fetch_add(1, std::memory_order_relaxed);
 		Event event{.kind = Event::Kind::found, .slot = handoff.slot, .vendorId = writer.vendorId,
-		            .productId = writer.productId};
+		            .productId = writer.productId, .usbProductId = writer.usbProductId};
 		std::memcpy(event.name, writer.name, sizeof(event.name));
 		tell(event);
 	}
