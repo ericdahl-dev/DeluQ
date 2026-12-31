@@ -17,23 +17,46 @@
 #                                           330 s each, because the card's periods bunched every 305 s on the board
 #                                           (docs/audits/hardware-timing.md, item 6): each half sees one such event.
 #
-# Cost while it runs. snapshot: one read of the engine's memory map, which holds the map's lock for a few milliseconds
-# against a thread of the engine that maps or unmaps memory then (not against the audio routine, which doesn't). watch:
-# one awk a second over some 60 small files, at nice 19 on PROBE_OWN_CORE (3, the Wi-Fi's core, where the engine never
-# is). timerlat: one kernel thread on each of the engine's cores, above every thread of the engine, that wakes every
+# Cost while it runs. Every command but report first puts itself on PROBE_OWN_CORE (3, the Wi-Fi's core, where the
+# engine never is) at nice 19, the snapshot too, which reads the memory map and the journal. snapshot: one read of the
+# engine's memory map, which holds the map's lock for a few milliseconds against a thread of the engine that maps or
+# unmaps memory then (not against the audio routine, which doesn't). watch: one awk a second, and no other process but
+# the sleep, that reads some 2 small files a thread and 6 tables; each row starts with the kernel's own clock
+# (/proc/uptime), so a slow sample moves no time. COST_LINE
+# timerlat: one kernel thread on each of the engine's cores, above every thread of the engine, that wakes every
 # millisecond for a few microseconds: under 1 % of a core, but it can itself cost a late period, so it is a switch.
 # Everything is written to memory (/run), never to the eMMC, whose writes are one of the suspects.
 #
+# What the watch can't say. Its rows are sums over a second: one wait of 2500 us and fifty of 50 us read the same. The
+# report ties its seconds by the wall clock to the engine's own late-moment lines (late.txt, the journal's), but only
+# timerlat times a single wake. Without --change the causes 1 (lock-out by softirqs or kernel threads), 2 (a 305 s job)
+# and 6 (below the kernel) stay undecided, and causes 3 (our pipes to journald) and 4 (the shared L2) aren't covered by
+# this probe at all.
+#
+# After a kill -9 of a timerlat run nothing puts the tracer back (the trap can't run). By hand, as root:
+#   cd /sys/kernel/tracing; echo 0 > tracing_on; echo nop > current_tracer; echo 0 > osnoise/stop_tracing_total_us
+#   echo 0 > osnoise/print_stack; echo 0 > events/osnoise/enable; echo 1 > tracing_on
+# and osnoise/cpus as it was: every value the run found is in <folder>/timerlat-before.txt, written before the first
+# change. A reboot clears it all as well.
+#
 # Env: PROBE_ROOT stands in for / (stall-probe-test.sh); PROBE_CORES the engine's cores (0-2); PROBE_OWN_CORE (3);
 # PROBE_EVERY seconds between samples (1); PROBE_BETWEEN a command to run in place of the sleep (the test's);
-# PROBE_STOP_US (1500); PROBE_UNIT the engine's service (deluq-engine.service).
+# PROBE_STOP_US (1500); PROBE_UNIT the engine's service (deluq-engine.service); PROBE_SUSPECTS the services sampled as
+# first suspects; PROBE_WAIT_US the wait in one second that counts as a stall (1000); PROBE_TASKSET stands in for taskset.
 ROOT=${PROBE_ROOT:-}
 CORES=${PROBE_CORES:-0-2}
 OWN=${PROBE_OWN_CORE:-3}
 EVERY=${PROBE_EVERY:-1}
 STOP_US=${PROBE_STOP_US:-1500}
 UNIT=${PROBE_UNIT:-deluq-engine.service}
+SUSPECTS=${PROBE_SUSPECTS:-tailscaled.service ssh.service systemd-journald.service wpa_supplicant.service}
+WAIT_US=${PROBE_WAIT_US:-1000}
 TRACING=$ROOT/sys/kernel/tracing
+# On the Wi-Fi's core at nice 19, before anything is read.
+pin() {
+	${PROBE_TASKSET:-taskset} -pc "$OWN" $$ > /dev/null 2>&1
+	renice 19 $$ > /dev/null 2>&1
+}
 
 change=0
 args=""
@@ -49,12 +72,20 @@ folder() {
 	mkdir -p "$OUT" || exit 1
 }
 engine_pids() { cat "$ROOT/sys/fs/cgroup/system.slice/$UNIT/cgroup.procs" 2> /dev/null; }
-# The threads worth a line a second, as "tid comm kind": the engine's all, every real-time thread of the board (the
-# kernel's threaded interrupts are FIFO 50, above the firmware's thread), and the kernel's packet, softirq and RCU threads.
+# The threads worth a line a second, as "tid comm kind": the engine's all, every thread of the first suspects
+# (tailscaled, sshd, journald, wpa_supplicant), every real-time thread of the board (the kernel's threaded interrupts
+# are FIFO 50, above the firmware's thread), and the kernel's packet, softirq and RCU threads. Run once, before the watch.
 threads() {
 	for p in $(engine_pids); do
 		for t in "$ROOT/proc/$p"/task/[0-9]*; do
 			[ -r "$t/stat" ] && echo "${t##*/} $(tr ' ' '_' < "$t/comm") engine"
+		done
+	done
+	for u in $SUSPECTS; do
+		for p in $(cat "$ROOT/sys/fs/cgroup/system.slice/$u/cgroup.procs" 2> /dev/null); do
+			for t in "$ROOT/proc/$p"/task/[0-9]*; do
+				[ -r "$t/stat" ] && echo "${t##*/} $(tr ' ' '_' < "$t/comm") suspect"
+			done
 		done
 	done
 	for t in "$ROOT"/proc/[0-9]*; do
@@ -122,28 +153,58 @@ snapshot() {
 	echo "snapshot: $OUT/snapshot.txt"
 }
 
-# One sample: rows of "second kind key values..." (see report for the kinds).
+# One sample, by one awk and nothing else: rows of "time kind key values...", time being the kernel's /proc/uptime
+# (the count of samples where there is none). thr rows: minor faults, major faults, the core it last ran on, ns run,
+# ns waited for a core, real-time priority.
 sample() {
-	now=$1
-	for row in $WATCHED; do
-		tid=${row%%:*}
-		[ -r "$ROOT/proc/$tid/stat" ] || continue
-		echo "$now thr $row $(sed 's/^.*) //' "$ROOT/proc/$tid/stat" | cut -d' ' -f8,10,37) $(cut -d' ' -f1,2 "$ROOT/proc/$tid/schedstat" 2> /dev/null)"
-	done
-	awk -v t="$now" 'NR > 1 && NF > 1 { sub(":", "", $1); printf "%s softirq %s", t, $1; for (i = 2; i <= NF; i++) printf " %s", $i; print "" }' "$ROOT/proc/softirqs" 2> /dev/null
-	awk -v t="$now" 'NR == 1 { n = NF; next } $2 ~ /^[0-9]+$/ { k = $1; sub(":", "", k); name = $NF; printf "%s irq %s:%s", t, k, name; for (i = 2; i <= n + 1; i++) printf " %s", $i; print "" }' "$ROOT/proc/interrupts" 2> /dev/null
-	awk -v t="$now" '$1 ~ /^(pgmajfault|pgpgout|pgpgin|nr_dirty|nr_writeback|allocstall_normal|allocstall_movable|compact_stall|pgscan_kswapd|pgscan_direct|pswpin|pswpout|thp_fault_alloc|thp_collapse_alloc|nr_tlb_remote_flush|nr_tlb_remote_flush_received)$/ { print t, "vm", $1, $2 }' "$ROOT/proc/vmstat" 2> /dev/null
-	awk -v t="$now" '$1 ~ /^cpu[0-9]/ { print t, "cpu", $1, $7, $8 }' "$ROOT/proc/stat" 2> /dev/null
-	awk -v t="$now" 'NR > 2 { sub(":", " "); print t, "net", $1, $3 + $11 }' "$ROOT/proc/net/dev" 2> /dev/null
+	awk -v n="$1" -v root="$ROOT" -v watched="$WATCHED" 'BEGIN {
+		t = n; f = root "/proc/uptime"
+		if ((getline line < f) > 0) { split(line, u, " "); t = u[1] }
+		close(f)
+		m = split(watched, w, " ")
+		for (i = 1; i <= m; i++) {
+			split(w[i], id, ":"); f = root "/proc/" id[1] "/stat"
+			if ((getline line < f) <= 0) { close(f); continue }
+			close(f); sub(/^.*\) /, "", line); split(line, s, " ")
+			run = 0; wait = 0; f = root "/proc/" id[1] "/schedstat"
+			if ((getline line < f) > 0) { split(line, q, " "); run = q[1]; wait = q[2] }
+			close(f)
+			print t, "thr", w[i], s[8], s[10], s[37], run, wait, s[38]
+		}
+		f = root "/proc/softirqs"; r = 0
+		while ((getline line < f) > 0) {
+			c = split(line, s, " ")
+			if (++r > 1 && c > 1) { sub(":", "", s[1]); printf "%s softirq %s", t, s[1]; for (i = 2; i <= c; i++) printf " %s", s[i]; print "" }
+		}
+		close(f); f = root "/proc/interrupts"; r = 0
+		while ((getline line < f) > 0) {
+			c = split(line, s, " ")
+			if (++r == 1) { cores = c; continue }
+			if (s[2] !~ /^[0-9]+$/) continue
+			sub(":", "", s[1]); printf "%s irq %s:%s", t, s[1], s[c]; for (i = 2; i <= cores + 1; i++) printf " %s", s[i]; print ""
+		}
+		close(f); f = root "/proc/vmstat"
+		while ((getline line < f) > 0) {
+			split(line, s, " ")
+			if (s[1] ~ /^(pgmajfault|pgpgout|pgpgin|nr_dirty|nr_writeback|allocstall_normal|allocstall_movable|compact_stall|pgscan_kswapd|pgscan_direct|pswpin|pswpout|thp_fault_alloc|thp_collapse_alloc|nr_tlb_remote_flush|nr_tlb_remote_flush_received)$/) print t, "vm", s[1], s[2]
+		}
+		close(f); f = root "/proc/stat"
+		while ((getline line < f) > 0) { split(line, s, " "); if (s[1] ~ /^cpu[0-9]/) print t, "cpu", s[1], s[7], s[8] }
+		close(f); f = root "/proc/net/dev"; r = 0
+		while ((getline line < f) > 0) {
+			if (++r <= 2) continue
+			sub(":", " ", line); split(line, s, " "); print t, "net", s[1], s[3] + s[11]
+		}
+		close(f)
+	}'
 }
 watch() {
 	seconds=$1
-	WATCHED=$(threads | awk '{ print $1 ":" $2 ":" $3 }')
+	WATCHED=$(threads | awk '{ print $1 ":" $2 ":" $3 }' | tr '\n' ' ')
 	[ -n "$WATCHED" ] || echo "watch: no thread of $UNIT found; the kernel's threads only" >&2
-	taskset -pc "$OWN" $$ > /dev/null 2>&1
-	renice 19 $$ > /dev/null 2>&1
 	n=0
-	: > "$OUT/samples.txt"
+	# The wall clock once, beside the kernel's: every row's time is laid against the journal's by this pair.
+	echo "0 wall $(date -u +%s) $(cut -d' ' -f1 "$ROOT/proc/uptime" 2> /dev/null || echo 0)" > "$OUT/samples.txt"
 	while [ "$n" -le "$seconds" ]; do
 		sample "$n" >> "$OUT/samples.txt"
 		n=$((n + EVERY))
@@ -178,6 +239,7 @@ timerlat() {
 		return 3
 	fi
 	for f in tracing_on current_tracer osnoise/cpus osnoise/stop_tracing_total_us osnoise/print_stack osnoise/timerlat_period_us events/osnoise/enable; do keep "$f"; done
+	for v in $SAVED; do echo "$v"; done > "$OUT/timerlat-before.txt"
 	trap 'restore; exit 130' INT TERM HUP
 	put tracing_on 0
 	put osnoise/cpus "$CORES"
@@ -207,27 +269,36 @@ timerlat() {
 }
 
 # report: per cause, what the samples show. Counters only rise, so every figure is last minus first, and "worst second"
-# is the largest rise between two samples.
+# is the largest rise between two samples. A second is a sum: see the header for what that can't say.
 report() {
 	[ -r "$1/samples.txt" ] || { echo "report: no $1/samples.txt" >&2; return 1; }
-	awk -v cores="$CORES" '
+	awk -v cores="$CORES" -v stall="$WAIT_US" -v late="$1/late.txt" -v lat="$([ -r "$1/timerlat.txt" ] && echo 1)" '
 	function engine_core(i) { return i >= lo && i <= hi }
+	function wall(ts) { return wall0 + ts - up0 }
+	function clock(ts,   e) { if (wall0 == 0) return ""; e = int(wall(ts)) % 86400; return sprintf(" (%02d:%02d:%02d UTC)", e / 3600, e % 3600 / 60, e % 60) }
+	function near(ts,   i, sum) { sum = 0; for (i = 1; i <= nT; i++) if (T[i] - ts <= 1.001 && ts - T[i] <= 1.001) sum += netAt[T[i]]; return sum }
 	BEGIN { split(cores, c, "-"); lo = c[1]; hi = (c[2] == "" ? c[1] : c[2]) }
 	{ t = $1; kind = $2; key = $3 }
+	kind == "wall" { wall0 = $3; up0 = $4; next }
+	t != lastT { T[++nT] = t; lastT = t }
 	kind == "thr" {
-		split(key, id, ":"); name[key] = id[2] "(" id[1] ")"; what[key] = id[3]
+		split(key, id, ":"); name[key] = id[2] "(" id[1] ")"; what[key] = id[3]; if ($9 > 0) rt[key] = 1
 		if (key in major) {
 			if ($5 > major[key]) { majors[key] += $5 - major[key]; if (majorAt[key] == "") majorAt[key] = t }
 			w = ($8 - waited[key]) / 1000; if (w > worstWait[key]) { worstWait[key] = w; worstWaitAt[key] = t }
-			r = ($7 - ran[key]) / 1000; if (r > worstRun[key]) { worstRun[key] = r; worstRunAt[key] = t }
+			r = ($7 - ran[key]) / 1000; if (r > worstRun[key]) { worstRun[key] = r; worstRunAt[key] = t; worstRunOn[key] = $6 }
 			minors[key] += $4 - minor[key]
+			waitAt[key, t] = w; runAt[key, t] = r; coreAt[key, t] = $6
 		}
 		minor[key] = $4; major[key] = $5; ran[key] = $7; waited[key] = $8; seen[key] = 1
 	}
 	kind == "softirq" || kind == "irq" {
 		for (i = 4; i <= NF; i++) {
 			k = kind SUBSEP key SUBSEP (i - 4)
-			if (k in last && engine_core(i - 4)) onEngine[kind, key] += $i - last[k]
+			if (k in last && engine_core(i - 4)) {
+				onEngine[kind, key] += $i - last[k]
+				if (kind == "softirq" && key ~ /^NET_/) { netAt[t] += $i - last[k]; netAll += $i - last[k] }
+			}
 			last[k] = $i
 		}
 	}
@@ -245,15 +316,33 @@ report() {
 		}
 		print (any ? "  VERDICT faults-from-storage: YES. Lock the memory (DELUQ_LOCK_MEMORY) and run again." : "  VERDICT faults-from-storage: no.")
 		print "== Waiting for a core while ready (a thread or a stretch of kernel work that the engine could not interrupt)"
-		for (k in seen) if (what[k] == "engine" && worstWait[k] > 0)
-			printf "  %s: worst second %d us of waiting, at %s s\n", name[k], worstWait[k], worstWaitAt[k]
-		print "== CPU time of the threads that outrank or lock out the engine, worst second"
+		worst = ""; rts = 0
+		for (k in seen) if (what[k] == "engine") {
+			if (rt[k]) { rts++; if (worst == "" || worstWait[k] > worstWait[worst]) worst = k }
+			if (worstWait[k] > 0) printf "  %s%s: worst second %d us of waiting, at %s s%s\n", name[k], (rt[k] ? " real-time" : ""), worstWait[k], worstWaitAt[k], clock(worstWaitAt[k])
+		}
+		print "  A second is a sum: one wait of 2500 us and fifty of 50 us read the same here. Only timerlat times one wake."
+		print "== CPU time of the threads that outrank or lock out the engine, worst second, and the core each was last on"
 		for (k in seen) if (what[k] != "engine" && worstRun[k] >= 1000)
-			printf "  %s %s: %d us at %s s\n", what[k], name[k], worstRun[k], worstRunAt[k]
+			printf "  %s %s: %d us at %s s on core %s\n", what[k], name[k], worstRun[k], worstRunAt[k], worstRunOn[k]
+		print "== The first suspects (tailscaled, sshd, journald, wpa_supplicant) in the second of the engine'"'"'s worst wait"
+		if (worst == "" || worstWait[worst] <= 0) print "  no real-time thread of the engine waited"
+		else {
+			tw = worstWaitAt[worst]; any = 0
+			printf "  %s waited %d us at %s s%s, last on core %s\n", name[worst], worstWait[worst], tw, clock(tw), coreAt[worst, tw]
+			for (k in seen) if (what[k] == "suspect" && runAt[k, tw] > 0) { printf "  %s: ran %d us, last on core %s\n", name[k], runAt[k, tw], coreAt[k, tw]; any = 1 }
+			if (!any) print "  none of them ran in that second"
+		}
 		print "== Softirqs taken on the engine'"'"'s cores " cores " (each runs with the engine locked out of that core)"
-		any = 0
-		for (k in onEngine) { split(k, p, SUBSEP); if (p[1] == "softirq" && onEngine[k] > 0) { printf "  %s %d\n", p[2], onEngine[k]; if (p[2] ~ /^NET_/) any += onEngine[k] } }
-		print (any ? "  VERDICT network-softirqs-on-engine-cores: YES, " any "." : "  VERDICT network-softirqs-on-engine-cores: no.")
+		for (k in onEngine) { split(k, p, SUBSEP); if (p[1] == "softirq" && onEngine[k] > 0) printf "  %s %d\n", p[2], onEngine[k] }
+		most = 0; mostAt = ""
+		for (i = 1; i <= nT; i++) if (netAt[T[i]] > most) { most = netAt[T[i]]; mostAt = T[i] }
+		printf "  NET_* on the engine'"'"'s cores: %d in all, most in one second %d%s\n", netAll, most, (most ? " at " mostAt " s" clock(mostAt) : "")
+		hit = 0; hitKey = ""
+		for (k in seen) if (what[k] == "engine" && rt[k] && worstWait[k] >= stall) { n = near(worstWaitAt[k]); if (n > hit) { hit = n; hitKey = k } }
+		if (rts == 0) print "  VERDICT network-softirqs-on-engine-cores: undecided, no real-time thread of the engine was sampled."
+		else if (hit > 0) printf "  VERDICT network-softirqs-on-engine-cores: YES, %d within 1 s of the worst wait of %s (%d us at %s s).\n", hit, name[hitKey], worstWait[hitKey], worstWaitAt[hitKey]
+		else printf "  VERDICT network-softirqs-on-engine-cores: no, none within 1 s of a real-time thread'"'"'s worst wait of %d us or more (%d in all).\n", stall, netAll
 		print "== Interrupts taken on the engine'"'"'s cores"
 		for (k in onEngine) { split(k, p, SUBSEP); if (p[1] == "irq" && onEngine[k] > 0) printf "  %s %d\n", p[2], onEngine[k] }
 		print "== Packets, busiest second of each interface (compare its second with the worst seconds of waiting above)"
@@ -262,26 +351,44 @@ report() {
 		for (k in vmLast) printf "  %s: +%d (highest %d)\n", k, vmLast[k] - vmFirst[k], vmMax[k]
 		pressure = (vmLast["allocstall_normal"] - vmFirst["allocstall_normal"]) + (vmLast["allocstall_movable"] - vmFirst["allocstall_movable"]) + (vmLast["compact_stall"] - vmFirst["compact_stall"]) + (vmLast["pswpout"] - vmFirst["pswpout"])
 		print (pressure > 0 ? "  VERDICT memory-pressure: YES." : "  VERDICT memory-pressure: no.")
+		print "== The engine'"'"'s own late-moment lines (late.txt: the journal with -o short-unix), each against its second of the watch"
+		lines = 0
+		while ((getline line < late) > 0) {
+			split(line, p, " "); e = p[1] + 0; if (e <= 0) continue
+			lines++; best = 0
+			for (i = 1; i <= nT; i++) if (wall(T[i]) >= e - 0.001 && (best == 0 || T[i] < T[best])) best = i
+			if (best == 0 || wall(T[best]) - e > 1.5) { printf "  late at %s: outside the watch\n", p[1]; continue }
+			ts = T[best]
+			printf "  late at %s: sample at %s s: %s waited %d us, NET_* on the engine'"'"'s cores %d\n", p[1], ts, (worst == "" ? "(no real-time thread)" : name[worst]), (worst == "" ? 0 : waitAt[worst, ts]), netAt[ts]
+		}
+		if (!lines) print "  none given: lay the wall times above against the journal by hand"
+		print "== Not decided here"
+		if (!lat) print "  No timerlat (--change): causes 1, 2 and 6 stay undecided; the watch shows what rose in the same second, not what ran during the late wake."
+		print "  Causes 3 (our pipes to journald) and 4 (the shared L2) are not covered by this probe."
 	}' "$1/samples.txt"
 	[ -r "$1/timerlat.txt" ] && { echo "== timerlat"; head -2 "$1/timerlat.txt"; }
 	return 0
 }
 
 case "$cmd" in
-snapshot) folder "${2:-}"; snapshot ;;
-watch) folder "${3:-}"; watch "${2:?seconds}" ;;
-timerlat) folder "${3:-}"; timerlat "${2:?seconds}" ;;
+snapshot) pin; folder "${2:-}"; snapshot ;;
+watch) pin; folder "${3:-}"; watch "${2:?seconds}" ;;
+timerlat) pin; folder "${3:-}"; timerlat "${2:?seconds}" ;;
 report) report "${2:?folder}" ;;
 all)
+	pin
 	folder "${2:-}"
+	began=$(date -u +%s)
 	snapshot
 	watch 330
+	# The engine's own word on its late moments, with the journal's wall time, for the report to lay against the samples.
+	[ -n "$ROOT" ] || journalctl -u "$UNIT" -o short-unix --no-pager --since "@$began" 2> /dev/null | grep -i 'late' > "$OUT/late.txt"
 	[ "$change" = 1 ] && timerlat 330
 	report "$OUT" | tee "$OUT/report.txt"
 	echo "copy $OUT off the board in one piece (tar to stdout over ssh), not while the next test runs"
 	;;
 *)
-	sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 	;;
 esac
