@@ -42,8 +42,8 @@ struct NoteLoop {
 /// Where a track and a scene cross: a loop of either kind, or none.
 struct LiveSlot {
 	std::optional<AudioLoop> loop;
-	std::optional<NoteLoop> notes;
 	bool stops = true; ///< Without a loop: launching the scene stops the track
+	std::optional<NoteLoop> notes;
 };
 /// The DeluQ plugin on a track.
 struct LivePlugin {

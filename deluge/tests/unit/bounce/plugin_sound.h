@@ -2,9 +2,8 @@
 // itself, a preset's XML in a wrapper, here with what a clip plays: its own parameters and arpeggiator, not the preset's.
 //
 // The firmware's own preset writer makes the text, so the numbers that a preset counts otherwise than a clip (what an arpeggiator, an LFO and
-// a delay follow in time) are a preset's. Two things differ from the preset:
-// - nothing is sent to the reverb: what it adds is on a track of its own in the set, and the plugin has a reverb inside that would come on top;
-// - the level: the plugin plays 6 dB louder than a track's file, and its own trim takes that off, so a fader at 0 dB is right for both.
+// a delay follow in time) are a preset's. One thing differs from the preset: nothing is sent to the reverb, since what it adds is on a track of its own
+// in the set, and the plugin has a reverb inside that would come on top. The plugin, with its trim at 0 dB, is as loud as a track's file.
 //
 // The plugin has the engine of the Deluge's firmware 1.3 around DeluQ's synths. It reads a setting that it doesn't know without a word and plays
 // something else, so only what is known to play the same there is let through; anything else is named in `unknown`.

@@ -139,6 +139,20 @@ private:
 	bool quoted_ = false;
 };
 
+/// Settings of the arpeggiator that aren't heard: each clip has its own, some at random (its pattern), and they'd make two clips' sounds differ.
+void withoutIdleArpeggiator(Tag& sound, ArpeggiatorSettings const& arp) {
+	if (arp.mode == ArpMode::OFF) {
+		std::erase_if(sound.inside, [](Tag const& tag) { return tag.name == "arpeggiator"; });
+	}
+	else if (arp.noteMode != ArpNoteMode::PATTERN) {
+		for (Tag& tag : sound.inside) {
+			if (tag.name == "arpeggiator") {
+				std::erase_if(tag.attributes, [](auto const& one) { return one.first == "notePattern"; });
+			}
+		}
+	}
+}
+
 /// Nothing goes to the plugin's own reverb. Nor does it keep what a controller on DeluQ was learned to.
 void withoutReverb(Tag& sound) {
 	std::erase_if(sound.inside, [](Tag const& tag) { return tag.name == "midiKnobs"; });
@@ -212,8 +226,9 @@ PluginSound pluginSoundOf(SoundInstrument& synth, InstrumentClip& clip) {
 	all.writeAttribute("earliestCompatibleFirmware", "4.1.0", true);
 	synth.writeDataToFile(all, &clip, currentSong);
 	withoutReverb(all.root);
+	withoutIdleArpeggiator(all.root, clip.arpSettings);
 
-	sound.state = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<delugeVstState version=\"1\" patchName=\"" + escaped(synth.name.get()) + "\">\n<vstSettings mpe=\"0\" outputTrimDb=\"-6.0206\" arpBypass=\"0\" reverbModel=\"1\" "
+	sound.state = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<delugeVstState version=\"1\" patchName=\"" + escaped(synth.name.get()) + "\">\n<vstSettings mpe=\"0\" outputTrimDb=\"0\" arpBypass=\"0\" reverbModel=\"1\" "
 	              "reverbRoom=\"0.6\" reverbDamp=\"0.72\" reverbWidth=\"1\" reverbHpf=\"0\" reverbLpf=\"1\" />\n";
 	all.root.write(sound.state, 0);
 	sound.state += "</delugeVstState>\n";

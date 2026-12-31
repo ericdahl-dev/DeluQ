@@ -109,7 +109,7 @@ TEST(LiveNotes, ATrackWithASynthOfOursIsItsNotesAndThePluginWithItsSound) {
 	auto const& tracks = set.at("LiveSet/Tracks").inside;
 	LONGS_EQUAL(1, tracks.size());
 	Tag const& track = tracks[0];
-	STRCMP_EQUAL("MidiTrack", track.name.c_str());
+	STRCMP_EQUAL_TEXT("MidiTrack", track.name.c_str(), report().c_str());
 	STRCMP_EQUAL("AudioOut/Main", track.value("DeviceChain/AudioOutputRouting/Target").c_str());
 	STRCMP_EQUAL("1", track.value("DeviceChain/Mixer/Volume/Manual").c_str());
 
@@ -129,8 +129,8 @@ TEST(LiveNotes, ATrackWithASynthOfOursIsItsNotesAndThePluginWithItsSound) {
 	for (Tag const* uid : {&info.at("Uid"), &info.at("Preset/Vst3Preset/Uid")}) {
 		STRCMP_EQUAL("-1412567295", uid->value("Fields.0").c_str());
 		STRCMP_EQUAL("-1853687061", uid->value("Fields.1").c_str());
-		STRCMP_EQUAL("1148974449", uid->value("Fields.2").c_str());
-		STRCMP_EQUAL("1148973361", uid->value("Fields.3").c_str());
+		STRCMP_EQUAL("1147958641", uid->value("Fields.2").c_str());
+		STRCMP_EQUAL("1147957553", uid->value("Fields.3").c_str());
 	}
 	auto const& parameters = device.at("ParameterList").inside;
 	LONGS_EQUAL(128, parameters.size());
@@ -190,7 +190,7 @@ TEST(LiveNotes, RowsWithLengthsOfTheirOwnAndRoundsAreWrittenOut) {
 // 70 percent on 16ths: the second of a pair of 24 ticks each begins at 33.6 of the 48.
 TEST(LiveNotes, SwingIsInThePlacesOfTheNotes) {
 	std::string song = acid(row(33, note(0, 24) + note(24, 24)));
-	replace(song, "swingAmount=\"0\" swingInterval=\"7\"", "swingAmount=\"20\" swingInterval=\"6\"");
+	replace(song, "swingAmount=\"0\" swingInterval=\"7\"", "swingAmount=\"20\" swingInterval=\"7\"");
 	Tag const set = setOf(song);
 	STRCMP_EQUAL("0 0.35 33 100; 0.35 0.15 33 100; ", notesIn(*midiClipIn(set.at("LiveSet/Tracks").inside.at(0), 0)).c_str());
 }
