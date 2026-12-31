@@ -2199,7 +2199,6 @@ void Sync::State::endAction(Action const& action, Transfer const* done) {
 		manifest.put({.path = done->toCard ? done->from : done->to, .hash = done->hash, .shareSize = done->shareSize,
 		              .shareMtimeNs = done->shareMtimeNs, .cardSize = done->cardSize,
 		              .cardFatTime = done->cardFatTime});
-		forgetIfSaved(*done); // as the copy was put in place, on the share's thread
 		settled.push_back({.path = done->toCard ? done->to : done->from, .size = done->cardSize,
 		                   .fatTime = done->cardFatTime, .writes = done->writesAtListing});
 	}
