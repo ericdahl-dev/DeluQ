@@ -17,6 +17,7 @@
 //
 // Each song has random numbers of its own, from the seed and its number, so one that fails can be run alone and cut short:
 //   WILD_SEED=7 WILD_SONG=12 WILD_STEPS=9   only song 12 of seed 7, and only its first 9 steps
+//   WILD_SKIP=2,3,5                         without those steps: each step has random numbers of its own too
 // A stop prints exactly that line for the step it stopped at, the doings so far and a trace. Without WILD_SEED it is seed 1,
 // two songs: a few seconds, for CI. WILD_SONGS says how many songs (by hand: thousands), WILD_STEPS caps the steps of each,
 // WILD_NO leaves checks out by name ("hangs render undo leak", to get past a known fault to the next), WILD_LIMIT is how
@@ -25,6 +26,7 @@
 #include "song_changes.h"
 #include "simulated_main_loop.h"
 #include "command_path_engine.h"
+#include "gui/ui/audio_recorder.h"
 #include "gui/ui/root_ui.h"
 #include "gui/views/session_view.h"
 #include "hid/button.h"
@@ -136,7 +138,8 @@ Memory memoryNow() {
 class Session {
 public:
 	void aSong(unsigned seed, int number, int stepCap) {
-		random_.seed(seed * 1000003u + static_cast<unsigned>(number));
+		seed_ = seed * 1000003u + static_cast<unsigned>(number);
+		random_.seed(seed_);
 		doings.clear();
 		theStep = 0;
 		allStops();
@@ -169,11 +172,18 @@ public:
 		loop_.run(0.05);
 		int const steps = std::min(stepCap, 5 + upTo(40));
 		for (theStep = 1; theStep <= steps; theStep++) {
+			// Each step has random numbers of its own, so one left out (WILD_SKIP) or the steps cut short change no other.
+			random_.seed(seed_ * 7919u + static_cast<unsigned>(theStep));
+			if (skipped(theStep)) {
+				continue;
+			}
+			say("step " + std::to_string(theStep) + ":");
 			something();
 			loop_.run((upTo(3) == 0 ? 0.002 : 0.04) * (1 + upTo(12)));
 			backToTheSongView(upTo(4) == 0);
 		}
 		theStep = steps;
+		random_.seed(seed_ * 7919u);
 		say("all stops");
 		allStops();
 		backToTheSongView(true);
@@ -195,6 +205,11 @@ public:
 
 private:
 	int upTo(int count) { return static_cast<int>(random_() % count); }
+	/// Whether WILD_SKIP ("3,7,12") names this step.
+	static bool skipped(int step) {
+		char const* const skip = std::getenv("WILD_SKIP");
+		return skip != nullptr && (std::string(",") + skip + ",").find("," + std::to_string(step) + ",") != std::string::npos;
+	}
 
 	static void aKit(SongFile& song) {
 		std::string drums;
@@ -222,6 +237,9 @@ private:
 
 	void allStops() {
 		playbackHandler.recording = RecordingMode::OFF;
+		if (audioRecorder.recordingSource > AudioInputChannel::NONE) {
+			audioRecorder.endRecordingSoon(); // a resampling
+		}
 		if (playbackHandler.playbackState) {
 			playbackHandler.endPlayback();
 		}
@@ -238,23 +256,28 @@ private:
 			changeRootUI(&sessionView);
 		}
 	}
-	/// Three seconds after the stop: longer than any release here, and no delay or reverb is on.
+	/// Some time after the stop: a release, a delay or a reverb (a gold knob may have turned one up) dies away, three
+	/// seconds at a time, and half a minute is longer than any of them here. What still sounds then hangs.
 	void nothingSounds() {
-		loop_.run(3);
-		Heard const heard = loop_.hear(0.5);
 		double loudest = 0;
-		for (double const sample : heard.left) {
-			loudest = std::max(loudest, std::abs(sample));
+		for (int waits = 0; waits < 10; waits++) {
+			loop_.run(3);
+			Heard const heard = loop_.hear(0.5);
+			loudest = 0;
+			for (double const sample : heard.left) {
+				loudest = std::max(loudest, std::abs(sample));
+			}
+			if (loudest <= 0.001 && AudioEngine::getNumVoices() == 0) {
+				return;
+			}
 		}
 		if (leftOut("hangs")) {
 			return;
 		}
 		if (loudest > 0.001) {
-			stop(("a note hangs: sound at " + std::to_string(loudest) + " of full scale, 3 s after all was stopped").c_str());
+			stop(("a note hangs: sound at " + std::to_string(loudest) + " of full scale, 35 s after all was stopped").c_str());
 		}
-		if (AudioEngine::getNumVoices() != 0) {
-			stop(("voices left 3 s after all was stopped: " + std::to_string(AudioEngine::getNumVoices())).c_str());
-		}
+		stop(("voices left 35 s after all was stopped: " + std::to_string(AudioEngine::getNumVoices())).c_str());
 	}
 	/// The song as a save would write it, value by value, but for what is only the view or the moment (the picture of the
 	/// pads, scroll and zoom, the clip selected, tracks armed while Record is held: song_changes.cpp has the list).
@@ -262,7 +285,8 @@ private:
 	static Values theSongNow() {
 		Values values;
 		song_changes::now([&](song_changes::Kind kind, std::string const& where, std::string const& value) {
-			if (kind != song_changes::Kind::view) {
+			// The tempo's fraction of a sample a tick: a load rounds it (savesTheSame() has how far it may).
+			if (kind != song_changes::Kind::view && where != "song/timerTickFraction") {
 				values.emplace_back(where, value);
 			}
 		});
@@ -271,9 +295,18 @@ private:
 	/// What the song is, a save and a load keep. The song as loaded.
 	Values savesTheSame() {
 		Values const before = theSongNow();
+		double const tempoBefore = static_cast<double>(currentSong->timePerTimerTickBig);
 		saveAndLoadAgain();
 		loop_.run(0.1);
 		Values after = theSongNow();
+		// A load sets the tempo from a number of fewer digits: a part in ten million is no change a player hears or a
+		// clock drifts by (a sample in four minutes).
+		double const tempoAfter = static_cast<double>(currentSong->timePerTimerTickBig);
+		if (std::abs(tempoAfter - tempoBefore) > 1e-7 * tempoBefore) {
+			stop(("the tempo saved and loaded is another: a tick was " + std::to_string(tempoBefore / 4294967296.0)
+			      + " samples and is " + std::to_string(tempoAfter / 4294967296.0))
+			         .c_str());
+		}
 		sameSong(before, after, "before the save: ", "after the load:  ", "the song saved and loaded is another song");
 		return after;
 	}
@@ -357,7 +390,22 @@ private:
 		say("undone, " + std::to_string(undone) + " times");
 		backToTheSongView(true);
 		loop_.run(0.1);
-		sameSong(saved, theSongNow(), "before:  ", "undone:  ", "edits in a clip's view, all undone, leave another song");
+		sameSong(withoutEmptyRows(saved), withoutEmptyRows(theSongNow()), "before:  ", "undone:  ",
+		         "edits in a clip's view, all undone, leave another song");
+	}
+	/// Without the note rows that hold nothing: a note put in and undone leaves its row, empty (a finding of this test's,
+	/// with a test of its own), and the rest is still worth comparing.
+	static Values withoutEmptyRows(Values const& values) {
+		Values kept;
+		for (size_t i = 0; i < values.size(); i++) {
+			bool const rowStarts = values[i].first.ends_with("/noteRow/y");
+			bool const rowGoesOn = i + 1 < values.size() && values[i + 1].first.find("/noteRow/") != std::string::npos
+			                       && !values[i + 1].first.ends_with("/noteRow/y");
+			if (!rowStarts || rowGoesOn) {
+				kept.push_back(values[i]);
+			}
+		}
+		return kept;
 	}
 	/// One edit that undo takes back.
 	void anEdit() {
@@ -617,6 +665,7 @@ private:
 	}
 
 	std::mt19937 random_;
+	unsigned seed_ = 0; ///< The song's
 	MainLoop loop_;
 	std::vector<Memory> after_; ///< A small song's memory, after each song
 };
