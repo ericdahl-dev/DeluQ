@@ -609,6 +609,12 @@ reset goes back to, and what a screen marks a change against, is the **loaded so
 was read from a file, kept in memory only.
 _Avoid_: param (the Deluge's, which a live control is), option, the Deluge's settings (its menu, saved in flash).
 
+**Numbered value (of a hosted engine)**
+A value of a hosted engine's record by the number that a host outside DeluQ, such as the DeluQ plugin in Ableton Live, knows it by
+(`deluge/hosted/numbered_values.h`): all of them, those under the live controls and the settings too. The eight live controls have
+numbers of their own, the same for every synth, and are **knobs** there. A number that has been released never changes its meaning.
+_Avoid_: param id (the engine's own, from 0), parameter (the host's word for what it automates).
+
 **The song's page, the song's compressor**
 What the Push's Device page shows in a sound's place with the key SONG, or by itself in song view with no hosted engine
 selected: COMP, the six knobs of `Song::globalEffectable.compressor` with a gain reduction meter, and KNOBS, the Deluge's
