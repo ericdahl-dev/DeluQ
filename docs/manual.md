@@ -1920,7 +1920,8 @@ PC:
   DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
   ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value. While CONTOUR is at nothing,
   ATTACK, DECAY and SUSTAIN change nothing (the contour then moves no cutoff), and the synth reports them as idle the
-  way the FM1-8P does its own.
+  way the FM1-8P does its own, and now with the reason `CONTOUR 0`, as `NO DROP` is
+  given for the drum synth's DROPTIME. The Push's Device page showing it is not yet tried on the Push.
 - **High notes are cleaner than they were.** From about the A above middle C up, an oscillator's edges are smoothed
   over four samples instead of two, which leaves less of the rough, out-of-tune grit a bright wave has near the top
   of the keyboard and takes a little off the very top of the treble. Oscillators below that pitch sound exactly as
