@@ -505,6 +505,40 @@ TEST(TakeEnds, ATakeUndoneOnItsWayIsNotTheClips) {
 	CHECK_FALSE(audioClip().isEmpty());
 }
 
+// Undone in its second round or its third. The song saved on the way has all of the take, as one that is stopped then does: undo
+// takes the rounds that the clip grew by back first, and the take's file got the length of the first round.
+TEST(TakeEnds, ATakeUndoneInALaterRoundHasAllItsRoundsInTheSongSaved) {
+	if (noRealCard()) {
+		return;
+	}
+	for (int const rounds : {2, 3}) {
+		std::string const when = "undone in round " + std::to_string(rounds);
+		MainLoop loop;
+		loadSong(aTune());
+		record();
+		loop.run(2.0 * (rounds - 1) + 0.5);
+		save("MIDWAY");
+		loop.run(0.7);
+		CHECK_EQUAL_TEXT(rounds * kBar, audioClip().loopLength, when.c_str());
+		actionLogger.revert(BEFORE);
+		CHECK_TEXT(audioClip().isEmpty(), when.c_str());
+		CHECK_EQUAL_TEXT(kBar, audioClip().loopLength, when.c_str());
+		stop(loop);
+		std::string song = "MIDWAY";
+		for (char const* const next : {"MIDWAY2", "MIDWAY3"}) {
+			loadAfresh(loop, song.c_str());
+			CHECK_EQUAL_TEXT(rounds * kBar, audioClip().loopLength, (when + ", " + song).c_str());
+			DOUBLES_EQUAL_TEXT(rounds * 2 * 44100, audioClip().sampleHolder.getDurationInSamples(true), 100, (when + ", " + song).c_str());
+			save(next);
+			double const until = 2.0 * (rounds - 1) + 1.2;
+			Heard const heard = playedAlone(loop, until + 0.6);
+			CHECK_TEXT(heard.rms(until - 1, until - 0.1) > 0.02, (when + ", " + song).c_str());
+			CHECK_TEXT(heard.rms(until + 0.1, until + 0.5) < 0.001, (when + ", " + song).c_str());
+			song = next;
+		}
+	}
+}
+
 // An overdub of more than one round, stopped: the clip has what it had, and is as long as that. It was as long as the rounds, the
 // old recording stretched over them.
 TEST(TakeEnds, AnOverdubStoppedInItsSecondRoundLeavesTheClipAsItWas) {
@@ -739,5 +773,159 @@ TEST(TakeEnds, ATakeThePowerCutOffPushesNothingOutOfTheArranger) {
 		STRCMP_EQUAL_TEXT(next.file.c_str(), loaded[1].clip.file.c_str(), song.c_str());
 		save(again);
 		song = again;
+	}
+}
+
+namespace {
+/// Records past the first bar, saved in it, and ends with the second; the synth's track can be deleted before that. The card fails
+/// at the given access from the end of the take on, or at each from there on.
+struct EndsAsTheCardFails {
+	Has heard;
+	int asked = 0;
+	std::string told;
+	EndsAsTheCardFails(MainLoop& loop, bool sourceDeleted, int at, bool eachFromThere) {
+		loadSong(aTune());
+		record();
+		loop.run(0.5);
+		save("MIDWAY");
+		loop.run(2);
+		if (sourceDeleted) { // the take's sound ends there, and is written, while the clip still waits for its bar
+			currentUIMode = UI_MODE_NONE;
+			changeRootUI(&sessionView);
+			currentSong->setInputTickScaleClip(nullptr);
+			sessionView.removeClip(currentSong->sessionClips.getClipAtIndex(0));
+			loop.run(0.5);
+			CHECK(audioClip(0).recorder != nullptr);
+			CHECK(audioClip(0).recorder->status == RecorderStatus::COMPLETE);
+		}
+		AudioClip& clip = audioClip(sourceDeleted ? 0 : 1);
+		endWithTheLoop(clip);
+		while (clip.lastProcessedPos < 2 * kBar - 40) {
+			loop.run(0.01);
+		}
+		CHECK(clip.getCurrentlyRecordingLinearly());
+		display->cancelPopup();
+		host_card::setFails([&] {
+			int const now = asked++;
+			return at >= 0 && (now == at || (eachFromThere && now > at));
+		});
+		loop.run(1);
+		host_card::setFails(nullptr);
+		told = ::told();
+		CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
+		stop(loop);
+		POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder);
+		CHECK_FALSE(clip.isEmpty());
+		heard = has(clip);
+	}
+};
+} // namespace
+
+// The card fails once as the end of a take is written, into the header that has its length then too, or into that of a file that
+// was closed before. That went unnoticed, and the song saved amid the take had its length worked out from the samples.
+TEST(TakeEnds, ATakesEndIsWrittenThoughTheCardFailsOnce) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const sourceDeleted : {true, false}) {
+		int all = 1, failures = 0;
+		for (int at = -1; at < all; at++) {
+			std::string const when =
+			    std::string(sourceDeleted ? "source deleted, " : "") + "access " + std::to_string(at) + " of " + std::to_string(all);
+			MainLoop loop;
+			EndsAsTheCardFails const take(loop, sourceDeleted, at, false);
+			if (at < 0) {
+				all = take.asked;
+				CHECK(all > 0);
+			}
+			loadAfresh(loop, "MIDWAY");
+			Has loaded = has(audioClip());
+			loaded.tempo = take.heard.tempo; // which the take didn't set
+			isTheSame(take.heard, loaded, when.c_str());
+			failures++;
+		}
+		CHECK_COMPARE(failures, >, 3);
+	}
+}
+
+// It fails for good: that is told, once, and the next save has the clip as it is.
+TEST(TakeEnds, ATakesEndThatCannotBeWrittenIsToldOf) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	EndsAsTheCardFails const take(loop, true, 0, true);
+	CHECK_FALSE(take.told.empty());
+	display->cancelPopup();
+	save("AGAIN");
+	STRCMP_EQUAL("", told().c_str());
+	loadAfresh(loop, "AGAIN");
+	isTheSame(take.heard, has(audioClip(0)), "saved again");
+}
+
+namespace {
+/// The start marker, and the name, that a clip has beside what Has has.
+struct Before {
+	Has clip;
+	std::string name;
+	bool automated;
+};
+Before before(AudioClip& clip) {
+	return {has(clip), clip.name.get(), automated(clip)};
+}
+} // namespace
+
+// An overdub undone: the clip is as it was, with its automation, its start marker and its name; and so is the song saved then. Done
+// again it is the overdub.
+TEST(TakeEnds, AnOverdubUndoneGivesBackAllThatTheClipHad) {
+	if (noRealCard()) {
+		return;
+	}
+	for (int const rounds : {1, 2}) {
+		std::string const when = std::to_string(rounds) + " rounds";
+		MainLoop loop;
+		std::string const path = putWav("TWOTONES", 2, [](double t, int) { return 0.5 * std::sin(2 * M_PI * (t < 1 ? 700 : 300) * t); });
+		std::string text = aTune(path, 88200, kBar / 2, "Looper/FX").text();
+		std::string const plain = "<params volume=\"0x00000000\" pan=\"0x00000000\"";
+		size_t const at = text.find(plain, text.find("<audioClip"));
+		CHECK(at != std::string::npos);
+		text.replace(at, plain.size(), "<params volume=\"0x00000000000000000000000080000000000000C0\" pan=\"0x00000000\"");
+		size_t const start = text.find("startSamplePos=\"0\"", text.find("<audioClip"));
+		text.replace(start, 18, "startSamplePos=\"44100\"");
+		text.insert(text.find("filePath=", text.find("<audioClip")), "clipName=\"MY LOOP\" ");
+		writeCardFile("SONGS/TRIMMED.XML", text.data(), text.size());
+		loadSong("SONGS/TRIMMED.XML");
+		Before const had = before(audioClip());
+		CHECK_EQUAL(44100, had.clip.start);
+		CHECK(had.automated);
+		Heard const first = alone(loop, 1.5, had.clip.tempo);
+		currentSong->sessionClips.getClipAtIndex(0)->activeIfNoSolo = true;
+		record();
+		loop.run(rounds - 0.5);
+		endWithTheLoop(audioClip());
+		loop.run(1);
+		CHECK_FALSE(audioClip().getCurrentlyRecordingLinearly());
+		stop(loop);
+		Before const overdub = before(audioClip());
+		CHECK(overdub.clip.file != path);
+		CHECK_FALSE(overdub.automated);
+		CHECK_EQUAL_TEXT(rounds * kBar / 2, overdub.clip.ticks, when.c_str());
+
+		CHECK(actionLogger.revert(BEFORE));
+		Before const undone = before(audioClip());
+		isTheSame(had.clip, undone.clip, when.c_str());
+		CHECK_TEXT(undone.automated, when.c_str());
+		STRCMP_EQUAL_TEXT(had.name.c_str(), undone.name.c_str(), when.c_str());
+		save("UNDONE");
+		soundTheSame(first, alone(loop, 1.5, had.clip.tempo), when + ", undone");
+		CHECK(actionLogger.revert(AFTER));
+		Before const redone = before(audioClip());
+		isTheSame(overdub.clip, redone.clip, (when + ", redone").c_str());
+		CHECK_FALSE_TEXT(redone.automated, when.c_str());
+		STRCMP_EQUAL_TEXT(overdub.name.c_str(), redone.name.c_str(), when.c_str());
+		loadAfresh(loop, "UNDONE");
+		isTheSame(had.clip, has(audioClip()), (when + ", saved").c_str());
+		CHECK_TEXT(automated(audioClip()), when.c_str());
+		soundTheSame(first, alone(loop, 1.5, had.clip.tempo), when + ", saved");
 	}
 }

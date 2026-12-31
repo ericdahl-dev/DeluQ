@@ -4,6 +4,9 @@
 // and each note is at its place. A track that plays nothing because it is muted, or another is soloed, or its clip is off,
 // gives silence, as it is heard. Needs a card like a real one's (HEADLESS_CARD, 32 KiB clusters).
 #include "saved_midway.h"
+#include "gui/views/view.h"
+#include "model/clip/instrument_clip.h"
+#include "model/instrument/instrument.h"
 #include "model/model_stack.h"
 #include "processing/sound/sound_instrument.h"
 #include <cmath>
@@ -483,4 +486,88 @@ TEST(RestingTrack, TwoTracksRecordedAtOnceStayInStep) {
 	LONGS_EQUAL(kBarSamples, other.left.size());
 	DOUBLES_EQUAL(0.25, beginsAt(one, 0, 2), 0.01);
 	DOUBLES_EQUAL(1.25, beginsAt(other, 0, 2), 0.01);
+}
+
+namespace {
+/// The synth's preset as the song has it, on the card by another name: a triangle.
+void putPreset(std::string const& name) {
+	SongFile song(120);
+	song.synth("type=\"triangle\" retrigPhase=\"0\"", "", "");
+	std::string const text = song.text();
+	std::string sound = from(text, "<sound ", "</sound>");
+	std::string const params = from(text, "<soundParams ", "</soundParams>");
+	std::string const preset = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + sound + "<defaultParams "
+	                           + params.substr(std::string("<soundParams ").size()) + "</defaultParams>\n</sound>\n";
+	writeCardFile("SYNTHS/" + name + ".XML", preset.data(), preset.size());
+}
+enum class Change { edited, not_edited, one_that_is_in_the_song, midi };
+} // namespace
+
+// The recorded track gets another preset, or another kind of instrument, while it is recorded: an instrument takes the other's place
+// in the song. The recorder stayed with the one that went: gone with it, unless a saved song had the take, or silent for the rest.
+TEST(RestingTrack, ATrackThatGetsAnotherPresetIsRecordedOn) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	putPreset("0ZZNEXT");
+	for (Change const change : {Change::edited, Change::not_edited, Change::one_that_is_in_the_song, Change::midi}) {
+		for (bool const saved : {false, true}) {
+			std::string const what = "change " + std::to_string((int)change) + (saved ? ", saved" : "");
+			MainLoop loop;
+			SongFile song(120);
+			addSynth(song);
+			if (change == Change::one_that_is_in_the_song) {
+				song.synth("type=\"triangle\" retrigPhase=\"0\"", "", SongFile::row(69, kNotes));
+			}
+			addRecorder(song);
+			loadSong(song);
+			auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+			Output* const was = clip->output;
+			auto* const instrument = static_cast<Instrument*>(was);
+			instrument->editedByUser = change == Change::edited;
+			Output* other = nullptr;
+			if (change == Change::one_that_is_in_the_song) { // a clip of its own that is off, or this one can't have it
+				Clip& others = *currentSong->sessionClips.getClipAtIndex(1);
+				others.activeIfNoSolo = false;
+				other = others.output;
+			}
+			Heard const take = recordABar(loop, [&] {
+				if (saved) {
+					save("CHANGED");
+				}
+				char memory[MODEL_STACK_MAX_SIZE];
+				auto* const stack = setupModelStackWithTimelineCounter(memory, currentSong, clip);
+				if (change == Change::midi) {
+					currentSong->setCurrentClip(clip);
+					CHECK_TEXT(view.changeOutputType(OutputType::MIDI_OUT, stack), what.c_str());
+				}
+				else if (other != nullptr) { // as the preset browser does with one that the song has
+					CHECK(clip->changeInstrument(stack, static_cast<Instrument*>(other), nullptr,
+					                             InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true)
+					      == Error::NONE);
+				}
+				else {
+					view.navigateThroughPresetsForInstrumentClip(1, stack);
+				}
+				CHECK_TEXT(clip->output != was, what.c_str());
+				CHECK_TEXT(lastClip().getCurrentlyRecordingLinearly(), what.c_str());
+				POINTERS_EQUAL_TEXT(clip->output, lastClip().recorder->outputRecordingFrom, what.c_str());
+			});
+			LONGS_EQUAL_TEXT(kBarSamples, take.left.size(), what.c_str());
+			DOUBLES_EQUAL_TEXT(0.25, beginsAt(take, 0, 0.45), 0.01, what.c_str());
+			if (change == Change::midi) {
+				isSilent(take, 1, 2, what);
+			}
+			else {
+				DOUBLES_EQUAL_TEXT(1.25, beginsAt(take, 1, 2), 0.02, what.c_str());
+			}
+			if (saved) {
+				loadAfresh(loop, "CHANGED");
+				CHECK_FALSE_TEXT(lastClip().isEmpty(), what.c_str());
+				LONGS_EQUAL_TEXT(kBarSamples, static_cast<Sample*>(lastClip().sampleHolder.audioFile)->lengthInSamples, what.c_str());
+			}
+		}
+	}
+	f_unlink("SYNTHS/0ZZNEXT.XML");
 }
