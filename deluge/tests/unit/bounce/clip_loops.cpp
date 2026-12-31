@@ -501,7 +501,8 @@ bool sameClip(ClipLoop const& a, ClipLoop const& b) {
 	return a.column == b.column && a.section == b.section && a.inSection == b.inSection;
 }
 
-/// Takes off the list, and out of the folder, what only the whole of it could tell isn't needed.
+/// Once all is rendered: takes whole kits that have no effects, drums of a kit's clip that is silent, and returns without a sound off the list, and
+/// their files out of the folder.
 void tidy(ExportFolder& folder, ClipLoops& loops) {
 	std::vector<ClipLoop> clips;
 	for (size_t i = 0; i < loops.clips.size();) {
