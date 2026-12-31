@@ -14,17 +14,22 @@
 // Then tailSeconds more with the song stopped, for reverb and delay to ring out.
 #pragma once
 #include "clip_loops.h"
+#include "master_record.h"
 #include "track_files.h"
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace master_record {
-class Files;
-}
-
 namespace bounce {
+
+/// What the tracks' files are of.
+enum class Of : uint8_t {
+	theSong,     ///< Its arrangement if it has one, else the song view
+	arrangement, ///< An error if it has none
+	songView,    ///< The clips that are on, though the song has an arrangement
+	nothing,     ///< No such files: the clips' loops alone
+};
 
 struct Options {
 	/// The card image the song is on. Never written, nor opened for writing: the bounce runs on a snapshot of it.
@@ -41,6 +46,7 @@ struct Options {
 	/// With tracks: every clip of the song view as a loop, in the same folder (clip_loops.h), and a set for Ableton Live that has them (live_set.h). Then a song whose tracks are silent, or
 	/// that has nothing on, is no error if a clip sounds.
 	bool clips = false;
+	Of tracksOf = Of::theSong; ///< With tracks, and without bars. Of::nothing goes with clips
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.
 	double bars = 0;
 	/// Seconds rendered after the song's end with the song stopped.
@@ -48,6 +54,8 @@ struct Options {
 	std::optional<double> tailSeconds;
 	/// Where the snapshot of the card is made (removed again once the engine has it open).
 	std::string tempDir = "/tmp";
+	/// The most frames of a WAV: what its format holds, about 4 h 30 min in stereo. Less for a test.
+	uint64_t mostFrames = master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame;
 	/// Where the WAV goes; null uses the file system.
 	master_record::Files* files = nullptr;
 };
@@ -72,7 +80,7 @@ struct Result {
 };
 
 /// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's
-/// 4 GB, about 4 h 30 min, fails before it renders).
+/// 4 GB, about 4 h 30 min, fails before it renders, or once it is that long if a tempo that slows down makes it so).
 constexpr double kMaxBars = 10000;
 constexpr double kMaxTailSeconds = 600;
 /// The longest a song without an arrangement is for its tracks, in bars, should its loops not meet sooner.
