@@ -117,3 +117,5 @@
 0134-a-saved-take-outlives-undo-and-the-card.patch
 0135-a-changed-track-is-recorded-on.patch
 0136-an-overdub-undone-gives-back-all.patch
+0138-select-goes-on-from-the-lane-shown.patch
+0139-an-unset-hosted-control-is-the-presets.patch
