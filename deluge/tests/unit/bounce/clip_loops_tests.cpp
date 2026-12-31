@@ -27,7 +27,9 @@
 namespace {
 namespace fs = std::filesystem;
 using exported::addClip;
+using exported::addKit;
 using exported::Audio;
+using exported::kitClip;
 using exported::note;
 using exported::read;
 using exported::replace;
@@ -413,6 +415,66 @@ TEST(ClipLoops, ALoopIsDuckedByItsSectionsClips) {
 	CHECK(audio(alone).peak(600, 1200) > one.peak(20000, 22000) / 2);
 }
 
+// The kit's clip in section 2 leaves the kick out, so nothing ducks the pad there in the song either. In section 3 the kit has no clip.
+TEST(ClipLoops, AClipThatIsntDuckedBecauseTheDuckersClipLeavesItOutIsAsInTheSong) {
+	std::string song = SongFile(240).synth(kSine, "", row(69, note(0, 384))).text();
+	cable(song, "compressor", "volumePostReverbSend");
+	size_t const from = song.find("<instrumentClip ");
+	std::string const pad = song.substr(from, song.find("</instrumentClip>\n", from) + 18 - from);
+	std::vector<exported::DrumOfAKit> drums{{"KICK", -24, note(0, 24), "polyphonic=\"poly\" sideChainSend=\"2147483647\""}, {"HAT", 24, note(96, 24)}};
+	addKit(song, "BEAT", drums);
+	drums[0].notes = "";
+	for (int const section : {1, 2}) {
+		std::string another = pad;
+		replace(another, "section=\"0\"", "section=\"" + std::to_string(section) + "\"");
+		song.insert(song.find("</sessionClips>"), another + (section == 1 ? kitClip("BEAT", drums, 384, 1, exported::kPlainKit) : ""));
+	}
+	auto const all = loops(song);
+	auto const of = [&](int section) {
+		return *std::find_if(all.clips.begin(), all.clips.end(), [&](auto const& clip) { return clip.track == "0" && clip.section == section; });
+	};
+	tellsNothing(of(1));
+	tellsNothing(of(2));
+	tells(of(3), "what ducks it (BEAT) has no clip in its section");
+}
+
+// The hat has no notes in section 2, the rim none at all.
+TEST(ClipLoops, EachDrumOfAKitIsALoopOfItsOwn) {
+	std::string song = SongFile(240).text();
+	std::vector<exported::DrumOfAKit> drums{{"KICK/1", -24, note(0, 24)}, {"HAT", 24, note(96, 24) + note(192, 24, "0A")}, {"RIM", 12, ""}};
+	addKit(song, "BEAT", drums);
+	drums[1].notes = "";
+	song.insert(song.find("</sessionClips>"), kitClip("BEAT", drums, 768, 1, exported::kPlainKit));
+	auto const all = loops(song);
+	std::vector<std::string> files;
+	for (auto const& entry : fs::directory_iterator(share / "SONG" / "Clips")) {
+		files.push_back(entry.path().filename().string());
+	}
+	std::sort(files.begin(), files.end());
+	LONGS_EQUAL(3, files.size());
+	STRCMP_EQUAL("01 BEAT 01 KICK_1 - SECTION 1.WAV", files[0].c_str());
+	STRCMP_EQUAL("01 BEAT 01 KICK_1 - SECTION 2.WAV", files[1].c_str());
+	STRCMP_EQUAL("01 BEAT 02 HAT - SECTION 1.WAV", files[2].c_str());
+	auto const kick = read(share / "SONG" / "Clips" / files[0]);
+	auto const hat = read(share / "SONG" / "Clips" / files[2]);
+	UNSIGNED_LONGS_EQUAL(kBar / 2, kick.left.size());
+	UNSIGNED_LONGS_EQUAL(kBar / 2, hat.left.size());
+	UNSIGNED_LONGS_EQUAL(kBar, read(share / "SONG" / "Clips" / files[1]).left.size());
+	LONGS_EQUAL(0, kick.peak(11025, 13000));
+	// What is up to chance is told of the drum that has it.
+	for (auto const& clip : all.clips) {
+		if (clip.file.find("KICK") != std::string::npos) {
+			tellsNothing(clip);
+		}
+		else if (!clip.file.empty()) {
+			tells(clip, "by chance");
+		}
+	}
+	std::string const text = bounce::loopsAsText(all);
+	CHECK_TEXT(text.find("  BEAT, section 1: these drums make no sound, so they have no file: RIM\n") != std::string::npos, text.c_str());
+	CHECK_TEXT(text.find("  BEAT, section 2: these drums make no sound, so they have no file: HAT, RIM\n") != std::string::npos, text.c_str());
+}
+
 // Off, soloed, playing once, saved in the arranger with an arrangement: each is there, whole.
 TEST(ClipLoops, WhatIsOnInTheSongDoesntMatter) {
 	std::string song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).synth(kSine, "", row(57, note(0, 48)))
@@ -439,19 +501,10 @@ TEST(ClipLoops, AudioClipsAndKitsLoopToo) {
 	auto const wav = sampled_song::wavFile(1, [](double t, int) { return 0.3 * std::sin(2 * M_PI * 330 * t); });
 	sampled_song::writeCardFile("SAMPLES/SECOND.WAV", wav.data(), wav.size());
 	std::string song = SongFile(240).audioClip("SAMPLES/SECOND.WAV", 0, 44100, 384).text();
-	replace(song, "</instruments>", "<kit presetName=\"BEAT\" presetFolder=\"KITS\">\n<soundSources>\n<sound name=\"KICK\" polyphonic=\"poly\" "
-	                                "mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" transpose=\"-24\" retrigPhase=\"0\" />\n"
-	                                "<osc2 type=\"sine\" />\n</sound>\n</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n</instruments>");
-	replace(song, "</sessionClips>", "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"BEAT\" instrumentPresetFolder=\"KITS\" "
-	                                 "isPlaying=\"1\" isSoloing=\"0\" length=\"192\" section=\"0\" affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" "
-	                                 "pan=\"0x00000000\" reverbAmount=\"0x80000000\" />\n<noteRows>\n<noteRow drumIndex=\"0\" noteData=\"0x" + note(96, 24)
-	                                     + "\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
-	                                       "lpfFrequency=\"0x7FFFFFFF\" reverbAmount=\"0x80000000\">\n<envelope1 attack=\"0x80000000\" decay=\"0x90000000\" "
-	                                       "sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n</soundParams>\n</noteRow>\n</noteRows>\n</instrumentClip>\n"
-	                                       "</sessionClips>");
+	addKit(song, "BEAT", {{"KICK", -24, note(96, 24)}}, exported::kPlainKit, 192);
 	auto const all = loops(song);
 	LONGS_EQUAL(2, all.clips.size());
-	STRCMP_EQUAL("Clips/01 BEAT - SECTION 1.WAV", all.clips[0].file.c_str());
+	STRCMP_EQUAL("Clips/01 BEAT 01 KICK - SECTION 1.WAV", all.clips[0].file.c_str());
 	auto const kit = audio(all.clips[0]);
 	UNSIGNED_LONGS_EQUAL(22050, kit.left.size());
 	LONGS_EQUAL(0, kit.peak(0, 11000));

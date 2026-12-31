@@ -41,6 +41,8 @@ public:
 	[[nodiscard]] int32_t peak() const { return peak_; }
 	/// It has a sample at a file's full scale, up or down: the sound went over it, or touched it.
 	[[nodiscard]] bool clipped() const { return peak_ >= kFullScale; }
+	/// What counts as a sound for soundsUntil(), from the next flush on, if not kQuiet.
+	void setQuiet(int32_t quiet) { quiet_ = quiet; }
 	/// Frames until the end of the last sound louder than kQuiet, of what is flushed.
 	[[nodiscard]] uint64_t soundsUntil() const { return soundsUntil_; }
 	/// Why there is no file though it sounded; empty if all is well.
@@ -61,6 +63,7 @@ private:
 	bool stereo_ = false;
 	uint64_t at_ = 0; ///< Frames ahead of the block
 	uint64_t soundsUntil_ = 0;
+	int32_t quiet_ = kQuiet;
 	int32_t peak_ = 0;
 	std::string failed_;
 	std::vector<StereoSample> block_;

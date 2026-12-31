@@ -5,9 +5,14 @@
 // What Live is strict about: every AutomationTarget, ModulationTarget and Pointee has an id of its own in the whole set, all below NextPointeeId; every track,
 // the main track's freeze sequencer too, has as many clip slots as there are scenes; ids in a list differ.
 //
+// A group (GroupTrack) has no clips: its slots are GroupTrackSlots, one a scene, and its freeze sequencer has none, as Live 12.4 refuses a set with some there. Its
+// tracks come right after it, name its id, and play into AudioOut/GroupTrack, which a track outside a group mustn't. That is from published notes on the format, by
+// people who tried it in Live 12.4; no set of ours with a group has been in Live yet (2026-12-30). kKitsAreGroups (live_set.h) turns them off.
+//
 // For later: a track with notes is a MidiTrack, whose main sequencer has MidiClips in its slots, and a plugin goes in the Devices of the track's
 // DeviceChain. Both get their ids from the same Writer.
 #include "live_set.h"
+#include <algorithm>
 #include <charconv>
 #include <initializer_list>
 #include <iterator>
@@ -145,6 +150,9 @@ Element routing(char const* tag, char const* target, char const* upper, char con
 Element toMain() {
 	return routing("AudioOutputRouting", "AudioOut/Main", "Main", "");
 }
+Element toItsGroup() {
+	return routing("AudioOutputRouting", "AudioOut/GroupTrack", "Group", "");
+}
 Element toTheOutputs() {
 	return routing("AudioOutputRouting", "AudioOut/External/S0", "Ext. Out", "1/2");
 }
@@ -163,12 +171,15 @@ int idOf(Signature const& signature) {
 
 class Writer {
 public:
-	explicit Writer(LiveSet const& set) : set_(set) {}
+	explicit Writer(LiveSet const& set) : set_(set), last_(std::max<uint64_t>(100, set.tracks.size())) {}
 
 	Element all() {
 		Element tracks = element("Tracks");
+		int group = -1;
 		for (size_t i = 0; i < set_.tracks.size(); i++) {
-			tracks.add(audioTrack(set_.tracks[i], i + 1));
+			LiveTrack const& track = set_.tracks[i];
+			group = track.isGroup ? int(i + 1) : track.inGroup ? group : -1;
+			tracks.add(track.isGroup ? groupTrack(track, i + 1) : audioTrack(track, i + 1, group));
 		}
 		Element main = mainTrack();
 		Element preHear = element("PreHearTrack", head("Main", "", -1, {}, false));
@@ -197,8 +208,8 @@ private:
 		all.add(target());
 		return all.add(target("ModulationTarget"));
 	}
-	Element button(char const* tag) {
-		Element all = element(tag, values({{"LomId", 0}, {"Manual", true}}));
+	Element button(char const* tag, bool on = true) {
+		Element all = element(tag, values({{"LomId", 0}, {"Manual", on}}));
 		all.add(target());
 		return all.add(element("MidiCCOnOffThresholds", values({{"Min", 64}, {"Max", 127}})));
 	}
@@ -212,9 +223,9 @@ private:
 		all.add(element("SourceContext", {element("Value")})).add(values({{"MpePitchBendUsesTuning", true}, {"ViewData", "{}"}}));
 		return std::move(all.inside);
 	}
-	Element mixer(std::vector<Element> more = {}) {
+	Element mixer(std::vector<Element> more = {}, bool muted = false) {
 		Element all = element("Mixer", device());
-		all.add(element("Sends")).add(button("Speaker")).add(values({{"SoloSink", false}, {"PanMode", 0}}));
+		all.add(element("Sends")).add(button("Speaker", !muted)).add(values({{"SoloSink", false}, {"PanMode", 0}}));
 		all.add(knob("Pan", 0, "-1", "1")).add(knob("SplitStereoPanL", -1, "-1", "1")).add(knob("SplitStereoPanR", 1, "-1", "1"));
 		all.add(knob("Volume", 1, "0.0003162277571", "1.99526238")).add(value("ViewStateSessionTrackWidth", 93)); // 0 dB: a loop is as loud as its track is
 		Element crossFade = element("CrossFadeState", values({{"LomId", 0}, {"Manual", 1}}));
@@ -249,10 +260,10 @@ private:
 		clip.add(element("WarpMarkers", {{"WarpMarker", {{"Id", "0"}, {"SecTime", "0"}, {"BeatTime", "0"}}, {}}, {"WarpMarker", {{"Id", "1"}, {"SecTime", seconds}, {"BeatTime", beats}}, {}}}));
 		return clip.add(element("SavedWarpMarkersForStretched")).add(values({{"MarkersGenerated", true}, {"IsSongTempoLeader", false}}));
 	}
-	/// A slot a scene; without a track, empty ones.
-	Element sequencer(char const* tag, LiveTrack const* track = nullptr) {
+	/// A slot a scene; without a track, empty ones. A group's freeze sequencer has none.
+	Element sequencer(char const* tag, LiveTrack const* track = nullptr, bool hasSlots = true) {
 		Element slots = element("ClipSlotList");
-		for (size_t i = 0; i < set_.scenes.size(); i++) {
+		for (size_t i = 0; hasSlots && i < set_.scenes.size(); i++) {
 			LiveSlot const slot = track != nullptr ? track->slots[i] : LiveSlot{};
 			Element content = element("ClipSlot");
 			if (slot.loop) {
@@ -279,22 +290,33 @@ private:
 		return all.add(element("DeviceChain", {element("Devices"), element("SignalModulations")}));
 	}
 	/// What a track begins with. userName: the one it was given, if any.
-	static std::vector<Element> head(std::string const& name, std::string const& userName, int color, std::vector<Element> envelopes, bool unfolded) {
+	static std::vector<Element> head(std::string const& name, std::string const& userName, int color, std::vector<Element> envelopes, bool unfolded, int group = -1) {
 		Element all = element("", values({{"LomId", 0}, {"LomIdView", 0}, {"IsContentSelectedInDocument", false}, {"PreferredContentViewMode", 0}}));
 		all.add(element("TrackDelay", values({{"Value", 0}, {"IsValueSampleBased", false}})));
 		all.add(element("Name", values({{"EffectiveName", name}, {"UserName", userName}, {"Annotation", ""}, {"MemorizedFirstClipName", ""}}))).add(value("Color", color));
-		all.add(element("AutomationEnvelopes", {element("Envelopes", std::move(envelopes))})).add(values({{"TrackGroupId", -1}, {"TrackUnfolded", unfolded}}));
+		all.add(element("AutomationEnvelopes", {element("Envelopes", std::move(envelopes))})).add(values({{"TrackGroupId", group}, {"TrackUnfolded", unfolded}}));
 		all.add(unlinked({"DevicesListWrapper", "ClipSlotsListWrapper", "ArrangementClipsListWrapper", "TakeLanesListWrapper"})).add(value("ViewData", "{}"));
 		all.add(element("TakeLanes", {element("TakeLanes"), value("AreTakeLanesFolded", true)})).add(value("LinkedTrackGroupId", -1));
 		return std::move(all.inside);
 	}
-	Element audioTrack(LiveTrack const& track, uint64_t id) {
-		Element all = numbered("AudioTrack", id, head(track.name, track.name, track.color, {}, true));
+	Element groupTrack(LiveTrack const& track, uint64_t id) {
+		Element all = numbered("GroupTrack", id, head(track.name, track.name, track.color, {}, true));
+		Element slots = element("Slots");
+		for (size_t i = 0; i < set_.scenes.size(); i++) {
+			slots.add(numbered("GroupTrackSlot", i, {value("LomId", 0)}));
+		}
+		all.add(std::move(slots)).add(values({{"Freeze", false}, {"NeedArrangerRefreeze", true}}));
+		Element whole = chain(toMain(), mixer(), {});
+		return all.add(std::move(whole.add(sequencer("FreezeSequencer", nullptr, false))));
+	}
+	/// group: the id of the one it is in, or -1.
+	Element audioTrack(LiveTrack const& track, uint64_t id, int group) {
+		Element all = numbered("AudioTrack", id, head(track.name, track.name, track.color, {}, true, group));
 		all.add(values({{"SavedPlayingSlot", -1}, {"SavedPlayingOffset", 0}, {"Freeze", false}, {"PostProcessFreezeClips", 0}}));
-		Element mix = mixer();
+		Element mix = mixer({}, track.muted);
 		Element clips = sequencer("MainSequencer", &track);
 		Element frozen = sequencer("FreezeSequencer");
-		return all.add(chain(toMain(), std::move(mix), {std::move(clips), std::move(frozen)}));
+		return all.add(chain(group < 0 ? toMain() : toItsGroup(), std::move(mix), {std::move(clips), std::move(frozen)}));
 	}
 	/// The tempo and the time signature are automation on the main track, with one event that holds from the start, beside the knobs' own values.
 	Element mainTrack() {
@@ -328,7 +350,7 @@ private:
 	}
 
 	LiveSet const& set_;
-	uint64_t last_ = 100; ///< The last id of a target; the tracks' own are below
+	uint64_t last_; ///< The last id of a target; the tracks' own are below
 };
 } // namespace
 

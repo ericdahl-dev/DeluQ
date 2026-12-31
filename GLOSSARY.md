@@ -238,7 +238,7 @@ _Avoid_: export, offline render, stem export (the Deluge's own, which writes to 
 **Track files**
 What a bounce writes in place of the mix with `--tracks` (`track_files.h`): a folder with a WAV for each track that sounds, one for the
 reverb and one for HAZE's return, all from one render, equally long. The tracks and HAZE add up to the mix ahead of the
-reverb.
+reverb. A kit is a WAV for each of its drums that sounds.
 _Avoid_: stems (the firmware's own export, which renders each by itself).
 
 **Loop** (of a clip, in an export)
@@ -246,8 +246,17 @@ A WAV of one clip of the song view as it sounds once it has gone round before (`
 number of **rounds**, each the clip's own length, until all in the clip comes round together (`clip_rounds.h`).
 _Avoid_: stem, sample, pattern.
 
+**Whole kit** (of an export)
+A kit as one WAV or loop beside its drums', there only if it has effects over all its drums, which can't be split: the drums are without them. Used in place of the
+drums, never with them; muted in the Live set.
+_Avoid_: kit bus, kit mix.
+
+**Return** (of an export)
+What the song's reverb and HAZE give back: `REVERB.WAV` and `HAZE.WAV` at full length, and together a loop for each section, as all its clips send to them.
+_Avoid_: wet, send.
+
 **Live set** (of an export)
-The file for Ableton Live in an export with loops (`live_set.h`): the song view as Live's Session view, a track per track, a scene per section, and the loops
+The file for Ableton Live in an export with loops (`live_set.h`): the song view as Live's Session view, a track per track, a kit as a group of its drums, a scene per section, and the loops
 as audio clips. `REPORT.TXT` beside it says what became of each track.
 _Avoid_: project, template (none is used: `live_set_xml.cpp` writes all of it).
 

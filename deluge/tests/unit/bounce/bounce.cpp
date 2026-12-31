@@ -456,7 +456,7 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		std::vector<std::string> fullLength;
 		for (TrackFile const& track : result.tracks) {
 			if (!track.file.empty()) {
-				fullLength.push_back(track.file);
+				fullLength.push_back(track.file + (track.wholeKit ? " (the whole kit with its effects, in place of its drums)" : ""));
 			}
 		}
 		if (result.error = writeLiveSet(folder, *result.loops, fullLength); !result.error.empty()) {
@@ -478,9 +478,13 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 			alreadyMissing = true;
 		}
 	}
-	for (ClipLoop const& loop : result.loops ? result.loops->clips : std::vector<ClipLoop>{}) {
+	std::vector<ClipLoop> loops = result.loops ? result.loops->clips : std::vector<ClipLoop>{};
+	if (result.loops) {
+		loops.insert(loops.end(), result.loops->returns.begin(), result.loops->returns.end());
+	}
+	for (ClipLoop const& loop : loops) {
 		if (!loop.missing.empty()) {
-			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + loop.track + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
+			missing += (alreadyMissing ? ", " : missing.empty() ? "missing: " : "; missing: ") + nameOf(loop) + " section " + std::to_string(loop.section) + " (" + loop.missing + ")";
 			alreadyMissing = true;
 		}
 	}

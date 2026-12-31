@@ -17,12 +17,15 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
 namespace {
 namespace fs = std::filesystem;
 using exported::addClip;
+using exported::addKit;
+using exported::kitClip;
 using exported::note;
 using exported::replace;
 using exported::row;
@@ -54,8 +57,15 @@ void isSound(Tag const& set) {
 			CHECK_TEXT(ids.insert(id).second, "two targets with one id");
 			CHECK(id > 0 && id < next);
 		}
-		if (tag.name == "ClipSlotList") {
-			UNSIGNED_LONGS_EQUAL_TEXT(scenes, tag.inside.size(), "a track without a slot for every scene");
+		// A group has its slots by another name, and none in its freeze sequencer: with some there Live refuses the set.
+		if (tag.name == "GroupTrack") {
+			UNSIGNED_LONGS_EQUAL_TEXT(scenes, tag.at("Slots").inside.size(), "a group without a slot for every scene");
+			UNSIGNED_LONGS_EQUAL_TEXT(0, tag.at("DeviceChain/FreezeSequencer/ClipSlotList").inside.size(), "a group with slots to freeze");
+		}
+		else {
+			for (Tag const* list : tag.name == "AudioTrack" || tag.name == "MainTrack" ? tag.all("ClipSlotList") : std::vector<Tag const*>{}) {
+				UNSIGNED_LONGS_EQUAL_TEXT(scenes, list->inside.size(), "a track without a slot for every scene");
+			}
 		}
 		// In a list, each its own.
 		std::set<std::string> here;
@@ -65,6 +75,14 @@ void isSound(Tag const& set) {
 			}
 		}
 	});
+	// A track in a group comes after it, with nothing else between them but the group's other tracks, and plays through it. No other track does.
+	std::string group = "-1";
+	for (Tag const& track : live.at("Tracks").inside) {
+		std::string const in = track.value("TrackGroupId");
+		CHECK_TEXT(in == "-1" || in == group, "a track away from its group");
+		STRCMP_EQUAL(in == "-1" ? "AudioOut/Main" : "AudioOut/GroupTrack", track.value("DeviceChain/AudioOutputRouting/Target").c_str());
+		group = track.name == "GroupTrack" ? track.attribute("Id") : in;
+	}
 	// The tempo and the time signature: each envelope is its own knob's.
 	auto const& envelopes = live.at("MainTrack/AutomationEnvelopes/Envelopes").inside;
 	LONGS_EQUAL(2, envelopes.size());
@@ -193,7 +211,7 @@ TEST(LiveSet, ATrackPerTrackASceneForEachSectionAndALoopWhereTheyCross) {
 	// A bar at 97 BPM is 109113.402 samples, and the file has 109113.
 	STRCMP_EQUAL("2.474217687075", clipIn(tracks[0], 0)->at("WarpMarkers").inside[1].attribute("SecTime").c_str());
 	reports("SONG.als: 2 tracks, 3 scenes, 97 BPM, 4/4.");
-	reports("\nTRACKS\n  1 1: audio, 1 looping clip\n  2 0: audio, 3 looping clips\n\nSCENES\n  SECTION 1: 2 clips\n  SECTION 2: 1 clip\n  SECTION 4: 1 clip\n");
+	reports("\nTRACKS\n  1 1: audio, 1 looping clip\n  2 0: audio, 3 looping clips\n  No track for the reverb and HAZE: nothing in the song view sends to them.\n\nSCENES\n  SECTION 1: 2 clips\n  SECTION 2: 1 clip\n  SECTION 4: 1 clip\n");
 	reports("    01 1.WAV\n    02 0.WAV\n");
 }
 
@@ -215,6 +233,143 @@ TEST(LiveSet, ASecondClipOfATrackInASectionHasASceneOfItsOwn) {
 	CHECK(stopsIn(tracks[0], 2));
 	CHECK(stopsIn(tracks[1], 1)); // as in every slot with a clip
 	reports("  SECTION 1 CLIP 2: 1 clip, in place of the same track's in the scene of the section; the section's other clips play on\n");
+}
+
+// Section 1 has the kick, the hat and a snare in another clip of its own; section 2 the kick. The rim never sounds.
+TEST(LiveSet, AKitIsAGroupWithATrackForEachOfItsDrumsThatSounds) {
+	std::string song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).text();
+	std::vector<exported::DrumOfAKit> drums{{"KICK", -24, note(0, 24)}, {"HAT", 24, note(96, 24)}, {"SNARE", 0, ""}, {"RIM", 12, ""}};
+	addKit(song, "BEAT", drums);
+	replace(song, "</soundSources>", "<midiOutput channel=\"3\" note=\"40\" />\n</soundSources>");
+	drums[1].notes = "";
+	std::string const second = kitClip("BEAT", drums, 384, 1, exported::kPlainKit);
+	drums[0].notes = "";
+	drums[2].notes = note(0, 48);
+	song.insert(song.find("</sessionClips>"), kitClip("BEAT", drums, 384, 0, exported::kPlainKit) + second);
+	Tag const set = setOf(song);
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	std::string names;
+	for (Tag const& track : tracks) {
+		names += track.name + " " + track.value("Name/UserName") + (track.value("TrackGroupId") == "-1" ? "" : " in " + track.value("TrackGroupId")) + "\n";
+		STRCMP_EQUAL("true", track.value("DeviceChain/Mixer/Speaker/Manual").c_str());
+	}
+	std::string const id = tracks[0].attribute("Id");
+	STRCMP_EQUAL(("GroupTrack BEAT\nAudioTrack KICK in " + id + "\nAudioTrack HAT in " + id + "\nAudioTrack SNARE in " + id + "\nAudioTrack 0\n").c_str(), names.c_str());
+	// Scenes: section 1, its second clip, section 2.
+	STRCMP_EQUAL("Clips/01 BEAT 01 KICK - SECTION 1.WAV", clipIn(tracks[1], 0)->value("SampleRef/FileRef/RelativePath").c_str());
+	STRCMP_EQUAL("Clips/01 BEAT 03 SNARE - SECTION 1 CLIP 2.WAV", clipIn(tracks[3], 1)->value("SampleRef/FileRef/RelativePath").c_str());
+	CHECK(clipIn(tracks[1], 2) != nullptr);
+	// The kit's second clip takes the place of the first, so what only the first has stops. The synth plays on.
+	CHECK(clipIn(tracks[1], 1) == nullptr && stopsIn(tracks[1], 1));
+	CHECK(clipIn(tracks[2], 1) == nullptr && stopsIn(tracks[2], 1));
+	CHECK_FALSE(stopsIn(tracks[4], 1));
+	reports("  1 BEAT: a kit, as a group of 3 audio tracks, 4 looping clips\n");
+	reports("    - no track for RIM: it makes no sound\n    - no track for 1 drum that plays another instrument over MIDI or a gate\n");
+}
+
+TEST(LiveSet, AKitWithEffectsOfItsOwnIsInItsGroupAsAWholeTooMuted) {
+	std::string song = SongFile(480).text();
+	std::vector<exported::DrumOfAKit> const drums{{"KICK", -24, note(0, 24)}, {"HAT", 24, note(96, 24)}};
+	addKit(song, "BEAT", drums);
+	song.insert(song.find("</sessionClips>"), kitClip("BEAT", drums, 384, 1, exported::kPlainKit));
+	replace(song, std::string(exported::kPlainKit) + " />", std::string(exported::kPlainKit) + ">\n<lpf frequency=\"0x10000000\" resonance=\"0x80000000\" />\n</kitParams>");
+	Tag const set = setOf(song);
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	LONGS_EQUAL(4, tracks.size());
+	STRCMP_EQUAL("WHOLE KIT", tracks[3].value("Name/UserName").c_str());
+	STRCMP_EQUAL(tracks[0].attribute("Id").c_str(), tracks[3].value("TrackGroupId").c_str());
+	STRCMP_EQUAL("false", tracks[3].value("DeviceChain/Mixer/Speaker/Manual").c_str());
+	STRCMP_EQUAL("true", tracks[1].value("DeviceChain/Mixer/Speaker/Manual").c_str());
+	STRCMP_EQUAL("Clips/01 BEAT - SECTION 1.WAV", clipIn(tracks[3], 0)->value("SampleRef/FileRef/RelativePath").c_str());
+	STRCMP_EQUAL("Clips/01 BEAT - SECTION 2.WAV", clipIn(tracks[3], 1)->value("SampleRef/FileRef/RelativePath").c_str()); // so that it can take the drums' place everywhere
+	reports("    - The kit has effects over all of its drums together, which can't be split: the drums are without them.");
+	reports("WHOLE KIT");
+}
+
+// As kKitsAreGroups has it when it is off: ordinary tracks side by side, in the form that Live has opened.
+TEST(LiveSet, WithoutGroupsAKitsDrumsAreTracksNamedByTheirKitToo) {
+	bounce::ClipLoops loops{.song = "S", .tempo = 120, .tracks = {{1, "BEAT", "kit", "#ff0000", true}, {2, "BASS", "synth", "#00ff00"}}, .sections = {{.section = 1, .color = "#ff0000"}}};
+	for (auto const& [column, drum, name] : std::vector<std::tuple<int, int, std::string>>{{1, 0, ""}, {1, 2, "KICK"}, {1, 5, "HAT"}, {2, 0, ""}}) {
+		loops.clips.push_back({.column = column, .track = "T", .drum = drum, .drumName = name, .wholeKit = column == 1 && drum == 0, .section = 1, .file = "Clips/" + name + ".WAV",
+		                       .beats = 4, .frames = 88200});
+	}
+	bounce::LiveSet const flat = bounce::liveSetOf(loops, false);
+	Tag const set = exported::readXml(bounce::liveSetXml(flat));
+	isSound(set);
+	std::string names;
+	for (Tag const& track : set.at("LiveSet/Tracks").inside) {
+		names += track.name + " " + track.value("Name/UserName") + " " + track.value("DeviceChain/Mixer/Speaker/Manual") + "\n";
+	}
+	STRCMP_EQUAL("AudioTrack BEAT KICK true\nAudioTrack BEAT HAT true\nAudioTrack BEAT WHOLE KIT false\nAudioTrack BASS true\n", names.c_str());
+	Tag const grouped = exported::readXml(bounce::liveSetXml(bounce::liveSetOf(loops, true)));
+	isSound(grouped);
+	// What a group has, in order, as notes on Live 12's form have it.
+	Tag const& group = grouped.at("LiveSet/Tracks").inside[0];
+	std::string parts;
+	for (Tag const& part : group.inside) {
+		parts += part.name + " ";
+	}
+	CHECK_TEXT(parts.ends_with(" TakeLanes LinkedTrackGroupId Slots Freeze NeedArrangerRefreeze DeviceChain "), parts.c_str());
+	parts.clear();
+	for (Tag const& part : group.at("DeviceChain").inside) {
+		parts += part.name + " ";
+	}
+	STRCMP_EQUAL("AutomationLanes ClipEnvelopeChooserViewState AudioInputRouting MidiInputRouting AudioOutputRouting MidiOutputRouting Mixer DeviceChain FreezeSequencer ", parts.c_str());
+}
+
+TEST(LiveSet, WhatTheReverbAndHazeAddIsATrackWithALoopForEachScene) {
+	std::string song = SongFile(480).synth(kSine, "", row(69, note(0, 48)), 288).synth(kSine, "", row(57, note(0, 48))).text();
+	replace(song, "reverbAmount=\"0x80000000\"", "reverbAmount=\"0x20000000\"", song.find("instrumentPresetName=\"0\""));
+	addClip(song, row(81, note(0, 24)), 384, 1);
+	addClip(song, row(76, note(0, 24)), 384, 0);
+	size_t const dry = song.find("instrumentPresetName=\"1\"");
+	std::string clip = song.substr(song.rfind("<instrumentClip ", dry));
+	clip = clip.substr(0, clip.find("</instrumentClip>") + 18);
+	replace(clip, "section=\"0\"", "section=\"2\"");
+	song.insert(song.find("</sessionClips>"), clip);
+	Tag const set = setOf(song);
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	LONGS_EQUAL(3, tracks.size());
+	Tag const& returns = tracks[2];
+	STRCMP_EQUAL("REVERB AND HAZE", returns.value("Name/UserName").c_str());
+	auto const loop = [&](size_t scene, char const* file, char const* beats) {
+		CHECK_TEXT(clipIn(returns, scene) != nullptr, file);
+		STRCMP_EQUAL(file, clipIn(returns, scene)->value("SampleRef/FileRef/RelativePath").c_str());
+		STRCMP_EQUAL(beats, clipIn(returns, scene)->value("Loop/LoopEnd").c_str());
+	};
+	loop(0, "Clips/REVERB AND HAZE - SECTION 1.WAV", "12"); // three beats against four
+	loop(1, "Clips/REVERB AND HAZE - SECTION 1 CLIP 2.WAV", "4");
+	loop(2, "Clips/REVERB AND HAZE - SECTION 2.WAV", "4");
+	CHECK(clipIn(returns, 3) == nullptr && stopsIn(returns, 3)); // nothing there sends
+	// It rings into the start of its loop.
+	auto const audio = exported::read(share / "OUT" / "Clips" / "REVERB AND HAZE - SECTION 2.WAV");
+	CHECK(audio.peak(0, 200) > 1000);
+	reports("  REVERB AND HAZE: audio, 3 looping clips, one for each scene that sends to them\n");
+	reports("It is what the scene as a whole sends");
+}
+
+TEST(LiveSet, TheReportNamesSamplesThatMayNotBeYours) {
+	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok); // makes the card that the samples go to
+	auto const wav = sampled_song::wavFile(0.5, [](double t, int) { return 0.3 * std::sin(2 * M_PI * 330 * t); });
+	for (char const* folder : {"SAMPLES", "SAMPLES/PACK", "SAMPLES/RECORD"}) {
+		f_mkdir(folder);
+	}
+	for (char const* file : {"SAMPLES/PACK/SNARE.WAV", "SAMPLES/PACK/LOOP.WAV", "SAMPLES/RECORD/REC00001.WAV"}) {
+		sampled_song::writeCardFile(file, wav.data(), wav.size());
+	}
+	std::string song = SongFile(480).synth(kSine, "", row(69, note(0, 48))).audioClip("SAMPLES/PACK/LOOP.WAV", 0, 22050, 384)
+	                       .audioClip("SAMPLES/RECORD/REC00001.WAV", 0, 22050, 384).text();
+	addKit(song, "BEAT", {{"SNARE", 0, note(0, 48)}, {"KICK", -24, note(0, 24)}});
+	replace(song, "<osc1 type=\"sine\" transpose=\"0\"", "<osc1 type=\"sample\" fileName=\"SAMPLES/PACK/SNARE.WAV\" transpose=\"0\"", song.find("<sound name=\"SNARE\""));
+	setOf(song);
+	reports("\nBEFORE YOU PASS IT ON\n");
+	reports("    SAMPLES/PACK/SNARE.WAV: BEAT, SNARE\n");
+	reports("    SAMPLES/PACK/LOOP.WAV: AUDIO2\n");
+	reports("    SAMPLES/RECORD/REC00001.WAV: AUDIO3\n");
+	std::string const text = report();
+	CHECK_TEXT(text.find("PACK/LOOP") < text.find("recorded on DeluQ") && text.find("recorded on DeluQ") < text.find("REC00001"), text.c_str());
+	setOf(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text());
+	reports("\nBEFORE YOU PASS IT ON\n  No track plays a sample or a wavetable from a file.\n");
 }
 
 TEST(LiveSet, NamesAreWhatTheSongHasWhateverIsInThem) {

@@ -14,12 +14,14 @@ struct Track {
 	std::string name;
 	std::string file;
 	std::unique_ptr<TrackWav> wav;
+	size_t drums = 0; ///< A kit's: so many tracks after it
 };
 } // namespace
 
 struct TrackFiles::State {
-	std::vector<Track> all; ///< The song's tracks, then REVERB and HAZE
+	std::vector<Track> all; ///< As the tap has them: a kit and then its drums; after the song's tracks REVERB and HAZE
 	std::vector<TrackFile> told;
+	std::optional<KitChecks> kits;
 	std::optional<TrackTap> tap;
 };
 
@@ -28,16 +30,28 @@ TrackFiles::TrackFiles(ExportFolder& folder) : state_(std::make_unique<State>())
 	auto const add = [&](std::string const& name, std::string const& file) {
 		state.all.push_back({name, file + ".WAV", std::make_unique<TrackWav>(folder.files(), folder.pathOf(file + ".WAV"))});
 	};
-	std::vector<Output const*> outputs;
+	std::vector<TrackTap::Source> sources;
 	for (Column const& column : columns()) {
-		if (column.sounds()) {
-			outputs.push_back(column.output);
-			add(column.output->name.get(), column.fileName());
+		if (!column.sounds()) {
+			continue;
+		}
+		std::string const name = column.output->name.get();
+		std::vector<DrumOfKit> const drums = column.drums();
+		sources.push_back({column.output});
+		add(name, column.fileName());
+		state.all.back().drums = drums.size();
+		for (DrumOfKit const& drum : drums) {
+			sources.push_back({column.output, drum.drum});
+			add(name + ", " + drum.name, column.fileName() + " " + drum.fileName());
 		}
 	}
+	state.kits.emplace(sources);
 	add("REVERB", "REVERB");
 	add("HAZE", "HAZE");
-	state.tap.emplace(outputs, [&state](size_t which, StereoSample const* frames, size_t count) { state.all[which].wav->write(frames, count); });
+	state.tap.emplace(sources, [&state](size_t which, StereoSample const* frames, size_t count) {
+		state.all[which].wav->write(frames, count);
+		state.kits->hear(which, frames, count);
+	});
 }
 TrackFiles::~TrackFiles() = default;
 
@@ -47,6 +61,7 @@ void TrackFiles::take(uint64_t skipped, uint64_t frames) {
 
 uint64_t TrackFiles::soundsUntil() {
 	uint64_t until = 0;
+	state_->all[state_->all.size() - 2].wav->setQuiet(state_->tap->reverbsQuiet());
 	for (auto& track : state_->all) {
 		track.wav->flush();
 		until = std::max(until, track.wav->soundsUntil());
@@ -59,10 +74,26 @@ std::string TrackFiles::finish(uint64_t frames, bool diedAway) {
 	state.tap.reset();
 	for (auto& track : state.all) {
 		track.wav->flush();
+	}
+	std::vector<bool> wanted(state.all.size(), true);
+	for (size_t i = 0; i < state.all.size(); i++) {
+		Track& track = state.all[i];
+		auto const drums = state.all.begin() + ptrdiff_t(i) + 1;
+		if (track.drums > 0 && std::all_of(drums, drums + ptrdiff_t(track.drums), [](Track const& drum) { return drum.wav->peak() == 0; })) {
+			std::fill_n(wanted.begin() + ptrdiff_t(i) + 1, track.drums, false);
+		}
+		else if (track.drums > 0 && !state.kits->hasEffects(i)) {
+			track.wav->remove();
+			wanted[i] = false;
+		}
 		track.wav->close(frames);
 	}
 	int files = 0;
-	for (auto& track : state.all) {
+	for (size_t i = 0; i < state.all.size(); i++) {
+		if (!wanted[i]) {
+			continue;
+		}
+		Track const& track = state.all[i];
 		TrackWav& wav = *track.wav;
 		wav.sync();
 		bool const sounded = wav.peak() > 0;
@@ -70,7 +101,8 @@ std::string TrackFiles::finish(uint64_t frames, bool diedAway) {
 		files += there;
 		state.told.push_back({.name = track.name, .file = there ? track.file : "", .stereo = wav.stereo(), .peak = wav.peak(),
 		                      .clipped = wav.clipped(), .missing = wav.failed(),
-		                      .cutOff = !diedAway && there && wav.soundsUntil() + TrackWav::kBlock >= frames});
+		                      .cutOff = !diedAway && there && wav.soundsUntil() + TrackWav::kBlock >= frames,
+		                      .wholeKit = there && track.drums > 0});
 	}
 	if (files == 0) {
 		auto const failed = std::find_if(state.told.begin(), state.told.end(), [](auto const& track) { return !track.missing.empty(); });
