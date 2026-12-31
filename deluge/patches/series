@@ -126,3 +126,9 @@
 0145-short-of-memory-as-you-play.patch
 0146-a-drums-rows-change-together.patch
 0147-a-quote-in-a-name-is-written-readably.patch
+0148-a-tracks-clips-change-synth-together.patch
+0149-a-drum-made-by-hand-or-refused.patch
+0150-a-track-goes-with-its-last-clip-without-memory.patch
+0151-a-clip-taken-out-stops.patch
+0152-a-hold-goes-with-its-clip.patch
+0153-a-takes-rounds-go-with-it.patch
