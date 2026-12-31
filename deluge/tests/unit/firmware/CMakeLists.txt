@@ -221,7 +221,7 @@ endforeach ()
 # The profiles' own stand-ins and adapters. What two profiles share is one list; a profile that differs is that list with
 # its own files in place of the ones it leaves out.
 # The Codec ring, the sound card that takes periods from it (ALSA), and the master recorder on its player.
-set(sound_card_SOURCES codec_ring.cpp host_audio_alsa.cpp null_card.cpp master_record.cpp)
+set(sound_card_SOURCES codec_ring.cpp ring_memory.cpp host_audio_alsa.cpp null_card.cpp master_record.cpp)
 # With no start-up and no scheduler: each a stand-in, no card, no USB, and the display the tests' own.
 set(no_start_up_SOURCES
   host_system_clock.cpp
@@ -309,18 +309,18 @@ endfunction()
 deluge_headless_profile(HostHeadlessProfile ${sound_card_SOURCES} ${headless_host_SOURCES} LIBS asound ShareSync)
 # bench: the headless profile with the null card (null_card.h) on the Codec ring in place of the sound card: the engine
 # renders in real time with no sound card (the voice benchmark, ../bench).
-deluge_headless_profile(HostBenchProfile codec_ring.cpp null_card.cpp master_record.cpp ${headless_host_SOURCES} LIBS asound ShareSync)
+deluge_headless_profile(HostBenchProfile codec_ring.cpp ring_memory.cpp null_card.cpp master_record.cpp ${headless_host_SOURCES} LIBS asound ShareSync)
 foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile)
   # The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
   # f_rename are wrapped at link time, for every executable on this profile.
   target_link_options(${profile} INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")
 endforeach ()
-# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of the sound card and of the OS
+# bounce: the headless profile with the offline codec (host_audio_offline.cpp, in the Codec ring's memory: ring_memory.cpp) in place of the sound card and of the OS
 # timer (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered
 # while a bounce takes them (../bounce, Dex liw2iywv). No sound card, and no share sync.
 set(bounce_host_SOURCES ${headless_host_SOURCES})
 list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_clock.cpp track_outputs.cpp) # the last two: no sound card
-deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})
+deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ring_memory.cpp ${bounce_host_SOURCES})
 # In track_outputs.cpp's place, ../bounce/track_tap.cpp: a song's tracks for the files of an export. HAZE's return is taken from around the
 # engine's call of it, a kit's drums from around a drum's render and the kit's volume.
 target_link_options(HostBounceProfile INTERFACE "LINKER:--wrap=_ZN6hosted4haze7returnsERNS0_4PartEPijRKNS0_6MomentE"

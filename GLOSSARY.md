@@ -264,7 +264,8 @@ _Avoid_: project, template (none is used: `live_set_xml.cpp` writes all of it).
 The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
 engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes
 frames the scheduler's clock moves only with them (and to the next task's time when nothing is due), so the song's
-length and the engine's render-cost figures don't depend on the wall's time. It has no card.
+length and the engine's render-cost figures don't depend on the wall's time. It has no card. Its rings are the Codec ring's memory
+(`ring_memory.h`); nothing else of the Codec ring is in a bounce.
 _Avoid_: fake DMA, null sound card.
 
 **DeluQ instance**
@@ -288,8 +289,9 @@ for again. On the surface runner's thread.
 The SSI's DMA rings as the firmware has them, the buffer the engine renders into and everything counted on it
 (`unit/firmware/codec_ring.h`): the DMA position the engine sees (bunched periods), late periods, underruns and the
 peak, the fade to silence of a firmware freeze, and what was played handed on to the master recorder. Its **player**, a
-thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) at a time. The offline codec still has
-rings of its own.
+thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) at a time. The offline codec renders into
+the same memory (the **rings' memory**, `unit/firmware/ring_memory.h`: the two rings, their sizes and alignment), and
+moves the DMA through it its own way, with no player and no card.
 _Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
 
 **Track ring**
