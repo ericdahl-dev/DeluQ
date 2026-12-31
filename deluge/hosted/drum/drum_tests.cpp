@@ -603,6 +603,7 @@ static void recordTests() {
 	CHECK(other.param(Drum::kClick) == 0); // an old record has none
 	record[4] = 3;
 	CHECK(!other.load(std::span<const uint8_t>(record, old)));
+	// (EQ FREQ too, though it isn't heard without a gain: what was set comes back)
 	for (int id : {Drum::kNoiseSlope, Drum::kEqFreq, Drum::kEqGain, Drum::kNoiseWidth}) { // any of these makes version 3
 		Drum shaped;
 		CHECK(shaped.param(id) == Drum::plainValue(id));

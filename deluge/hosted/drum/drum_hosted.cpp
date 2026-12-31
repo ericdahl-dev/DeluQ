@@ -794,7 +794,9 @@ void Drum::renderAdd(int32_t* stereo, size_t frames) {
 }
 
 size_t Drum::save(std::span<uint8_t> record) const {
-	int32_t used = kParamCount; // how many hold all that isn't plain
+	// How many params hold all that isn't plain. EQ FREQ counts even without a gain, when it isn't heard: a value that was
+	// set comes back after saving (../README.md, "Numbers for a host").
+	int32_t used = kParamCount;
 	while (used > kVersionParams[0] && record_[used - 1] == plainValue(used - 1)) {
 		used--;
 	}
