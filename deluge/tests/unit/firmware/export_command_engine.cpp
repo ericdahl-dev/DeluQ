@@ -2,6 +2,7 @@
 #include "command_path_engine.h"
 #include "definitions_cxx.hpp"
 #include "export_command.h"
+#include "export_files.h"
 #include "extern.h"
 #include "load_question.h"
 #include "model/clip/clip.h"
@@ -30,6 +31,7 @@ extern ::Song* currentSong;
 
 namespace export_command {
 namespace {
+using command_path::ExportPage;
 
 constexpr double kRate = 44100;
 /// How long a full-length file is reckoned to go on dying away, for the room, and at most, for the time (bounce::kMaxTracksTail).
