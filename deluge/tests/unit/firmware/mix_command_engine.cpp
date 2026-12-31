@@ -296,6 +296,9 @@ namespace command_path {
 bool act(TurnParam const& command) {
 	using namespace mix_command;
 	int const at = slot(command.window, command.strip);
+	if (at >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next turn
+	}
 	Output* const output = at < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr) {
 		return false;
@@ -325,6 +328,9 @@ bool act(TurnParam const& command) {
 
 bool act(SelectTrack const& command) {
 	using namespace mix_command;
+	if (slot(command.window, command.strip) >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next press
+	}
 	Output* const output =
 	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr || !canSelect()) {
