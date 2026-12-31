@@ -4,6 +4,7 @@
 // is on, and looks that the old song plays to its launch and the new one then starts, untouched.
 #include "sampled_song.h"
 #include "OSLikeStuff/scheduler_api.h"
+#include "command_path.h"
 #include "command_path_engine.h"
 #include "deluq_instance.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
@@ -31,6 +32,7 @@
 #include "model/note/note_row.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
+#include "serial_ports.h"
 #include "serial_test_peer.h"
 #include "simulated_song_wait.h"
 #include <algorithm>
