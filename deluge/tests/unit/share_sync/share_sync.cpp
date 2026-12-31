@@ -17,7 +17,10 @@
 #include <future>
 #include <iterator>
 #include <map>
+#include <pthread.h>
+#include <semaphore.h>
 #include <sys/stat.h>
+#include <thread>
 #include <utility>
 #include <unistd.h>
 #include <unordered_map>
@@ -492,6 +495,8 @@ std::future<bool> flushBakLater(int root, int folder, std::string path, int exis
 	});
 }
 
+enum class Kept : uint8_t { more, named, same, failed };
+
 /// A file under a temporary name in one of the share's folders, on its way to be a .bak: unless what is in it is there
 /// already, as the file itself, a .bak of it, or the card's.
 struct Keep {
@@ -507,8 +512,15 @@ struct Keep {
 	FIL card{};
 	bool cardOpen = false;
 	uint64_t offset = 0;
+	uint64_t size = 0;      ///< Its own
+	std::string mine;       ///< The next of it, read to be compared with the card's: that is the next piece
+	bool mineRead = false;
+	bool handedOver = false; ///< State::handedOver, for its caller
+	std::optional<Kept> ended; ///< What became of it, until its caller has seen to that
 	std::string kept; ///< Its .bak's name, or that of the file with the same in it (which other has open, if the share's)
 
+	/// Whether its next piece is the card's, not the share's (State::shareNext).
+	[[nodiscard]] bool cardNext() const { return !ended && (cardOpen ? mineRead : at == 1); }
 	void closeOther() {
 		if (other >= 0) {
 			close(std::exchange(other, -1));
@@ -518,6 +530,7 @@ struct Keep {
 			cardOpen = false;
 		}
 		offset = 0;
+		mineRead = false;
 	}
 	void closeAll() {
 		closeOther();
@@ -526,8 +539,6 @@ struct Keep {
 		}
 	}
 };
-enum class Kept : uint8_t { more, named, same, failed };
-
 /// One name tried, or one piece compared: two reads.
 Kept keepPiece(Keep& k) {
 	auto const next = [&k] {
@@ -536,8 +547,20 @@ Kept keepPiece(Keep& k) {
 		return Kept::more;
 	};
 	if (k.other >= 0 || k.cardOpen) {
-		char mine[kLookAPiece], theirs[kLookAPiece];
-		ssize_t const size = pread(k.own, mine, sizeof(mine), off_t(k.offset));
+		if (!k.mineRead) {
+			k.mine.resize(kLookAPiece);
+			ssize_t const got = pread(k.own, k.mine.data(), k.mine.size(), off_t(k.offset));
+			k.mine.resize(size_t(std::max<ssize_t>(got, 0)));
+			k.mineRead = true;
+			if (k.cardOpen) {
+				// One that can't be read ends short of its size: not the same (below)
+				k.handedOver = true;
+				return Kept::more;
+			}
+		}
+		k.mineRead = false;
+		char theirs[kLookAPiece];
+		ssize_t const size = ssize_t(k.mine.size());
 		ssize_t otherSize = -1;
 		if (k.cardOpen) {
 			UINT got = 0;
@@ -546,7 +569,8 @@ Kept keepPiece(Keep& k) {
 		else {
 			otherSize = pread(k.other, theirs, sizeof(theirs), off_t(k.offset));
 		}
-		if (size < 0 || size != otherSize || std::memcmp(mine, theirs, size_t(size)) != 0) {
+		if (size != otherSize || std::memcmp(k.mine.data(), theirs, size_t(size)) != 0
+		    || (size == 0 && k.offset != k.size)) {
 			return next();
 		}
 		if (size > 0) {
@@ -558,6 +582,16 @@ Kept keepPiece(Keep& k) {
 		                                  && sameShareVersion(now, k.otherWas));
 		return still ? Kept::same : next();
 	}
+	if (k.at == 1) {
+		FILINFO info{};
+		if (!k.compare || k.cardPath.empty() || f_stat(k.cardPath.c_str(), &info) != FR_OK
+		    || info.fsize != k.size || f_open(&k.card, k.cardPath.c_str(), FA_READ) != FR_OK) {
+			return next();
+		}
+		k.cardOpen = true;
+		k.kept = k.name;
+		return Kept::more;
+	}
 	struct stat mine{};
 	if (k.own < 0) {
 		k.own = openat(k.folder, k.temp.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
@@ -565,16 +599,7 @@ Kept keepPiece(Keep& k) {
 	if (k.own < 0 || fstat(k.own, &mine) != 0) {
 		return Kept::failed;
 	}
-	if (k.at == 1) {
-		FILINFO info{};
-		if (!k.compare || k.cardPath.empty() || f_stat(k.cardPath.c_str(), &info) != FR_OK
-		    || info.fsize != uint64_t(mine.st_size) || f_open(&k.card, k.cardPath.c_str(), FA_READ) != FR_OK) {
-			return next();
-		}
-		k.cardOpen = true;
-		k.kept = k.name;
-		return Kept::more;
-	}
+	k.size = uint64_t(mine.st_size);
 	k.kept = k.at == 0 ? k.name : bakName(k.name, k.at - 2);
 	if (fstatat(k.folder, k.kept.c_str(), &k.otherWas, AT_SYMLINK_NOFOLLOW) == 0) {
 		if (!k.compare || !S_ISREG(k.otherWas.st_mode) || k.otherWas.st_size != mine.st_size) {
@@ -629,6 +654,54 @@ void addToLog(int folder, std::vector<std::string> const& lines) {
 }
 } // namespace
 
+namespace {
+/// The thread of the share's file calls (Options::ownShareThread), one for all syncs: what one that was dropped leaves is
+/// done before the next one's first call. It is made with the first call and never ends, so nobody waits for a share that
+/// hangs. No locks: the firmware's thread, which is real-time, never waits for this one, which isn't (ADR 0009).
+class ShareThread {
+public:
+	static void post(std::function<void()> call) {
+		if (instance == nullptr) {
+			instance = new ShareThread; // the firmware's thread only
+			// A process made by fork() has no thread but the one that called it.
+			static int const forgotten = pthread_atfork(nullptr, nullptr, [] { instance = nullptr; });
+			(void)forgotten;
+		}
+		auto* const job = new Job{.call = std::move(call), .before = instance->last_.load(std::memory_order_relaxed)};
+		while (!instance->last_.compare_exchange_weak(job->before, job, std::memory_order_release,
+		                                              std::memory_order_relaxed)) {}
+		sem_post(&instance->posted_);
+	}
+
+private:
+	struct Job {
+		std::function<void()> call;
+		Job* before;
+	};
+	ShareThread() {
+		sem_init(&posted_, 0, 0);
+		std::thread([this] { run(); }).detach();
+	}
+	[[noreturn]] void run() {
+		while (true) {
+			while (sem_wait(&posted_) != 0) {} // a signal's
+			Job* oldest = nullptr;
+			for (Job* job = last_.exchange(nullptr, std::memory_order_acquire); job != nullptr;) {
+				oldest = std::exchange(job, std::exchange(job->before, oldest));
+			}
+			while (oldest != nullptr) {
+				std::unique_ptr<Job> const job(std::exchange(oldest, oldest->before));
+				job->call();
+			}
+		}
+	}
+	static inline ShareThread* instance = nullptr;
+	std::atomic<Job*> last_{nullptr};
+	sem_t posted_{};
+};
+constexpr std::chrono::microseconds kAwayLook{50}; ///< How often a step looks whether the share's call is back
+} // namespace
+
 /// While one lives, what is written to the card isn't flushed by itself: a temporary file's making, which needs it once.
 class CardFlushesHeld {
 public:
@@ -662,6 +735,10 @@ struct Transfer {
 	uint64_t offset = 0;
 	uint64_t hash = kHashStart;
 	bool started = false;
+	/// The second half of a piece is next: the share's calls and the card's in one are made in two (State::shareNext).
+	bool half = false;
+	ssize_t got = 0;            ///< What the first half read into the buffer
+	TextLook::Worth worth = TextLook::Worth::good; ///< Onto the card: the source's
 	/// Onto the card, after the last chunk, a directory lookup or so a piece (each reads the folder: long in a big one).
 	/// Judging, on either side: the source may be damaged, so the file it replaces is looked at.
 	enum class Stage : uint8_t { copying, judging, whole, placed } stage = Stage::copying;
@@ -720,7 +797,9 @@ struct Sync::State {
 
 	enum class Phase : uint8_t {
 		start,
+		unshared, ///< There is no share folder
 		loading,  ///< The manifest read, some lines a piece
+		loaded,   ///< The card looked at, whether it is the last sync's
 		listing,  ///< Both sides listed, some entries a piece
 		bringing, ///< What a sync that was cut short left in the share brought back, a name or a chunk a piece
 		needing,  ///< What to hash worked out, some paths a piece
@@ -807,7 +886,22 @@ struct Sync::State {
 	size_t acting = 0;
 	std::vector<Transfer> transfers; ///< The current action's, in order (a .bak first, then the copy)
 	bool actionBegun = false;
+	/// Before a copy begins, the share's file: whether somebody writes it, or its end is missing.
+	struct Seen {
+		bool busy = false;
+		bool cut = false;
+	};
+	std::optional<Seen> seen;
+	std::optional<Outcome> outcome; ///< Of the current transfer, until its files are closed and it is seen to
 	std::vector<char> buffer;
+
+	/// A piece was ended early, since what follows it is the other side's. Without a thread for the share it goes on at once.
+	bool handedOver = false;
+	bool away = false;              ///< A piece is on the share's thread: all here but this and what follows is that thread's
+	std::atomic<bool> back{false};  ///< It is done
+	bool sentNow = false;           ///< In this step
+	std::chrono::steady_clock::time_point sentAt;
+	bool waits = false;             ///< run(): there is nothing else to do
 
 	std::string root(std::string const& path) const { return join(options.shareRoot, path); }
 	int64_t now() const { return options.nowNs ? options.nowNs() : systemNowNs(); }
@@ -892,6 +986,23 @@ struct Sync::State {
 		}
 	}
 
+	~State();
+	bool shareNext() const;
+	bool shareNext(Transfer const& t) const;
+	void piece();
+	bool cameBack();
+	/// Whether a flush in the background has ended. The share's thread waits for it.
+	bool ended(std::future<bool>& flush) const {
+		if (options.ownShareThread) {
+			flush.wait();
+		}
+		return ready(flush);
+	}
+	Outcome half(Transfer& t) {
+		t.half = handedOver = true;
+		return Outcome::more;
+	}
+
 	void begin();
 	void loadPiece();
 	void listStart();
@@ -901,9 +1012,12 @@ struct Sync::State {
 	bool hashFilePiece(bool onCard, std::string const& path);
 	void planPiece();
 	void actPiece();
+	Seen look(Action const& action);
+	bool toBeRead(Action const& action) const;
 	bool beginAction(Action const& action);
 	Outcome transferPiece(Transfer& t);
 	Outcome startToCard(Transfer& t, std::string const& folder, std::string const& temp);
+	Outcome readShare(Transfer& t);
 	Outcome pieceToCard(Transfer& t, std::string const& temp);
 	Outcome startToShare(Transfer& t, std::string const& folder);
 	Outcome pieceToShare(Transfer& t);
@@ -911,7 +1025,7 @@ struct Sync::State {
 	Outcome keepOld(Transfer& t);
 	bool judgeOld(Transfer& t);
 	void bringPiece();
-	void abandon(Transfer& t);
+	void closeCard(Transfer& t);
 	void forgetIfSaved(Transfer const& t);
 	void stillNew(Action const& action);
 	void skipCutOff(std::string const& path) {
@@ -937,38 +1051,50 @@ Sync::Sync(Options options, std::vector<std::string> cardPaths) : Sync(std::move
 }
 
 // Stopped part way: the share's temporary files go. The card's, a copy cut short (synced a chunk at a time, so the
-// card stays whole), go at the next start (removeCardLeftovers): this may not be the firmware's thread.
-Sync::~Sync() {
-	State& s = *state_;
-	for (auto* const job : {&s.manifestPlaced, &s.logWritten}) {
+// card stays whole), go at the next start (removeCardLeftovers): this isn't the firmware's thread, or needn't be.
+Sync::State::~State() {
+	for (auto* const job : {&manifestPlaced, &logWritten}) {
 		if (job->valid()) {
 			job->wait();
 		}
 	}
-	if (s.manifestFd >= 0) {
-		close(s.manifestFd);
-		unlinkat(s.shareRootFd, s.manifestTemp.c_str(), 0);
+	if (manifestFd >= 0) {
+		close(manifestFd);
+		unlinkat(shareRootFd, manifestTemp.c_str(), 0);
 	}
-	if (s.manifestReadFd >= 0) {
-		close(s.manifestReadFd);
+	if (manifestReadFd >= 0) {
+		close(manifestReadFd);
 	}
-	if (s.hashFd >= 0) {
-		close(s.hashFd);
+	if (hashFd >= 0) {
+		close(hashFd);
 	}
-	for (auto& t : s.transfers) {
+	for (auto& t : transfers) {
 		closeShare(t);
 	}
-	s.bringing.closeAll();
-	if (s.bringing.folder >= 0) {
-		close(s.bringing.folder);
+	bringing.cardOpen = false; // only read: FatFs has nothing to close
+	bringing.closeAll();
+	if (bringing.folder >= 0) {
+		close(bringing.folder);
 	}
-	if (s.shareRootFd >= 0) {
-		close(s.shareRootFd);
+	if (shareRootFd >= 0) {
+		close(shareRootFd);
 	}
 }
 
+Sync::~Sync() {
+	if (state_->options.ownShareThread) { // after the call that is away, if one is: nobody waits for it
+		ShareThread::post([state = state_.release()] { delete state; });
+	}
+}
+
+bool Sync::waitForShare(std::chrono::milliseconds limit) {
+	auto const reached = std::make_shared<std::promise<void>>(); // the thread's too: it may come to it after we gave up
+	ShareThread::post([reached] { reached->set_value(); });
+	return reached->get_future().wait_for(limit) == std::future_status::ready;
+}
+
 bool Sync::done() const {
-	return state_->phase == State::Phase::done;
+	return !state_->away && state_->phase == State::Phase::done;
 }
 Result const& Sync::result() const {
 	return state_->result;
@@ -976,50 +1102,172 @@ Result const& Sync::result() const {
 
 bool Sync::step(std::function<bool()> const& timeUp) {
 	State& s = *state_;
-	using Phase = State::Phase;
+	s.sentNow = false;
 	do {
-		switch (s.phase) {
-		case Phase::start:
-			s.begin();
-			break;
-		case Phase::loading:
-			s.loadPiece();
-			break;
-		case Phase::listing:
-			s.listPiece();
-			break;
-		case Phase::bringing:
-			s.bringPiece();
-			break;
-		case Phase::needing:
-			s.needPiece();
-			break;
-		case Phase::hashing:
-			s.hashPiece();
-			break;
-		case Phase::planning:
-			s.planPiece();
-			break;
-		case Phase::acting:
-			s.actPiece();
-			break;
-		case Phase::writing:
-			s.writePiece();
-			break;
-		case Phase::clearing:
-			s.clearPiece();
-			break;
-		case Phase::finishing:
-			s.finish();
-			break;
-		case Phase::releasing:
-			s.releasePiece();
-			break;
-		case Phase::done:
-			break;
+		if (s.away) {
+			if (!s.cameBack()) {
+				if (!s.sentNow && s.options.ownShareThread && !s.waits) {
+					return false; // slow: looked for once a step
+				}
+				continue;
+			}
 		}
-	} while (s.phase != Phase::done && !timeUp());
-	return s.phase == Phase::done;
+		if (s.options.ownShareThread && s.shareNext()) {
+			s.away = s.sentNow = true;
+			s.sentAt = std::chrono::steady_clock::now();
+			s.back.store(false, std::memory_order_relaxed);
+			ShareThread::post([&s] {
+				s.piece();
+				s.back.store(true, std::memory_order_release);
+			});
+			continue;
+		}
+		do {
+			s.handedOver = false;
+			s.piece();
+		} while (s.handedOver && !s.options.ownShareThread);
+	} while ((s.away || s.phase != State::Phase::done) && !timeUp());
+	return done();
+}
+
+void Sync::run() {
+	state_->waits = true;
+	step([] { return false; });
+	state_->waits = false;
+}
+
+bool Sync::run(std::chrono::milliseconds callLimit, std::chrono::milliseconds limit) {
+	State& s = *state_;
+	auto const from = std::chrono::steady_clock::now();
+	s.sentAt = from; // one that is away already has its time from here on
+	s.waits = true;
+	step([&] {
+		auto const now = std::chrono::steady_clock::now();
+		return now - from >= limit || (s.away && now - s.sentAt >= callLimit);
+	});
+	s.waits = false;
+	return done();
+}
+
+/// Whether the piece on the share's thread is done. If not, some of the time until then has gone by.
+bool Sync::State::cameBack() {
+	if (!back.load(std::memory_order_acquire)) {
+		if (sentNow || waits) {
+			std::this_thread::sleep_for(kAwayLook);
+		}
+		if (!back.load(std::memory_order_acquire)) {
+			return false;
+		}
+	}
+	away = false;
+	return true;
+}
+
+/// Whether the next piece only makes the share's file calls, which may take as long as they like, and none of the card's or
+/// the engine's (Options), which are the firmware's thread's. Every piece is one or the other, or neither.
+bool Sync::State::shareNext() const {
+	switch (phase) {
+	case Phase::start:
+	case Phase::loading:
+	case Phase::writing:
+		return true;
+	case Phase::listing:
+		return exporting >= exportPaths.size() && (listOpen ? !listingCard : !toList.empty() && !toList.back().first);
+	case Phase::bringing:
+		return !bringing.cardNext();
+	case Phase::hashing:
+		return hashing < toHash.size() && !toHash[hashing].first;
+	case Phase::acting: {
+		if (acting >= actions.size()) {
+			return false;
+		}
+		Action const& action = actions[acting];
+		if (action.op != Op::toCard && action.op != Op::toShare) {
+			return false;
+		}
+		if (!actionBegun) {
+			if (toBeRead(action)) { // the file it replaces
+				return action.op == Op::toShare;
+			}
+			return !seen;
+		}
+		if (outcome) {
+			return *outcome != Outcome::backup && !transfers.front().half;
+		}
+		return shareNext(transfers.front());
+	}
+	case Phase::finishing:
+		return logWritten.valid();
+	default:
+		return false;
+	}
+}
+
+bool Sync::State::shareNext(Transfer const& t) const {
+	using Stage = Transfer::Stage;
+	if (!t.started) {
+		return !t.half;
+	}
+	if (t.toCard) {
+		return (t.stage == Stage::copying || t.stage == Stage::whole) && !t.half;
+	}
+	if (t.bakFlushed.valid()) {
+		return true;
+	}
+	if (t.displaced) {
+		return !t.keep.cardNext();
+	}
+	if (t.stage == Stage::judging) {
+		return true;
+	}
+	if (t.flushed.valid()) {
+		return true;
+	}
+	if (t.checked) {
+		return t.half && !(t.bak && t.keep.cardNext());
+	}
+	return t.shareFd < 0 ? !t.half : t.half;
+}
+
+void Sync::State::piece() {
+	switch (phase) {
+	case Phase::start:
+		return begin();
+	case Phase::unshared:
+		if (!exportOnly && options.writeCard && !markCardStarted()) {
+			log(kNotMarked);
+		}
+		result.noShare = true;
+		result.done = true;
+		phase = Phase::done;
+		return;
+	case Phase::loading:
+		return loadPiece();
+	case Phase::loaded:
+		return listStart();
+	case Phase::listing:
+		return listPiece();
+	case Phase::bringing:
+		return bringPiece();
+	case Phase::needing:
+		return needPiece();
+	case Phase::hashing:
+		return hashPiece();
+	case Phase::planning:
+		return planPiece();
+	case Phase::acting:
+		return actPiece();
+	case Phase::writing:
+		return writePiece();
+	case Phase::clearing:
+		return clearPiece();
+	case Phase::finishing:
+		return finish();
+	case Phase::releasing:
+		return releasePiece();
+	case Phase::done:
+		return;
+	}
 }
 
 void Sync::State::begin() {
@@ -1028,14 +1276,8 @@ void Sync::State::begin() {
 	}
 	shareRootFd = open(options.shareRoot.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (shareRootFd < 0) {
-		if (!exportOnly && options.writeCard) {
-			if (!markCardStarted()) {
-				log(kNotMarked);
-			}
-		}
-		result.noShare = true;
-		result.done = true;
-		phase = Phase::done;
+		phase = Phase::unshared;
+		handedOver = true;
 		return;
 	}
 	manifestReadFd = openat(shareRootFd, kManifestName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
@@ -1074,7 +1316,8 @@ void Sync::State::loadPiece() {
 			close(std::exchange(manifestReadFd, -1));
 		}
 		manifestText.clear();
-		listStart();
+		phase = Phase::loaded;
+		handedOver = true;
 	}
 }
 
@@ -1281,7 +1524,16 @@ void Sync::State::bringPiece() {
 		}
 		return;
 	}
-	switch (keepPiece(k)) {
+	if (!k.ended) {
+		Kept const kept = keepPiece(k);
+		handedOver = std::exchange(k.handedOver, false);
+		if (kept != Kept::more) {
+			k.ended = kept;
+			handedOver = true;
+		}
+		return;
+	}
+	switch (*k.ended) {
 	case Kept::more:
 		return;
 	case Kept::named:
@@ -1432,6 +1684,33 @@ void Sync::State::planPiece() {
 	grouped = end;
 }
 
+Sync::State::Seen Sync::State::look(Action const& action) {
+	Seen now;
+	if (ShareFile const* const s = shareOf(key(action.path)); s != nullptr) {
+		if (int const fd = openShareFile(shareRootFd, s->path); fd >= 0) {
+			now.busy = beingWritten(fd);
+			// A text is looked at as it is copied
+			now.cut = action.op == Op::toCard && !now.busy
+			          && worthOf(fd, s->path, std::nullopt) == TextLook::Worth::cut;
+			close(fd);
+		}
+	}
+	return now;
+}
+
+/// Size and time suffice to leave a file alone, not to overwrite it: whether the one this copy would replace is yet to be
+/// read. A deploy's ordinary card files are still rebuildable, not backed up.
+bool Sync::State::toBeRead(Action const& action) const {
+	std::string const k = key(action.path);
+	auto const at = groupAt.find(k);
+	if (action.keepBak || at == groupAt.end() || manifest.find(k) == nullptr) {
+		return false;
+	}
+	Group const& group = groups[at->second];
+	return action.op == Op::toCard ? !newCard && group.card && !card[*group.card].hash
+	                               : group.share && !share[*group.share].hash;
+}
+
 bool Sync::State::beginAction(Action const& action) {
 	std::string const k = key(action.path);
 	ShareFile* s = shareOf(k);
@@ -1445,19 +1724,12 @@ bool Sync::State::beginAction(Action const& action) {
 			log("skipped " + action.path + ": in use by the loaded song");
 			return false;
 		}
-		int const source = openShareFile(shareRootFd, s->path);
-		bool const busy = source >= 0 && beingWritten(source);
-		// A text is looked at as it is copied
-		bool const cut = source >= 0 && !busy && worthOf(source, s->path, std::nullopt) == TextLook::Worth::cut;
-		if (source >= 0) {
-			close(source);
-		}
-		if (busy) {
+		if (seen->busy) {
 			result.skippedBusy++;
 			log("skipped " + action.path + ": still being copied in");
 			return false;
 		}
-		if (cut) {
+		if (seen->cut) {
 			skipCutOff(action.path);
 			return false;
 		}
@@ -1470,17 +1742,10 @@ bool Sync::State::beginAction(Action const& action) {
 		}
 		return true;
 	}
-	if (s != nullptr) { // what a computer writes yet would go into a file with no name
-		int const target = openShareFile(shareRootFd, s->path);
-		bool const busy = target >= 0 && beingWritten(target);
-		if (target >= 0) {
-			close(target);
-		}
-		if (busy) {
-			result.skippedBusy++;
-			log("skipped " + action.path + ": a computer has it open for writing");
-			return false;
-		}
+	if (seen->busy) { // what a computer writes yet would go into a file with no name
+		result.skippedBusy++;
+		log("skipped " + action.path + ": a computer has it open for writing");
+		return false;
 	}
 	transfers.push_back({.from = c->path, .to = s != nullptr ? s->path : sharePathOf(c->path), .size = c->size,
 	                     .fromFatTime = c->fatTime, .targetThere = s != nullptr, .targetSize = s != nullptr ? s->size : 0,
@@ -1493,7 +1758,6 @@ bool Sync::State::beginAction(Action const& action) {
 
 Outcome Sync::State::transferPiece(Transfer& t) {
 	if (!t.started) {
-		t.started = true;
 		std::string const folder = parentOf(t.to);
 		return t.toCard ? startToCard(t, folder, join(folder, kTempName)) : startToShare(t, folder);
 	}
@@ -1501,19 +1765,24 @@ Outcome Sync::State::transferPiece(Transfer& t) {
 }
 
 Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::string const& temp) {
+	if (!t.half) {
+		t.shareFd = openShareFile(shareRootFd, t.from);
+		struct stat st{};
+		if (t.shareFd < 0 || fstat(t.shareFd, &st) != 0) {
+			return Outcome::failed;
+		}
+		if (!sameShare(st, t.size, t.fromMtimeNs)) { // still being copied in: changed since the listing
+			return Outcome::changed;
+		}
+		t.shareWas = st;
+		return half(t);
+	}
+	t.half = false;
 	auto const free = cardFreeBytes();
 	if (free && *free < t.size + 64 * 1024) { // the copy, and room for its folder's entries
 		return Outcome::full;
 	}
-	t.shareFd = openShareFile(shareRootFd, t.from);
-	struct stat st{};
-	if (t.shareFd < 0 || fstat(t.shareFd, &st) != 0) {
-		return Outcome::failed;
-	}
-	if (!sameShare(st, t.size, t.fromMtimeNs)) { // still being copied in: changed since the listing
-		return Outcome::changed;
-	}
-	t.shareWas = st;
+	t.started = true;
 	// The flushes not held: a folder made, or one that the new entry makes longer, leads to a cluster that has to be cleared
 	// on the disk by then, or a cut leaves what a deleted file had there as the folder's files.
 	if (!makeCardFolders(folder) || f_open(&t.card, temp.c_str(), FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
@@ -1534,6 +1803,21 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		return t.keepBak ? Outcome::backup : Outcome::more;
 	}
 	if (t.stage == Stage::whole) {
+		if (!t.half) {
+			// The share's still the one copied: the card's may have been backed up since, which takes a while.
+			int const source = openShareFile(shareRootFd, t.from);
+			struct stat now{};
+			bool const same = source >= 0 && fstat(source, &now) == 0 && sameShareVersion(now, t.shareWas);
+			bool const busy = same && beingWritten(source);
+			if (source >= 0) {
+				close(source);
+			}
+			if (!same || busy) {
+				return busy ? Outcome::busy : Outcome::changed;
+			}
+			return half(t);
+		}
+		t.half = false;
 		// The file it replaces still the one listed: a save since then is never copied over.
 		FRESULT const there = f_stat(t.to.c_str(), &info);
 		// (The engine's count of its writes too: a save the same size in FAT's same two seconds looks the same.)
@@ -1545,17 +1829,6 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		}
 		if (loaded(t.to)) { // loaded since the copy began: it may stream from there
 			return Outcome::inUse;
-		}
-		// The share's too: the card's may have been backed up since it was copied, which takes a while.
-		int const source = openShareFile(shareRootFd, t.from);
-		struct stat now{};
-		bool const same = source >= 0 && fstat(source, &now) == 0 && sameShareVersion(now, t.shareWas);
-		bool const busy = same && beingWritten(source);
-		if (source >= 0) {
-			close(source);
-		}
-		if (!same || busy) {
-			return busy ? Outcome::busy : Outcome::changed;
 		}
 		// In its place in one step (replace_file.h): the file it replaces was there until now, and is the temporary one now.
 		FRESULT const placed = hosted::takePlace(t.card, t.to.c_str(), !t.targetThere);
@@ -1579,42 +1852,20 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		info.ftime = WORD(t.cardFatTime);
 		return f_utime(t.to.c_str(), &info) == FR_OK ? Outcome::done : Outcome::failed;
 	}
-	// Written over since the copy began, at the same size and with its time put back, shows only in its ctime.
-	struct stat st{};
-	if (fstat(t.shareFd, &st) != 0 || !sameShareVersion(st, t.shareWas)) {
-		return Outcome::changed;
+	if (!t.half) {
+		return readShare(t);
 	}
-	ssize_t const got = pread(t.shareFd, buffer.data(), buffer.size(), off_t(t.offset));
-	if (got < 0) {
-		return Outcome::failed;
-	}
-	if (got > 0) {
+	t.half = false;
+	if (t.got > 0) {
 		CardFlushesHeld const held(options);
 		UINT written = 0;
-		FRESULT const r = writeHeld(t.card, t.cardOpen, temp, t.offset, buffer.data(), UINT(got), written);
-		if (r != FR_OK || written != UINT(got)) {
+		FRESULT const r = writeHeld(t.card, t.cardOpen, temp, t.offset, buffer.data(), UINT(t.got), written);
+		if (r != FR_OK || written != UINT(t.got)) {
 			return r == FR_OK || r == FR_DENIED ? Outcome::full : Outcome::failed; // FatFs writes short when full
 		}
-		t.hash = hashMore(t.hash, buffer.data(), size_t(got));
-		t.offset += uint64_t(got);
-		if (t.look) {
-			t.look->feed({buffer.data(), size_t(got)});
-		}
+		t.offset += uint64_t(t.got);
 		return Outcome::more;
 	}
-	// The end. The source still the one listed, start to end (not replaced by a rename either).
-	if (t.offset != t.size || stat(root(t.from).c_str(), &st) != 0 || !sameShareVersion(st, t.shareWas)) {
-		return Outcome::changed;
-	}
-	if (beingWritten(t.shareFd)) {
-		return Outcome::busy;
-	}
-	auto const worth = t.look ? worthOf(t.shareFd, t.from, t.look) : TextLook::Worth::good;
-	if (worth == TextLook::Worth::damaged || worth == TextLook::Worth::cut) {
-		return worth == TextLook::Worth::cut ? Outcome::cut : Outcome::damaged;
-	}
-	close(t.shareFd);
-	t.shareFd = -1;
 	{
 		CardFlushesHeld const held(options);
 		if (f_sync(&t.card) != FR_OK || f_stat(temp.c_str(), &info) != FR_OK) {
@@ -1629,8 +1880,41 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	t.shareMtimeNs = t.fromMtimeNs;
 	t.cardSize = info.fsize;
 	t.cardFatTime = fatTimeOf(info);
-	t.stage = worth == TextLook::Worth::doubtful && t.targetThere && !t.keepBak ? Stage::judging : Stage::whole;
+	t.stage = t.worth == TextLook::Worth::doubtful && t.targetThere && !t.keepBak ? Stage::judging : Stage::whole;
 	return t.keepBak ? Outcome::backup : Outcome::more;
+}
+
+/// The next chunk of a copy onto the card, or what tells whether the source is whole, once all of it is there.
+Outcome Sync::State::readShare(Transfer& t) {
+	// Written over since the copy began, at the same size and with its time put back, shows only in its ctime.
+	struct stat st{};
+	if (fstat(t.shareFd, &st) != 0 || !sameShareVersion(st, t.shareWas)) {
+		return Outcome::changed;
+	}
+	t.got = pread(t.shareFd, buffer.data(), buffer.size(), off_t(t.offset));
+	if (t.got < 0) {
+		return Outcome::failed;
+	}
+	if (t.got > 0) {
+		t.hash = hashMore(t.hash, buffer.data(), size_t(t.got));
+		if (t.look) {
+			t.look->feed({buffer.data(), size_t(t.got)});
+		}
+		return half(t);
+	}
+	// The end. The source still the one listed, start to end (not replaced by a rename either).
+	if (t.offset != t.size || stat(root(t.from).c_str(), &st) != 0 || !sameShareVersion(st, t.shareWas)) {
+		return Outcome::changed;
+	}
+	if (beingWritten(t.shareFd)) {
+		return Outcome::busy;
+	}
+	t.worth = t.look ? worthOf(t.shareFd, t.from, t.look) : TextLook::Worth::good;
+	if (t.worth == TextLook::Worth::damaged || t.worth == TextLook::Worth::cut) {
+		return t.worth == TextLook::Worth::cut ? Outcome::cut : Outcome::damaged;
+	}
+	close(std::exchange(t.shareFd, -1));
+	return half(t);
 }
 
 /// The next piece of the file that a doubtful copy is to replace. True once it is judged: keepBak, if it is any better, or
@@ -1664,13 +1948,18 @@ bool Sync::State::judgeOld(Transfer& t) {
 }
 
 Outcome Sync::State::startToShare(Transfer& t, std::string const& folder) {
-	t.shareFolder = openShareFolder(shareRootFd, folder, true);
-	if (t.shareFolder < 0) {
-		return Outcome::failed;
+	if (!t.half) {
+		t.shareFolder = openShareFolder(shareRootFd, folder, true);
+		if (t.shareFolder < 0) {
+			return Outcome::failed;
+		}
+		for (std::string path = folder; !path.empty(); path = parentOf(path)) {
+			shareNames.try_emplace(key(path), ShareName{.name = nameOf(path)});
+		}
+		return half(t);
 	}
-	for (std::string path = folder; !path.empty(); path = parentOf(path)) {
-		shareNames.try_emplace(key(path), ShareName{.name = nameOf(path)});
-	}
+	t.half = false;
+	t.started = true;
 	FILINFO info{};
 	t.writesAtStart = writesTo(t.from);
 	if (t.writesAtStart != t.writesAtListing || f_stat(t.from.c_str(), &info) != FR_OK
@@ -1685,7 +1974,9 @@ Outcome Sync::State::keepOld(Transfer& t) {
 	t.keep.folder = t.shareFolder;
 	t.keep.temp = t.temp;
 	t.keep.name = nameOf(t.to);
-	switch (keepPiece(t.keep)) {
+	Kept const kept = keepPiece(t.keep);
+	handedOver = std::exchange(t.keep.handedOver, false);
+	switch (kept) {
 	case Kept::more:
 		return Outcome::more;
 	case Kept::failed:
@@ -1766,7 +2057,7 @@ Outcome Sync::State::publishToShare(Transfer& t) {
 
 Outcome Sync::State::pieceToShare(Transfer& t) {
 	if (t.bakFlushed.valid()) {
-		if (!ready(t.bakFlushed)) {
+		if (!ended(t.bakFlushed)) {
 			return Outcome::more;
 		}
 		if (!t.bakFlushed.get()) {
@@ -1791,10 +2082,10 @@ Outcome Sync::State::pieceToShare(Transfer& t) {
 		return writesTo(t.from) == t.writesAtStart && f_stat(t.from.c_str(), &info) == FR_OK
 		       && sameCard(info, t.size, t.fromFatTime);
 	};
-	if (t.flushed.valid() && !ready(t.flushed)) {
-		return Outcome::more;
-	}
 	if (t.flushed.valid()) { // the copy on the share's disk
+		if (!ended(t.flushed)) {
+			return Outcome::more;
+		}
 		bool const flushed = t.flushed.get();
 		struct stat st{};
 		bool const stated = fstat(t.shareFd, &st) == 0;
@@ -1802,50 +2093,62 @@ Outcome Sync::State::pieceToShare(Transfer& t) {
 		if (!flushed || !stated || !closed) {
 			return Outcome::failed;
 		}
+		t.shareSize = uint64_t(st.st_size);
+		t.shareMtimeNs = mtimeNs(st);
+		return half(t);
+	}
+	if (t.checked) { // into place
+		if (!t.half) {
+			return writesTo(t.from) != t.writesAtStart ? Outcome::changed : half(t); // saved since the last piece
+		}
+		t.half = false;
+		return t.bak ? keepOld(t) : publishToShare(t);
+	}
+	if (t.half && t.shareFd < 0) { // flushed and closed
+		t.half = false;
 		if (!cardAsListed()) {
 			return Outcome::changed;
 		}
-		t.shareSize = uint64_t(st.st_size);
-		t.shareMtimeNs = mtimeNs(st);
 		t.cardSize = t.size;
 		t.cardFatTime = t.fromFatTime;
 		t.checked = true;
 		return Outcome::more;
 	}
-	if (t.checked) { // into place
-		if (writesTo(t.from) != t.writesAtStart) { // saved since the last piece
-			return Outcome::changed;
-		}
-		return t.bak ? keepOld(t) : publishToShare(t);
-	}
 	if (t.shareFd < 0) {
 		t.shareFd = openStage(t.shareFolder, t.temp);
 		return t.shareFd < 0 ? Outcome::failed : Outcome::more;
 	}
-	if (writesTo(t.from) != t.writesAtStart) { // the time and size are checked at the end: a folder lookup each
-		return Outcome::changed;
+	if (!t.half) {
+		if (writesTo(t.from) != t.writesAtStart) { // the time and size are checked at the end: a folder lookup each
+			return Outcome::changed;
+		}
+		UINT got = 0;
+		size_t const size = t.look ? std::min(buffer.size(), kLookAPiece) : buffer.size();
+		if (readHeld(t.card, t.cardOpen, t.from, t.offset, buffer.data(), size, got) != FR_OK) {
+			return cardAsListed() ? Outcome::failed : Outcome::changed; // saved over: its old clusters gone
+		}
+		t.got = ssize_t(got);
+		if (got == 0) {
+			if (t.offset != t.size) {
+				return Outcome::changed;
+			}
+			f_close(&t.card);
+			t.cardOpen = false;
+		}
+		return half(t);
 	}
-	UINT got = 0;
-	size_t const size = t.look ? std::min(buffer.size(), kLookAPiece) : buffer.size();
-	if (readHeld(t.card, t.cardOpen, t.from, t.offset, buffer.data(), size, got) != FR_OK) {
-		return cardAsListed() ? Outcome::failed : Outcome::changed; // saved over: its old clusters gone
-	}
-	if (got > 0) {
-		if (write(t.shareFd, buffer.data(), got) != ssize_t(got)) {
+	t.half = false;
+	if (t.got > 0) {
+		if (write(t.shareFd, buffer.data(), size_t(t.got)) != t.got) {
 			return Outcome::failed;
 		}
-		t.hash = hashMore(t.hash, buffer.data(), got);
-		t.offset += got;
+		t.hash = hashMore(t.hash, buffer.data(), size_t(t.got));
+		t.offset += uint64_t(t.got);
 		if (t.look) {
-			t.look->feed({buffer.data(), got});
+			t.look->feed({buffer.data(), size_t(t.got)});
 		}
 		return Outcome::more;
 	}
-	if (t.offset != t.size) {
-		return Outcome::changed;
-	}
-	f_close(&t.card);
-	t.cardOpen = false;
 	auto const worth = t.bak || !t.targetThere ? TextLook::Worth::good : worthOf(t.shareFd, t.to, t.look);
 	if (worth == TextLook::Worth::damaged || worth == TextLook::Worth::cut) {
 		t.bak = t.setAside = true;
@@ -1858,11 +2161,8 @@ Outcome Sync::State::pieceToShare(Transfer& t) {
 	return Outcome::more;
 }
 
-void Sync::State::abandon(Transfer& t) {
-	if (t.displaced && !t.temp.empty()) {
-		log("left the share's old " + t.to + " at " + join(parentOf(t.to), t.temp));
-	}
-	closeShare(t);
+/// The card's side of a copy that is given up.
+void Sync::State::closeCard(Transfer& t) {
 	if (t.cardOpen) {
 		f_close(&t.card);
 		t.cardOpen = false;
@@ -1956,49 +2256,74 @@ void Sync::State::actPiece() {
 		return;
 	}
 	if (!actionBegun) {
-		// Size and time suffice to leave a file alone, not to overwrite it. Only check the side this copy would
-		// replace, keeping the planned winner. A deploy's ordinary card files are still rebuildable, not backed up.
-		if (Known const* const known = manifest.find(k); known != nullptr) {
-			bool const onCard = action.op == Op::toCard;
-			auto const verify = [&](auto* file) {
-				if (action.keepBak) {
-					return true;
+		// Only the side this copy would replace is checked, keeping the planned winner.
+		bool const onCard = action.op == Op::toCard;
+		if (toBeRead(action)) {
+			auto const read = [&](auto* file) {
+				if (!hashFilePiece(onCard, file->path)) {
+					return;
 				}
-				if (!file->hash && !hashFilePiece(onCard, file->path)) {
-					return false;
-				}
+				handedOver = true;
 				if (!file->hash) {
 					fail("checking the file to replace: " + file->path);
 					stillNew(action);
 					endAction(action, nullptr);
-					return false;
 				}
-				action.keepBak |= *file->hash != known->hash;
-				return true;
 			};
-			if (onCard && !newCard) {
-				if (auto* file = cardOf(k); file != nullptr && !verify(file)) {
-					return;
-				}
+			onCard ? read(cardOf(k)) : read(shareOf(k));
+			return;
+		}
+		if (!seen) {
+			seen = look(action);
+			handedOver = true;
+			return;
+		}
+		if (Known const* const known = manifest.find(k); known != nullptr && !(onCard && newCard)) {
+			std::optional<uint64_t> hash;
+			if (onCard) {
+				hash = cardOf(k) != nullptr ? cardOf(k)->hash : std::nullopt;
 			}
-			else if (!onCard) {
-				if (auto* file = shareOf(k); file != nullptr && !verify(file)) {
-					return;
-				}
+			else {
+				hash = shareOf(k) != nullptr ? shareOf(k)->hash : std::nullopt;
 			}
+			action.keepBak |= hash && *hash != known->hash;
 		}
 		actionBegun = true;
-		if (!beginAction(action)) {
+		bool const begun = beginAction(action);
+		seen.reset();
+		if (!begun) {
 			stillNew(action);
 			endAction(action, nullptr);
 		}
 		return;
 	}
 	Transfer& t = transfers.front();
-	Outcome const outcome = transferPiece(t);
-	if (outcome == Outcome::more) {
+	if (!this->outcome) {
+		if (Outcome const now = transferPiece(t); now != Outcome::more) {
+			this->outcome = now;
+			t.half = false;
+			handedOver = true;
+		}
 		return;
 	}
+	Outcome const outcome = *this->outcome;
+	if (outcome != Outcome::backup && !t.half) { // the share's files first
+		if (outcome == Outcome::done) {
+			closeShare(t);
+		}
+		else {
+			for (Transfer& each : transfers) { // a .bak's copy may be waiting for it
+				if (each.displaced && !each.temp.empty()) {
+					log("left the share's old " + each.to + " at " + join(parentOf(each.to), each.temp));
+				}
+				closeShare(each);
+			}
+		}
+		t.half = handedOver = true;
+		return;
+	}
+	this->outcome.reset();
+	t.half = false;
 	if (outcome == Outcome::backup) {
 		CardFile const& c = *cardOf(k);
 		transfers.insert(transfers.begin(), {.bak = true, .from = c.path, .to = shareOf(k)->path, .size = c.size,
@@ -2007,8 +2332,8 @@ void Sync::State::actPiece() {
 	}
 	std::string const where = t.toCard ? "onto the card" : "into the share";
 	if (outcome != Outcome::done) {
-		for (Transfer& each : transfers) { // a .bak's copy may be waiting for it
-			abandon(each);
+		for (Transfer& each : transfers) {
+			closeCard(each);
 		}
 		stillNew(action);
 		if (outcome == Outcome::full) {
@@ -2041,7 +2366,6 @@ void Sync::State::actPiece() {
 		endAction(action, nullptr);
 		return;
 	}
-	closeShare(t);
 	if (t.bak) { // the .bak is in place: on to the copy
 		if (t.setAside) { // the card's as known and the share's as changed: the next sync brings that onto the card
 			result.skippedDamaged++;
@@ -2062,7 +2386,7 @@ void Sync::State::actPiece() {
 void Sync::State::writePiece() {
 	// Straight into a temporary file, some lines a piece, then flushed to the share's disk and put in place.
 	if (manifestPlaced.valid()) {
-		if (!ready(manifestPlaced)) {
+		if (!ended(manifestPlaced)) {
 			return;
 		}
 		if (!manifestPlaced.get()) {
@@ -2136,7 +2460,7 @@ void Sync::State::finish() {
 			});
 			return;
 		}
-		if (!ready(logWritten)) {
+		if (!ended(logWritten)) {
 			return;
 		}
 	}

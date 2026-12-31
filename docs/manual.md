@@ -1209,8 +1209,8 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Control | What it does |
 |---|---|
 | Pads | The clips, as on the Deluge |
-| Scene buttons | Launch a section, in grid: its mode |
-| Above the display | Clip status, in grid: the sections |
+| Scene buttons | Rows: launch a section. Grid: the mode |
+| Above the display | Rows: clip on or off. Grid: sections |
 | Encoders 1, 2 | The two gold knobs |
 | Encoders 7, 8 | X and Y: scroll and zoom |
 | Arrows, Page | Move the view |
@@ -1219,7 +1219,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Delete + pad | Delete the clip, in rows layout |
 | Duplicate + pad, pad | Copy the clip, in rows layout |
 | Mute, Solo | The selected track |
-| Browse | Songs |
+| Browse, New | Load a song, save this one |
 | Session | The arranger |
 
 <!-- hdmi-help: arranger -->
@@ -1239,7 +1239,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Master | The song's volume |
 | Shift + Master | Loops until an armed launch |
 | Mute, Solo | The selected track |
-| Browse | Songs |
+| Browse, New | Load a song, save this one |
 | Session | Song view |
 
 <!-- hdmi-help: clip -->
@@ -1248,18 +1248,18 @@ The tables here are what it shows, word for word: the screen's text is made from
 
 | Control | What it does |
 |---|---|
-| Pads | The steps, as on the Deluge |
-| Scene buttons | Audition the rows |
-| Above the display | Mute the rows |
+| Pads | Steps, or an audio clip's end |
+| Scene buttons | Audition the rows, not in audio |
+| Above the display | Mute the rows, not in audio |
 | Encoders 1, 2 | The two gold knobs |
 | Encoders 7, 8 | X and Y: scroll, zoom, edit a step |
-| Arrows | 8 columns left or right |
-| Page | One bar back or forward |
+| Arrows, Page | 8 columns, or one bar |
 | Touch strip | Scroll the rows |
 | Shift + Master | Preset, MIDI channel or audio mode |
 | Master pressed | The sound's menu |
 | Quantize + Tempo | Quantize the notes |
-| Browse | The track's presets, or samples |
+| Master | The song's volume |
+| Browse, New | Presets or samples, save the song |
 | Note | Note view |
 
 <!-- hdmi-help: note -->
@@ -1274,12 +1274,13 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Scene buttons | The rate, while Repeat is on |
 | Pressing a held pad | How loud its repeats are |
 | Encoders 1, 2 | The two gold knobs |
-| Encoders 7, 8 | X and Y |
-| Shift + Master | The next or previous preset |
+| Encoders 7, 8 | X and Y: scroll the notes |
+| Shift + Master | Preset, or MIDI channel |
 | Master pressed | The sound's menu |
 | Mute, Solo | The selected track |
 | Browse | The track's presets |
 | Clip | Clip view |
+| Arrows | The other half of the pads |
 
 <!-- hdmi-help: automation -->
 
@@ -1296,7 +1297,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Touch strip | As the Y knob |
 | Master | The song's volume |
 | Mute, Solo | The selected track |
-| Clip | Clip view |
+| Clip | Back to the clip, or the arranger |
 
 <!-- hdmi-help: mix -->
 
@@ -1335,7 +1336,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Shift + Device | Affect entire |
 | Undo | Takes a turn back |
 | Mute, Solo | The selected track |
-| Browse | The track's presets |
+| Browse | In a clip: presets. Else: songs |
 | Device | Back to the Deluge's screen |
 
 <!-- hdmi-help: songpage -->
@@ -1372,7 +1373,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Encoders | What the display has under each |
 | Delete + encoder | Touch: back to the value as loaded |
 | Undo | Takes a turn back |
-| Below the display | A track, and its sound |
+| Below the display | A track's sound. On drums: a drum |
 | Mix, then HAZE | The tracks' sends |
 | Shift + Convert | Back to where you were |
 
@@ -1388,6 +1389,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Mute, Solo | The selected track |
 | Convert | FREEZE |
 | Play | Start and stop the song |
+| Pads, Arrows | Letters, when you name or find a file |
 
 <!-- hdmi-help: end -->
 
@@ -1459,7 +1461,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
   those of `MUTES`, `VOLUME` and `TEMPO` that differ.
 - **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
-  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A number
+  that a song saved as JSON has counts as taken too. A song with
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
@@ -1778,6 +1781,10 @@ start where the last sound had left it, except in the first song after the engin
   computer, no share folder), the popup says "Not copied to share" once; the next full sync settles it. If you delete the
   song from the card before it got into the folder, the popup says so too: the folder then has the version before that save,
   if any (tested on a PC, not yet tried on the board).
+- **A slow disk under the folder**, or one that hangs, doesn't hold the instrument up while you play: the copy goes on
+  once the disk answers, and saves wait for it. Only the engine's start waits for it as long as it takes. Its
+  stop gives up on a disk that hangs after 10 seconds, or 45 in all; what was saved last is copied at the next start
+  (tested on a PC, not yet tried on the board).
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
   there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
@@ -2924,7 +2931,7 @@ what a track's file has: the track's effects, not reverb, HAZE or the song's eff
 its start. A free-running oscillator held across the end changes its phase there.
 
 **How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
-back, notes that play every so many rounds, swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
+back, notes that play every so many rounds, samples that take turns (round robin), swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
 several times. The list says how many times round.
 
 **Its length in samples** is the exact one to the nearest sample. In a program that plays loops by the beat nothing adds up. One that repeats the file as it is, sample after sample,
@@ -2937,7 +2944,7 @@ silent: what isn't ducked for that reason is told of.
 the section as a whole. A second clip of a track in a section has one of its own, with the section's other clips.
 
 **What a loop can't hold** is in the list, clip by clip: notes that play by chance, or wait for Fill, or for the first or last time round;
-an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios; rows that don't meet within 64 bars; and a sound that hasn't died away after a
+an LFO, chorus, flanger or phaser that runs at a speed of its own; random LFOs and arpeggios, and samples picked by chance; rows that don't meet within 64 bars; and a sound that hasn't died away after a
 minute. The loop then has one round of it as it fell. For a kit's drum the list says only what goes for that drum.
 
 **Time and room.** Each section is rendered by itself, at least twice through, and each clip more of one track in a section takes another
