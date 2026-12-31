@@ -573,6 +573,41 @@ TEST(OpenClipView, AClipHeldInTheRowsStaysHeld) {
 		}
 	}
 }
+// Below the overdub, the held clip moves up a row as the overdub goes, and the hold with it (engine patch 0152): Save then
+// deletes that clip, and letting go of the pad it was pressed on ends the hold.
+TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldARowHigher) {
+	if (noRealCard()) {
+		return;
+	}
+	for (Ends const ends : kEveryEnd) {
+		for (bool const deletes : {false, true}) {
+			Player player;
+			anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+			Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+			CHECK(currentSong->sessionClips.getClipAtIndex(1)->isPendingOverdub);
+			int const y = -currentSong->songViewYScroll;
+			sessionView.padAction(3, y, 127);
+			isHeld(below);
+			AudioEngine::audioSampleTimer += kSampleRate; // no tap, which would open the clip
+			deleteWhatWaits(player, ends);
+			isHeld(below);
+			if (deletes) {
+				Clip* const other = currentSong->sessionClips.getClipAtIndex(1);
+				player.tap(SAVE);
+				LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+				POINTERS_EQUAL(other, currentSong->sessionClips.getClipAtIndex(0));
+				nothingIsHeld();
+				sessionView.padAction(3, y, 0);
+				continue;
+			}
+			sessionView.modEncoderAction(0, 1);
+			player.run(5);
+			sessionView.padAction(3, y, 0);
+			nothingIsHeld();
+			theSongViewIsUp(player);
+		}
+	}
+}
 TEST(OpenClipView, ItsPadPressedInTheRowsDeletesIt) {
 	if (noRealCard()) {
 		return;
