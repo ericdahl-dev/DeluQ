@@ -51,6 +51,8 @@ struct View {
 	std::string detail; ///< The HDMI block's line 2 in error
 	free_room::Level disk = free_room::Level::room; ///< The room left on the disk (docs/ux/disk-low.md)
 	uint32_t left = 0;  ///< Seconds of WAV left, while disk isn't room
+	bool word = false;  ///< DISK LOW is being said, once: the tag's word, and the HDMI header's box
+	bool saved = false; ///< A take that filled the disk: the tag has said DISK FULL and says SAVED now
 };
 
 /// The Setup button's LED with no take under way, or none at all: dim 16, as it always does something, and 127 while
@@ -63,8 +65,9 @@ public:
 	/// The combo pressed (Core's Output::wavCombo), at now (seconds, steady).
 	void combo(double now);
 	/// At the surface's model update (10 Hz): the recorder's status, so a gap or an error shows, and a stop asked for
-	/// becomes WAV SAVED only if the file was finished.
-	void update(double now);
+	/// becomes WAV SAVED only if the file was finished. calm: nothing on the Push that the word DISK LOW would have to
+	/// wait for while no take runs (PushSession::calm()).
+	void update(double now, bool calm = true);
 
 	View const& view() const { return view_; }
 	/// The banner now (section 3.3), or empty.
@@ -75,12 +78,16 @@ public:
 
 	static constexpr double kTooSoonSeconds = 1.0;
 	static constexpr double kErrorSeconds = 5.0;
+	static constexpr double kGapBannerSeconds = 4.0;
+	static constexpr double kWordSeconds = 4.0;  ///< DISK LOW
 	static constexpr double kFullSeconds = 10.0; ///< A take that filled the disk: its error, twice as long
 	static constexpr double kGapBannerEverySeconds = 10.0;
 
 private:
 	void show(std::string text, double seconds, double now);
 	void look(Control::Status const& status);
+	void step(double now);
+	void word(double now, bool calm);
 	void finished(uint64_t frames, Error error, double now);
 	void say(std::string const& line) const;
 	Control& control_;
@@ -90,6 +97,8 @@ private:
 	double errorAt_ = 0;
 	double errorSeconds_ = kErrorSeconds;
 	double gapBannerAt_ = -1e9;
+	bool said_ = false; ///< That the disk is low: once, until there is room again
+	double wordUntil_ = 0;
 	uint32_t droppedSeen_ = 0;
 	std::string banner_;
 	double bannerUntil_ = 0;
@@ -97,8 +106,10 @@ private:
 
 /// RGB565, red in the top 5 bits, 960 x 160: the Push's picture.
 using Pixels = std::span<uint16_t>;
-/// The WAV tag (section 4.1), at x 0-151, y 0-19, over what is drawn.
-void drawTag(Pixels pixels, View const& view);
+/// Whether the tag has anything to say. setupHeld: with a low disk and no take it says then what is left.
+bool tagShown(View const& view, bool setupHeld);
+/// The WAV tag (section 4.1; docs/ux/disk-low.md section 5), at x 0-151, y 0-19, over what is drawn.
+void drawTag(Pixels pixels, View const& view, bool setupHeld = false);
 /// The surface's message banner (y 44-71, full width, framed), text at 3x.
 void drawBanner(Pixels pixels, std::string_view text);
 

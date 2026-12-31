@@ -113,6 +113,8 @@ struct WavBlock {
 	std::string time;  ///< The elapsed time, M:SS or H:MM:SS
 	std::string name;  ///< The file's name without .WAV, at most 23 characters
 	std::string detail;
+	uint8_t low = 0;   ///< The disk is low (docs/ux/disk-low.md): 0 no, 1 yes, 2 its word shows. Not 0: also with state 0
+	uint32_t left = 0; ///< Seconds of WAV left, with it
 	bool operator==(WavBlock const&) const = default;
 };
 /// An export's block, there too (docs/ux/push-export-page.md section 5), ahead of the take's and HAZE's. Nothing sets it yet: the shared

@@ -245,13 +245,15 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	               underrunAlert};
 
 	// The WAV take: the surface's state, shown whatever the song (docs/ux/master-record.md section 5).
-	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0) {
+	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0 || wav.low != 0) {
 		v.wav = {.state = wav.state,
 		         .gap = wav.gap != 0,
 		         .error = wav.error,
 		         .time = take::elapsed(wav.frames),
 		         .name = std::string(wav.name, strnlen(wav.name, sizeof wav.name)).substr(0, 23),
-		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail))};
+		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail)),
+		         .low = wav.low,
+		         .left = wav.left};
 	}
 
 	// The overlays: the engine's state now, not the song shown.
@@ -532,6 +534,10 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 	s.right(r.x + kTileWidth - 12, r.y + 15, t.value, 6, value, fill);
 }
 
+std::string clock(uint32_t seconds) {
+	return take::elapsed(uint64_t(seconds) * 44100);
+}
+
 // The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
@@ -548,6 +554,24 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	if (wav.state == 3) {
 		s.text(24, 67, "WAV SAVING", 6, color::dim);
 	}
+	else if (wav.state == 2 && wav.low != 0) {
+		// The time left in the take's place, which goes under it (docs/ux/disk-low.md section 5)
+		bool const word = wav.low == 2;
+		bool const warn = word || wav.gap || wav.left < free_room::kLastMinuteSeconds;
+		uint16_t const ground = warn ? color::amber : color::black;
+		s.fill(16, 64, 588, filled, ground);
+		s.text(24, 67, word ? "DISK LOW" : "LEFT", 6, warn ? color::black : color::amber, ground);
+		if (!word) {
+			s.text(198, 67, clock(wav.left), 6, warn ? color::black : color::white, ground);
+			if (wav.gap) {
+				s.text(468, 67, "GAP", 6, color::black, ground);
+			}
+		}
+		if (!frozen) {
+			s.text(24, 122, "WAV " + wav.time, 4, color::text);
+		}
+		return;
+	}
 	else if (wav.gap) {
 		s.fill(16, 64, 588, filled, color::amber);
 		s.text(24, 67, "WAV", 6, color::black, color::amber);
@@ -561,6 +585,20 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 	if (!frozen) {
 		s.text(24, 122, wav.name, 4, color::text);
+	}
+}
+
+/// A low disk with no take (docs/ux/disk-low.md section 5), in the mode line's place.
+void drawDiskLow(Canvas const& s, WavBlock const& wav) {
+	std::string const line = wav.left < free_room::kFullSeconds ? "DISK FULL: NO WAV"
+	                         : wav.left >= 60                   ? format("DISK LOW: %u MIN OF WAV", unsigned(wav.left / 60))
+	                                                            : format("DISK LOW: %u S OF WAV", unsigned(wav.left));
+	if (wav.low == 2) {
+		s.fill(16, 70, 588, 40, color::amber);
+		s.text(24, 76, line, 4, color::black, color::amber);
+	}
+	else {
+		s.text(24, 76, line, 4, color::amber);
 	}
 }
 
@@ -854,9 +892,10 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
 	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
 	                                                  + wav.name + "/" + wav.detail;
+	std::string const lowKey = wav.low == 0 ? "" : format("/low%d/%u", wav.low, unsigned(wav.left));
 	ExportBlock const& exporting = view.exporting;
 	std::string const exportKey = exporting.kind == ExportBlock::Kind::none ? "" : format("export/%d/%d/%d/", int(exporting.kind), exporting.percent, exporting.things);
-	header(kWavRect, exportKey + leftKey + (view.frozen ? "/frozen" : ""), [&] {
+	header(kWavRect, exportKey + leftKey + lowKey + (view.frozen ? "/frozen" : ""), [&] {
 		if (exporting.kind != ExportBlock::Kind::none) {
 			drawExport(s, exporting);
 			return;
@@ -865,7 +904,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			drawFrozen(s);
 		}
 		if (wav.state == 0) {
-			s.text(24, 76, view.mode, 4, color::dim);
+			if (wav.low != 0) {
+				drawDiskLow(s, wav);
+			}
+			else {
+				s.text(24, 76, view.mode, 4, color::dim);
+			}
 			if (!view.selected.empty() && !view.frozen) {
 				s.text(24, 116, "SELECTED", 4, color::dim);
 				s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
