@@ -1,0 +1,26 @@
+Subject: A new key's record in the arpeggiator starts clean
+Purpose: A key pressed takes a place in the arpeggiator's list of held keys, and that memory may still hold the record of a key released
+  before: the note the arpeggiator played for it, and that it was arpeggiated. Only the output channel was cleared. With the arpeggiator
+  switched off while the new key is held, or a note-on skipped by note probability, the released key's note could be started again for
+  the new key, and no release ended it. The note and its status are cleared as well
+Why not host-side: the record is made inside Arpeggiator::noteOn
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main clears only the channel too, by reading
+Files: none
+Ticket: 3d37gt30
+Test: InstrumentTests, ArpNoteOffTests (deluge/tests/unit/instruments/arp_note_off_tests.cpp): ANewKeyDoesNotStartTheNoteOfAKeyReleasedBeforeIt
+
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index bce8b0110b4aa8f49235b137b8bb2f41bd9503ea..7392daa560e4b99dcc0844736b65cc68d876d20b 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -315,6 +315,10 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 		// channels.
+ 		for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
+ 			arp_note->outputMemberChannel[n] = MIDI_CHANNEL_NONE;
++			// DeluQ patch 0162: the list's memory may hold the record of a key released before; a new key has played
++			// nothing yet, so it starts no note of that key's when the arp is switched off or a step is skipped
++			arp_note->noteCodeOnPostArp[n] = ARP_NOTE_NONE;
++			arp_note->noteStatus[n] = ArpNoteStatus::OFF;
+ 		}
+ 		// Update expression values
+ 		for (int32_t m = 0; m < kNumExpressionDimensions; m++) {
