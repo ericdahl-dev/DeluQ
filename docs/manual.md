@@ -1208,8 +1208,8 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Control | What it does |
 |---|---|
 | Pads | The clips, as on the Deluge |
-| Scene buttons | Launch a section, in grid: its mode |
-| Above the display | Clip status, in grid: the sections |
+| Scene buttons | Rows: launch a section. Grid: the mode |
+| Above the display | Rows: clip on or off. Grid: sections |
 | Encoders 1, 2 | The two gold knobs |
 | Encoders 7, 8 | X and Y: scroll and zoom |
 | Arrows, Page | Move the view |
@@ -1218,7 +1218,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Delete + pad | Delete the clip, in rows layout |
 | Duplicate + pad, pad | Copy the clip, in rows layout |
 | Mute, Solo | The selected track |
-| Browse | Songs |
+| Browse, New | Load a song, save this one |
 | Session | The arranger |
 
 <!-- hdmi-help: arranger -->
@@ -1238,7 +1238,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Master | The song's volume |
 | Shift + Master | Loops until an armed launch |
 | Mute, Solo | The selected track |
-| Browse | Songs |
+| Browse, New | Load a song, save this one |
 | Session | Song view |
 
 <!-- hdmi-help: clip -->
@@ -1247,18 +1247,18 @@ The tables here are what it shows, word for word: the screen's text is made from
 
 | Control | What it does |
 |---|---|
-| Pads | The steps, as on the Deluge |
-| Scene buttons | Audition the rows |
-| Above the display | Mute the rows |
+| Pads | Steps, or an audio clip's end |
+| Scene buttons | Audition the rows, not in audio |
+| Above the display | Mute the rows, not in audio |
 | Encoders 1, 2 | The two gold knobs |
 | Encoders 7, 8 | X and Y: scroll, zoom, edit a step |
-| Arrows | 8 columns left or right |
-| Page | One bar back or forward |
+| Arrows, Page | 8 columns, or one bar |
 | Touch strip | Scroll the rows |
 | Shift + Master | Preset, MIDI channel or audio mode |
 | Master pressed | The sound's menu |
 | Quantize + Tempo | Quantize the notes |
-| Browse | The track's presets, or samples |
+| Master | The song's volume |
+| Browse, New | Presets or samples, save the song |
 | Note | Note view |
 
 <!-- hdmi-help: note -->
@@ -1273,12 +1273,13 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Scene buttons | The rate, while Repeat is on |
 | Pressing a held pad | How loud its repeats are |
 | Encoders 1, 2 | The two gold knobs |
-| Encoders 7, 8 | X and Y |
-| Shift + Master | The next or previous preset |
+| Encoders 7, 8 | X and Y: scroll the notes |
+| Shift + Master | Preset, or MIDI channel |
 | Master pressed | The sound's menu |
 | Mute, Solo | The selected track |
 | Browse | The track's presets |
 | Clip | Clip view |
+| Arrows | The other half of the pads |
 
 <!-- hdmi-help: automation -->
 
@@ -1295,7 +1296,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Touch strip | As the Y knob |
 | Master | The song's volume |
 | Mute, Solo | The selected track |
-| Clip | Clip view |
+| Clip | Back to the clip, or the arranger |
 
 <!-- hdmi-help: mix -->
 
@@ -1334,7 +1335,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Shift + Device | Affect entire |
 | Undo | Takes a turn back |
 | Mute, Solo | The selected track |
-| Browse | The track's presets |
+| Browse | In a clip: presets. Else: songs |
 | Device | Back to the Deluge's screen |
 
 <!-- hdmi-help: songpage -->
@@ -1371,7 +1372,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Encoders | What the display has under each |
 | Delete + encoder | Touch: back to the value as loaded |
 | Undo | Takes a turn back |
-| Below the display | A track, and its sound |
+| Below the display | A track's sound. On drums: a drum |
 | Mix, then HAZE | The tracks' sends |
 | Shift + Convert | Back to where you were |
 
@@ -1387,6 +1388,7 @@ The tables here are what it shows, word for word: the screen's text is made from
 | Mute, Solo | The selected track |
 | Convert | FREEZE |
 | Play | Start and stop the song |
+| Pads, Arrows | Letters, when you name or find a file |
 
 <!-- hdmi-help: end -->
 
