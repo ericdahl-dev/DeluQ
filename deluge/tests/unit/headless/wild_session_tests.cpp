@@ -240,6 +240,11 @@ public:
 			editsUndoneLeave(saved);
 		}
 		memoryNow();
+		if (std::getenv("WILD_SAY") != nullptr) { // the doings of a song that passes, too
+			for (std::string const& one : doings) {
+				printf("    %s\n", one.c_str());
+			}
+		}
 		if (!leftOut("leak")) {
 			noLeak(number);
 		}
