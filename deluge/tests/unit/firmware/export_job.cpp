@@ -12,7 +12,9 @@
 #include <sched.h>
 #include <spawn.h>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <utility>
@@ -46,18 +48,15 @@ bool canWrite(std::string const& folder) {
 	return fs::is_directory(folder, error) && ::access(folder.c_str(), W_OK | X_OK) == 0;
 }
 
-/// Whoever made this thread may have real-time rights, which it inherits, and the exporter after it.
-void lowestPriority(std::vector<int> const& cores) {
-	if (!cores.empty()) {
-		cpu_set_t set;
-		CPU_ZERO(&set);
-		for (int const core : cores) {
-			if (core >= 0 && core < CPU_SETSIZE) {
-				CPU_SET(core, &set);
-			}
-		}
-		sched_setaffinity(0, sizeof set, &set); // refused, with a processor that isn't there: then as its maker
-	}
+/// Whether both are on one disk, so that what is written to the one is off the room of the other.
+bool onOneDisk(std::string const& a, std::string const& b) {
+	struct stat64 inA {}, inB {};
+	return ::stat64(a.c_str(), &inA) == 0 && ::stat64(b.c_str(), &inB) == 0 && inA.st_dev == inB.st_dev;
+}
+
+/// Whoever made this thread may have real-time rights, which it inherits, and the exporter after it. Its processors stay its
+/// maker's: the exporter's own are for that process alone (Child::start).
+void lowestPriority() {
 	sched_param none{};
 	sched_setscheduler(0, SCHED_OTHER, &none);
 	setpriority(PRIO_PROCESS, 0, 19); // on Linux, this thread's alone
@@ -68,16 +67,24 @@ void lowestPriority(std::vector<int> const& cores) {
 /// The exporter's process: what it prints, line by line, and its end.
 class Child {
 public:
-	/// False: errno says why.
-	bool start(std::vector<std::string> const& command) {
-		int ends[2];
+	/// It runs on these processors, or on its maker's with none named or one that isn't there. False: errno says why.
+	bool start(std::vector<std::string> const& command, std::vector<int> const& cores) {
+		int ends[2], go[2];
 		if (::pipe2(ends, O_CLOEXEC) != 0) {
+			return false;
+		}
+		if (::pipe2(go, O_CLOEXEC) != 0) {
+			int const why = errno;
+			::close(ends[0]);
+			::close(ends[1]);
+			errno = why;
 			return false;
 		}
 		::fcntl(ends[0], F_SETFL, O_NONBLOCK);
 		// By way of a shell, which takes its real-time rights from it for good, and has the kernel end it first should memory run
-		// out, not the instrument.
-		std::vector<std::string> words{"/bin/sh", "-c", "ulimit -r 0 2> /dev/null; echo 1000 > /proc/self/oom_score_adj; exec \"$@\"", "sh"};
+		// out, not the instrument. The shell waits until it has been put on its processors: no thread of this process is ever on
+		// those, not even for the moment it takes to start it.
+		std::vector<std::string> words{"/bin/sh", "-c", "ulimit -r 0 2> /dev/null; echo 1000 > /proc/self/oom_score_adj; read -r go || exit 1; exec \"$@\" < /dev/null", "sh"};
 		words.insert(words.end(), command.begin(), command.end());
 		std::vector<char*> arguments;
 		for (std::string& word : words) {
@@ -86,7 +93,7 @@ public:
 		arguments.push_back(nullptr);
 		posix_spawn_file_actions_t files;
 		posix_spawn_file_actions_init(&files);
-		posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+		posix_spawn_file_actions_adddup2(&files, go[0], 0);
 		posix_spawn_file_actions_adddup2(&files, ends[1], 1);
 		posix_spawn_file_actions_adddup2(&files, ends[1], 2);
 		posix_spawn_file_actions_addclosefrom_np(&files, 3); // the sound card, the card's image
@@ -107,6 +114,12 @@ public:
 		posix_spawn_file_actions_destroy(&files);
 		::close(ends[1]);
 		out_ = ends[0];
+		if (error == 0) {
+			putOn(cores);
+			(void)!::write(go[1], "\n", 1); // its other end is still open here: no SIGPIPE, should the shell be gone
+		}
+		::close(go[0]);
+		::close(go[1]);
 		if (error != 0) {
 			pid_ = -1;
 			errno = error;
@@ -165,22 +178,42 @@ public:
 	}
 
 private:
+	void putOn(std::vector<int> const& cores) const {
+		cpu_set_t set;
+		CPU_ZERO(&set);
+		for (int const core : cores) {
+			if (core >= 0 && core < CPU_SETSIZE) {
+				CPU_SET(core, &set);
+			}
+		}
+		if (!cores.empty()) {
+			sched_setaffinity(pid_, sizeof set, &set);
+		}
+	}
 	pid_t pid_ = -1;
 	int out_ = -1;
 	bool atEnd_ = false;
 	std::string text_;
 };
 
-/// A folder for the exporter's copy of the card, gone with what is in it.
+/// A folder for the exporter's copy of the card, gone with what is in it. Held while it is there, so that another engine that
+/// starts doesn't take it for one that was left (export_files::clearCopies()).
 class TempFolder {
 public:
-	explicit TempFolder(std::string const& in) : path_(in + "/deluq-export-XXXXXX") {
+	explicit TempFolder(std::string const& in) : path_(in + "/" + std::string(export_files::kCopyFolder) + "XXXXXX") {
 		there_ = ::mkdtemp(path_.data()) != nullptr;
+		held_ = there_ ? ::open(path_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+		if (held_ >= 0) {
+			::flock(held_, LOCK_EX | LOCK_NB);
+		}
 	}
 	~TempFolder() {
 		if (there_) {
 			std::error_code error;
 			fs::remove_all(path_, error);
+		}
+		if (held_ >= 0) {
+			::close(held_);
 		}
 	}
 	TempFolder(TempFolder const&) = delete;
@@ -191,6 +224,7 @@ public:
 private:
 	std::string path_;
 	bool there_ = false;
+	int held_ = -1;
 };
 
 /// How much of the sound is rendered, by what was reckoned beforehand until the exporter says better.
@@ -323,21 +357,29 @@ void ExportJob::readRoom() {
 	bool const share = canWrite(places_.exports);
 	bool const running = export_files::unfinishedIn(places_.exports, false).running;
 	auto const free = limits_.freeBytes(places_.exports);
+	// The card's copy is on that disk too for as long as an export runs, unless it has one of its own
+	std::error_code none;
+	auto const card = onOneDisk(places_.temp, places_.exports) ? fs::file_size(places_.card, none) : 0;
+	uint64_t const kept = limits_.reserve + (none ? 0 : card);
 	change([&](State& state) {
 		state.shareFailed = !share || !free;
 		state.another = running;
-		state.spare = free ? std::optional<uint64_t>(*free > limits_.reserve ? *free - limits_.reserve : 0) : std::nullopt;
+		state.spare = free ? std::optional<uint64_t>(*free > kept ? *free - kept : 0) : std::nullopt;
 	});
 }
 
 void ExportJob::work() {
-	lowestPriority(limits_.cores);
-	if (export_files::unfinishedIn(places_.exports, true).cleared > 0) {
+	lowestPriority();
+	int const copies = export_files::clearCopies(places_.temp);
+	if (export_files::unfinishedIn(places_.exports, true).cleared + copies > 0) {
 		change([](State& state) { state.cleared = true; });
 	}
 	while (!quit_) {
 		if (busy_.load(std::memory_order_acquire)) {
 			auto const [phase, why] = run();
+			if (limits_.ended) {
+				limits_.ended();
+			}
 			busy_.store(false, std::memory_order_release); // before it is said, so that whoever sees it can start the next
 			change([&](State& state) {
 				state.phase = phase;
@@ -383,6 +425,9 @@ std::pair<Phase, Why> ExportJob::run() {
 	if (error || !fs::exists(order_.songFile, error)) {
 		return End{Phase::failed, Why::card};
 	}
+	if (auto const free = limits_.freeBytes(exports); free && *free <= limits_.reserve + cardBytes && onOneDisk(places_.temp, exports)) {
+		return End{Phase::failed, Why::full}; // the card's copy alone would take the reserve
+	}
 	TempFolder const temp(places_.temp);
 	if (auto const free = limits_.freeBytes(places_.temp); !temp.there() || (free && *free < cardBytes)) {
 		return End{Phase::failed, Why::memory};
@@ -396,7 +441,8 @@ std::pair<Phase, Why> ExportJob::run() {
 	std::string whole = (fs::path(exports) / folder).string();
 
 	Child child;
-	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--of", kOf[size_t(order_.tracksOf)], "--progress", "--temp", temp.path()})) {
+	if (!child.start({places_.exporter, "--card", places_.card, "--song-file", order_.songFile, "--tracks", whole, "--clips", "--of", kOf[size_t(order_.tracksOf)], "--progress", "--temp", temp.path()},
+	                 limits_.cores)) {
 		return End{Phase::failed, errno == ENOMEM || errno == EAGAIN ? Why::memory : Why::ended};
 	}
 	Done done(order_);

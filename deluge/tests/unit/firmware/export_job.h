@@ -2,7 +2,7 @@
 // (deluq-bounce --tracks --clips --progress) as a process of its own, on a thread of its own, and says how far it is.
 //
 // - The exports folder never holds half an export under a name: the exporter writes a hidden folder (export_files.h). What a
-//   power cut left of one is cleared when the job is made, which is when the engine starts.
+//   power cut left of one, and of its copy of the card, is cleared when the job is made, which is when the engine starts.
 // - Room: Limits::reserve bytes of the disk always stay free. An export that would take them is ended, and nothing is kept.
 // - Any end but a finished one leaves nothing: canceled, failed, killed.
 //
@@ -41,10 +41,13 @@ struct Limits {
 	std::chrono::milliseconds grace{10'000};  ///< From being asked to end to being killed
 	std::chrono::milliseconds look{100};      ///< How often it looks after the exporter and cancel()
 	std::chrono::milliseconds roomEvery{5'000}; ///< How often free room is read while it is watched
-	/// The processors the job's thread and the exporter may run on. Empty: those of whoever made the job.
+	/// The processors the exporter's process may run on. Empty: those of whoever made the job, where the job's own thread always
+	/// stays: board-tuning.sh has Wi-Fi's on a processor of its own only while no thread of the engine's process may go there.
 	std::vector<int> cores;
 	/// Free bytes on the disk of this folder, or none if it can't be told. Null: the file system's.
 	std::function<std::optional<uint64_t>(std::string const& folder)> freeBytes;
+	/// Told on the job's thread that an export has ended, however it did: the disk's free room is another. Null: nobody is.
+	std::function<void()> ended;
 };
 
 /// What the full-length files are of. What the song doesn't have fails the export.
@@ -91,7 +94,7 @@ struct State {
 	bool cleared = false;      ///< When the engine started, a half-made export was there, and it is gone
 	bool another = false;      ///< While the room is watched: an export that isn't this job's is running
 	bool shareFailed = false;  ///< While the room is watched: the exports folder can't be written
-	std::optional<uint64_t> spare; ///< While the room is watched: bytes free, less the reserve
+	std::optional<uint64_t> spare; ///< While the room is watched: bytes free, less the reserve and, on the same disk, the card's copy
 	bool operator==(State const&) const = default;
 };
 
