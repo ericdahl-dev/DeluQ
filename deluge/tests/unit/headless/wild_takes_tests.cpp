@@ -7,8 +7,9 @@
 //   - a take that ended with its loop, while the card was whole, is as long as its bars;
 //   - no recorder is left once another song is loaded.
 // Short in CI: WILD_TAKES_SEEDS (how many, 3), WILD_TAKES_SEED (the first, 1) and WILD_TAKES_STEPS (30) make it long by hand;
-// WILD_TAKES_TRACE prints each step. Not in it yet: the arranger, the mix as source, an outside clock, clones and deletes, a
-// changed preset, a full card, a power cut, and whether the take lines up with a click. Needs a card like a real one's
+// WILD_TAKES_TRACE prints each step. Every third seed records in the arranger, and the card is nearly full for stretches. Not in it
+// yet: the mix as source, an outside clock, clones and deletes, a changed preset, a power cut, and whether the take lines up
+// with a click. Needs a card like a real one's
 // (HEADLESS_CARD, 32 KiB clusters).
 #include "saved_midway.h"
 #include "host_card.h"
@@ -18,8 +19,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace saved_midway;
@@ -75,8 +78,9 @@ struct Where {
 	bool done = false;
 	~Where() {
 		if (!done) {
-			std::printf("\nWildTakes failed: seed %u, step %d (%s). Again: WILD_TAKES_SEED=%u WILD_TAKES_SEEDS=1\n", seed, step,
-			            doing.c_str(), seed);
+			std::string const line = "\nWildTakes failed: seed " + std::to_string(seed) + ", step " + std::to_string(step) + " ("
+			                         + doing + "). Again: WILD_TAKES_SEED=" + std::to_string(seed) + " WILD_TAKES_SEEDS=1\n";
+			fputs(line.c_str(), stdout);
 		}
 	}
 	std::string text() const { return "WildTakes seed " + std::to_string(seed) + " step " + std::to_string(step) + " (" + doing + ")"; }
@@ -86,6 +90,8 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 	std::mt19937 random(seed);
 	auto const oneIn = [&](int n) { return random() % n == 0; };
 	Where where{seed};
+	bool const arranger = seed % 3 == 0;
+	std::optional<NearlyFull> full; // the card has three clusters left while this is there
 	MainLoop loop;
 	loadSong(aSong());
 	loop.run(0.1);
@@ -114,8 +120,18 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 		case 1:
 			where.doing = "record";
 			if (!playing) {
-				failedInTake = cardFails;
+				failedInTake = cardFails || full;
 				endsWithLoop = false;
+				if (arranger) {
+					Output& synth = *currentSong->sessionClips.getClipAtIndex(0)->output;
+					if (synth.clipInstances.getNumElements() == 0) {
+						ClipInstance* const tone = synth.clipInstances.getElement(synth.clipInstances.insertAtKey(0));
+						tone->clip = currentSong->sessionClips.getClipAtIndex(0);
+						tone->length = 64 * kBar;
+					}
+					audioClip().output->armedForRecording = true;
+					currentSong->lastClipInstanceEnteredStartPos = 0;
+				}
 				record();
 			}
 			break;
@@ -127,7 +143,7 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 			break;
 		case 5:
 			where.doing = "end with the loop";
-			if (playing && audioClip().getCurrentlyRecordingLinearly()) {
+			if (playing && !arranger && audioClip().getCurrentlyRecordingLinearly()) {
 				endWithTheLoop(audioClip());
 				endsWithLoop = true;
 			}
@@ -135,6 +151,7 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 		case 6:
 			where.doing = "stop";
 			stop(loop);
+			currentSong->lastClipInstanceEnteredStartPos = -1;
 			stopped = true;
 			break;
 		case 7:
@@ -163,12 +180,12 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 					}
 				}
 				songs[name] = sizeOf(file);
-				if (!cardFails && std::find(loadable.begin(), loadable.end(), name) == loadable.end()) {
+				if (!cardFails && !full && std::find(loadable.begin(), loadable.end(), name) == loadable.end()) {
 					loadable.push_back(name);
 				}
 			}
 			else {
-				CHECK_TEXT(cardFails, (where.text() + ": the save failed on a whole card").c_str());
+				CHECK_TEXT(cardFails || full, (where.text() + ": the save failed on a whole card").c_str());
 				CHECK_TEXT(!said.empty(), (where.text() + ": the save failed without a word").c_str());
 				if (songs.count(name) != 0) {
 					CHECK_TEXT(sizeOf(file) > 0, (where.text() + ": the failed save took the song that was there").c_str());
@@ -178,15 +195,29 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 			break;
 		}
 		case 10:
+			if (full || (!cardFails && oneIn(3))) {
+				where.doing = full ? "the card has room again" : "the card is nearly full";
+				if (full) {
+					bool const failed = std::exchange(cardFails, false); // the filler is taken off whatever the card does
+					full.reset();
+					cardFails = failed;
+				}
+				else {
+					full.emplace(3);
+					failedInTake = true;
+				}
+				break;
+			}
 			cardFails = !cardFails && oneIn(2);
 			where.doing = cardFails ? "the card begins to fail" : "the card is whole";
 			break;
 		default:
 			where.doing = "load a saved song";
-			if (!loadable.empty() && !cardFails) {
+			if (!loadable.empty() && !cardFails && !full) {
 				std::string const name = loadable[random() % loadable.size()];
 				where.doing += " " + name;
 				stop(loop);
+				currentSong->lastClipInstanceEnteredStartPos = -1;
 				stopped = true;
 				loadAfresh(loop, name.c_str());
 				endsWithLoop = false;
@@ -194,7 +225,8 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 			break;
 		}
 		if (trace) {
-			std::printf("%s, %d accesses\n", where.text().c_str(), asked);
+			fputs((where.text() + ", " + std::to_string(asked) + " accesses\n").c_str(), stdout);
+			fflush(stdout);
 		}
 
 		// What must hold
@@ -222,6 +254,8 @@ void wildTakes(unsigned seed, int steps, bool trace) {
 	where.doing = "the end";
 	cardFails = false;
 	stop(loop);
+	full.reset();
+	currentSong->lastClipInstanceEnteredStartPos = -1;
 	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
 	loop.run(0.5);
 	host_card::setFails(nullptr);
