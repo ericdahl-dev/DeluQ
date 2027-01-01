@@ -1,0 +1,38 @@
+Subject: An oscillator sync at the lowest pitches keeps to its buffer
+Purpose: renderOscSync counts the samples to the next crossover by dividing by the resetting oscillator's phase increment. The lowest
+  note with the sound and the oscillator transposed all the way down has an increment of a few tens, and any pitch modulation rounds
+  that to 0 (Voice::adjustPitch()): a wave with pulse width, rendered as synced to its own cycle, then divided by zero. On ARM that gives
+  2^32 - 1 (host_divide.cpp), the count wraps around to 0 and the render never ends: the engine stood still. An increment of
+  1 could make the count wrap around to 0 too. The divisor is at least 1 and the quotient at most 2^31 - 1; every other increment gives
+  the count it gave
+Why not host-side: the count is made inside the engine's render
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same line, by reading
+Files: none
+Ticket: 3d37gt30
+Test: InstrumentTests, SoundRender (deluge/tests/unit/instruments/sound_render_tests.cpp):
+  AWaveWithPulseWidthAtTheLowestPitchWithItsPitchModulatedRenders
+
+diff --git a/deluge/src/deluge/processing/render_wave.h b/deluge/src/deluge/processing/render_wave.h
+index f0a0ac8d09e732efe0d9bc5078fd31b41690ae25..0a53a92358a96a4b705e750de10c322b1cfef0ce 100644
+--- a/deluge/src/deluge/processing/render_wave.h
++++ b/deluge/src/deluge/processing/render_wave.h
+@@ -19,6 +19,7 @@
+ #include "processing/vector_rendering_function.h"
+ #include "util/fixedpoint.h"
+ #include "util/waves.h"
++#include <algorithm> // DeluQ patch 0163
+ #include <argon.hpp>
+ #include <arm_neon.h>
+ 
+@@ -39,7 +40,10 @@ renderOscSync(auto storageFunction, auto extraInstructionsForCrossoverSampleRedo
+ 	uint32_t samplesIncludingNextCrossoverSample = 1;
+ startRenderingASync:
+ 	uint32_t distanceTilNextCrossoverSample = -resetterPhase - (resetterPhaseIncrement >> 1);
+-	samplesIncludingNextCrossoverSample += (uint32_t)(distanceTilNextCrossoverSample - 1) / resetterPhaseIncrement;
++	// DeluQ patch 0163: at the lowest pitches the increment can be 0, a division by zero, or 1, where the count wrapped
++	// around to 0 and the render wrote past its buffer. Every other increment gives what it gave
++	samplesIncludingNextCrossoverSample += std::min<uint32_t>(
++	    (uint32_t)(distanceTilNextCrossoverSample - 1) / std::max<uint32_t>(resetterPhaseIncrement, 1u), 0x7FFFFFFFu);
+ 	bool shouldBeginNextSyncAfter = (numSamplesThisOscSyncSession >= samplesIncludingNextCrossoverSample);
+ 	int32_t numSamplesThisSyncRender = shouldBeginNextSyncAfter
+ 	                                       ? samplesIncludingNextCrossoverSample

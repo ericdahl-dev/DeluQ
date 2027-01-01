@@ -293,6 +293,19 @@ TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlaysAndItsEchoRi
 	CHECK(synth.peaksOver(600).mix > 1 << 20); // 1.7 s
 }
 
+// A delay that all but stands still, as cables can make it: what its speed is divided into is then infinite, and as an integer
+// the largest there is, as ARM converts it. An x86 made it 0 (engine patch 0167).
+TEST(SamplesInTheFirmwaresMemory, ADelaySlowedToAStandstillIsSetUpAsOnARM) {
+	SynthWithDelayAndReverb synth; // The firmware's memory, for the buffer
+	DelayBuffer buffer;
+	CHECK(buffer.init(1 << 24) == Error::NONE);
+	buffer.setupForRender(1);
+	CHECK_TRUE(buffer.resampling());
+	CHECK_EQUAL(0xFFFFFFFFu, buffer.resample_config_->divideByRate);
+	CHECK_EQUAL(0xFFFFFFFFu, buffer.resample_config_->writeSizeAdjustment);
+	buffer.discard();
+}
+
 // A synth's oscillator turned to the DX7 gets its patch: the DX7 engine comes from the firmware's fastest memory once a
 // sound needs it (dsp/dx/engine.cpp, allocMaxSpeed()). It is played in wavetable_dx7_tests.cpp.
 TEST(SamplesInTheFirmwaresMemory, ASynthsOscillatorTurnedToTheDx7GetsItsPatch) {

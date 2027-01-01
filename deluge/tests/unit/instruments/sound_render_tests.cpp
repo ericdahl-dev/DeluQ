@@ -94,6 +94,8 @@ TEST_GROUP(SoundRender) {
 		checkMonoMatchesStereo(distort, distort);
 	}
 
+	int32_t note_ = 57; // The note that renderNote() plays
+
 	// The left channel of a note, with `before_block` called ahead of each of its renders
 	template <typename BeforeBlock>
 	std::vector<int32_t> renderNote(BeforeBlock before_block) {
@@ -103,7 +105,7 @@ TEST_GROUP(SoundRender) {
 		ModelStackWithThreeMainThings* stack = instruments.stack(stack_memory)
 		                                           ->addTimelineCounter(instruments.synth_clip)
 		                                           ->addOtherTwoThingsButNoNoteRow(&synth, &params_);
-		synth.noteOnPostArpeggiator(stack->addSoundFlags(), 57, 57, 100, mpe.data(), 0, 0, 0);
+		synth.noteOnPostArpeggiator(stack->addSoundFlags(), note_, note_, 100, mpe.data(), 0, 0, 0);
 		std::vector<int32_t> out;
 		for (int32_t block = 0; block < 2 * kHalf; block++) {
 			before_block(block);
@@ -987,6 +989,32 @@ TEST(SoundRender, AHeldNoteFollowsItsCablesPolarity) {
 	soundEditor.currentParamManager = nullptr;
 }
 
+// The lowest note with the sound and its oscillator transposed all the way down has a phase increment of a few tens,
+// and any pitch modulation at all rounds that to 0 (Voice::adjustPitch()). A wave other than the plain square gets its
+// pulse width as an oscillator synced to its own cycle, which counts the samples to the next cycle by dividing by
+// that increment: by zero.
+TEST(SoundRender, AWaveWithPulseWidthAtTheLowestPitchWithItsPitchModulatedRenders) {
+	for (OscType type : {OscType::SAW, OscType::ANALOG_SQUARE, OscType::ANALOG_SAW_2, OscType::SINE, OscType::TRIANGLE}) {
+		setUpFilteredNote();
+		synth.sources[0].oscType = type;
+		patched(params::LOCAL_OSC_A_PHASE_WIDTH, 0x50000000);
+		synth.transpose = -96;
+		synth.sources[0].transpose = -96;
+		PatchCableSet& cables = *params_.getPatchCableSet();
+		cables.patchCables[1].setup(PatchSource::AFTERTOUCH, params::LOCAL_PITCH_ADJUST, 0x08000000);
+		cables.numPatchCables = 2;
+		note_ = 0;
+
+		std::vector<int32_t> out = renderNote([&](int32_t) {
+			for (auto& voice : synth.voices()) {
+				voice->expressionEventImmediate(synth, 0x08000000, util::to_underlying(PatchSource::AFTERTOUCH));
+			}
+		});
+
+		LONGS_EQUAL(2 * kHalf * kBlock, out.size()); // It got here: every block was rendered
+	}
+}
+
 // --- What a kit's or an audio track's effects still hold, long after what went through them has gone ---
 namespace {
 // A track as a kit is one: its drums, here a loud burst or silence, through the whole track's effects
@@ -1151,4 +1179,27 @@ TEST(SoundRender, ACableToAFiltersMorphAloneIsHeard) {
 		CHECK_TRUE(power(notes[0]) > 1e6);
 		CHECK_TRUE(power(difference) > 1e-3 * power(notes[0]));
 	}
+}
+
+// Half a cable's full depth pulls a pulse width down to exactly -2^31. An analog square's cycle is then divided by zero
+// (Oscillator::renderOsc(), pulseWidthAbsolute + 2^31), and the board's library and the PC tests' both give the largest
+// number for that, as a Deluge does (host_divide.h). So nothing stops, but the wave stands still: silence, where any
+// width above it is heard. Kept as it is: a cure would be heard in saved songs.
+TEST(SoundRender, AnAnalogSquareWithItsPulseWidthPulledAllTheWayDownIsSilentAndPlaysOn) {
+	auto const loudness_at = [&](int32_t depth) {
+		setUpFilteredNote();
+		synth.sources[0].oscType = OscType::ANALOG_SQUARE;
+		patchAftertouchTo(params::LOCAL_OSC_A_PHASE_WIDTH, depth);
+		std::vector<int32_t> const note = renderNote([&](int32_t) {
+			for (auto& voice : synth.voices()) {
+				voice->expressionEventImmediate(synth, std::numeric_limits<int32_t>::max(),
+				                                util::to_underlying(PatchSource::AFTERTOUCH));
+			}
+		});
+		return power(blocks(note, kHalf, 2 * kHalf));
+	};
+	double const all_the_way = loudness_at(-0x20000000);
+	double const as_good_as = loudness_at(-0x20000000 + 256);
+	CHECK_TRUE(as_good_as > 1e6);
+	CHECK_TRUE(all_the_way < 1e-3 * as_good_as);
 }
