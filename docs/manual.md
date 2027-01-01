@@ -3027,7 +3027,7 @@ With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT
 - Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of
   the loop. Swing is in the places of the notes, but an arpeggiator that swings is audio.
 - No other track ducks it.
-- It has no modulation effect (chorus, flanger, phaser and so on), compressor, portamento, stereo width, smooth distortion or lowpass gate, no envelopes of the newer forms, and no LFO in time with the song: the plugin
+- It is panned to the middle, and has no modulation effect (chorus, flanger, phaser and so on), compressor, portamento, stereo width, smooth distortion or lowpass gate, no envelopes of the newer forms, and no LFO in time with the song: the plugin
   lacks those or may play them otherwise.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or

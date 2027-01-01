@@ -12,7 +12,7 @@
 // A track with notes is a MidiTrack: its main sequencer has MidiClips in its slots, and a target for each of MIDI's controllers; its freeze sequencer is an
 // audio track's. The plugin is a PluginDevice in the Devices of the track's DeviceChain, with its class ID as four signed numbers, its state in
 // hexadecimal digits, and always 128 parameters, of which those that it doesn't have are blank. That is how Live 12.4.16 itself has saved a set
-// with such tracks (seen 2026-12-29); no set of ours with one has been in Live yet (2026-12-31).
+// with such tracks (seen 2026-12-29); one of ours has been opened and played in Live 12.4.17 (2027-01-01).
 #include "live_set.h"
 #include "numbered_values.h"
 #include <algorithm>

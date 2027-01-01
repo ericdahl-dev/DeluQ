@@ -240,6 +240,10 @@ TEST(LiveNotes, WhatThePluginDoesntPlayAsDeluQDoesIsAudioWithTheReason) {
 	isAudioSince("the plugin doesn't play its modulation effect as DeluQ does", song);
 
 	song = plain;
+	replace(song, "pan=\"0x00000000\"", "pan=\"0x40000000\"", song.find("<soundParams "));
+	isAudioSince("the plugin doesn't play its pan as DeluQ does", song);
+
+	song = plain;
 	replace(song, "<soundParams ", "<soundParams compressorThreshold=\"0x20000000\" ");
 	isAudioSince("the plugin doesn't play its compressor as DeluQ does", song);
 

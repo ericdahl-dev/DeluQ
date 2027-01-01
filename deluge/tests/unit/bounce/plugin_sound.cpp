@@ -183,6 +183,9 @@ std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager
 	if (synth.lpfMode == FilterMode::LPG) {
 		unknown.emplace_back("its lowpass gate");
 	}
+	if (manager.getPatchedParamSet()->params[params::LOCAL_PAN].getCurrentValue() != 0) {
+		unknown.emplace_back("its pan"); // the older engine leaves a hosted synth in the middle
+	}
 	if (synth.stereoWidth != 0) {
 		unknown.emplace_back("its stereo width");
 	}
