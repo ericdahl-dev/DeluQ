@@ -1,0 +1,424 @@
+// Kits with memory short: it runs out at each piece asked for in turn, and what was begun is then done as a whole, or the song and
+// the memory are as they were and the player is told.
+//  - A folder of samples made into a kit ("ALL" in the sample browser). Without memory half way it kept its list of the samples and
+//    the samples themselves for good, and left the kit with some of the drums (engine patch 0173).
+//  - Another kit for a track of several clips, and for one clip alone. Each clip's rows have parameters of their own, copied for all
+//    but the first. Without memory for a copy the engine froze (E101; engine patch 0174).
+// Needs the card image (HEADLESS_CARD).
+#include "sampled_song.h"
+#include "filled_memory.h"
+#include "gui/menu_item/file_selector.h"
+#include "gui/ui/browser/sample_browser.h"
+#include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/ui/sound_editor.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "hid/display/display.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
+#include "model/model_stack.h"
+#include "model/note/note_row.h"
+#include "model/sample/sample.h"
+#include "modulation/params/param_set.h"
+#include "popup_text.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_drum.h"
+#include "storage/audio/audio_file_manager.h"
+#include "storage/multi_range/multisample_range.h"
+#include <array>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace sampled_song;
+
+namespace {
+namespace params = deluge::modulation::params;
+constexpr char const* kFolder = "SAMPLES/ZZKITDIR";
+constexpr char const* kLongName = "CYMBAL WITH A LONG NAME";
+
+/// A drum with this cutoff, as in a kit's file.
+std::string drum(std::string const& name, std::string const& osc = "type=\"sine\" />") {
+	return "<sound name=\"" + name
+	       + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 " + osc
+	       + "\n<osc2 type=\"sine\" />\n<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+	         "lpfFrequency=\"0x20000000\">\n</defaultParams>\n</sound>\n";
+}
+std::string kitInSong(std::string const& name, std::string const& drums) {
+	return "<kit presetName=\"" + name + "\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	       + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
+}
+/// A clip of this kit, with a row for each of its first drums: notes in the first two, this cutoff in all.
+std::string clipOf(std::string const& kit, int drums, std::string const& cutoff) {
+	std::string rows;
+	for (int i = 0; i < drums; i++) {
+		rows += "<noteRow drumIndex=\"" + std::to_string(i) + "\"" + (i < 2 ? " noteData=\"0x00000000000000306414\"" : "")
+		        + ">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" lpfFrequency=\""
+		        + cutoff + "\">\n</soundParams>\n</noteRow>\n";
+	}
+	return "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"" + kit
+	       + "\" instrumentPresetFolder=\"KITS\" isPlaying=\"0\" isSoloing=\"0\" length=\"192\" section=\"0\" affectEntire=\"0\">\n"
+	         "<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+	       + rows + "</noteRows>\n</instrumentClip>\n";
+}
+/// A song of a synth and these kits and clips.
+std::string songOf(std::string const& kits, std::string const& clips) {
+	std::string text = SongFile(120).synth("type=\"sine\"", "", "").text();
+	text.insert(text.find("</instruments>"), kits);
+	text.insert(text.find("</sessionClips>"), clips);
+	return text;
+}
+std::string popup() {
+	popup_text::State const state = popup_text::slot().read();
+	return state.kind == popup_text::Kind::popup ? std::string(state.text.data()) : std::string();
+}
+void clearPopup() {
+	display->removeWorkingAnimation();
+	display->cancelPopup();
+}
+/// What the engine's own memory holds: every block but the samples' clusters and the like, which can be given up.
+uint64_t memoryInUse() {
+	uint64_t used = 0;
+	for (int r = 0; r < NUM_MEMORY_REGIONS; r++) {
+		MemoryRegion& region = GeneralMemoryAllocator::get().regions[r];
+		if (r == MEMORY_REGION_STEALABLE || region.start == 0 || region.end <= region.start) {
+			continue;
+		}
+		for (uint32_t at = region.start + 8; at < region.end;) {
+			uint32_t const header = *reinterpret_cast<uint32_t*>(at - 4);
+			used += (header & SPACE_TYPE_MASK) == SPACE_HEADER_EMPTY ? 0 : (header & SPACE_SIZE_MASK);
+			at += (header & SPACE_SIZE_MASK) + 8;
+		}
+	}
+	return used;
+}
+InstrumentClip* clip(int index) {
+	return static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(index));
+}
+std::vector<SoundDrum*> drumsOf(Output* kit) {
+	std::vector<SoundDrum*> all;
+	for (Drum* each = static_cast<Kit*>(kit)->firstDrum; each != nullptr; each = each->next) {
+		all.push_back(static_cast<SoundDrum*>(each));
+	}
+	return all;
+}
+int32_t cutoff(NoteRow* row) {
+	return row->paramManager.getPatchedParamSet()->getClipValue(params::LOCAL_LPF_FREQ);
+}
+/// The clip has one row for each of its kit's drums, with parameters, and this many of its rows have notes.
+void wholeClip(InstrumentClip* of, int withNotes, char const* when) {
+	int notes = 0;
+	for (int i = 0; i < of->noteRows.getNumElements(); i++) {
+		NoteRow* const row = of->noteRows.getElement(i);
+		CHECK_TEXT(row->drum != nullptr && row->paramManager.containsAnyMainParamCollections(), when);
+		notes += row->hasNoNotes() ? 0 : 1;
+	}
+	LONGS_EQUAL_TEXT(withNotes, notes, when);
+	for (SoundDrum* const each : drumsOf(of->output)) {
+		CHECK_TEXT(of->getNoteRowForDrum(each) != nullptr, when);
+	}
+	LONGS_EQUAL_TEXT(drumsOf(of->output).size(), of->noteRows.getNumElements(), when);
+}
+} // namespace
+
+TEST_GROUP(KitMemoryShort) {
+	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
+	std::vector<std::string> written;
+
+	void setup() override {
+		if (!card) {
+			return;
+		}
+		mountTheCard();
+		for (char const* folder : {"KITS", kFolder}) {
+			FRESULT const made = f_mkdir(folder);
+			CHECK(made == FR_OK || made == FR_EXIST);
+		}
+	}
+	void teardown() override {
+		if (!card) {
+			return;
+		}
+		closeAll();
+		clearPopup();
+		changeRootUI(&sessionView);
+		for (std::string const& path : written) {
+			f_unlink(path.c_str());
+		}
+	}
+	static void closeAll() {
+		while (getCurrentUI() != nullptr && getCurrentUI() != getRootUI()) {
+			getCurrentUI()->close();
+		}
+	}
+	void put(std::string const& path, std::string const& text) {
+		writeCardFile(path, text.data(), text.size());
+		written.push_back(path);
+	}
+	/// The song loaded, and this clip's view up.
+	static void load(int clipUp) {
+		closeAll();
+		loadSong("SONGS/ZZKMS.XML");
+		currentSong->setCurrentClip(clip(clipUp));
+		changeRootUI(&instrumentClipView);
+		host_main::run(0.02);
+		clearPopup();
+	}
+	static std::string saved() {
+		char const* const path = "SONGS/ZZKMSAVE.XML";
+		f_unlink(path);
+		CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+		currentSong->writeToFile();
+		CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n")
+		      == Error::NONE);
+		std::string const text = readCardFile(path);
+		f_unlink(path);
+		return text;
+	}
+	/// Where two texts part, for a failing test's message.
+	static void same(std::string const& expected, std::string const& actual, char const* when) {
+		size_t at = 0;
+		while (at < expected.size() && at < actual.size() && expected[at] == actual[at]) {
+			at++;
+		}
+		size_t const from = at < 80 ? 0 : at - 80;
+		STRCMP_EQUAL_TEXT(expected.substr(from, 200).c_str(), actual.substr(from, 200).c_str(), when);
+	}
+
+	/// The sample browser up for the first drum of the kit in clip 1, in the folder.
+	static void browse() {
+		sampleBrowser.lastFilePathLoaded.set((std::string(kFolder) + "/HAT VEL40.WAV").c_str());
+		InstrumentClip* const of = clip(1);
+		static_cast<Kit*>(of->output)->selectedDrum = of->noteRows.getElement(0)->drum;
+		CHECK(soundEditor.setup(of, &deluge::gui::menu_item::file0SelectorMenu, 0, SoundEditor::KitTarget::DRUM));
+		CHECK(openUI(&soundEditor));
+		POINTERS_EQUAL(&sampleBrowser, getCurrentUI());
+		STRCMP_EQUAL(kFolder, sampleBrowser.currentDir.get());
+		clearPopup();
+	}
+	/// No sample of the folder is held by anything.
+	static void noneHeld(char const* when) {
+		for (int e = 0; e < audioFileManager.audioFiles.getNumElements(); e++) {
+			auto* const file = static_cast<AudioFile*>(audioFileManager.audioFiles.getElement(e));
+			if (std::string(file->filePath.get()).starts_with(kFolder)) {
+				LONGS_EQUAL_TEXT(0, file->numReasonsToBeLoaded, (std::string(when) + ", " + file->filePath.get()).c_str());
+			}
+		}
+	}
+	void folder() {
+		int pitch = 200;
+		for (std::string const name : {"KICK RR1", "KICK RR2", "HAT VEL40", "HAT VEL100", "SNARE", kLongName}) {
+			std::vector<uint8_t> const wav = wavFile(0.05, sine(pitch += 50), {});
+			put(std::string(kFolder) + "/" + name + ".WAV", std::string(wav.begin(), wav.end()));
+		}
+	}
+	/// The folder is made into a kit again and again, with one piece of memory more each time, until all are given.
+	void folderIntoAKit(std::string const& osc) {
+		put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("FIRST", osc)), clipOf("ZZK0", 1, "0x30000000")));
+		load(1);
+		browse();
+		std::string const before = saved();
+		Drum* const first = drumsOf(clip(1)->output)[0];
+		int refusals = 0;
+		uint32_t asked = 1;
+		for (uint32_t given = 0; given <= asked; given++) {
+			std::string const when = std::to_string(given) + " pieces given";
+			auto const tried = [&] {
+				filled_memory::RefusedAfter const refused(given);
+				bool const done = sampleBrowser.importFolderAsKit();
+				asked = filled_memory::RefusedAfter::requests();
+				return done;
+			};
+			if (!tried()) {
+				refusals++;
+				STRCMP_EQUAL_TEXT("Insufficient RAM", popup().c_str(), when.c_str());
+				clearPopup();
+				LONGS_EQUAL_TEXT(1, drumsOf(clip(1)->output).size(), when.c_str());
+				POINTERS_EQUAL_TEXT(first, drumsOf(clip(1)->output)[0], when.c_str());
+				noneHeld(when.c_str());
+				same(before, saved(), when.c_str());
+				POINTERS_EQUAL_TEXT(&sampleBrowser, getCurrentUI(), when.c_str());
+				// Again: it leaves no more behind, now that the files are known
+				uint64_t const used = memoryInUse();
+				if (!tried()) {
+					clearPopup();
+					UNSIGNED_LONGS_EQUAL_TEXT(used, memoryInUse(), when.c_str());
+					continue;
+				}
+			}
+			STRCMP_EQUAL_TEXT("", popup().c_str(), when.c_str());
+			wholeKitOfTheFolder(when.c_str());
+			load(1);
+			browse();
+		}
+		printf("a folder into a kit: %d pieces, refused %d times\n", int(asked), refusals);
+		CHECK(refusals > 20);
+	}
+	static void wholeKitOfTheFolder(char const* when) {
+		std::vector<SoundDrum*> const has = drumsOf(clip(1)->output);
+		LONGS_EQUAL_TEXT(4, has.size(), when);
+		wholeClip(clip(1), 1, when);
+		char const* const names[] = {kLongName, "HAT", "KICK", "SNARE"};
+		int const takes[] = {1, 2, 2, 1};
+		for (int i = 0; i < 4; i++) {
+			STRCMP_EQUAL_TEXT(names[i], has[i]->drumName.c_str(), when);
+			Source& source = has[i]->sources[0];
+			CHECK_TEXT(source.oscType == OscType::SAMPLE, when);
+			LONGS_EQUAL_TEXT(1, source.ranges.getNumElements(), when);
+			auto* const range = static_cast<MultisampleRange*>(source.ranges.getElement(0));
+			LONGS_EQUAL_TEXT(takes[i] - 1, range->rrCount, when);
+			CHECK_TEXT((range->rrMode == MultisampleRange::RRMode::Velocity) == (i == 1), when);
+			for (int slot = 0; slot < takes[i]; slot++) {
+				SampleHolderForVoice* const holder = range->getVariantHolder(slot);
+				CHECK_TEXT(holder != nullptr && holder->audioFile != nullptr, when);
+				// The zone's own hold alone: the one for the time of the import is gone
+				LONGS_EQUAL_TEXT(1, holder->audioFile->numReasonsToBeLoaded, when);
+			}
+		}
+	}
+
+	static void tap(deluge::hid::Button button) {
+		getCurrentUI()->buttonAction(button, true, false);
+		getCurrentUI()->buttonAction(button, false, false);
+		host_main::run(0.02);
+	}
+};
+
+TEST(KitMemoryShort, AFolderMadeIntoAKitFromASynthDrum) {
+	if (!card) {
+		return;
+	}
+	folder();
+	folderIntoAKit("type=\"saw\" />");
+}
+
+TEST(KitMemoryShort, AFolderMadeIntoAKitFromASampledDrum) {
+	if (!card) {
+		return;
+	}
+	folder();
+	std::string const has = putWav("ZZKITHAD", 0.05, sine(900));
+	folderIntoAKit("type=\"sample\" loopMode=\"1\" reversed=\"0\" timeStretchEnable=\"0\" timeStretchAmount=\"0\" fileName=\"" + has
+	               + "\">\n<zone startSamplePos=\"0\" endSamplePos=\"2000\" />\n</osc1>");
+}
+
+// The browser's next kit, for a track of two clips. Whether it was taken or refused, both clips have the same, whole, and after
+// Back the song is as it was.
+TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
+	if (!card) {
+		return;
+	}
+	put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("KICK") + drum("SNARE") + drum("TOM")),
+	                              clipOf("ZZK0", 3, "0x10000000") + clipOf("ZZK0", 3, "0xE0000000")));
+	std::string next = drum("SNARE") + drum(kLongName) + drum("KICK") + drum("HAT") + drum("COWBELL");
+	put("KITS/ZZKA.XML", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kit firmwareVersion=\"c1.4.0\" "
+	                     "earliestCompatibleFirmware=\"4.1.0-alpha\">\n<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n"
+	                     "</defaultParams>\n<soundSources>\n" + next + "</soundSources>\n</kit>\n");
+	load(1);
+	static_cast<Instrument*>(clip(1)->output)->editedByUser = true;
+	std::string before;
+	int refusals = 0;
+	auto const triedWith = [&](uint32_t given) {
+		std::string const when = std::to_string(given) + " pieces given";
+		loadInstrumentPresetUI.setupLoadInstrument(OutputType::KIT, static_cast<Instrument*>(clip(1)->output), nullptr);
+		CHECK_TEXT(openUI(&loadInstrumentPresetUI), when.c_str());
+		Output* const opened = clip(1)->output;
+		clearPopup();
+		uint32_t requests = 0;
+		{
+			filled_memory::RefusedAfter const refused(given);
+			getCurrentUI()->selectEncoderAction(1);
+			requests = filled_memory::RefusedAfter::requests();
+		}
+		CHECK_FALSE_TEXT(AudioEngine::audioRoutineLocked, when.c_str());
+		POINTERS_EQUAL_TEXT(clip(1)->output, clip(2)->output, when.c_str());
+		CHECK_TEXT(currentSong->getOutputIndex(clip(1)->output) >= 0, when.c_str());
+		for (int i : {1, 2}) {
+			wholeClip(clip(i), 2, when.c_str());
+		}
+		if (clip(1)->output == opened) {
+			refusals++;
+			CHECK_TEXT(requests > given, when.c_str());
+			STRCMP_EQUAL_TEXT("Insufficient RAM", popup().c_str(), when.c_str());
+		}
+		else {
+			STRCMP_EQUAL_TEXT("ZZKA", clip(1)->output->name.get(), when.c_str());
+			LONGS_EQUAL_TEXT(5, drumsOf(clip(1)->output).size(), when.c_str());
+			for (int i : {1, 2}) {
+				for (int row = 0; row < 5; row++) {
+					LONGS_EQUAL_TEXT(0x20000000, cutoff(clip(i)->noteRows.getElement(row)), when.c_str());
+				}
+				for (char const* name : {"KICK", "SNARE"}) { // the notes went with the names
+					Drum* const played = static_cast<Kit*>(clip(i)->output)->getDrumFromName(name);
+					CHECK_FALSE_TEXT(clip(i)->getNoteRowForDrum(played)->hasNoNotes(), when.c_str());
+				}
+				for (SoundDrum* const old : drumsOf(opened)) { // what the old rows had is kept for Back
+					CHECK_TEXT(currentSong->getBackedUpParamManagerForExactClip(old, clip(i)) != nullptr, when.c_str());
+				}
+			}
+		}
+		clearPopup();
+		host_main::run(0.02);
+		tap(deluge::hid::button::BACK);
+		STRCMP_EQUAL_TEXT("ZZK0", clip(1)->output->name.get(), when.c_str());
+		if (!before.empty()) {
+			same(before, saved(), when.c_str());
+		}
+		return requests;
+	};
+	triedWith(UINT32_MAX);
+	before = saved(); // Back gives the second clip's rows the first one's sound, with memory to spare too
+	uint32_t const all = triedWith(UINT32_MAX);
+	CHECK(all > 20);
+	for (uint32_t given = 0; given <= all; given++) {
+		triedWith(given);
+	}
+	printf("another kit for two clips: %d pieces, refused %d times\n", int(all), refusals);
+	CHECK(refusals > 20);
+}
+
+// One clip alone goes to the kit of another track: it has that kit, whole, or it keeps its own.
+TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
+	if (!card) {
+		return;
+	}
+	put("SONGS/ZZKMS.XML",
+	    songOf(kitInSong("ZZK0", drum("KICK") + drum("SNARE")) + kitInSong("ZZK1", drum("SNARE") + drum(kLongName) + drum("KICK") + drum("HAT")),
+	           clipOf("ZZK0", 2, "0x10000000") + clipOf("ZZK0", 2, "0xE0000000") + clipOf("ZZK1", 4, "0x30000000")));
+	load(2);
+	std::string const before = saved();
+	int refusals = 0;
+	uint32_t asked = 1;
+	for (uint32_t given = 0; given <= asked; given++) {
+		std::string const when = std::to_string(given) + " pieces given";
+		InstrumentClip* const moved = clip(2);
+		Output* const from = moved->output;
+		auto* const to = static_cast<Instrument*>(clip(3)->output);
+		alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory;
+		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(moved);
+		Error error;
+		{
+			filled_memory::RefusedAfter const refused(given);
+			error = moved->changeInstrument(stack, to, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+			asked = filled_memory::RefusedAfter::requests();
+		}
+		CHECK_FALSE_TEXT(AudioEngine::audioRoutineLocked, when.c_str());
+		if (error != Error::NONE) {
+			refusals++;
+			CHECK_TEXT(error == Error::INSUFFICIENT_RAM, when.c_str());
+			POINTERS_EQUAL_TEXT(from, moved->output, when.c_str());
+			same(before, saved(), when.c_str());
+			continue;
+		}
+		POINTERS_EQUAL_TEXT(to, moved->output, when.c_str());
+		wholeClip(moved, 2, when.c_str());
+		for (int row = 0; row < 4; row++) {
+			LONGS_EQUAL_TEXT(0x30000000, cutoff(moved->noteRows.getElement(row)), when.c_str());
+		}
+		load(2);
+	}
+	printf("another kit for one clip: %d pieces, refused %d times\n", int(asked), refusals);
+	CHECK(refusals > 3);
+}
