@@ -1,6 +1,7 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
 #include "clip_rounds.h"
+#include "export_files.h"
 #include "export_folder.h"
 #include "export_progress.h"
 #include "live_set.h"
@@ -108,7 +109,7 @@ bool copyHashing(std::string const& from, int out, std::string const& to, uint64
 // success.
 bool snapshot(std::string const& card, std::string const& tempDir, std::string& path, std::string& why) {
 	std::vector<char> name(tempDir.begin(), tempDir.end());
-	for (char const c : std::string("/deluq-bounce-card-XXXXXX")) {
+	for (char const c : "/" + std::string(export_files::kCopy) + "XXXXXX") {
 		name.push_back(c);
 	}
 	name.push_back('\0');

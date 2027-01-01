@@ -63,6 +63,7 @@ bool act(TurnShare const& command);              // haze_command_engine.cpp
 bool act(ResetShare const& command);             // haze_command_engine.cpp
 bool act(NewEdit const& command);                // hosted_command_engine.cpp
 bool act(TurnMaster const& command, bool songIsGone); // master_command_engine.cpp
+bool act(ExportPage const& command, bool songIsGone); // export_command_engine.cpp
 /// None if it can't be done just now (an animation under way): it is asked again at the next run.
 std::optional<bool> act(ScrollBy const& command, bool gone); // scroll_command_engine.cpp
 

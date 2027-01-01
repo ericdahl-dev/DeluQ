@@ -17,7 +17,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # Every *_tests.cpp in this folder.
   file(GLOB bounce_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
   # The export job (../firmware/export_job.h) too, which runs the program itself: export_job_real_tests.cpp.
-  add_executable(BounceTests ${bounce_TESTS} ../firmware/export_job.cpp $<TARGET_OBJECTS:BounceCore>)
+  add_executable(BounceTests ${bounce_TESTS} $<TARGET_OBJECTS:BounceCore>) # the profile has export_job.cpp
   add_dependencies(BounceTests deluq-bounce)
   target_compile_definitions(BounceTests PRIVATE BOUNCE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     DELUQ_BOUNCE="$<TARGET_FILE:deluq-bounce>")

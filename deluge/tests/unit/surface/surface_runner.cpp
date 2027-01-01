@@ -281,6 +281,9 @@ void Runner::run(Options options) {
 			dashboard = [&wavTake, &shown, source = options.dashboard](hdmi::DashboardData& data) {
 				source(data);
 				data.help = shown != nullptr ? hdmi::help::viewOf(shown->core(), data.status) : hdmi::help::View::none;
+				// An export's line (docs/ux/push-export-page.md section 5), as the Push's session has it
+				PushSession::ExportLine const line = shown != nullptr ? shown->exportLine() : PushSession::ExportLine{};
+				data.exporting = {.kind = line.kind, .percent = line.percent, .things = line.things};
 				if (!wavTake) {
 					return;
 				}

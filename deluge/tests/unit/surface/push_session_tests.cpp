@@ -890,6 +890,115 @@ TEST(PushSession, TheSongBrowsersNotSavedLineComesFromTheEngine) {
 }
 
 namespace {
+/// What the engine says of the song and its exports (export_command.h), gone with the test.
+struct Exports {
+	export_command::Said said;
+	Exports() { said.can = true; }
+	~Exports() { export_command::say({}); }
+	Exports(Exports const&) = delete;
+	Exports& operator=(Exports const&) = delete;
+	void say() { CHECK(export_command::say(said)); }
+};
+bool hasBanner(std::vector<uint16_t> const& picture, char const* words) {
+	std::vector<uint16_t> banner(surface::push_page::kPixels);
+	take::drawBanner(banner, words);
+	return std::equal(banner.begin() + 44 * 960, banner.begin() + 72 * 960, picture.begin() + 44 * 960);
+}
+constexpr char const* kCutOff = "THE LAST EXPORT WAS CUT OFF AND CLEARED";
+} // namespace
+
+// After a power cut in an export: said once, as long as WAV SAVED, over what there is, and the picture under it comes back.
+TEST(PushSession, AnExportThatWasCutOffIsSaidOnce) {
+	Exports exports;
+	exports.said.job.cleared = true;
+	exports.say();
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	run.steps(0.5);
+	for (auto const& picture : run.pictures) {
+		CHECK_FALSE(hasBanner(picture, kCutOff)); // the engine is still starting
+	}
+	readings.dashboard.status.song = true;
+	run.display = 0; // and no display yet
+	run.engine = &readings;
+	run.steps(4);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	run.display = 1;
+	run.steps(0.1);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+	run.steps(2.7);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+	run.steps(0.4);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	size_t const pictures = run.pictures.size();
+	exports.said.song.clips = 3;
+	exports.say();
+	run.display = 2;
+	run.steps(4);
+	for (size_t i = pictures; i < run.pictures.size(); i++) {
+		CHECK_FALSE(hasBanner(run.pictures[i], kCutOff));
+	}
+}
+
+// Not over a page that needs the whole display: it waits.
+TEST(PushSession, TheCutOffExportIsSaidAfterTheLoadQuestion) {
+	Exports exports;
+	exports.said.job.cleared = true;
+	exports.say();
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	run.question.phase = load_question::Phase::asking;
+	run.engine = &readings;
+	run.steps(5);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	run.question = {};
+	run.steps(0.1);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+}
+
+// Upper button 8 is lit on the song's page if there is an exporter, and its key is drawn there.
+TEST(PushSession, TheSongsPageHasTheKeyExportWithAnExporter) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	run.engine = &readings;
+	run.steps(0.2);
+	run.press(0xB0, 110, 127); // Device: the song, with no hosted engine on the track
+	run.press(0xB0, 110, 0);
+	run.engine = &readings;
+	run.steps(0.2);
+	auto const key = [&] {
+		int lit = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 842; x < 958; x++) {
+				lit += run.pictures.back()[size_t(y) * 960 + size_t(x)] != 0;
+			}
+		}
+		return lit;
+	};
+	CHECK_EQUAL(0, key());
+	CHECK_EQUAL(0, push.buttons[109]);
+	Exports exports;
+	exports.say();
+	run.steps(0.2);
+	CHECK(key() > 268); // its frame, and the word
+	CHECK(push.buttons[109] != 0);
+}
+
+namespace {
 /// What the engine says, given at every step, so that its time goes on.
 struct Started {
 	Push push;

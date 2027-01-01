@@ -37,6 +37,14 @@ struct WavTake {
 	char detail[24];  ///< The error's line 2
 };
 
+/// An export from the Push, for its line and bar on the HDMI screen (docs/ux/push-export-page.md section 5; version 20).
+struct ExportLine {
+	uint8_t kind;    ///< ExportBlock::Kind's number: 0 none, 1 working, 2 done, 3 failed
+	uint8_t percent; ///< Working: 0 to 99
+	uint8_t things;  ///< Done: how many things to check
+	uint8_t spare;
+};
+
 /// What the dashboard shows of the engine beyond EngineLevels: its state (engine_status.h) and each track's level.
 struct DashboardData {
 	engine_status::Status status;
@@ -52,18 +60,21 @@ struct DashboardData {
 	popup_text::State popup;
 	/// The WAV take (version 5), the surface's own: not the engine's state.
 	WavTake wav;
+	/// The export from the Push (version 20), the surface's own as well.
+	ExportLine exporting;
 };
 
-/// The shared memory's layout, version 19 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// The shared memory's layout, version 20 (3: the Mix page's fields in engine_status::Status; 4: the popup in
 /// DashboardData; 5: the WAV take in DashboardData; 6: each track's volume in engine_status::Track; 7: its pan,
 /// where spare bytes were; 8: the Device page's engine_status::Device; 9: the gold knobs in it; 10 to 15: more of
 /// the engine's state; 16: HAZE, engine_status::Haze; 17: each track's outputs, engine_status::Status::trackOutput;
-/// 18: the help page, and Status::rootView where a spare byte was; 19: the room left for WAV takes, in WavTake).
+/// 18: the help page, and Status::rootView where a spare byte was; 19: the room left for WAV takes, in WavTake;
+/// 20: the export from the Push, DashboardData::exporting).
 /// Both sides are the same armhf build, so the layout is the same on both. Raise kVersion with any change to it:
 /// the version is in the magic and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions
 /// never map each other's memory, and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 19;
+	static constexpr uint32_t kVersion = 20;
 	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM:"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
@@ -90,7 +101,8 @@ static_assert(std::is_trivially_copyable_v<DashboardData>);
 static_assert(std::is_standard_layout_v<SharedMirror>);
 static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
 static_assert(sizeof(WavTake) == 72, "WavTake changed: raise SharedMirror::kVersion");
-static_assert(sizeof(engine_status::Status) == 5928 + 308 + 64 && SharedMirror::kVersion == 19,
+static_assert(sizeof(ExportLine) == 4, "ExportLine changed: raise SharedMirror::kVersion");
+static_assert(sizeof(engine_status::Status) == 5928 + 308 + 64 && SharedMirror::kVersion == 20,
               "engine_status::Status changed: raise SharedMirror::kVersion, then the size and the version here");
 
 /// What came from the engine over some time.

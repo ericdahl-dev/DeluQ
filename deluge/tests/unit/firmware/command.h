@@ -254,10 +254,20 @@ struct TurnMaster {
 	bool operator==(TurnMaster const&) const = default;
 };
 
+/// The export page (docs/ux/push-export-page.md; export_command_engine.h): opened, the choice of its full-length files turned,
+/// an export started, canceled, and the page closed. A start says what its key said: with stopsTheSong the song is stopped as Play
+/// stops it and then exported; without, nothing starts if the song plays by the time the command runs.
+struct ExportPage {
+	enum class What : uint8_t { open, choose, start, cancel, close } what;
+	uint8_t tracks;    ///< choose and start: export_command::Tracks' number
+	bool stopsTheSong; ///< start
+	bool operator==(ExportPage const&) const = default;
+};
+
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
                  Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum, TurnSong, ResetSong,
-                 TurnHaze, ResetHaze, ChooseHaze, FreezeHaze, TurnShare, ResetShare>;
+                 TurnHaze, ResetHaze, ChooseHaze, FreezeHaze, TurnShare, ResetShare, ExportPage>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -338,6 +348,10 @@ constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 }
 constexpr Rule ruleOf(AnswerLoad const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+/// Told, for the page that waits for it to hear that nothing started, and for a cancel. What follows a start waits, as it stops the song.
+constexpr Rule ruleOf(ExportPage const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = true, .holdsWhatFollows = true};
 }
 constexpr Rule ruleOf(DeleteClip const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
@@ -422,6 +436,9 @@ constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(AnswerLoad& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ExportPage& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(DeleteClip& /*command*/) {

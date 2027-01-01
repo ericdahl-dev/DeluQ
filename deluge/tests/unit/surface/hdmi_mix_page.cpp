@@ -256,6 +256,11 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 		         .left = wav.left};
 	}
 
+	// An export from the Push, in the same place, ahead of the take (docs/ux/push-export-page.md section 5)
+	if (ExportLine const& line = snapshot.dashboard.exporting; line.kind >= 1 && line.kind <= 3) {
+		v.exporting = {.kind = ExportBlock::Kind(line.kind), .percent = std::min<int>(line.percent, 99), .things = line.things};
+	}
+
 	// The overlays: the engine's state now, not the song shown.
 	v.help = help::pageOf(snapshot.dashboard.help) != nullptr ? snapshot.dashboard.help : help::View::none;
 	bool const helping = v.help != help::View::none;

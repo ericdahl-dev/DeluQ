@@ -103,6 +103,31 @@ for case in "f f" "7 f" ""; do # the engine free to go on core 3; one thread of 
 done
 check wifi-thread-stays-unless-the-engine-is-off-its-core "$bad"
 
+# The exporter (EXPORT on the Push) runs on core 3, as a process that the engine started, in the service's group with it: it is
+# not the engine, so the thread stays on that core. It starts as a shell. The engine itself is a child too, of the flock that
+# starts it: a thread of its on core 3 still counts, and so does any other process there that isn't the exporter.
+child() { # child <pid> <name> <parent> <mask of its thread>
+	mkdir -p "$T/proc/$1/task/$1"; echo "$2" > "$T/proc/$1/comm"
+	printf 'PPid:\t%s\nCpus_allowed:\t%s\n' "$3" "$4" | tee "$T/proc/$1/status" > "$T/proc/$1/task/$1/status"
+	echo "$1" >> "$ENGINE/cgroup.procs"
+}
+bad=""
+for name in deluq-bounce sh; do
+	engine 7 7; echo deluq > "$T/proc/50/comm"; child 60 "$name" 50 8
+	WIFI_LOOKS=2 tune wifi
+	got=$(moves); [ "$got" = "-pc 3 77/" ] || bad="$bad; with $name on core 3: taskset got $got"
+	grep -q "isn't kept off" "$T/out.txt" && bad="$bad; with $name: says the engine isn't kept off"
+	tune wifi-off; moves > /dev/null
+done
+engine 7 f; child 60 deluq-bounce 50 8
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; a thread of the engine's own beside the exporter: taskset got $got"
+engine 7 7; child 60 deluq-bounce 1 8 # nobody of the service started it
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; an exporter that isn't the engine's: taskset got $got"
+engine 7 7; echo flock > "$T/proc/50/comm"; child 60 deluq 50 f
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; the engine as flock's child: taskset got $got"
+rm -r "$T/proc/60"
+check wifi-thread-stays-on-its-core-beside-the-exporter "$bad"
+
 # The engine's limit gone while the thread is on core 3: it goes back.
 bad=""
 engine 7 7

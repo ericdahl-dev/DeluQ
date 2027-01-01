@@ -54,6 +54,8 @@ add_executable(ThreadTests
   ${unit}/firmware/host_flash.cpp ${unit}/firmware/host_flash_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
   ${unit}/firmware/master_record.cpp ${unit}/firmware/free_room.cpp
+  # The export job, for the Push session's reckoning of an export's room (export_job::need).
+  ${unit}/firmware/export_job.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
   ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp
   # The Codec ring and its cards: the player's thread, the counts read by others, and the sound card on a stand-in for

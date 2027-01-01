@@ -89,6 +89,9 @@ void Core::blank(Output& out) {
 }
 
 uint8_t Core::ledValue(uint8_t cc) const {
+	if (export_.isOpen() && mapping::isLowerKey(cc)) {
+		return export_.lights()[size_t(cc - mapping::kFirstLowerRowCC)];
+	}
 	if (loadAsks_ && mapping::isLowerKey(cc)) {
 		// The question's three choices, each over two keys: the one Master would press bright
 		int const column = cc - mapping::kFirstLowerRowCC;
@@ -286,6 +289,9 @@ std::array<uint8_t, 8> Core::upperKeyValues() const {
 	std::array<uint8_t, 8> values{};
 	for (size_t i = 0; i < values.size() && keysShown(); i++) {
 		values[i] = mixKeyValue(uint8_t(mapping::kFirstUpperRowCC + i));
+	}
+	if (exportKey()) {
+		values[7] = mapping::kKeyDim; // EXPORT
 	}
 	return values;
 }
@@ -764,6 +770,9 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	drumKeysHeld_ = 0;
 	mixKeysHeld_.clear();
 	loadTook_.clear(); // no release will come for them
+	exportTook_.clear();
+	newHeld_ = newWaits_ = false; // New was let go with the held buttons, a release held back too
+	newReleaseAt_ = -1;
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
 	heldArrow_ = 0;
@@ -1119,12 +1128,175 @@ bool Core::questionTook(MidiMessage message, front_panel::FrontPanel& panel) {
 	return true;
 }
 
+void Core::sendExport(front_panel::FrontPanel& panel) {
+	while (auto const asked = export_.take()) {
+		using What = command_path::ExportPage::What;
+		What const what = asked->kind == export_page::Command::Kind::start    ? What::start
+		                  : asked->kind == export_page::Command::Kind::cancel ? What::cancel
+		                                                                      : What::close;
+		panel.command(command_path::ExportPage{.what = what, .tracks = uint8_t(asked->tracks), .stopsTheSong = asked->saidStop});
+	}
+}
+
+void Core::openExport(front_panel::FrontPanel& panel) {
+	// What was under way in the hands, as the load question
+	tap_.reset();
+	freezeTap_ = false;
+	clipButtonUsed_ = true;
+	heldArrow_ = 0;
+	exportSteps_[0] = exportSteps_[1] = 0;
+	exportOpening_ = true; // exportSeen() opens it
+	panel.command(command_path::ExportPage{.what = command_path::ExportPage::What::open, .tracks = 0, .stopsTheSong = false});
+}
+
+Output Core::exportSeen(bool can, bool opened, export_page::Song const& song, export_job::State const& job, uint32_t refused,
+                        front_panel::FrontPanel& panel) {
+	Output out;
+	auto const upper = upperKeyValues();
+	exportCan_ = can;
+	exportRecording_ = song.recording;
+	export_.see(song, job, now_);
+	if (exportOpening_ && opened) {
+		exportOpening_ = false;
+		export_.open(now_);
+		export_.see(song, job, now_);
+	}
+	if (std::exchange(exportRefused_, refused) != refused) {
+		export_.refused(now_);
+	}
+	sendExport(panel);
+	showUpperKeysIfNew(upper, out);
+	if (bool const open = export_.isOpen(); open != exportWasOpen_ || (open && export_.lights() != exportLights_)) {
+		exportWasOpen_ = open;
+		exportLights_ = open ? export_.lights() : std::array<uint8_t, 8>{};
+		showLeds(out);
+	}
+	return out;
+}
+
+bool Core::exportTook(MidiMessage message, front_panel::FrontPanel& panel) {
+	uint8_t const type = message.status & 0xF0;
+	bool const note = type == kNoteOn || type == kNoteOff;
+	if (!note && type != kControlChange) {
+		return export_.isOpen(); // pressure and the touch strip: nothing plays under the page
+	}
+	uint8_t const cc = message.data1;
+	bool const on = type == kNoteOn ? message.data2 != 0 : type == kControlChange && message.data2 != 0;
+	bool const trackEncoder = !note && cc >= mapping::kFirstTrackEncoderCC
+	                          && cc < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders;
+	bool const encoder = !note && (mapping::delugeEncoderFor(cc).has_value() || cc == mapping::kMasterCC || trackEncoder);
+	uint8_t const key = uint8_t(note ? cc | 0x80 : cc);
+	// New, on its way to the Deluge's SAVE: when it was pressed, and its release held back once Record opened the page with it
+	if (!note && cc == mapping::kNewCC && !encoder) {
+		if (on) {
+			newHeld_ = !export_.isOpen();
+			newPressedAt_ = now_;
+			newWaits_ = false;
+			newReleaseAt_ = -1;
+		}
+		else if (std::exchange(newHeld_, false) && std::exchange(newWaits_, false)
+		         && now_ - newPressedAt_ < kNewReleaseAfter) {
+			newReleaseAt_ = newPressedAt_ + kNewReleaseAfter;
+			return true; // tick() lets it go
+		}
+	}
+	if (!encoder && !on) {
+		if (export_.isOpen() && note && cc == mapping::kMasterTouchNote) {
+			export_.letGoOfMaster();
+		}
+		if (export_.isOpen() && note && cc == mapping::kFirstTrackTouchNote) {
+			export_.touch(0, false);
+		}
+		return std::erase(exportTook_, key) != 0; // the page's if it took the press, open still or not
+	}
+	if (!encoder) {
+		std::erase(exportTook_, key); // pressed again: the release of the page's press was lost on the way
+	}
+	if (!export_.isOpen()) {
+		// The ways in. Not without an exporter, nor with Shift or Setup held too, when both keys do what they do
+		bool const byRecord = !note && cc == mapping::kRecordCC && newHeld_ && !setupHeld_ && !shiftHeld();
+		bool const byKey = !note && cc == mapping::kFirstUpperRowCC + 7 && exportKey() && !switching() && !shiftHeld();
+		if (!exportCan_ || encoder || !(byRecord || byKey)) {
+			return false;
+		}
+		newWaits_ = byRecord;
+		openExport(panel);
+		exportTook_.push_back(key);
+		return true;
+	}
+	if (encoder) {
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		int const which = cc == mapping::kMasterCC ? 0 : cc == mapping::kFirstTrackEncoderCC ? 1 : -1;
+		if (which < 0) {
+			return true;
+		}
+		int& short_ = exportSteps_[which];
+		if ((short_ > 0 && steps < 0) || (short_ < 0 && steps > 0)) {
+			short_ = 0;
+		}
+		short_ += steps;
+		int const choices = short_ / kExportStepsAChoice;
+		short_ -= choices * kExportStepsAChoice;
+		if (choices != 0 && which == 0) {
+			export_.turnMaster(choices, now_);
+		}
+		else if (choices != 0) {
+			export_.turn(0, choices, now_);
+		}
+		return true;
+	}
+	if (note) {
+		if (cc == mapping::kFirstTrackTouchNote) {
+			export_.touch(0, true);
+		}
+		exportTook_.push_back(key);
+		return true; // pads, which don't play, and the other touches
+	}
+	bool const working = export_.working();
+	if (mapping::isLowerKey(cc)) {
+		export_.lowerButton(cc - mapping::kFirstLowerRowCC, now_);
+	}
+	else if (working) {
+		// The Push is held: only CANCEL works
+	}
+	else if (cc == mapping::kMasterButtonCC) {
+		export_.master(now_);
+	}
+	else if (cc == mapping::kUndoCC) {
+		export_.undo(now_);
+	}
+	else if (cc == mapping::kSessionCC || cc == mapping::kMixCC || cc == mapping::kDeviceCC || cc == 113 || cc == 50) {
+		export_.leave(); // Session, Mix, Device, Clip and Note close it and do what they do
+		return false;
+	}
+	else if (cc == mapping::kPlayCC) {
+		if (export_.atTheEnd()) {
+			export_.leave();
+		}
+		return false; // as ever: the first key changes with it
+	}
+	else if (cc == mapping::kSetupCC || cc == mapping::kShiftCC || (setupHeld_ && (cc == mapping::kRecordCC || cc == mapping::kBrowseCC))
+	         || (cc == mapping::kRecordCC && exportRecording_)) {
+		return false; // Setup's combos as ever, and Record while it is what the page asks for
+	}
+	exportTook_.push_back(key);
+	return true;
+}
+
 Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
 	if ((loadAsks_ || !loadTook_.empty()) && questionTook(message, panel)) {
 		return out;
 	}
+	// The load question comes before the export page, but not for a release: New's, and of what the page took before, are the page's
+	bool const releases = type == kNoteOff || ((type == kNoteOn || type == kControlChange) && message.data2 == 0);
+	if ((!loadAsks_ || releases) && exportTook(message, panel)) {
+		sendExport(panel);
+		showLeds(out);
+		return out;
+	}
+	sendExport(panel); // a view button that closed it
 	// Setup is the host's, a modifier for two combos, and acts on its release: Setup held + Record is the WAV take's
 	// (docs/ux/master-record.md section 2), Setup held + Browse the share sync's (share_sync_request.h). Tapped with
 	// neither, it leaves the Mix page (a view button) and asks for the hint naming both combos. Tapped with Shift held, it
@@ -1481,6 +1653,10 @@ bool Core::anythingHeld() const {
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
 	now_ = now;
+	if (newReleaseAt_ >= 0 && now >= newReleaseAt_) {
+		newReleaseAt_ = -1;
+		out = played({kControlChange, mapping::kNewCC, 0}, panel); // New let go, late enough to be no tap
+	}
 	if (mapOpen_ && (touched_ & 1u) == 0 && now - mapTurnedAt_ >= kMapSeconds) {
 		mapOpen_ = false;
 	}

@@ -10,6 +10,7 @@
 #pragma once
 #include "load_question_state.h"
 #include "command_path.h"
+#include "export_command.h"
 #include "front_panel.h"
 #include "master_words.h"
 #include "midi_in.h"
@@ -129,6 +130,14 @@ public:
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }
 	Counts counts() const;
+	/// The export's line on the HDMI screen (hdmi::WavTake's export bytes): working while one is under way, whatever the Push
+	/// shows; how it ended for as long as the Push's page says so.
+	struct ExportLine {
+		uint8_t kind = 0; ///< hdmi::ExportBlock::Kind's number
+		uint8_t percent = 0;
+		uint8_t things = 0;
+	};
+	ExportLine exportLine() const;
 
 private:
 	/// What is known of the Push 2 at one port, made anew for each.
@@ -188,6 +197,10 @@ private:
 	bool menu_ = false;          ///< The firmware shows a menu
 	bool wantsScreen_ = false; ///< The firmware shows a popup or an error
 	unsigned display_ = 0; ///< The display's number at the last step
+	export_command::Said export_; ///< As the engine last said it (export_command.h)
+	uint32_t exportSeen_ = 0;
+	static constexpr double kCutOffSeconds = 3; ///< As WAV SAVED
+	double cutOffAt_ = -1; ///< When the banner after a power cut in an export came up; -1: not yet
 	Counts counts_;
 	Out out_;
 };
