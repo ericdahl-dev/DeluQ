@@ -17,7 +17,7 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   (song_swap_tests.cpp): AFailedLoadClearsOnlyThePrunedClipsLaunchMacro.
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d 100644
+index 79485fe2b14c0e191621c01f4bd217cf512b4288..2c36d48dcaf01746e8dd8edabcd60be51abb7dfd 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -359,14 +359,19 @@ void LoadSongUI::performLoad() {
@@ -57,10 +57,10 @@ index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b
  		display->removeWorkingAnimation();
  		currentUIMode = UI_MODE_NONE;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 92ba2c95eb124cacee62775d8e2e7455d9fa7bf7..a4d991aa98f3e8fa5797954f8d5e2176077a11b8 100644
+index ce5988ef66024602ae196a9b9978ff8ec1d81101..0be7996d5c5dfbe05a0a291fa8c7fc719378a121 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3484,9 +3484,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
+@@ -3483,9 +3483,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
  	setBPM(newBPM, shouldLogAction);
  }
  
@@ -80,7 +80,7 @@ index 92ba2c95eb124cacee62775d8e2e7455d9fa7bf7..a4d991aa98f3e8fa5797954f8d5e2176
  		// Callers must remove any ClipInstances referencing this Clip first, or the arrangement is left pointing at
  		// freed memory - and pickAnActiveClipIfPossible() would pick this Clip back up mid-destruction (E411/E412).
  		if (clip->output && clip->output->clipHasInstance(clip)) {
-@@ -6044,12 +6054,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+@@ -6043,12 +6053,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
  		clip->activeIfNoSolo = false;
  	}
  

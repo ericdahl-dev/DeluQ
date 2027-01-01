@@ -838,6 +838,50 @@ TEST(HdmiMixPagePixels, HazeFrozenTakesTheSelectedLinesPlace) {
 	CHECK(p.px == without);
 }
 
+// A low disk (docs/ux/disk-low.md, hdmi_disk_low_reference.inc): the header's left block in each of the design's pictures,
+// pixel for pixel, with nothing else of the screen changed but the rule under it.
+TEST(HdmiMixPagePixels, TheHeaderOfALowDiskIsTheDesigns) {
+	struct {
+		char const* name;
+		uint32_t crc;
+	} constexpr references[] = {
+#include "hdmi_disk_low_reference.inc"
+	};
+	std::map<std::string, page::WavBlock> const blocks = {
+	    {"01-idle-word", {.low = 2, .left = 599}},
+	    {"02-idle-after", {.low = 1, .left = 552}},
+	    {"03-idle-full", {.low = 1, .left = 0}},
+	    {"04-low-during-word", {.state = 2, .time = "12:34", .low = 2, .left = 600}},
+	    {"05-low-during", {.state = 2, .time = "12:53", .low = 1, .left = 581}},
+	    {"06-last-minute", {.state = 2, .time = "21:52", .low = 1, .left = 42}},
+	    {"07-low-with-gap", {.state = 2, .gap = true, .time = "18:22", .low = 1, .left = 252}},
+	    {"08-low-haze-frozen", {.state = 2, .time = "12:53", .low = 1, .left = 581}},
+	    {"09-full-during", {.state = 4, .error = 5, .detail = "WAV SAVED 22:34", .low = 1}},
+	    {"10-full-before", {.state = 4, .error = 5, .detail = "NO WAV STARTED", .low = 1}},
+	    {"11-room-again", {.state = 2, .time = "22:34", .name = "DELUQ-20261221-213405"}}};
+	Picture const plain(cases::straight("normal"));
+	CHECK_EQUAL(blocks.size(), std::size(references));
+	for (auto const& r : references) {
+		cases::Case c = cases::straight("normal");
+		c.view.wav = blocks.at(r.name);
+		c.view.frozen = std::string_view(r.name) == "08-low-haze-frozen";
+		Picture const p(c);
+		std::vector<uint8_t> rgb;
+		for (int y = 0; y < page::kHeight; y++) {
+			for (int x = 0; x < page::kWidth; x++) {
+				uint32_t const pixel = p.px[size_t(y) * page::kWidth + x];
+				if (x >= 16 && x < 612 && y >= 62 && y < 159) {
+					rgb.insert(rgb.end(), {uint8_t(pixel >> 16), uint8_t(pixel >> 8), uint8_t(pixel)});
+				}
+				else if (y != 160 && y != 161 && pixel != plain.px[size_t(y) * page::kWidth + x]) {
+					FAIL(r.name);
+				}
+			}
+		}
+		LONGS_EQUAL_TEXT(r.crc, surface::page_shot::crc32(rgb.data(), rgb.size()), r.name);
+	}
+}
+
 // An export (docs/ux/push-export-page.md section 5, hdmi_export_reference.inc): its line and bar in the place of the mode, the take and
 // HAZE FROZEN, with nothing else touched.
 TEST(HdmiMixPagePixels, AnExportHasTheModesPlace) {
@@ -1345,6 +1389,34 @@ TEST(HdmiMixPageWav, AnErrorSaysWhy) {
 	auto const texts = drawnFor(model.update(s, true, 5, 0));
 	CHECK(hasText(texts, {24, 67, "WAV DISK FULL", 6, mix::color::black, 0, false}));
 	CHECK(hasText(texts, {24, 122, "WAV SAVED 1:10", 4, mix::color::text, 0, false}));
+}
+
+// An export's block goes before the line of a low disk (docs/ux/disk-low.md section 5), which is back once the export's is gone.
+TEST(HdmiMixPageWav, AnExportGoesBeforeALowDisk) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.low = 1, .left = 552};
+	page::View v = model.update(s, true, 5, 0);
+	auto const says = [](std::vector<page::Drawn> const& texts, std::string_view text) {
+		return std::ranges::any_of(texts, [&](page::Drawn const& d) { return d.text == text; });
+	};
+	v.exporting = {page::ExportBlock::Kind::working, 31};
+	auto const during = drawnFor(v);
+	CHECK(says(during, "EXPORT"));
+	CHECK_FALSE(says(during, "DISK LOW: 9 MIN OF WAV"));
+	v.exporting = {};
+	auto const after = drawnFor(v);
+	CHECK(says(after, "DISK LOW: 9 MIN OF WAV"));
+}
+
+// With no take the shared memory's low disk still reaches the header.
+TEST(HdmiMixPageWav, ALowDiskIsSaidWithNoTake) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.low = 2, .left = 42};
+	auto const texts = drawnFor(model.update(s, true, 5, 0));
+	CHECK(hasText(texts, {24, 76, "DISK LOW: 42 S OF WAV", 4, mix::color::black, 0, false}));
+	CHECK_FALSE(std::ranges::any_of(texts, [](page::Drawn const& d) { return d.text == "SESSION - 8 TRACKS"; }));
 }
 
 TEST(HdmiMixPageWav, AFailedFinishShowsThePart) {

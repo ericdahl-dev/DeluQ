@@ -629,7 +629,7 @@ void View::endMidiLearnPressSession(MidiLearn newThingPressed) {
 	thingPressedForMidiLearn = newThingPressed;
 
 	// Hook point for specificMidiDevice
-	iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_MIDI_LEARN);
+	iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_MIDI_LEARN);
 }
 
 void View::noteOnReceivedForMidiLearn(MIDICable& cable, int32_t channelOrZone, int32_t note, int32_t velocity) {
@@ -2727,7 +2727,14 @@ gotAnInstrument:
 
 			Error error = clip->changeInstrument(modelStack, newInstrument, nullptr,
 			                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
-			// TODO: deal with errors
+			// DeluQ patch 0148
+			if (error != Error::NONE) {
+				if (!instrumentAlreadyInSong) {
+					modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
+				}
+				display->displayError(error);
+				return;
+			}
 
 			if (!instrumentAlreadyInSong) {
 				modelStack->song->addOutput(newInstrument);
@@ -2803,11 +2810,14 @@ getOut:
 
 		shouldReplaceWholeInstrument = (oldInstrumentCanBeReplaced && !instrumentAlreadyInSong);
 
+		Error error; // DeluQ patch 0148
+		uint8_t const itsDefaultVelocity = newInstrument->defaultVelocity;
+
 		// If swapping whole Instrument...
 		if (shouldReplaceWholeInstrument) {
 
 			// We know the Instrument hasn't been added to the Song, and this call will do it
-			modelStack->song->replaceInstrument(oldInstrument, newInstrument);
+			error = modelStack->song->replaceInstrument(oldInstrument, newInstrument); // DeluQ patch 0148
 		}
 
 		// Otherwise, just changeInstrument() for this one Clip
@@ -2819,13 +2829,22 @@ getOut:
 			// If we're here, we know the Clip is not playing in the arranger (and doesn't even have an instance in
 			// there)
 
-			Error error = clip->changeInstrument(modelStack, newInstrument, nullptr,
-			                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
-			// TODO: deal with errors!
+			error = clip->changeInstrument(modelStack, newInstrument, nullptr, // DeluQ patch 0148
+			                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
 
-			if (!instrumentAlreadyInSong) {
+			if (!instrumentAlreadyInSong && error == Error::NONE) { // DeluQ patch 0148
 				modelStack->song->addOutput(newInstrument);
 			}
+		}
+		// DeluQ patch 0148: with no memory for it the clip keeps the one it has
+		if (error != Error::NONE) {
+			newInstrument->defaultVelocity = itsDefaultVelocity;
+			if (!instrumentAlreadyInSong) {
+				modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
+			}
+			display->removeLoadingAnimation();
+			display->displayError(error);
+			goto getOut;
 		}
 
 		// Kit-specific stuff

@@ -1,8 +1,7 @@
 // The export page on the Push 2 (the design: docs/ux/push-export-page.md): it asks once, shows how far the export is, and stays at
 // the end until it is closed. Pure, no I/O: see() has what the engine says of the song and the export (export_job.h), the controls
 // come in with the time, take() has what the engine is asked to do, and page() is the display, which render() draws.
-//
-// Nothing opens it yet: the way in, the lights, the HDMI line and the engine's side of the commands come next.
+// surface_core.h opens it and hands it the controls; push_session.h has what the engine says for it.
 #pragma once
 #include "export_job.h"
 #include "push_page.h"
@@ -13,6 +12,9 @@
 #include <vector>
 
 namespace surface::export_page {
+
+/// Said once after a power cut in an export: on this page, and before that by a banner on the Push.
+constexpr char const* kCutOff = "THE LAST EXPORT WAS CUT OFF AND CLEARED";
 
 /// The full-length files: of what.
 enum class Tracks : uint8_t { arrangement, songView, none };
@@ -129,6 +131,8 @@ public:
 	[[nodiscard]] Page page() const;
 	/// An export is under way: the Push is held, and all but cancel does nothing.
 	[[nodiscard]] bool working() const { return open_ && at_ == At::working; }
+	/// It shows how an export ended, until it is closed: Play closes it there.
+	[[nodiscard]] bool atTheEnd() const { return open_ && (at_ == At::done || at_ == At::failed); }
 	/// The lights of the lower buttons, as CC values.
 	[[nodiscard]] std::array<uint8_t, 8> lights() const;
 

@@ -502,6 +502,72 @@ TEST(MixCommand, TurnsWaitingWhenTheSongChangesAreDropped) {
 	CHECK_EQUAL(nextStart - 6, goldKnobVolume(next.synth_clip));
 }
 
+// A turn that waits behind the card while a track is added (a take, Browse): every strip is one track on by the time it
+// runs, and it turns nothing, not the neighbor of the track the player saw. The next turn, on the strips as they are
+// said then, lands.
+TEST(MixCommand, ATurnWaitingWhileATrackIsAddedTurnsNoNeighbor) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	engine_status::Status const saw = collected();
+	int const strip = stripOf(engine_status::Kind::synth);
+	command_path::Seen const seen{.columns = saw.gridCount, .track = saw.grid[saw.gridScroll + strip]};
+	Volumes const start = volumesOf(world);
+	ask(command_path::TurnParam{
+	    .window = 0, .strip = strip, .param = command_path::Param::volume, .steps = -9, .seen = seen});
+	sdRoutineLock = true;
+	runTheTask(); // can't run: the turn waits
+	sdRoutineLock = false;
+	addMidiTrackAtTheEnd(world); // column 0: the others one right
+	runTheTask();
+	CHECK(start == volumesOf(world));
+	engine_status::Status const now = collected();
+	int const moved = stripOf(engine_status::Kind::synth);
+	CHECK_EQUAL(strip + 1, moved);
+	ask(command_path::TurnParam{.window = 0,
+	                            .strip = moved,
+	                            .param = command_path::Param::volume,
+	                            .steps = -9,
+	                            .seen = {.columns = now.gridCount, .track = now.grid[now.gridScroll + moved]}});
+	runTheTask();
+	CHECK((Volumes{start.synth - 6, start.kit, start.audio} == volumesOf(world)));
+}
+
+// As many columns and another track in the strip (one deleted, one added): the turn says which of the song's outputs
+// the strip showed, and turns nothing there.
+TEST(MixCommand, ATurnForAStripThatShowsAnotherTrackTurnsNothing) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	engine_status::Status const saw = collected();
+	int const strip = stripOf(engine_status::Kind::synth);
+	int const kit = stripOf(engine_status::Kind::kit);
+	Volumes const start = volumesOf(world);
+	ask(command_path::TurnParam{.window = 0,
+	                            .strip = strip,
+	                            .param = command_path::Param::volume,
+	                            .steps = -9,
+	                            .seen = {.columns = saw.gridCount, .track = saw.grid[saw.gridScroll + kit]}});
+	runTheTask();
+	CHECK(start == volumesOf(world));
+}
+
+// Select likewise: with a track added while it waits, the strip's new track isn't made the one worked on.
+TEST(MixCommand, ASelectWaitingWhileATrackIsAddedSelectsNoNeighbor) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	engine_status::Status const saw = collected();
+	Clip* const current = currentSong->getCurrentClip();
+	int strip = 0;
+	while (strip < saw.gridCount && saw.grid[saw.gridScroll + strip] == saw.currentTrack) {
+		strip++; // a strip of a track that isn't the selected one
+	}
+	CHECK(strip < saw.gridCount);
+	command_path::Seen const seen{.columns = saw.gridCount, .track = saw.grid[saw.gridScroll + strip]};
+	addMidiTrackAtTheEnd(world);
+	ask(command_path::SelectTrack{.window = 0, .strip = strip, .seen = seen}); // as it was pressed: the track before now
+	runTheTask();
+	POINTERS_EQUAL(current, currentSong->getCurrentClip());
+}
+
 // One take of the task turns at most a knob's whole range (128 positions), whatever the steps waiting: the rest are
 // dropped, not kept for the next take, and no count of steps overflows.
 TEST(MixCommand, ATakeTurnsAtMostAKnobsWholeRange) {
@@ -1573,7 +1639,7 @@ TEST(HostedSettings, TheEnginesPagesOfSettingsAreTold) {
 		CHECK_EQUAL(1, int(device.clips));
 		char const* const names[2][8] = {
 		    {"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-		    {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
+		    {"FINE", "CLICK", "EQ FREQ", "EQ GAIN", "N WIDTH", "N SLOPE", "", "LEVEL"}};
 		for (int page = 0; page < 2; page++) {
 			for (int place = 0; place < 8; place++) {
 				engine_status::DeviceControl const& setting = device.settings[page][place];
@@ -1723,7 +1789,7 @@ TEST(HostedSettings, ASettingIsPutBackToTheLoadedSoundInOneUndoStep) {
 	kit.reset(kShape, kWave);
 	CHECK_EQUAL(0, kit.setting(kShape, kWave));
 	CHECK(same(before, kit.device()));
-	kit.reset(kTrim, 3); // an empty place
+	kit.reset(kTrim, 6); // an empty place
 	CHECK(actionLogger.revert(BEFORE, false, false));
 	CHECK_EQUAL(2, kit.setting(kShape, kWave)); // one step: back to before the reset, not to between the turns
 	CHECK(actionLogger.revert(AFTER, false, false));

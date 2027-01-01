@@ -3,6 +3,7 @@
 #include "host_audio_offline.h"
 #include "codec_ring.h"
 #include "host_time.h"
+#include "ring_memory.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
 #include "definitions_cxx.hpp"
@@ -21,10 +22,13 @@ constexpr uint32_t kOutChannels = NUM_MONO_OUTPUT_CHANNELS; // L, R
 constexpr uint32_t kInChannels = NUM_MONO_INPUT_CHANNELS;
 constexpr uint32_t kRing = SSI_TX_BUFFER_NUM_SAMPLES; // frames
 
-// Aligned to its own size, as host_audio_alsa.cpp's: the engine finds its room from the ring's addresses.
-constexpr size_t kTxRingBytes = kRing * kOutChannels * sizeof(int32_t);
-alignas(kTxRingBytes) int32_t txRing[kRing * kOutChannels];
-alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels]; // silent: no input
+// The rings' memory (ring_memory.h), the Codec ring's too: the TX ring aligned to its own size, since the engine finds
+// its room from the ring's addresses, and the RX ring silent (no input). Only the memory and its layout are shared: the
+// DMA's place in it is this codec's own, moved as the engine asks and never by a player.
+static_assert(host_audio::ring_memory::kOutChannels == kOutChannels && host_audio::ring_memory::kInChannels == kInChannels);
+static_assert(host_audio::ring_memory::kTxFrames == kRing);
+constexpr auto& txRing = host_audio::ring_memory::tx;
+constexpr auto& rxRing = host_audio::ring_memory::rx;
 uint32_t rxFrame = 0;
 
 uint32_t takenTo = 0;   // the ring frame up to which the engine's frames are taken; the DMA is kRoom on, or holds here
@@ -133,18 +137,7 @@ void* getTxBufferCurrentPlace() {
 void* getRxBufferCurrentPlace() {
 	return &rxRing[rxFrame * kInChannels];
 }
-int32_t* getTxBufferStart() {
-	return txRing;
-}
-int32_t* getTxBufferEnd() {
-	return txRing + std::size(txRing);
-}
-int32_t* getRxBufferStart() {
-	return rxRing;
-}
-int32_t* getRxBufferEnd() {
-	return rxRing + std::size(rxRing);
-}
+// Where the rings begin and end: ring_memory.cpp.
 }
 
 // The OS timers (RZA1/ostm), as host_clock.cpp has them, on the clock above: timer 0 free-runs at the Deluge's

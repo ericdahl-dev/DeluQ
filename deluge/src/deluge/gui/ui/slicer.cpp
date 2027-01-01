@@ -708,20 +708,19 @@ getOut:
 				goto getOut;
 			}
 
-			void* drumMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
-			if (!drumMemory) {
+			SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
+			if (!newDrum) {
 ramError:
 				error = Error::INSUFFICIENT_RAM;
 				goto getOut;
 			}
 
-			SoundDrum* newDrum = new (drumMemory) SoundDrum();
-
 			MultisampleRange* range = (MultisampleRange*)newDrum->sources[0].getOrCreateFirstRange();
 			if (!range) {
 ramError2:
+				void* toDealloc = dynamic_cast<void*>(newDrum); // DeluQ patch 0149
 				newDrum->~SoundDrum();
-				delugeDealloc(drumMemory);
+				delugeDealloc(toDealloc);
 				goto ramError;
 			}
 

@@ -1,0 +1,274 @@
+// A synth track as notes for the DeluQ plugin in the set for Live (track_notes.h, plugin_sound.h), through the bounce's interface: a song in, a folder
+// out, whose set and report are read back. The plugin and Live aren't here: the form is that of a set that Live 12.4.16 saved itself, with another
+// VST3 instrument on its tracks.
+#include "CppUTest/TestHarness.h"
+#include "../headless/song_content.h"
+#include "bounce.h"
+#include "bounce_test_card.h"
+#include "exported_audio.h"
+#include "exported_set.h"
+#include "exported_songs.h"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+namespace fs = std::filesystem;
+using exported::addClip;
+using exported::note;
+using exported::replace;
+using exported::row;
+using exported::Tag;
+using sampled_song::SongFile;
+
+constexpr char const* k303 = "hostedEngine=\"303\" hostedRecord=\"4f333033014050502d5a00406000017f07\" hostedSoundRevision=\"1\" hostedVoices=\"1\"";
+constexpr char const* kDrum = "hostedEngine=\"drum\"";
+
+/// A song of one track with DeluQ's own 303, at 480 BPM so that it is soon rendered.
+std::string acid(std::string const& rows, int ticks = 384, char const* synth = k303) {
+	return SongFile(480).hosted(synth, rows, ticks).text();
+}
+/// "at length key velocity; " for each, in quarter notes, by key and time as the set has them.
+std::string notesIn(Tag const& clip) {
+	std::string all;
+	for (Tag const& key : clip.at("Notes/KeyTracks").inside) {
+		for (Tag const& one : key.at("Notes").inside) {
+			all += one.attribute("Time") + " " + one.attribute("Duration") + " " + key.value("MidiKey") + " " + one.attribute("Velocity") + "; ";
+		}
+	}
+	return all;
+}
+Tag const* midiClipIn(Tag const& track, size_t scene) {
+	Tag const& slot = track.at("DeviceChain/MainSequencer/ClipSlotList").inside.at(scene).at("ClipSlot");
+	return slot.inside.empty() ? nullptr : &slot.at("Value/MidiClip");
+}
+} // namespace
+
+TEST_GROUP(LiveNotes) {
+	fs::path share;
+	std::string text; ///< The set's, with the plugin's state taken out of it: that is text in a tag, which the reader refuses
+	std::vector<std::string> states;
+	void setup() override {
+		char name[] = "/tmp/live-notes-XXXXXX";
+		share = mkdtemp(name);
+	}
+	void teardown() override { fs::remove_all(share); }
+
+	Tag setOf(std::string const& song, bool withNotes = true) {
+		fs::remove_all(share / "OUT");
+		std::ofstream(share / "SONG.XML", std::ios::binary) << song;
+		auto const result = bounce::run({.card = bounceTestCard(), .songFile = (share / "SONG.XML").string(), .tracks = (share / "OUT").string(), .clips = true,
+		                                 .withNotes = withNotes, .bars = 0.25, .tailSeconds = 0});
+		CHECK_TEXT(result.ok, result.error.c_str());
+		text = exported::unzipped(exported::bytesOf(share / "OUT" / "SONG.als"));
+		states.clear();
+		std::string const open = "<ProcessorState>";
+		for (size_t at = 0; (at = text.find(open, at)) != std::string::npos;) {
+			at += open.size();
+			size_t const end = text.find("</ProcessorState>", at);
+			std::string digits;
+			for (char const c : text.substr(at, end - at)) {
+				digits += std::isxdigit(uint8_t(c)) != 0 ? std::string(1, c) : "";
+			}
+			std::string state;
+			for (size_t i = 0; i + 1 < digits.size(); i += 2) {
+				state += char(std::strtoul(digits.substr(i, 2).c_str(), nullptr, 16));
+			}
+			states.push_back(state);
+			text.erase(at, end - at);
+		}
+		return exported::readXml(text);
+	}
+	std::string report() { return exported::bytesOf(share / "OUT" / "REPORT.TXT"); }
+	void reports(std::string const& what) {
+		std::string const all = report();
+		CHECK_TEXT(all.find(what) != std::string::npos, (what + "\nisn't in:\n" + all).c_str());
+	}
+	/// The song's one track is audio, and the report says why.
+	void isAudioSince(std::string const& why, std::string const& song) {
+		Tag const set = setOf(song);
+		STRCMP_EQUAL_TEXT("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), why.c_str());
+		CHECK_TEXT(states.empty(), why.c_str());
+		reports("    - audio, since " + why + "\n");
+	}
+	Tag const& stateRead(Tag& into) {
+		LONGS_EQUAL(1, states.size());
+		into = exported::readXml(states[0]);
+		return into;
+	}
+};
+
+TEST(LiveNotes, ATrackWithASynthOfOursIsItsNotesAndThePluginWithItsSound) {
+	std::string song = acid(row(33, note(0, 48) + note(96, 24)) + row(45, note(48, 60)));
+	addClip(song, row(36, note(192, 96)), 768, 1);
+	Tag const set = setOf(song);
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	LONGS_EQUAL(1, tracks.size());
+	Tag const& track = tracks[0];
+	STRCMP_EQUAL_TEXT("MidiTrack", track.name.c_str(), report().c_str());
+	STRCMP_EQUAL("AudioOut/Main", track.value("DeviceChain/AudioOutputRouting/Target").c_str());
+	STRCMP_EQUAL("1", track.value("DeviceChain/Mixer/Volume/Manual").c_str());
+
+	Tag const* const first = midiClipIn(track, 0);
+	CHECK(first != nullptr);
+	STRCMP_EQUAL("0 0.5 33 100; 1 0.25 33 100; 0.5 0.625 45 100; ", notesIn(*first).c_str());
+	STRCMP_EQUAL("4", first->value("Loop/LoopEnd").c_str());
+	STRCMP_EQUAL("true", first->value("Loop/LoopOn").c_str());
+	Tag const* const second = midiClipIn(track, 1);
+	CHECK(second != nullptr);
+	STRCMP_EQUAL("2 1 36 100; ", notesIn(*second).c_str());
+	STRCMP_EQUAL("8", second->value("Loop/LoopEnd").c_str());
+
+	// The plugin, by its class ID ABCDEF01 9182FAEB 446C7571 446C7131, and its knobs by the numbers that JUCE makes of 10001 to 10008.
+	Tag const& device = track.at("DeviceChain/DeviceChain/Devices/PluginDevice");
+	Tag const& info = device.at("PluginDesc/Vst3PluginInfo");
+	for (Tag const* uid : {&info.at("Uid"), &info.at("Preset/Vst3Preset/Uid")}) {
+		STRCMP_EQUAL("-1412567295", uid->value("Fields.0").c_str());
+		STRCMP_EQUAL("-1853687061", uid->value("Fields.1").c_str());
+		STRCMP_EQUAL("1147958641", uid->value("Fields.2").c_str());
+		STRCMP_EQUAL("1147957553", uid->value("Fields.3").c_str());
+	}
+	auto const& parameters = device.at("ParameterList").inside;
+	LONGS_EQUAL(128, parameters.size());
+	STRCMP_EQUAL("46730162", parameters[0].value("ParameterId").c_str());
+	STRCMP_EQUAL("46730169", parameters[7].value("ParameterId").c_str());
+	STRCMP_EQUAL("-1", parameters[8].value("ParameterId").c_str());
+
+	Tag state;
+	stateRead(state);
+	STRCMP_EQUAL("delugeVstState", state.name.c_str());
+	STRCMP_EQUAL("0", state.attribute("patchName").c_str()); // the track's name
+	STRCMP_EQUAL("303", state.at("sound").attribute("hostedEngine").c_str());
+	STRCMP_EQUAL("4f333033014050502d5a00406000017f07", state.at("sound").attribute("hostedRecord").c_str());
+
+	// The audio is there all the same.
+	CHECK(fs::exists(share / "OUT" / "Clips" / "01 0 - SECTION 1.WAV"));
+	CHECK(fs::exists(share / "OUT" / "Clips" / "01 0 - SECTION 2.WAV"));
+	reports("  1 0: notes for the DeluQ plugin (303), 2 looping clips\n");
+	reports("Tracks with notes need the DeluQ plugin");
+	reports("  SECTION 1: 1 clip\n  SECTION 2: 1 clip\n");
+}
+
+TEST(LiveNotes, EveryTargetInTheSetHasANumberOfItsOwn) {
+	Tag const set = setOf(SongFile(480).hosted(k303, row(33, note(0, 48))).hosted(kDrum, row(60, note(0, 24))).text());
+	LONGS_EQUAL(2, states.size());
+	std::set<int> ids;
+	int const next = std::atoi(set.value("LiveSet/NextPointeeId").c_str());
+	set.each([&](Tag const& tag) {
+		if (tag.name == "Pointee" || tag.name.ends_with("AutomationTarget") || tag.name.ends_with("ModulationTarget") || tag.name.starts_with("ControllerTargets.")) {
+			int const id = std::atoi(tag.attribute("Id").c_str());
+			CHECK_TEXT(ids.insert(id).second && id > 0 && id < next, tag.name.c_str());
+		}
+	});
+}
+
+TEST(LiveNotes, NotAskedForThereAreNoNotes) {
+	CHECK_FALSE(bounce::Options{}.withNotes);
+	Tag const set = setOf(acid(row(33, note(0, 48))), false);
+	STRCMP_EQUAL("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str());
+	CHECK(states.empty());
+	reports("  1 0: audio, 1 looping clip\n");
+	CHECK(report().find("plugin") == std::string::npos);
+}
+
+// A row of three beats and one of four come round after twelve; a note in one round of two after two bars.
+TEST(LiveNotes, RowsWithLengthsOfTheirOwnAndRoundsAreWrittenOut) {
+	Tag const own = setOf(acid(row(33, note(0, 24), "length=\"288\"") + row(45, note(96, 24))));
+	Tag const* clip = midiClipIn(own.at("LiveSet/Tracks").inside.at(0), 0);
+	STRCMP_EQUAL("0 0.25 33 100; 3 0.25 33 100; 6 0.25 33 100; 9 0.25 33 100; 1 0.25 45 100; 5 0.25 45 100; 9 0.25 45 100; ", notesIn(*clip).c_str());
+	STRCMP_EQUAL("12", clip->value("Loop/LoopEnd").c_str());
+
+	Tag const rounds = setOf(acid(row(33, note(0, 24) + note(192, 24, "15"))));
+	clip = midiClipIn(rounds.at("LiveSet/Tracks").inside.at(0), 0);
+	STRCMP_EQUAL("0 0.25 33 100; 2 0.25 33 100; 4 0.25 33 100; ", notesIn(*clip).c_str());
+	STRCMP_EQUAL("8", clip->value("Loop/LoopEnd").c_str());
+}
+
+// 70 percent on 16ths: the second of a pair of 24 ticks each begins at 33.6 of the 48.
+TEST(LiveNotes, SwingIsInThePlacesOfTheNotes) {
+	std::string song = acid(row(33, note(0, 24) + note(24, 24)));
+	replace(song, "swingAmount=\"0\" swingInterval=\"7\"", "swingAmount=\"20\" swingInterval=\"7\"");
+	Tag const set = setOf(song);
+	STRCMP_EQUAL("0 0.35 33 100; 0.35 0.15 33 100; ", notesIn(*midiClipIn(set.at("LiveSet/Tracks").inside.at(0), 0)).c_str());
+}
+
+// What a clip sends to the reverb is in a track of its own in the set.
+TEST(LiveNotes, ThePluginAddsNoReverb) {
+	std::string song = acid(row(33, note(0, 48)));
+	size_t const params = song.find("<soundParams ");
+	replace(song, "reverbAmount=\"0x80000000\"", "reverbAmount=\"0x20000000\"", params);
+	replace(song, "</soundParams>", "<patchCables>\n<patchCable source=\"velocity\" destination=\"reverbAmount\" amount=\"0x20000000\" />\n"
+	                                "<patchCable source=\"velocity\" destination=\"volume\" amount=\"0x3FFFFFE8\" />\n</patchCables>\n</soundParams>");
+	setOf(song);
+	Tag state;
+	Tag const& sound = stateRead(state).at("sound/defaultParams");
+	STRCMP_EQUAL("0x80000000", sound.attribute("reverbAmount").c_str());
+	auto const& cables = sound.at("patchCables").inside;
+	LONGS_EQUAL(1, cables.size());
+	STRCMP_EQUAL("volume", cables[0].attribute("destination").c_str());
+	CHECK(fs::exists(share / "OUT" / "Clips" / "REVERB AND HAZE - SECTION 1.WAV"));
+}
+
+// The same sixteenths are 5 in a clip of a song with 96 ticks a beat, and 6 in a preset.
+TEST(LiveNotes, AnArpeggiatorKeepsItsSpeed) {
+	std::string song = acid(row(33, note(0, 192)));
+	replace(song, "<soundParams ", "<arpeggiator mode=\"arp\" arpMode=\"arp\" noteMode=\"up\" octaveMode=\"up\" numOctaves=\"2\" syncLevel=\"5\" />\n<soundParams ");
+	setOf(song);
+	Tag state;
+	STRCMP_EQUAL("6", stateRead(state).at("sound/arpeggiator").attribute("syncLevel").c_str());
+	STRCMP_EQUAL("arp", state.at("sound/arpeggiator").attribute("arpMode").c_str());
+}
+
+TEST(LiveNotes, WhatAMidiClipCantHoldIsAudioWithTheReason) {
+	isAudioSince("it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have", SongFile(480).synth("type=\"sine\" retrigPhase=\"0\"", "", row(69, note(0, 48))).text());
+	isAudioSince("some of its notes play by chance", acid(row(33, note(0, 48) + note(96, 48, "0A"))));
+	isAudioSince("some of its notes heed Fill", acid(row(33, note(0, 48) + note(96, 48, "00"))));
+	isAudioSince("it has a note that sounds on over the end of the loop, where Live would end it", acid(row(33, note(360, 48))));
+	std::string backwards = acid(row(33, note(0, 48)));
+	replace(backwards, "<instrumentClip ", "<instrumentClip sequenceDirection=\"reverse\" ");
+	isAudioSince("it plays backwards, or there and back", backwards);
+}
+
+TEST(LiveNotes, WhatThePluginDoesntPlayAsDeluQDoesIsAudioWithTheReason) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	std::string song = plain;
+	replace(song, "modFXType=\"none\"", "modFXType=\"chorus\"", song.find("<sound "));
+	isAudioSince("the plugin doesn't play its modulation effect as DeluQ does", song);
+
+	song = plain;
+	replace(song, "pan=\"0x00000000\"", "pan=\"0x40000000\"", song.find("<soundParams "));
+	isAudioSince("the plugin doesn't play its pan as DeluQ does", song);
+
+	song = plain;
+	replace(song, "<soundParams ", "<soundParams compressorThreshold=\"0x20000000\" ");
+	isAudioSince("the plugin doesn't play its compressor as DeluQ does", song);
+
+	song = plain;
+	replace(song, "lpfFrequency=\"0x7FFFFFFF\"", "lpfFrequency=\"0x7FFFFFFF10000000000000C020000000000000C0\"", song.find("<soundParams "));
+	std::string const moves = setOf(song).at("LiveSet/Tracks").inside.at(0).name;
+	STRCMP_EQUAL("AudioTrack", moves.c_str());
+	reports(" moves in the clip, and the plugin takes a knob's place only now and then\n");
+}
+
+TEST(LiveNotes, ATrackWhoseClipsSoundDifferentIsAudio) {
+	std::string song = acid(row(33, note(0, 48)));
+	addClip(song, row(36, note(0, 48)), 384, 1);
+	replace(song, "lpfFrequency=\"0x7FFFFFFF\"", "lpfFrequency=\"0x10000000\"", song.rfind("<soundParams "));
+	isAudioSince("its clips have different sounds, and the one plugin on the track holds one", song);
+}
+
+// The drum synth ducks the bass, which heeds it. The drum itself is notes.
+TEST(LiveNotes, ATrackThatAnotherDucksIsAudio) {
+	std::string song = SongFile(480).hosted(k303, row(33, note(0, 48))).hosted(kDrum, row(60, note(0, 24))).text();
+	replace(song, "<sound ", "<sound sideChainSend=\"2147483647\" ", song.find("<sound ") + 1);
+	replace(song, "</soundParams>", "<patchCables>\n<patchCable source=\"compressor\" destination=\"volumePostReverbSend\" amount=\"0x3FFFFFE8\" />\n</patchCables>\n</soundParams>");
+	Tag const set = setOf(song);
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	STRCMP_EQUAL("MidiTrack", tracks.at(0).name.c_str());
+	STRCMP_EQUAL("AudioTrack", tracks.at(1).name.c_str());
+	reports("  2 0: audio, 1 looping clip\n    - audio, since another track ducks it\n");
+}

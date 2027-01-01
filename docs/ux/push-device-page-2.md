@@ -1,7 +1,7 @@
 # The Device page's settings: a whole drum on the knobs
 
 Eric, 2026-12-25: "I want to be able to edit drum synth sounds on the knobs." [The Device page](push-device-page.md) has a hosted synth's eight live controls. This is the design for
-everything else of its sound: the DRUM synth's other params (ten, and CLICK since), how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
+everything else of its sound: the DRUM synth's other params (ten, and five since), how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
 any other by hand. It is written for DRUM, and the page takes what it shows from the engine, so FM1-8P, the 303 and MINI can use it later.
 
 **The first two builds are built; nothing here has been tried on a real Push 2.** What they settled is at the end of section 8.
@@ -44,7 +44,7 @@ page or the drum has changed, and only if the kit has more than one clip.
 |---|---|---|---|---|---|---|---|---|
 | **MAIN** | PITCH | DROP | DROPTIME | T DECAY | N FILTER | N DECAY | MIX | DRIVE |
 | **SHAPE** | WAVE | T ATTACK | VIB RATE | VIB DPTH | FLT TYPE | FLT RES | N ATTACK | CLAP |
-| **TRIM** | FINE | CLICK | | | | | | LEVEL |
+| **TRIM** | FINE | CLICK | EQ FREQ | EQ GAIN | N WIDTH | N SLOPE | | LEVEL |
 
 **The tone is on the left and the noise on the right**, on MAIN and on SHAPE. The filter's type and resonance are around the encoder that turns its frequency on MAIN.
 
@@ -53,7 +53,7 @@ and to the other drums. On TRIM, FINE is under PITCH's encoder and LEVEL under D
 
 - *Shift and turn for FINE and LEVEL*: hidden, and LEVEL is wanted for every drum of a kit. Five of the sixteen presets that have a tone are tuned with FINE.
 - *Drop one or join two*: with either gone some presets can't be made by hand. Two in one knob (CLAP on N ATTACK's end, say) would hide one of them.
-- *Fill TRIM's empty columns*: they are dark at first ([first-build-trim](push-device-page-2/first-build-trim.png)). The third build has something for them (section 7).
+- *Fill TRIM's empty columns*: they were dark at first. Four have been filled since: the EQ peak's two, and the noise's width and slope, N SLOPE under N DECAY's encoder ([first-build-trim](push-device-page-2/first-build-trim.png)). Column 7 is still dark.
 
 ### Getting there
 
@@ -118,9 +118,14 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | CLAP | `OFF`, `1 BURST` to `4 BURSTS` | 5 positions, cells 16 wide |
 | FINE | `-50 CT` to `+49 CT` | From the center |
 | CLICK | `OFF`, `1 %` to `100 %` | From the left |
+| EQ FREQ | `41 HZ` to `16.7 KHZ` | From the left |
+| EQ GAIN | `-15 DB` to `+15 DB`, in tenths up to `9.8`, `0 DB` none | From the center |
+| N WIDTH | `MONO`, `1 %` to `100 %` | From the left |
+| N SLOPE | `CURVE`, `1 %` to `99 %`, `LINE` | From the left |
 | LEVEL | `0` to `127` | From the left |
 
 - **CLICK**, added after the first build, is a short burst at the hit for kicks, `OFF` in every preset that was there before it. It is on TRIM, beside FINE, since SHAPE is full, and it is never idle: it is in neither the tone nor the noise ([trim-click](push-device-page-2/trim-click.png)).
+- **EQ FREQ, EQ GAIN, N WIDTH and N SLOPE** came after CLICK (2026-12-31), all doing nothing in every preset from before them ([trim-peak](push-device-page-2/trim-peak.png)). EQ FREQ says `NO GAIN` while EQ GAIN is at 0 dB; the noise's two say `MIX TONE`. EQ GAIN rests at its center as FINE does.
 - The two lines are drawn from the engine's text `BAND:39 HIGH:61`, by the rule OSC MIX's `1:86 2:86` has. A label of more than one character loses its colon: the word DIM, the numbers WHITE under each other, one empty cell after the longer word. Together they are always 100.
 - **Steps beside knobs that glide:** cells against one long bar, as CHORUS has them today. A setting with positions moves one every 12 steps, about 20 degrees, and stops at its ends.
 - FLT TYPE and FINE rest at their center for 12 steps, as a pan does: pure BAND and no detuning are found without looking.
@@ -135,8 +140,9 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | Words, in the bar's place (X+10, 93, 2x, DIM) | When | On |
 |---|---|---|
 | `MIX NOISE` | MIX is all noise | WAVE, FINE, T ATTACK, both VIBs; on MAIN PITCH, DROP, DROPTIME, T DECAY |
-| `MIX TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP; on MAIN N FILTER, N DECAY |
+| `MIX TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP, N WIDTH, N SLOPE; on MAIN N FILTER, N DECAY |
 | `NO DEPTH` | VIB DPTH is off | VIB RATE |
+| `NO GAIN` | EQ GAIN is 0 dB | EQ FREQ |
 | `NO DROP` | DROP is 0 | DROPTIME, on MAIN |
 
 The value stays, DIM, so one sees what will be there. The reason matters here more than on MAIN: the knob that wakes these up, MIX, is on another page, so the words name it. MAIN says it too from now on ([main-mix-noise](push-device-page-2/main-mix-noise.png)).
@@ -204,10 +210,9 @@ What this page wants is the same from the drum's own key, in the middle of a bea
 
 - After a save the drum is the preset just saved: it has its name, as the Deluge does it, its bars are outlines again and the squares in the page keys are gone.
 - With no key held New and Browse are the Deluge's, as now.
-- **TRIM says it** in its middle, 2x, DIM, centered in x 120-839, at y 72 and 94: `TO SAVE THIS DRUM AS A PRESET:` and `HOLD ITS KEY BELOW AND PRESS NEW` ([trim](push-device-page-2/trim.png)). For a synth's own track, where the keys are tracks, nothing is written there.
+- **The top line says it** while a drum's key is held: `NEW: SAVE DRUM` at x 362, where `TOUCH: RESET` stands while Delete is held. It is no banner, which would hide the values. TRIM's middle, where the words were to stand at first, has had settings since 2026-12-31 ([trim](push-device-page-2/trim.png)).
 - **Marks that outlast the file:** the sound as loaded is saved with the song while it differs from the edited one, so squares, outlines and Delete are there the next day.
-- **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus, and TRIM has the room: the name whole in column 3 (CLICK has column 2), where turning does nothing and Delete doesn't reach, and CHOKE in column 7, its groups as positions. The words about saving then stand in the
-  360 px between them. How a name is typed is that build's to design; the two columns need a picture of their own first.
+- **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus. TRIM has room for one of them, column 7, where CHOKE could stand, its groups as positions; the name needs another place. Both need a picture of their own first.
 
 ## 8. What the engine has to give
 
@@ -243,7 +248,7 @@ Second: Shift, Mute and Solo held and let go with drums on the keys, and a key p
 
 | Case | Build | Picture |
 |---|---|---|
-| SHAPE changed, encoder 5 touched; TRIM; TRIM with CLICK turned; the lower keys are tracks | First | [first-build](push-device-page-2/first-build.png), [first-build-trim](push-device-page-2/first-build-trim.png), [trim-click](push-device-page-2/trim-click.png) |
+| SHAPE changed, encoder 5 touched; TRIM; TRIM with CLICK turned; TRIM with the peak, width and slope set; the lower keys are tracks | First | [first-build](push-device-page-2/first-build.png), [first-build-trim](push-device-page-2/first-build-trim.png), [trim-click](push-device-page-2/trim-click.png), [trim-peak](push-device-page-2/trim-peak.png) |
 | Whose value a turn changes | First | [this-clip](push-device-page-2/this-clip.png), [all-clips](push-device-page-2/all-clips.png) |
 | Delete held; with a readout that isn't quiet | First | [delete-held](push-device-page-2/delete-held.png), [alarm-delete-held](push-device-page-2/alarm-delete-held.png) |
 | MAIN; with SHAPE changed too | First, with the second's keys | [main](push-device-page-2/main.png), [main-shape-changed](push-device-page-2/main-shape-changed.png) |
@@ -254,8 +259,8 @@ Second: Shift, Mute and Solo held and let go with drums on the keys, and a key p
 | Mute held, Shift held: the tracks | Second | [mute-held](push-device-page-2/mute-held.png), [shift-held-tracks](push-device-page-2/shift-held-tracks.png) |
 | Delete held: the drum's own key | Second | [delete-key](push-device-page-2/delete-key.png) |
 | The kit's other eight; a kit of eight; a drum of samples | Second | [other-eight](push-device-page-2/other-eight.png), [small-kit](push-device-page-2/small-kit.png), [sample-drum](push-device-page-2/sample-drum.png) |
-| TRIM with the way to save; saved | Third | [trim](push-device-page-2/trim.png), [saved](push-device-page-2/saved.png) |
+| TRIM; saved | Third | [trim](push-device-page-2/trim.png), [saved](push-device-page-2/saved.png) |
 
-A popup hides the values, as on the Device page, and TRIM's words with them. The OLED dock over columns 4 and 5 is the Device page's too.
+A popup hides the values, as on the Device page. The OLED dock over columns 4 and 5 is the Device page's too.
 
 No question is open for Eric.

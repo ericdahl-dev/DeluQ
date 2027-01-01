@@ -33,21 +33,22 @@ something you did wrong.
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
 9. [The physical synth's exciters](#the-physical-synths-exciters)
-10. [The FM1-8P synth](#the-fm1-8p-synth)
-11. [The 303 synth](#the-303-synth)
-12. [The MINI synth](#the-mini-synth)
-13. [The DRUM synth](#the-drum-synth)
-14. [The RXL synth](#the-rxl-synth)
-15. [The M24 synth](#the-m24-synth)
-16. [HAZE, a texture effect](#haze-a-texture-effect)
-17. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-18. [MIDI out](#midi-out)
-19. [MIDI in](#midi-in)
-20. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-21. [Known limits and quirks](#known-limits-and-quirks)
-22. [Troubleshooting](#troubleshooting)
-23. [Coming](#coming)
-24. [Keeping this manual current](#keeping-this-manual-current)
+10. [The complex synth's modulators](#the-complex-synths-modulators)
+11. [The FM1-8P synth](#the-fm1-8p-synth)
+12. [The 303 synth](#the-303-synth)
+13. [The MINI synth](#the-mini-synth)
+14. [The DRUM synth](#the-drum-synth)
+15. [The RXL synth](#the-rxl-synth)
+16. [The M24 synth](#the-m24-synth)
+17. [HAZE, a texture effect](#haze-a-texture-effect)
+18. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+19. [MIDI out](#midi-out)
+20. [MIDI in](#midi-in)
+21. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+22. [Known limits and quirks](#known-limits-and-quirks)
+23. [Troubleshooting](#troubleshooting)
+24. [Coming](#coming)
+25. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -551,6 +552,11 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
+A turn of a column's encoder, its Select, Mute or Solo is for the track you saw in that column. If the columns shift
+before the engine gets to it (it can wait while the card is read or written, and meanwhile a take or Browse adds a
+track, or a load removes the tracks that don't sound), it is dropped: no other track is turned, selected or switched.
+The page shows the columns as they are now; turn or press again. Not yet tried on the Push.
+
 - **Top:** the track's grid number, then its volume, its pan or its send to HAZE, as a number (below). MIDI and CV tracks have neither:
   their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
@@ -670,12 +676,12 @@ off, with the drum's name. With Affect entire on (Shift + Device) the page is th
 Push or the board; the pictures are checked pixel for pixel against the design's on a PC. **An RXL sound has four
 pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is said here of SHAPE and TRIM holds for them.
 
-- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** seven: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
   the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
 - **A setting is turned like a control**, about 0.9 of a turn from end to end, WAVE and CLAP one position every 12
-  steps, FLT TYPE and FINE resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
+  steps, FLT TYPE, FINE and EQ GAIN resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
   touching another encoder starts a new undo step. The exception: **while you record into the arranger** the Deluge
   keeps no undo steps, so a setting turned then stays as you turned it, and Delete and a touch then can't be undone
   either.
@@ -695,7 +701,7 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   values themselves are kept in the song.
 - **A setting that does nothing right now** is dim and says why in its bar's place: `MIX NOISE` (the tone's
   settings with MIX at all noise), `MIX TONE` (the noise's with MIX at all tone), `NO DEPTH` (VIB RATE with VIB DPTH
-  off). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
+  off), `NO GAIN` (EQ FREQ with EQ GAIN at 0 dB). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
 - **The top line** has the pages, then `DRUM` and the drum's name, where the other synths have the track's number
   and the three health readouts. A readout shows only when it isn't quiet (an underrun, the output clipping, or the
   load), at the right of the name. With Shift held on a kit's drum it says `DEVICE: KIT`: Shift + Device gives the
@@ -860,7 +866,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing, dim green when stopped. |
 | Record | RECORD | Record, as on the Deluge. Lit red, dim red when not recording. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. **Shift + Setup:** on its release, shows or closes [the help page](#the-help-page) on the HDMI screen (not yet tried on the Push). Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. Held while the disk is low, the Push's top left corner says how much a WAV file still has, `LEFT 9:12`, or `DISK FULL` ([Limits](#recording-what-you-hear-to-a-wav-file)); not yet tried on the Push. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -1117,6 +1123,7 @@ TRACK n headings and wide strips for 1 to 4 tracks, are **not yet tried on the b
 | Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
 | Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
 | Under that | SELECTED and the name of the track you're on. While HAZE is frozen, HAZE FROZEN on white instead, also in place of a recording's file name ([FREEZE](#freeze)). Not yet tried on the board. |
+| In the session line's place, amber | `DISK LOW: 9 MIN OF WAV`: the disk that holds your WAV files has 10 minutes or less left ([Recording what you hear](#recording-what-you-hear-to-a-wav-file)). Not yet tried on the board. |
 | BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. From bar 1000 it is a step smaller (1070.1), and smaller again from bar 10000, so it always ends well before the BPM and the two never read as one number. |
 | BPM | The tempo, and INT CLOCK or EXT CLOCK. |
 | LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
@@ -1576,6 +1583,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **An overdub over several rounds:** what the clip had plays once a round, at its own speed, for as long as you record. (On the Deluge it
+    gets slower with every round, and the overdub has it so.)
+  - **Two audio tracks that let the same track through**, as two empty samplers or loopers set to record it do: you hear it from both, so
+    louder, at its own speed. (On the Deluge it runs twice as fast.)
   - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
     name.
   - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
@@ -1613,6 +1624,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
 - **A song, kit or preset that there isn't enough memory for** isn't loaded: the screen says "Insufficient RAM", and the file
   stays as it was. It is never loaded with a name, a sample's file or a sound missing. (Tested on a PC; not yet tried on the board.)
+- **Another synth for a track, or a new drum, that there isn't enough memory for** isn't tried: every clip of the track keeps the
+  synth it has, and the screen says "Insufficient RAM". (Tested on a PC; not yet tried on the board.)
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -2005,6 +2018,17 @@ hold. A sound that has one of these patched to something, and a volume release l
 part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
 open it took off a little there.
 
+**A mono, legato or auto synth with a ladder low-pass** (12 dB, 24 dB or drive) keeps its filter right when a new note takes over
+from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
+the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.
+
+**A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
+filter with some resonance now clips when it is driven past full scale, where it crackled.
+
+**A kit or an audio track with a filter, or with DECIMATION,** starts each time without what it last held. While nothing of the
+track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
+track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
@@ -2024,6 +2048,24 @@ nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so
 was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
+
+## The complex synth's modulators
+
+The Deluge's COMPLEX synth mode, one of the modes in a synth's MASTER menu, gives each oscillator a modulator that works on its
+wave. In MODULATOR 1 and MODULATOR 2, TYPE says how, and the menu shows only what that type uses. (Tested on a PC; **not
+yet tried on the Push or the board.** There is no Device page for them: use [the menus](#where-deeper-things-are).)
+
+**PHASE DIST** is a new TYPE, after RINGMOD: phase distortion, which bends the wave's shape. More of it is brighter, without
+the harshness of deep FM. RATIO is how many bends there are in a cycle, and the modulator's level how far they go.
+SHAPE is how sharp they are, and TIMBRE makes the two halves of the cycle uneven. On a square wave it does nothing at a
+whole RATIO until you turn TIMBRE.
+
+**DETUNE,** also new, takes a modulator off its RATIO by up to 50 cents, so that a held note keeps moving. The PHYSICAL mode has it
+too: there two resonators a few cents apart beat against each other.
+
+**Complex sounds you saved before this can change:** a modulator of the FM type now goes about a sixth as deep at the
+same level, so a sound that uses one is plainer. Turn its level up to get closer. At 50 it goes about as deep as 20 did,
+so what was deeper than that is out of reach. A sine with SHAPE (feedback) differs a little. The other synth modes are as they were.
 
 ## The FM1-8P synth
 
@@ -2075,7 +2117,10 @@ board and heard. What works today, in the tests on a PC:
 - **The eight controls are on the Push's encoders**, on the Device page: press **Device** on an FM1-8P track
   ([The Device page](#the-device-page)).
 
-Not there yet: there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+The track's pan, on the Mix page, places it from left to right, as it does any other sound (not yet tried on the board). A pan
+patched to an LFO or locked to a note does nothing for it.
+
+Not there yet: the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -2277,7 +2322,7 @@ song below load and play in the tests on a PC. The DRUM clip on the project's we
 
 A DRUM's hit did nothing there before; now it works as a sampled kick's does, and so do the other hosted sounds.
 
-**Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+**Fifteen settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
 
@@ -2293,7 +2338,14 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
 | TRIM | CLICK | a click in front of a kick: a burst of 5 ms at the hit, 1 to 6 kHz, louder and brighter as you turn it up. The same at any MIX and DRIVE | off, 1 to 100 % |
+| TRIM | EQ FREQ | where the EQ's peak is | 41 Hz to 16.7 kHz |
+| TRIM | EQ GAIN | how far the peak goes up, or down for a dip, over the whole sound, after DRIVE and CLICK. About an octave and a half wide. At 0 dB there is none | -15 to +15 dB |
+| TRIM | N WIDTH | the noise in stereo: from the same on both sides to a left and a right of their own, each as loud as before. The tone and CLICK stay in the middle. Summed to mono, a noise at 100 % is 3 dB quieter | MONO, 1 to 100 % |
+| TRIM | N SLOPE | the shape of the noise's decay: from the usual curve, quick at first and with a long tail, to a straight line that is at nothing after twice N DECAY's time. Little changes in loudness | CURVE, 1 to 99 %, LINE |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
+
+EQ FREQ, EQ GAIN, N WIDTH and N SLOPE are new, and do nothing until you turn them: every preset and every song saved before them
+sounds as it did. A sound that uses one of them can't be read by a DeluQ from before 2026-12-31, which plays a KICK in its place.
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
 guess, by arithmetic.
@@ -2619,7 +2671,24 @@ board with `scp`. The board's storage had about
 
 - **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
   Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
-- **Disk full** (or any write error): if the file can still be finished, the take is saved with what was written, and
+- **The disk gets low:** DeluQ keeps 32 MB of the disk that holds the takes free, so that your songs and settings can still be
+  saved, and tells you when there are 10 minutes or less of WAV left before that. All of this is tested on a PC only: **not yet
+  tried on the Push or the board.**
+  - **With no take running,** the Push says `DISK LOW` once at the top left, for 4 seconds, when nothing else is going on
+    there. After that, hold **Setup** to see what is left (`LEFT 9:12`). The HDMI screen says `DISK LOW: 9 MIN OF WAV` in the
+    session line's place for as long as it is low.
+  - **During a take,** `DISK LOW` comes for 4 seconds, and from then on the tag counts down (`LEFT 9:41`) instead of up. The HDMI screen
+    shows both, the time left and the take's length under it. In the last minute the tag is filled amber. With a gap in the
+    take it is amber too, and the HDMI screen says `GAP` beside the time.
+  - **A take you start while it is low** says so in its banner: `WAV STARTED. DISK LOW: 8 MIN LEFT`.
+  - **At the 32 MB the take stops and is saved whole;** the song plays on. The tag says `DISK FULL`, then `SAVED 22:34`, on red, and
+    the HDMI screen `WAV DISK FULL` and `WAV SAVED 22:34`.
+  - **With under 10 seconds left no take starts:** `DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER` (HDMI: `NO WAV STARTED`, and
+    `DISK FULL: NO WAV` for as long as it is full).
+  - Delete takes to 12 minutes or more, and all of it goes by itself. The log says `disk low: 10:00 of WAV left` and
+    `disk low: room again`.
+- **A write that fails** (a bad disk, or another program filling it): if the file can still be finished, the take is saved with
+  what was written, and
   the Push shows a red `WAV FULL` tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
 - **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
   `WAV 4 GB LIMIT`); it doesn't go on in a second file.
@@ -2899,7 +2968,7 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 Built and tested on a PC; **not yet tried on the board.**
 
 ```
-scripts/bounce.sh --clips [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+scripts/bounce.sh --clips [--notes] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
 ```
 
 This makes the folder that `--tracks` makes, with all that is in it, and more:
@@ -2941,10 +3010,25 @@ render. A minute of loops takes the room that a minute of a track does.
 
 ### A set for Ableton Live
 
-A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, a kit's group, the muted track, timing over
+A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. A whole song, FIVE ENGINES with `--notes`, opens and plays in Live 12.4.17: 4 tracks as notes with the plugin, 16 as audio. **Not yet tried:** a kit's group, the muted track, timing over
 minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4 won't open it.
 
 `bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
+
+**Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a track that the DeluQ plugin plays as DeluQ
+does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. **One song has been tried so in Live** (January 1, 2027), which is why you have to ask
+for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
+
+With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
+
+- It plays one of DeluQ's own synths: FM1-8P, 303, MINI, DRUM, RXL or M24. The Deluge's own synths, kits and recordings are audio.
+- All its clips have the very same sound, since there is one plugin on the track. A clip with a knob set differently makes the track audio.
+- Nothing in its sound moves in a clip, and there are no bends or pressure. How much goes to the reverb may differ and move: that is audio in any case.
+- Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of
+  the loop. Swing is in the places of the notes, but an arpeggiator that swings is audio.
+- No other track ducks it.
+- It is panned to the middle, and has no modulation effect (chorus, flanger, phaser and so on), compressor, portamento, stereo width, smooth distortion or lowpass gate, no envelopes of the newer forms, and no LFO in time with the song: the plugin
+  lacks those or may play them otherwise.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
   CV track, or one that is silent.
@@ -2954,13 +3038,13 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
   change goes on sounding in it, as does the reverb of the round before as you launch a scene. Mute it to put a reverb of your own on. A song that sends nothing to
   either has no such track.
 - **A scene for each section,** `SECTION 1` and so on, in its color. Launching one stops the tracks that have no clip in it.
-- **A looping clip where they cross,** with the clip's own name if it has one, warped, and as long as the clip to the beat. Clips of different lengths in a scene
+- **A looping clip where they cross,** with the clip's own name if it has one, and as long as the clip to the beat. Audio is warped. Clips of different lengths in a scene
   go on looping against each other.
 - **A second clip of a track in one section** is in a scene of its own after it, `SECTION 1 CLIP 2`. Launched there it takes the first one's
   place, and the section's other clips play on.
 - **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
   nearest, and the report says so.
-- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already.
+- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already, and in the plugin's sound.
 - **A scene adds up** to the same section on DeluQ ahead of the song's own effects, to within 66 dB under full scale (tested with a song made for it, with the kit's
   `WHOLE KIT` where it has effects). What plays by chance or at a speed of its own is off by more, and the report names it. In a song whose own volume is turned far
   down, the reverb's faint noise comes up with it.
@@ -2971,9 +3055,69 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
   they are, and a drum in a file of its own comes close to that.
 
 **Not in the set:** the song's own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
-`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. All is audio, no notes.
+`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. Those are all audio.
 
 **Move the whole folder,** not the set alone: it finds its files by their place in the folder, `Ableton Project Info` (empty) included.
+
+### Export from the Push
+
+**Not yet tried on the Push or the board.** Tested on a PC: the Push's own messages open the page, start an export and cancel
+it against a stand-in for the exporter, and one export runs with the exporter itself beside the playing engine. How long it
+takes on the board, and whether the instrument stays free of late periods while it runs, nobody has measured.
+
+The same export as `bounce.sh --tracks MYSONG --clips`, started on the Push: the tracks' full-length files, the clips'
+loops and the set, in a folder of its own in the shared folder's `EXPORTS`, named by the song and the date and time. It is
+of **the song as it is now**, with work you haven't saved; the song isn't saved by it, and Undo's history stays.
+
+**The way in:** hold **New** and press **Record**, in any view. Or on the song's page of the Device page (COMP or KNOBS),
+**upper button 8**, lit dim, under its key `EXPORT`. The page opens over what was there. Both need an exporter beside the
+engine (`deluq-bounce`, which a deploy installs with it) and a shared folder.
+
+**New and Record were the Deluge's own shortcut** (SAVE held and RECORD): in song view and the arranger they start its stem
+export, to `SAMPLES/EXPORTS` on the card. With an exporter that shortcut is gone from the Push, for those two buttons open
+this page instead; the Deluge's own export stays in its menu (Export Audio). Without an exporter there is no key and no
+page, and the two buttons are the Deluge's shortcut as before.
+
+**Ready.** The page says what will be exported, the room it takes as a range (`202-403 MB`, since nobody knows beforehand
+which files come out in one channel), what is free in the shared folder, and how long it will take. Free is less than a
+computer shows: the 200 MB that always stay free are off it, and so is the room for the exporter's copy of the card, as big
+as the card, which it needs on that disk while it works. Room and time are reckoned from the song without rendering it, and
+are rough: a file's tail is counted as 10 s for the room.
+
+| Control | What it does |
+|---|---|
+| **Encoder 1** | TRACKS: the full-length files are of the `ARRANGEMENT`, of the `SONG VIEW` (the clips that are on, until their loops meet, 64 bars at most), or `NONE`: the loops alone |
+| **Lower buttons 1 and 2** | `EXPORT`. While the song plays it says `STOP AND EXPORT`: it stops the song as Play does, then exports |
+| **Lower buttons 4 and 5** | `LOOPS ONLY`, offered when there is no room for the full-length files |
+| **Lower buttons 7 and 8**, **Undo** | `CLOSE` |
+| **Master** | Turned, it moves between the keys; pressed, it presses the one that is filled. While the song plays that is `CLOSE`, so a press by habit never stops the music |
+| **Session, Clip, Note, Mix, Device** | Close the page and do what they do |
+| **Play** | As ever |
+
+The pads don't play while the page is open. In place of the export key the page says what is in the way: recording is on
+(Record works there, to end it), a WAV take runs, another export is running, the shared folder can't be written, a song
+loads, or there is no room. A press means what the display said: if the song has begun to play since, nothing starts and the
+page shows the new words.
+
+**Working.** A bar, the percent, the step (`SONG`, `TRACKS`, `LOOPS`, `SET`) and, once it can be told, the time left. **The
+song stays stopped and the Push is held:** only `CANCEL` (lower buttons 7 and 8) works, and MIDI Start and Continue from
+outside do nothing. Nor do the learned MIDI commands that would start, record or change the song: play, restart, record,
+both loops, undo, redo and next song. Keys on a MIDI keyboard play as ever. `CANCEL` keeps nothing. Stopping the engine
+service cancels the export first. The exporter runs at the lowest priority, on the one processor that isn't the engine's
+(`DELUQ_EXPORT_CORES` in the engine's environment names others, by their numbers with commas: `0,1`, not `0-1`). Its copy of
+the card is in `deluq-export-temp` beside the shared folder while it works (`DELUQ_EXPORT_TEMP` names another place).
+
+**The end.** The page stays until you close it: the folder's name, the files and their size, or `EXPORTED, BUT CHECK n
+THINGS` with the list (the folder's `REPORT.TXT` has it all), or `EXPORT FAILED` with what to do; then nothing was kept. The
+folder shows up in `EXPORTS` only when it is whole. What a power cut left of one, and of its copy of the card, is cleared
+when the engine starts, and the Push says so once, for 3 s: `THE LAST EXPORT WAS CUT OFF AND CLEARED`. The page says it too
+the first time it opens after that.
+
+**The HDMI screen** has `EXPORT` with the percent and a bar in the place of the mode's line while it works, then
+`EXPORT DONE`, `EXPORT: CHECK n` or `EXPORT FAILED` for as long as the Push's page shows the end.
+
+**Not there yet:** New and Record left alone while a menu or a browser is up: they open the page there as well; SYNTHS,
+tracks as notes with a plugin.
 
 ## Known limits and quirks
 
@@ -3128,9 +3272,11 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
-  `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **Exporting a song from the Push,** with synth tracks as notes and a plugin in the Ableton Live set. Until then, with a command:
+- **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `bounce.sh` installed in
+  `~/deluq-kiosk` with the engine (`deluq-bounce` is, from the next deploy on, for the export from the Push; [Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
+- **Still to try on the board:** the [export from the Push](#export-from-the-push). Its time and its cost there are to be measured,
+  and playing on while it exports is to be built.
+- **Synth tracks as notes in an export from the Push:** for now all is audio there. With a command, `--notes` asks for them:
   [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 

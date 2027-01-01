@@ -38,6 +38,7 @@ struct Hand {
 	int firstDrum = 0;
 	bool song = false; ///< The song is shown, not a sound (docs/ux/push-song-compressor.md)
 	int songPage = 0;  ///< Its page: 0 COMP, 1 KNOBS
+	bool exportKey = false; ///< There is an exporter: the song's pages have the key EXPORT (docs/ux/push-export-page.md)
 	bool map = false;  ///< The synth's first control is turned: the map of its models is shown
 	/// HAZE's page is shown (push_haze_page.h), its columns the shares of the kit's drums, and its seventh key says BACK
 	bool haze = false;
@@ -101,6 +102,7 @@ struct Page : push_page::Strip {
 	bool moreDrums = false;
 	bool songKey = false; ///< SONG over the seventh button, in the BPM's place: there is a song
 	bool song = false;    ///< And it is shown: engine is "SONG", preset its name, input.song its controls
+	bool exportKey = false; ///< EXPORT over the eighth button: on the song, where there is an exporter
 	std::string popup; ///< The popup banner's text, or empty
 	bool dock = false; ///< The OLED's picture in the middle (and no banner)
 };

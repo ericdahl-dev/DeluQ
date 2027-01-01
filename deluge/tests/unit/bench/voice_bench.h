@@ -8,6 +8,7 @@
 // render (AudioEngine::renderAudio()) is timed alone at a fixed block, paced to real time. The timing is the host's own
 // (CLOCK_MONOTONIC around each call), never the engine's estimate of its load.
 #pragma once
+#include "model/mod_controllable/filters/filter_config.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +30,16 @@ enum class Scenario {
 	Dx7Modern,       ///< (f) DX7 synth, dx7Patch() on the Modern engine (NEON on ARM), filters off
 	Dx7Mki,          ///< (g) the same patch on the MkI engine (plain C everywhere), filters off
 	Wavetable,       ///< (h) one wavetable oscillator between two of its waves, filters off
+	// (i) raw with one filter running, so that its cost is this one's less raw's. Each ladder does its work in one of
+	// several ways, by its resonance, so it is here at more than one
+	Lp12,            ///< the 12 dB low-pass, a little resonance
+	Lp24,            ///< the 24 dB low-pass, a little resonance (it doesn't saturate)
+	Lp24Resonant,    ///< the same, a lot of resonance (it does)
+	LpDrive,         ///< the 24 dB low-pass with drive, a little resonance
+	LpDriveResonant, ///< the same, a lot of resonance and a high cutoff, where it runs at twice the rate
+	Svf,             ///< the state variable filter as the low-pass (band), its morph at the bottom
+	Hp,              ///< the high-pass ladder, a little resonance (it doesn't saturate)
+	HpResonant,      ///< the same, a lot of resonance (it does)
 };
 /// The DX7 scenarios' patch (156 bytes, Dexed's unpacked voice), made here: algorithm 5, three pairs of a modulator on a
 /// carrier, feedback 6 on operator 6, every operator heard and held level for as long as the note is.
@@ -37,6 +48,17 @@ std::optional<Scenario> scenarioNamed(std::string_view name);
 char const* nameOf(Scenario scenario);
 /// raw, filtered, fm, dx7-modern, dx7-mki, wavetable
 std::vector<Scenario> allScenarios();
+/// raw, and it with each filter by itself: lp12, lp24, lp24-res, lpdrive, lpdrive-res, svf, hp, hp-res
+std::vector<Scenario> filterScenarios();
+
+/// A change of filter in held notes: the voice's low-pass and high-pass before and after.
+struct FilterSwitch {
+	char const* name;
+	FilterMode lpfFrom, hpfFrom;
+	FilterMode lpfTo, hpfTo;
+	int32_t resonance; ///< on the knob, 0 to 50
+};
+std::vector<FilterSwitch> filterSwitches();
 
 enum class Mode { Realtime, Offline };
 enum class Limits {
@@ -138,6 +160,18 @@ public:
 	};
 	/// soundsAtOnce: Voice::soundsAtOnce (engine patch 0018) while it is measured, put back after.
 	NoteOnCost noteOnCost(Scenario scenario, int voices, size_t block, bool soundsAtOnce, int chords = 200);
+
+	/// What a change of filter in held notes costs: `voices` two-saw voices held on one filter, then on another, `times`
+	/// times over, at this resonance (0 to 50). The first render after a change sets the filter up and fades it in.
+	struct SwitchCost {
+		double firstUs = 0, firstP99Us = 0, firstWorstUs = 0; ///< the first render after the change
+		double secondUs = 0;                                  ///< the median of the next one
+		double steadyUs = 0;                                  ///< and of those from 1024 frames on, the fade over
+		double budgetUs = 0;                                  ///< a render's own time
+		int running = 0;  ///< voices on the filter changed to, at the end (the fewest after any change)
+		std::string note; ///< why it stopped short
+	};
+	SwitchCost switchCost(FilterSwitch const& change, int voices, size_t block, int times = 60);
 
 	/// For the CPU the firmware's thread is pinned to (the bench's own: the caller pins), the host's description.
 	static std::string hostDescription();

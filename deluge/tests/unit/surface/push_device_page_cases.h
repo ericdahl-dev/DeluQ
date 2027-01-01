@@ -301,6 +301,9 @@ inline Case pagedCaseOf(PagedReference const& reference) {
 	else if (name == "trim-click") {
 		c.hand.touched = 1;
 	}
+	else if (name == "trim-peak") {
+		c.hand.touched = 3;
+	}
 	else if (name == "this-clip" || name == "all-clips") {
 		c.device.clips = 2;
 		c.hand.whose = true;

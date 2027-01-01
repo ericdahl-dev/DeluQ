@@ -10,10 +10,10 @@ Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_r
   OneWithNoClockYetIsStoppedWithTheSaveScreenOpen
 
 diff --git a/deluge/src/deluge/playback/playback_handler.cpp b/deluge/src/deluge/playback/playback_handler.cpp
-index e179d2ce07476c6cdfd629718a2f7226d4c4d126..9bb00d7bbfa4e315674f722d4228aea30419d1f5 100644
+index 3aeff450905b6e528e462de3fdc8500a33801d1a..90a326621671a2e65fa6e65ade315859c5c7c248 100644
 --- a/deluge/src/deluge/playback/playback_handler.cpp
 +++ b/deluge/src/deluge/playback/playback_handler.cpp
-@@ -2815,7 +2815,9 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
+@@ -2816,7 +2816,9 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
  				uint32_t oldLength = clip->loopLength;
  				clip->loopLength = ticksLong;
  

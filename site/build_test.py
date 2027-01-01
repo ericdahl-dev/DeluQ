@@ -80,6 +80,10 @@ class ParseComing(unittest.TestCase):
         groups = build.parse_coming(FIXTURE + "\n## Appendix\n\n### Extra\n\n- **Nope:** not coming.\n")
         self.assertEqual([n for n, _ in groups], ["Push 2", "Sound and engine", "Later"])
 
+    def test_a_link_in_the_bold_lead_is_its_words_in_the_title(self):
+        groups = build.parse_coming("## Coming\n\n### Sound\n\n- **[Export](#export), on the board:** its cost.\n")
+        self.assertEqual(groups, [("Sound", [("Export, on the board", "its cost.")])])
+
 
 class ParseComingErrors(unittest.TestCase):
     def test_no_section(self):

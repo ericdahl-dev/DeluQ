@@ -103,6 +103,30 @@ void setParam(ParamManager& paramManager, int param, int32_t value) {
 	paramManager.getPatchedParamSet()->params[param].setCurrentValueBasicForSetup(value);
 }
 
+// A filter's own scenario: raw with this filter, its cutoff and resonance as on their knobs (0 to 50).
+struct OneFilter {
+	Scenario scenario;
+	char const* name;
+	bool highPass;
+	FilterMode mode;
+	int32_t frequency;
+	int32_t resonance;
+};
+constexpr std::array kOneFilter{
+    OneFilter{Scenario::Lp12, "lp12", false, FilterMode::TRANSISTOR_12DB, 25, 5},
+    OneFilter{Scenario::Lp24, "lp24", false, FilterMode::TRANSISTOR_24DB, 25, 5},
+    OneFilter{Scenario::Lp24Resonant, "lp24-res", false, FilterMode::TRANSISTOR_24DB, 25, 40},
+    OneFilter{Scenario::LpDrive, "lpdrive", false, FilterMode::TRANSISTOR_24DB_DRIVE, 25, 5},
+    OneFilter{Scenario::LpDriveResonant, "lpdrive-res", false, FilterMode::TRANSISTOR_24DB_DRIVE, 42, 48},
+    OneFilter{Scenario::Svf, "svf", false, FilterMode::SVF_BAND, 25, 20},
+    OneFilter{Scenario::Hp, "hp", true, FilterMode::HPLADDER, 10, 10},
+    OneFilter{Scenario::HpResonant, "hp-res", true, FilterMode::HPLADDER, 10, 45},
+};
+OneFilter const* oneFilterOf(Scenario scenario) {
+	auto const* const at = std::ranges::find(kOneFilter, scenario, &OneFilter::scenario);
+	return at == kOneFilter.end() ? nullptr : at;
+}
+
 // One scenario's outputs, in the current song: synths, as many as its voices need.
 struct Setup {
 	Scenario scenario;
@@ -197,6 +221,25 @@ bool addSynth(Setup& setup) {
 	setParam(p, params::LOCAL_ENV_0_SUSTAIN, std::numeric_limits<int32_t>::max());
 	setParam(p, params::LOCAL_ENV_0_RELEASE, std::numeric_limits<int32_t>::min());
 	switch (setup.scenario) {
+	case Scenario::Lp12:
+	case Scenario::Lp24:
+	case Scenario::Lp24Resonant:
+	case Scenario::LpDrive:
+	case Scenario::LpDriveResonant:
+	case Scenario::Svf:
+	case Scenario::Hp:
+	case Scenario::HpResonant: {
+		OneFilter const& filter = *oneFilterOf(setup.scenario);
+		synth->sources[0].oscType = OscType::SAW;
+		synth->sources[1].oscType = OscType::SAW;
+		synth->lpfMode = filter.highPass ? FilterMode::OFF : filter.mode;
+		synth->hpfMode = filter.highPass ? filter.mode : FilterMode::OFF;
+		int const frequency = filter.highPass ? params::LOCAL_HPF_FREQ : params::LOCAL_LPF_FREQ;
+		int const resonance = filter.highPass ? params::LOCAL_HPF_RESONANCE : params::LOCAL_LPF_RESONANCE;
+		setParam(p, frequency, getParamFromUserValue(frequency, filter.frequency));
+		setParam(p, resonance, getParamFromUserValue(resonance, filter.resonance));
+		break;
+	}
 	case Scenario::Raw:
 	case Scenario::Filtered:
 		// Two saws, no supersaw: the new synth's supersaw renders only on ARM (supersaw.cpp), and the table must
@@ -267,6 +310,14 @@ bool isOnEngine(Scenario scenario, Sound& sound, Voice& voice) {
 	Source& source = sound.sources[0];
 	bool const subtractive = sound.synthMode == SynthMode::SUBTRACTIVE;
 	switch (scenario) {
+	case Scenario::Lp12:
+	case Scenario::Lp24:
+	case Scenario::Lp24Resonant:
+	case Scenario::LpDrive:
+	case Scenario::LpDriveResonant:
+	case Scenario::Svf:
+	case Scenario::Hp:
+	case Scenario::HpResonant:
 	case Scenario::Raw:
 	case Scenario::Filtered:
 		return subtractive && source.oscType == OscType::SAW && sound.sources[1].oscType == OscType::SAW;
@@ -390,9 +441,17 @@ std::optional<Scenario> scenarioNamed(std::string_view name) {
 			return s;
 		}
 	}
+	for (Scenario s : filterScenarios()) {
+		if (name == nameOf(s)) {
+			return s;
+		}
+	}
 	return std::nullopt;
 }
 char const* nameOf(Scenario scenario) {
+	if (OneFilter const* const filter = oneFilterOf(scenario)) {
+		return filter->name;
+	}
 	switch (scenario) {
 	case Scenario::Raw:
 		return "raw";
@@ -406,12 +465,21 @@ char const* nameOf(Scenario scenario) {
 		return "dx7-mki";
 	case Scenario::Wavetable:
 		return "wavetable";
+	default:
+		break;
 	}
 	return "?";
 }
 std::vector<Scenario> allScenarios() {
 	return {Scenario::Raw,       Scenario::Filtered, Scenario::Fm,
 	        Scenario::Dx7Modern, Scenario::Dx7Mki,   Scenario::Wavetable};
+}
+std::vector<Scenario> filterScenarios() {
+	std::vector<Scenario> scenarios{Scenario::Raw};
+	for (OneFilter const& filter : kOneFilter) {
+		scenarios.push_back(filter.scenario);
+	}
+	return scenarios;
 }
 
 std::array<uint8_t, 156> dx7Patch() {
@@ -556,7 +624,7 @@ Row Bench::run(StepOptions const& options) {
 		// and LFOs would run); no direness (held at 0), no culling, no scheduler.
 		AudioEngine::audioRoutineLocked = true;
 		AudioEngine::cpuDireness = 0;
-		size_t const block = std::clamp<size_t>(options.block, 4, SSI_TX_BUFFER_NUM_SAMPLES);
+		size_t const block = std::clamp<size_t>(options.block, 1, SSI_TX_BUFFER_NUM_SAMPLES);
 		double const blockSeconds = (double)block / kSampleRate;
 		size_t const blocks = (size_t)(options.measureSeconds / blockSeconds);
 		for (size_t k = 0; k < blocks; k++) {
@@ -719,6 +787,116 @@ Bench::NoteOnCost Bench::noteOnCost(Scenario scenario, int voices, size_t block,
 		cost.p99Us[k] = percentile(took[k], 0.99);
 	}
 	cost.steadyUs = percentile(steady, 0.5);
+	host_main::run(kSlice);
+	return cost;
+}
+
+std::vector<FilterSwitch> filterSwitches() {
+	using enum FilterMode;
+	std::vector<FilterSwitch> switches;
+	// A little resonance, where the plain ladders run four samples at once, and a lot, where they saturate
+	for (int32_t const resonance : {5, 40}) {
+		switches.push_back({"lp12 to lp24", TRANSISTOR_12DB, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"lp24 to lpdrive", TRANSISTOR_24DB, OFF, TRANSISTOR_24DB_DRIVE, OFF, resonance});
+		switches.push_back({"lpdrive to svf", TRANSISTOR_24DB_DRIVE, OFF, SVF_BAND, OFF, resonance});
+		switches.push_back({"svf to lp24", SVF_BAND, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"off to lp24", OFF, OFF, TRANSISTOR_24DB, OFF, resonance});
+		switches.push_back({"off to lp24 and hp", OFF, OFF, TRANSISTOR_24DB, HPLADDER, resonance});
+	}
+	return switches;
+}
+
+Bench::SwitchCost Bench::switchCost(FilterSwitch const& change, int voices, size_t block, int times) {
+	constexpr size_t kFadeFrames = 1024; // a filter fades in over some 700
+	SwitchCost cost;
+	block = std::clamp<size_t>(block, 1, SSI_TX_BUFFER_NUM_SAMPLES);
+	cost.budgetUs = 1e6 * (double)block / kSampleRate;
+	cost.running = voices;
+	// Raw's own synths, and their settings put back after
+	Setup& setup = impl_->setupFor(Scenario::Raw);
+	if (!impl_->ensure(setup, voices)) {
+		cost.note = "couldn't set up the scenario";
+		return cost;
+	}
+	cullingLifted = true;
+	allOff(setup, setup.capacity);
+	host_main::run(kSlice);
+	auto const setModes = [&](FilterMode lpf, FilterMode hpf) {
+		for (SoundInstrument* const synth : setup.synths) {
+			synth->lpfMode = lpf;
+			synth->hpfMode = hpf;
+		}
+	};
+	std::vector<std::array<int32_t, 4>> were;
+	constexpr std::array<int, 4> kParams{params::LOCAL_LPF_FREQ, params::LOCAL_LPF_RESONANCE, params::LOCAL_HPF_FREQ,
+	                                     params::LOCAL_HPF_RESONANCE};
+	std::array<int32_t, 4> const knobs{25, change.resonance, 10, change.resonance};
+	for (InstrumentClip* const clip : setup.synthClips) {
+		auto& were4 = were.emplace_back();
+		for (size_t i = 0; i < kParams.size(); i++) {
+			were4[i] = clip->paramManager.getPatchedParamSet()->params[kParams[i]].getCurrentValue();
+			setParam(clip->paramManager, kParams[i], getParamFromUserValue(kParams[i], knobs[i]));
+		}
+	}
+	setModes(change.lpfFrom, change.hpfFrom);
+	for (int voice = 0; voice < voices; voice++) { // the notes start with the params as they now are
+		noteOn(setup, voice);
+		if ((voice + 1) % kNoteOnsAtATime == 0) {
+			host_main::run(kStaggerSeconds);
+		}
+	}
+	host_main::run(kSlice);
+	std::vector<double> first, second, steady;
+	{
+		host_realtime::FirmwareThread const realtime;
+		AudioEngine::audioRoutineLocked = true;
+		auto const render = [&] {
+			AudioEngine::cpuDireness = 0;
+			double const t0 = now();
+			AudioEngine::renderAudio(block);
+			double const us = (now() - t0) * 1e6;
+			AudioEngine::audioSampleTimer += block;
+			AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // nothing to play
+			return us;
+		};
+		for (int k = 0; k < times && !host_stop::requested(); k++) {
+			setModes(change.lpfFrom, change.hpfFrom);
+			for (int before = 0; before < 4; before++) {
+				render();
+			}
+			setModes(change.lpfTo, change.hpfTo);
+			first.push_back(render());
+			int lpf = 0, hpf = 0;
+			heldVoices(setup, &lpf, &hpf);
+			cost.running = std::min({cost.running, change.lpfTo == FilterMode::OFF ? voices : lpf,
+			                         change.hpfTo == FilterMode::OFF ? voices : hpf});
+			second.push_back(render());
+			for (size_t frames = 2 * block; frames < kFadeFrames; frames += block) {
+				render();
+			}
+			for (int held = 0; held < 4; held++) {
+				steady.push_back(render());
+			}
+			timespec const rest{.tv_sec = 0, .tv_nsec = 2'000'000}; // the other threads' turn: this one is real-time
+			clock_nanosleep(CLOCK_MONOTONIC, 0, &rest, nullptr);
+		}
+		AudioEngine::audioRoutineLocked = false;
+	}
+	allOff(setup, setup.capacity);
+	setModes(FilterMode::OFF, FilterMode::OFF);
+	for (size_t clip = 0; clip < setup.synthClips.size(); clip++) {
+		for (size_t i = 0; i < kParams.size(); i++) {
+			setParam(setup.synthClips[clip]->paramManager, kParams[i], were[clip][i]);
+		}
+	}
+	cullingLifted = false;
+	if (!first.empty()) {
+		cost.firstUs = percentile(first, 0.5);
+		cost.firstP99Us = percentile(first, 0.99);
+		cost.firstWorstUs = *std::max_element(first.begin(), first.end());
+		cost.secondUs = percentile(second, 0.5);
+		cost.steadyUs = percentile(steady, 0.5);
+	}
 	host_main::run(kSlice);
 	return cost;
 }

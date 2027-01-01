@@ -13,7 +13,7 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ASaveDeletesADrumWhoseRowWentWhileItSounded (E321 without the original fix) and ADeletedMidiDrumSendsNoteOff.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index c09e95ee300ca502e9dba15d81a56ebe9cf109ce..c0bd00071768779d098770da2425c5633e03149c 100644
+index af5118502281715d811e4be16487c184c0fe9dfc..a9af58db10607baa994220a0f2ff40d6cb04988e 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -660,11 +660,9 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
@@ -30,10 +30,10 @@ index c09e95ee300ca502e9dba15d81a56ebe9cf109ce..c0bd00071768779d098770da2425c563
  					if (yDisplay < (kDisplayHeight >> 1)) {
  						if (!noteRowIndex || clip->noteRows.getNumElements() >= (kDisplayHeight >> 1)) {
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..97e7ed71f8c2e60450cc0e431fe2b738a3d7fdd0 100644
+index 4ea439831d06c912dad00e42d972da9c0d6c0868..4f9e649e11272b50caca85d54515440344815d58 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -3326,6 +3326,10 @@ void InstrumentClip::deleteNoteRow(ModelStackWithTimelineCounter* modelStack, in
+@@ -3324,6 +3324,10 @@ void InstrumentClip::deleteNoteRow(ModelStackWithTimelineCounter* modelStack, in
  	noteRow->stopCurrentlyPlayingNote(modelStackWithNoteRow);
  
  	Kit* kit = (Kit*)output;

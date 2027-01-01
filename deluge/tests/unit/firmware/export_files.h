@@ -1,11 +1,15 @@
 // How an export's folder is named while it is being written (../bounce/export_folder.h), and what is left of one that was cut
-// off: for the exporter, and for the engine, which clears that when it starts (export_job.h). No firmware.
+// off, its copy of the card and its song's file with it: for the exporter, and for the engine, which clears that when it starts
+// (export_job.h, export_command_engine.cpp). Only what has a name that an export gives is ever removed, and nothing by way of a
+// symbolic link. No firmware.
 #pragma once
+#include <algorithm>
 #include <fcntl.h>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -60,5 +64,89 @@ inline Unfinished unfinishedIn(std::filesystem::path const& beside, bool clear) 
 		::close(fd);
 	}
 	return found;
+}
+
+/// For the exporter's copy of the card: a folder of this name and six letters or digits (mkdtemp), held while its job is there;
+/// in it, a file of this name and six more (mkstemp).
+constexpr std::string_view kCopyFolder = "deluq-export-";
+constexpr std::string_view kCopy = "deluq-bounce-card-";
+
+namespace detail {
+inline bool isLetterOrDigit(char c) {
+	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+inline bool isWithSix(std::string_view name, std::string_view before) {
+	return name.size() == before.size() + 6 && name.starts_with(before)
+	       && std::all_of(name.end() - 6, name.end(), isLetterOrDigit);
+}
+/// A folder itself, not one that a link leads to.
+class Folder {
+public:
+	Folder(int in, char const* name) : fd_(::openat(in, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) {}
+	~Folder() {
+		if (fd_ >= 0) {
+			::close(fd_);
+		}
+	}
+	Folder(Folder const&) = delete;
+	Folder& operator=(Folder const&) = delete;
+	[[nodiscard]] int fd() const { return fd_; }
+	[[nodiscard]] std::vector<std::string> names() const {
+		namespace fs = std::filesystem;
+		std::vector<std::string> all;
+		// By its descriptor, so that it is this folder whatever its name leads to by now. Not readdir(): FatFs has a DIR of its own
+		std::error_code error;
+		fs::directory_iterator entry(fd_ < 0 ? fs::path() : fs::path("/proc/self/fd") / std::to_string(fd_), error);
+		for (fs::directory_iterator const end; !error && entry != end; entry.increment(error)) {
+			all.push_back(entry->path().filename().string());
+		}
+		return all;
+	}
+	/// Removes a file in it: a file itself, no link and no folder.
+	bool removeFile(std::string const& name) const {
+		struct stat64 what {};
+		return ::fstatat64(fd_, name.c_str(), &what, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(what.st_mode)
+		       && ::unlinkat(fd_, name.c_str(), 0) == 0;
+	}
+
+private:
+	int fd_;
+};
+} // namespace detail
+
+/// The copies of the card that a power cut or a crash left in this folder, removed: how many. One that is held is a running job's.
+/// Its folder goes only if nothing else is in it.
+inline int clearCopies(std::filesystem::path const& temp) {
+	int cleared = 0;
+	detail::Folder const all(AT_FDCWD, temp.c_str());
+	for (std::string const& name : all.names()) {
+		if (!detail::isWithSix(name, kCopyFolder)) {
+			continue;
+		}
+		detail::Folder const one(all.fd(), name.c_str());
+		if (one.fd() < 0 || ::flock(one.fd(), LOCK_EX | LOCK_NB) != 0) {
+			continue;
+		}
+		bool any = false;
+		for (std::string const& copy : one.names()) {
+			any = (detail::isWithSix(copy, kCopy) && one.removeFile(copy)) || any;
+		}
+		any = ::unlinkat(all.fd(), name.c_str(), AT_REMOVEDIR) == 0 || any;
+		cleared += any;
+	}
+	return cleared;
+}
+
+/// The songs' files left in the folder that is only for them, removed: each has its export's date and time at the end.
+inline void clearSongs(std::filesystem::path const& folder) {
+	constexpr std::string_view kEnd = "-dddddddd-dddddd.XML"; // d: a digit
+	detail::Folder const songs(AT_FDCWD, folder.c_str());
+	for (std::string const& name : songs.names()) {
+		if (name.size() > kEnd.size()
+		    && std::equal(kEnd.begin(), kEnd.end(), name.end() - ptrdiff_t(kEnd.size()),
+		                  [](char wanted, char c) { return wanted == 'd' ? c >= '0' && c <= '9' : c == wanted; })) {
+			songs.removeFile(name);
+		}
+	}
 }
 } // namespace export_files

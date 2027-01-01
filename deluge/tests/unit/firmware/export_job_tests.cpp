@@ -9,8 +9,12 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <sched.h>
+#include <sys/file.h>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace export_job;
@@ -96,6 +100,23 @@ TEST_GROUP(ExportJob) {
 		}
 		return names;
 	}
+	/// Of a thread of this process: the processors it may run on.
+	static std::string coresOf(std::string const& task) {
+		std::istringstream status(textOf("/proc/self/task/" + task + "/status"));
+		for (std::string line; std::getline(status, line);) {
+			if (line.starts_with("Cpus_allowed_list:")) {
+				return line.substr(line.find_last_of(" \t") + 1);
+			}
+		}
+		return "";
+	}
+	static std::vector<std::string> threads() {
+		std::vector<std::string> all;
+		for (auto const& entry : fs::directory_iterator("/proc/self/task")) {
+			all.push_back(entry.path().filename());
+		}
+		return all;
+	}
 	void leavesNothing() {
 		CHECK(fs::is_empty(exports));
 		CHECK(fs::is_empty(root / "temp"));
@@ -115,7 +136,20 @@ TEST(ExportJob, AFinishedExportIsInAFolderOfItsOwnByNameAndTime) {
 	CHECK(fs::is_empty(root / "temp"));
 	std::string const arguments = textOf(root / "arguments");
 	CHECK(arguments.find("--card " + (root / "card.img").string() + " --song-file " + (root / "SONG.XML").string()) != std::string::npos);
-	CHECK(arguments.find("--clips --progress") != std::string::npos);
+	CHECK(arguments.find("--clips --of arrangement --progress") != std::string::npos);
+}
+
+TEST(ExportJob, TheTracksAreOfWhatIsChosen) {
+	for (auto const& [of, says] : std::vector<std::pair<Of, std::string>>{{Of::arrangement, "arrangement"}, {Of::songView, "song-view"}, {Of::nothing, "nothing"}}) {
+		with(std::string(kBegin) + kFinish);
+		state = {};
+		Order wanted = order();
+		wanted.tracksOf = of;
+		job->start(wanted);
+		CHECK(untilIn(Phase::done));
+		std::string const arguments = textOf(root / "arguments");
+		CHECK_TEXT(arguments.find("--of " + says + " ") != std::string::npos, arguments.c_str());
+	}
 }
 
 TEST(ExportJob, ASecondExportDoesntTouchTheFirst) {
@@ -212,7 +246,7 @@ TEST(ExportJob, AnExporterThatDoesntHearIsKilledAndItsFolderRemoved) {
 }
 
 TEST(ExportJob, AnExportThatWouldTakeTheRoomThatStaysFreeIsEnded) {
-	std::atomic<uint64_t> free{200'000'001};
+	std::atomic<uint64_t> free{200'000'005}; // the reserve, the card's copy of 4 bytes, and one
 	limits.freeBytes = [&](std::string const&) { return free.load(); };
 	with(std::string(kBegin) + "echo 'export progress TRACKS 1 32 1 10'" + kWait);
 	job->start(order());
@@ -306,7 +340,148 @@ TEST(ExportJob, NothingLeftNothingSaid) {
 	job->watchRoom(true);
 	CHECK(until([&] { return state.spare.has_value(); }));
 	CHECK_FALSE(state.cleared);
-	CHECK(*state.spare == 800'000'000);
+	CHECK(*state.spare == 799'999'996); // less what stays free, and the card's copy, 4 bytes, on the same disk
+}
+
+// The engine keeps off the processor that Wi-Fi has, and the exporter goes there: with any thread of the engine's process on it,
+// Wi-Fi is sent back among the engine's (board-tuning.sh), export or not.
+TEST(ExportJob, OnlyTheExporterRunsOnTheProcessorsNamedForIt) {
+	cpu_set_t whole, engines, its;
+	CHECK_EQUAL(0, sched_getaffinity(0, sizeof whole, &whole));
+	if (CPU_COUNT(&whole) < 2) {
+		return; // nowhere to go
+	}
+	int last = CPU_SETSIZE - 1;
+	while (!CPU_ISSET(last, &whole)) {
+		last--;
+	}
+	engines = whole;
+	CPU_CLR(last, &engines);
+	CPU_ZERO(&its);
+	CPU_SET(last, &its);
+	auto const before = threads();
+	CHECK_EQUAL(0, sched_setaffinity(0, sizeof engines, &engines));
+	std::string const mine = coresOf(std::to_string(::gettid()));
+	limits.cores = {last};
+	with(std::string(kBegin) + "sed -n 's/^Cpus_allowed_list:[^0-9]*//p' /proc/$$/status > \"$(dirname \"$song\")/its\"\n"
+	     "echo 'export progress TRACKS 1 32 1 10'" + kWait);
+	auto const noneOfTheEngines = [&](char const* when) {
+		int added = 0;
+		for (std::string const& thread : threads()) {
+			if (std::ranges::find(before, thread) == before.end()) {
+				added++;
+				STRCMP_EQUAL_TEXT(mine.c_str(), coresOf(thread).c_str(), when);
+			}
+		}
+		CHECK_TEXT(added > 0, when);
+	};
+	job->watchRoom(true);
+	CHECK(until([&] { return state.spare.has_value(); }));
+	noneOfTheEngines("before an export");
+	job->start(order());
+	CHECK(until([&] { return state.at.step == Step::tracks; }));
+	noneOfTheEngines("while it exports");
+	STRCMP_EQUAL((std::to_string(last) + "\n").c_str(), textOf(root / "its").c_str());
+	job->cancel();
+	CHECK(untilIn(Phase::canceled));
+	noneOfTheEngines("after it");
+	job.reset();
+	sched_setaffinity(0, sizeof whole, &whole);
+}
+
+// The copy of the card is on the share's disk, as a rule, for as long as the export runs: it is off the room that the page
+// says, and an export that the copy alone would take under the reserve doesn't begin.
+TEST(ExportJob, TheCardsCopyIsOffTheRoomOnTheSharesDisk) {
+	put(root / "card.img", std::string(1'000'000, 'c'));
+	std::atomic<uint64_t> free{201'000'001};
+	limits.freeBytes = [&](std::string const&) { return free.load(); };
+	with(std::string(kBegin) + kFinish);
+	job->watchRoom(true);
+	CHECK(until([&] { return state.spare == std::optional<uint64_t>(1); }));
+	free = 201'000'000;
+	CHECK(until([&] { return state.spare == std::optional<uint64_t>(0); }));
+	job->start(order());
+	CHECK(untilIn(Phase::failed));
+	CHECK(state.why == Why::full);
+	CHECK_FALSE(fs::exists(root / "arguments")); // it never ran
+	free = 201'000'001;
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	job.reset();
+}
+
+// The power cut while the card was being copied: the copy, as big as the card, goes at the next start, and it is said. By the
+// names the job gives and nothing else, whatever is beside them, and never through a link.
+TEST(ExportJob, ACopyOfTheCardThatWasCutOffIsClearedAsTheEngineStarts) {
+	fs::path const temp = root / "temp", players = root / "players";
+	fs::create_directory(players);
+	put(players / "deluq-bounce-card-AAAAAA", "mine");
+	auto const folder = [&](char const* name) {
+		fs::create_directory(temp / name);
+		return temp / name;
+	};
+	put(folder("deluq-export-Ab3xY9") / "deluq-bounce-card-k2JfQ0", "half a card");
+	put(folder("deluq-export-withit") / "deluq-bounce-card-k2JfQ0", "half a card");
+	put(temp / "deluq-export-withit" / "MY SONG.XML", "mine");
+	put(folder("deluq-export-songs") / "deluq-bounce-card-k2JfQ0", "not a copy's folder");
+	put(folder("deluq-export-Ab3xY9 copy") / "deluq-bounce-card-k2JfQ0", "mine");
+	put(folder("SONGS") / "deluq-bounce-card-k2JfQ0", "mine");
+	put(temp / "deluq-export-AFILE1", "mine");
+	fs::create_directory_symlink(players, temp / "deluq-export-LINKED");
+	fs::create_symlink(players / "deluq-bounce-card-AAAAAA", folder("deluq-export-inside") / "deluq-bounce-card-LINKED");
+	put(folder("deluq-export-INUSE1") / "deluq-bounce-card-k2JfQ0", "another engine's");
+	int const held = ::open((temp / "deluq-export-INUSE1").c_str(), O_RDONLY | O_DIRECTORY);
+	::flock(held, LOCK_EX);
+	with(kBegin);
+	CHECK(until([&] { return state.cleared; }));
+	CHECK_FALSE(fs::exists(temp / "deluq-export-Ab3xY9"));
+	CHECK_FALSE(fs::exists(temp / "deluq-export-withit" / "deluq-bounce-card-k2JfQ0"));
+	STRCMP_EQUAL("mine", textOf(temp / "deluq-export-withit" / "MY SONG.XML").c_str());
+	CHECK(fs::exists(temp / "deluq-export-songs" / "deluq-bounce-card-k2JfQ0"));
+	CHECK(fs::exists(temp / "deluq-export-Ab3xY9 copy" / "deluq-bounce-card-k2JfQ0"));
+	CHECK(fs::exists(temp / "SONGS" / "deluq-bounce-card-k2JfQ0"));
+	CHECK(fs::exists(temp / "deluq-export-AFILE1"));
+	CHECK(fs::is_symlink(temp / "deluq-export-LINKED"));
+	CHECK(fs::is_symlink(temp / "deluq-export-inside" / "deluq-bounce-card-LINKED"));
+	STRCMP_EQUAL("mine", textOf(players / "deluq-bounce-card-AAAAAA").c_str());
+	CHECK(fs::exists(temp / "deluq-export-INUSE1" / "deluq-bounce-card-k2JfQ0"));
+	::close(held);
+}
+
+// The song's own file that was left: by its date and time at the end, in the folder that is only for them.
+TEST(ExportJob, ASongsFileThatWasLeftIsClearedByItsName) {
+	fs::path const songs = root / "deluq-export-songs";
+	fs::create_directory(songs);
+	put(root / "MINE-20261231-143005.XML", "mine");
+	put(songs / "NIGHT BUS-20261231-143005.XML", "left");
+	put(songs / "NIGHT BUS.XML", "mine");
+	put(songs / "NIGHT BUS-20261231-143005.XML.BAK", "mine");
+	put(songs / "NIGHT BUS-2026123-1143005.XML", "mine");
+	fs::create_symlink(root / "MINE-20261231-143005.XML", songs / "LINK-20261231-143005.XML");
+	fs::create_directory(songs / "FOLDER-20261231-143005.XML");
+	export_files::clearSongs(songs);
+	CHECK_FALSE(fs::exists(songs / "NIGHT BUS-20261231-143005.XML"));
+	CHECK_EQUAL(5, std::distance(fs::directory_iterator(songs), fs::directory_iterator()));
+	fs::create_directory_symlink(songs, root / "link");
+	put(songs / "NIGHT BUS-20261231-143005.XML", "left");
+	export_files::clearSongs(root / "link");
+	CHECK(fs::exists(songs / "NIGHT BUS-20261231-143005.XML"));
+	export_files::clearSongs(root / "nowhere");
+}
+
+// Whoever reads the free room for the WAV takes reads it anew then.
+TEST(ExportJob, AnExportsEndIsTold) {
+	std::atomic<int> ends{0};
+	limits.ended = [&] { ends++; };
+	with(std::string(kBegin) + kFinish);
+	job->start(order());
+	CHECK(untilIn(Phase::done));
+	CHECK_EQUAL(1, ends.load());
+	fs::remove(root / "card.img");
+	job->start(order());
+	CHECK(untilIn(Phase::failed));
+	CHECK_EQUAL(2, ends.load());
+	job.reset();
 }
 
 // Should memory run out, the exporter goes, not the instrument.

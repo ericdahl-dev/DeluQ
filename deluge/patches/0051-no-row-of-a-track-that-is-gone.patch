@@ -16,10 +16,10 @@ Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held
   and ATrackThatGoesWhileTheArrangersAutomationIsUpIsOnNoRow. All fail without the patch
 
 diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
-index 72ecc3e4970fbdbf20e026c8ae9953efc681a75e..56e1ca035815baf1d3b703241560316505062aa1 100644
+index 46f0fef77b22c82e9b8972b1583fafab847c0b9c..153dc78f7181b486adf032fa85e290b951a97b32 100644
 --- a/deluge/src/deluge/deluge.cpp
 +++ b/deluge/src/deluge/deluge.cpp
-@@ -540,6 +540,9 @@ void setUIForLoadedSong(Song* song) {
+@@ -541,6 +541,9 @@ void setUIForLoadedSong(Song* song) {
  
  	UI* newUI;
  	Clip* currentClip = song->getCurrentClip();
@@ -30,10 +30,10 @@ index 72ecc3e4970fbdbf20e026c8ae9953efc681a75e..56e1ca035815baf1d3b7032415603165
  	if (currentClip && song->inClipMinderViewOnLoad) {
  		if (currentClip->onAutomationClipView) {
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 91825f7bd41cf112083b2a67fdee92c8bb040973..b31d9285a9b7b589a0ef9c4a22439a4955c322aa 100644
+index 14fdb7b36b36f836ceeb9c549deceb94013fbf4d..43c1c45e6441601c2a361816114458ee9a1a656c 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -573,6 +573,20 @@ void ArrangerView::focusRegained() {
+@@ -572,6 +572,20 @@ void ArrangerView::focusRegained() {
  	}
  }
  
@@ -70,10 +70,10 @@ index 1f28ecf979e5b340e38dac62c03396daa1698362..2fdd2ff9fbd4fca6468ceb871576f206
  	                   uint8_t occupancyMask[][kDisplayWidth + kSideBarWidth]) override;
  	void drawMuteSquare(int32_t yDisplay, RGB thisImage[]);
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index d8c6555217e3c480b8c850f800bf761e0595a97b..5614f295808ee066587edebfcb198bf606a1bffa 100644
+index e95bc256cf0a3272bbe84ae119926a20062ac821..2077d283cda20d646ebb848d4fd00fea230d9898 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
-@@ -584,6 +584,10 @@ void AutomationView::openedInBackground() {
+@@ -586,6 +586,10 @@ void AutomationView::openedInBackground() {
  			instrumentClipView.recalculateColours();
  		}
  	}
@@ -100,10 +100,10 @@ index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..1177a1c9af7878dcc34c67f387742f53
  					uiNeedsRendering(currentUI);
  				}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 47344fa33c7c35a644c82e44329edd48ce444e25..2c8da99f9c9ea0c5791e0a052f8fd4138577dbae 100644
+index 66c3721c6add06f02681320e0a7937776b99ecb2..5a980c8f3ea38c303805821cff5bca7803e5dd89 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3716,6 +3716,10 @@ int32_t Song::removeOutputFromMainList(
+@@ -3715,6 +3715,10 @@ int32_t Song::removeOutputFromMainList(
  	}
  
  allDone:
@@ -114,7 +114,7 @@ index 47344fa33c7c35a644c82e44329edd48ce444e25..2c8da99f9c9ea0c5791e0a052f8fd413
  	return outputIndex;
  }
  
-@@ -3857,6 +3861,11 @@ traverseClips:
+@@ -3856,6 +3860,11 @@ traverseClips:
  
  	retargetRecordingFromReferences(oldOutput, newOutput);
  
@@ -126,10 +126,10 @@ index 47344fa33c7c35a644c82e44329edd48ce444e25..2c8da99f9c9ea0c5791e0a052f8fd413
  	// Properly do away with the oldInstrument
  	deleteOrAddToHibernationListOutput(oldOutput);
  
-@@ -5830,6 +5839,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+@@ -5829,6 +5838,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
  	newOutput->next = oldOutput->next;
  	*prevPointer = newOutput;
- 	midiFollow.trackFeedbackChanged(); // Tracks renumbered
+ 	trackStateChanged(); // Tracks renumbered
 +	// DeluQ patch 0051: no row of the arranger keeps it
 +	if (this == currentSong) {
 +		arrangerView.trackReplaced(oldOutput, newOutput);

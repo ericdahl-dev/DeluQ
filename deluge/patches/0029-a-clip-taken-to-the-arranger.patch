@@ -25,7 +25,7 @@ index 35c92501d065a69bfdbdd62b3654aafe1706f96d..1f28ecf979e5b340e38dac62c03396da
  	void requestRendering(UI* ui, uint32_t whichMainRows = 0xFFFFFFFF, uint32_t whichSideRows = 0xFFFFFFFF);
  
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 085b6f83f894b846350dad2c451b3e20a10055f9..f75852ae9c767d91418495ef7d0f393222160546 100644
+index 740d2dc928be4a00e7c0d4caca5d80e6ee632ee2..613abf1a446d9e56ac51b5b8cf69cc4e025be680 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -314,6 +314,10 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa

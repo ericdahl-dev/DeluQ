@@ -17,16 +17,16 @@ from push_mix_page import AMBER, BLACK, BLUE
 OUT = Path(__file__).resolve().parent / "push-device-page-2"
 
 # pitch drop drop-time tone-decay noise-filter noise-decay mix drive | wave fine tone-attack filter-type Q
-# noise-attack clap vibrato-rate vibrato-depth volume click
+# noise-attack clap vibrato-rate vibrato-depth volume click | noise-slope eq-freq eq-gain noise-width
 (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE, WAVE, FINE, T_ATTACK, FLT_TYPE, FLT_RES, N_ATTACK, CLAP,
- VIB_RATE, VIB_DPTH, LEVEL, CLICK) = range(19)
+ VIB_RATE, VIB_DPTH, LEVEL, CLICK, N_SLOPE, EQ_FREQ, EQ_GAIN, N_WIDTH) = range(23)
 PRESETS = {
-    "KICK": (31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96, 0),
-    "SNARE": (54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69, 0),
-    "CLOSED HAT": (114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35, 0),
-    "CLAP": (55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48, 0),
-    "COWBELL": (73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0),
-    "BLIP": (81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0),
+    "KICK": (31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96, 0, 0, 64, 64, 0),
+    "SNARE": (54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69, 0, 0, 64, 64, 0),
+    "CLOSED HAT": (114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35, 0, 0, 64, 64, 0),
+    "CLAP": (55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48, 0, 0, 64, 64, 0),
+    "COWBELL": (73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0, 0, 64, 64, 0),
+    "BLIP": (81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0, 0, 64, 64, 0),
 }
 KIT = ("KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "CLAP", "TOM", "ZAP", "METAL", "DEEP KICK", "HARD KICK", "TIGHT SNARE",
        "RIM", "LOW TOM", "SHAKER", "COWBELL", "BLIP")
@@ -34,13 +34,14 @@ KIT = ("KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "CLAP", "TOM", "ZAP", "METAL",
 # --- The pages: each slot a param, or None. The tone's on the left, the noise's on the right ---
 PAGES = {"MAIN": (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE),
          "SHAPE": (WAVE, T_ATTACK, VIB_RATE, VIB_DPTH, FLT_TYPE, FLT_RES, N_ATTACK, CLAP),
-         "TRIM": (FINE, CLICK, None, None, None, None, None, LEVEL)}
+         "TRIM": (FINE, CLICK, EQ_FREQ, EQ_GAIN, N_WIDTH, N_SLOPE, None, LEVEL)}
 NAMES = {PITCH: "PITCH", DROP: "DROP", DROP_TIME: "DROPTIME", T_DECAY: "T DECAY", N_FILTER: "N FILTER", N_DECAY: "N DECAY",
          MIX: "MIX", DRIVE: "DRIVE", WAVE: "WAVE", FINE: "FINE", T_ATTACK: "T ATTACK", FLT_TYPE: "FLT TYPE",
          FLT_RES: "FLT RES", N_ATTACK: "N ATTACK", CLAP: "CLAP", VIB_RATE: "VIB RATE", VIB_DPTH: "VIB DPTH",
-         LEVEL: "LEVEL", CLICK: "CLICK"}
+         LEVEL: "LEVEL", CLICK: "CLICK", N_SLOPE: "N SLOPE", EQ_FREQ: "EQ FREQ", EQ_GAIN: "EQ GAIN",
+         N_WIDTH: "N WIDTH"}
 CHOICES = {WAVE: 4, CLAP: 5}
-BIPOLAR = (FINE, FLT_TYPE)
+BIPOLAR = (FINE, FLT_TYPE, EQ_GAIN)
 
 
 def text_of(id_, pot):
@@ -55,7 +56,7 @@ def text_of(id_, pot):
         return time(1, 10)
     if id_ in (T_DECAY, N_DECAY):
         return time(2, 10.5)
-    if id_ == N_FILTER:
+    if id_ in (N_FILTER, EQ_FREQ):
         return device.hz_text((device.milli_hz(2800 + pot * 10400 // 127) + 500) // 1000)
     if id_ == MIX:
         return "TONE" if pot == 0 else "NOISE" if pot == 127 else percent + " N"
@@ -84,6 +85,17 @@ def text_of(id_, pot):
         return "OFF" if pot == 0 else f"{pot // 10}.{pot % 10} ST"
     if id_ == CLICK:
         return "OFF" if pot == 0 else f"{max(1, (pot * 100 + 63) // 127)} %"
+    if id_ == EQ_GAIN:
+        steps = max(-63, pot - 64)
+        tenths = (abs(steps) * 150 + 31) // 63
+        size = f"{tenths // 10}.{tenths % 10}" if tenths < 100 else f"{(tenths + 5) // 10}"
+        return f"{'-' if steps < 0 else '+'}{size} DB" if steps else "0 DB"
+    if id_ == N_WIDTH and pot == 0:
+        return "MONO"
+    if id_ == N_SLOPE and pot in (0, 127):
+        return "LINE" if pot else "CURVE"
+    if id_ in (N_WIDTH, N_SLOPE):
+        return f"{max(1, (pot * 100 + 63) // 127)} %"
     return str(pot) if id_ == LEVEL else percent
 
 
@@ -91,10 +103,12 @@ def idle_of(id_, pots):
     """Why a param changes nothing now, or None: the first reason that holds."""
     if id_ in (PITCH, DROP, DROP_TIME, T_DECAY, WAVE, FINE, T_ATTACK, VIB_RATE, VIB_DPTH) and pots[MIX] == 127:
         return "MIX NOISE"
-    if id_ in (N_FILTER, N_DECAY, FLT_TYPE, FLT_RES, N_ATTACK, CLAP) and pots[MIX] == 0:
+    if id_ in (N_FILTER, N_DECAY, FLT_TYPE, FLT_RES, N_ATTACK, CLAP, N_SLOPE, N_WIDTH) and pots[MIX] == 0:
         return "MIX TONE"
     if id_ == DROP_TIME and pots[DROP] == 0:
         return "NO DROP"
+    if id_ == EQ_FREQ and pots[EQ_GAIN] == 64:
+        return "NO GAIN"
     return "NO DEPTH" if id_ == VIB_RATE and pots[VIB_DPTH] == 0 else None
 
 
@@ -212,9 +226,6 @@ def column(s, i, c, hue, touched=False, banner=False, dark=False):
         s.text(i * COLUMN + 10, 93, c["why"], 2, DIM)
 
 
-HINT = ("TO SAVE THIS DRUM AS A PRESET:", "HOLD ITS KEY BELOW AND PRESS NEW")
-
-
 def page(p):
     s, hue = Screen(), 0
     page_keys(s, p["page"], p.get("changed", ()))
@@ -224,9 +235,6 @@ def page(p):
     s.fill(4, 44, 952, 4, mix.dimmed(track_color(hue)) if p.get("off") else track_color(hue))
     for i, c in enumerate(p["params"]):
         column(s, i, c, hue, i == p.get("touched"), bool(p.get("popup")), p.get("held") == "step" and p["page"] != "MAIN")
-    if p["page"] == "TRIM" and not p.get("popup") and p.get("build") != 1:
-        s.center(120, 72, 720, HINT[0], 2, DIM)
-        s.center(120, 94, 720, HINT[1], 2, DIM)
     if p.get("build") == 1 or p.get("held") in ("mute", "solo", "shift"):
         for i, t in enumerate(device.tracks(0)):
             mix.name_key(s, i, t, False)
@@ -276,6 +284,7 @@ def cases():
         "first-build": case("SHAPE", "KICK", SHAPED, touched=4, build=1),
         "first-build-trim": case("TRIM", "KICK", {FINE: 80}, build=1),
         "trim-click": case("TRIM", "KICK", {CLICK: 80}, touched=1, build=1),
+        "trim-peak": case("TRIM", "SNARE", {EQ_FREQ: 90, EQ_GAIN: 96, N_WIDTH: 80, N_SLOPE: 127}, touched=3, build=1),
         "this-clip": case("MAIN", "KICK", {DROP: 90}, whose=True, build=1),
         "all-clips": case("SHAPE", "KICK", SHAPED, whose=True, build=1),
         "delete-held": case("SHAPE", "KICK", SHAPED, held="delete", build=1),

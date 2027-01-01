@@ -711,6 +711,10 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 				analogWarpRatios[0] = reader.readTagOrAttributeValueInt();
 				reader.exitTag("ratio");
 			}
+			else if (!strcmp(tagName, "detune")) {
+				analogWarpDetunes[0] = std::clamp(reader.readTagOrAttributeValueInt(), -kMaxWarpDetune, kMaxWarpDetune);
+				reader.exitTag("detune");
+			}
 			else {
 				reader.exitTag(tagName);
 			}
@@ -746,6 +750,10 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 			else if (!strcmp(tagName, "ratio")) {
 				analogWarpRatios[1] = reader.readTagOrAttributeValueInt();
 				reader.exitTag("ratio");
+			}
+			else if (!strcmp(tagName, "detune")) {
+				analogWarpDetunes[1] = std::clamp(reader.readTagOrAttributeValueInt(), -kMaxWarpDetune, kMaxWarpDetune);
+				reader.exitTag("detune");
 			}
 			else if (!strcmp(tagName, "toModulator1")) {
 				modulator1ToModulator0 = reader.readTagOrAttributeValueInt();
@@ -1598,7 +1606,10 @@ PatchCableAcceptance Sound::modulatorCableAcceptance(int32_t modulator, WarperCo
 	    !synth_mode::usesAnalogOscillators(synthMode) || warpUses(analogWarpTypes[modulator], WarperControl::LEVEL);
 	const bool levelUp =
 	    !levelMatters || paramEverAboveMinimum(params::LOCAL_MODULATOR_0_VOLUME + modulator, paramManager);
-	const bool feedbackUp = control != WarperControl::FEEDBACK
+	// (Phase distortion's is how sharp its bends are, which are there at the bottom of it too)
+	const bool distorts =
+	    synth_mode::usesAnalogOscillators(synthMode) && analogWarpTypes[modulator] == AnalogWarpType::PHASE_DISTORTION;
+	const bool feedbackUp = control != WarperControl::FEEDBACK || distorts
 	                        || paramEverAboveMinimum(params::LOCAL_MODULATOR_0_FEEDBACK + modulator, paramManager);
 	return (levelUp && feedbackUp) ? PatchCableAcceptance::ALLOWED : PatchCableAcceptance::EDITABLE;
 }
@@ -3003,11 +3014,15 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 		    && (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE
 		        || lpfMode == FilterMode::LPG // the voice's VCA, and its cell is lit by the envelope
 		        || lpfTurned
-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ));
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ)
+		        // DeluQ patch 0142: a cable to the morph alone brings the filter in too, as the morph's knob does
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_MORPH));
 		bool doHPF =
 		    thisHasFilters
 		    && (hpfTurned
-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ));
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ)
+		        // DeluQ patch 0142
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_MORPH));
 		// A volume that's automated may be on at another time, so then the voices look for themselves. If it's been
 		// noted then none of what it's from is automated
 		if ((patchedOn & kNoted) != 0 || !anyAutomated(*paramManager->getPatchedParamSetSummary(), kSourceVolumes))
@@ -3048,6 +3063,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 		if (!delayWorkingState.doDelay) {
 			reassessRenderSkippingStatus(modelStackWithSoundFlags);
 		}
+	}
+	if (hosted_) { // DeluQ patch 0019: a hosted engine has no voices, and is panned as their sum is
+		panVoicesTogether = (patchedOn & PAN_ON) != 0 && AudioEngine::renderInStereo
+		                    && shouldDoPanning(patchedValues.get(params::LOCAL_PAN) >> 1, &panL, &panR);
 	}
 
 	int32_t postFXVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
@@ -3963,6 +3982,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 			}
 			analogWarpTypes.fill(AnalogWarpType::FM);
 			analogWarpRatios.fill(100); // 1.00
+			analogWarpDetunes.fill(0);
 			lpfMode = FilterMode::LPG;
 			hpfMode = FilterMode::SVF_BAND;
 			break;
@@ -3973,6 +3993,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 			sources[1].setOscType(OscType::SINE); // strike
 			analogWarpTypes = {AnalogWarpType::STRING, AnalogWarpType::BAR};
 			analogWarpRatios.fill(100); // 1.00
+			analogWarpDetunes.fill(0);
 			// Each exciter into its own resonator. A saved sound reads its routing without coming through here
 			physicalRouting = PhysicalRouting::PAIRS;
 			lpfMode = FilterMode::LPG;
@@ -5430,6 +5451,7 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 			writer.writeAttribute("warp", warpTypeToString(analogWarpTypes[0]));
 			writer.writeAttribute("ratio",
 			                      warpRatioHundredths(analogWarpRatios[0], modulatorTranspose[0], modulatorCents[0]));
+			writer.writeAttribute("detune", analogWarpDetunes[0]);
 		}
 		writer.closeTag();
 
@@ -5442,6 +5464,7 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 			writer.writeAttribute("warp", warpTypeToString(analogWarpTypes[1]));
 			writer.writeAttribute("ratio",
 			                      warpRatioHundredths(analogWarpRatios[1], modulatorTranspose[1], modulatorCents[1]));
+			writer.writeAttribute("detune", analogWarpDetunes[1]);
 		}
 		if (synth_mode::usesPhysicalModels(synthMode)) {
 			writer.writeAttribute("routing", physicalRoutingToString(physicalRouting));

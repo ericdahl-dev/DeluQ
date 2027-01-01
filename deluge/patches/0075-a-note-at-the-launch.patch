@@ -13,10 +13,10 @@ Test: HeadlessTests, NoteAtTheLaunch (deluge/tests/unit/headless/note_at_the_lau
   patch
 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index c43ad41d3600369b96e0bfb489c7981ca9200071..47f80a2479b6ff9d100912a42412f489c416d089 100644
+index 80e637aa73fc54afad790ffab4b6cfc721cd09d6..155d51f15f39a519dfed5e585b4390bd13383a4b 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -4743,6 +4743,10 @@ doNormal: // Wrap it back to the start.
+@@ -4741,6 +4741,10 @@ doNormal: // Wrap it back to the start.
  	}
  
  	int32_t posAtWhichClipWillCut = modelStack->getPosAtWhichPlaybackWillCut();

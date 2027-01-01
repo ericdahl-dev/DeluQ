@@ -20,7 +20,7 @@ Test: HeadlessTests, DrumPresets (deluge/tests/unit/headless/drum_presets_tests.
   which fails with the choke at the start of the voice
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 79c6a172dac1ab89e9880bd635395cca1ccaa4e0..c09e95ee300ca502e9dba15d81a56ebe9cf109ce 100644
+index c7b2ca04018a46d0e6a9f01442bf33d1e4845aa7..af5118502281715d811e4be16487c184c0fe9dfc 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -8124,7 +8124,8 @@ void InstrumentClipView::noteRowChanged(InstrumentClip* clip, NoteRow* noteRow)
@@ -34,7 +34,7 @@ index 79c6a172dac1ab89e9880bd635395cca1ccaa4e0..c09e95ee300ca502e9dba15d81a56ebe
  	}
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 181a80f167ea94af829526c989ce42a8d154bdb9..0c1c463bd4252c4753f563a072c637405680894b 100644
+index 6174a2c7c014e4d72df6e281f04ebb691a010728..706a0609e340f0e46bca5ff0f6991b60e89844ab 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -55,6 +55,7 @@
@@ -45,7 +45,7 @@ index 181a80f167ea94af829526c989ce42a8d154bdb9..0c1c463bd4252c4753f563a072c63740
  #include "processing/sound/sound_instrument.h"
  #include "processing/sound/synth_mode_traits.h"
  #include "storage/audio/audio_file_manager.h"
-@@ -2640,6 +2641,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
+@@ -2651,6 +2652,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
  	if (arpNote == nullptr) {
  		return;
  	}
@@ -61,7 +61,7 @@ index 181a80f167ea94af829526c989ce42a8d154bdb9..0c1c463bd4252c4753f563a072c63740
  	for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
  		if (arpNote->noteCodeOnPostArp[n] == ARP_NOTE_NONE) {
  			break;
-@@ -5964,6 +5974,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
+@@ -5979,6 +5989,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
  			it++;
  		}
  	}

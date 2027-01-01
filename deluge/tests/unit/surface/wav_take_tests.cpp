@@ -10,12 +10,13 @@ using namespace surface::take;
 class FakeRecorder : public Control {
 public:
 	bool canCreate = true;
+	Error refusal = Error::cantCreate;
 	Status now{};
 	int starts = 0, stops = 0;
 	bool start() override {
 		starts++;
 		if (!canCreate) {
-			now = {.stopped = Error::cantCreate};
+			now = {.stopped = refusal};
 			return false;
 		}
 		now = {.recording = true};
@@ -278,4 +279,234 @@ TEST(WavTake, AStopAfterTheDiskFilledShowsTheError) {
 	CHECK(State::error == take.view().state);
 	CHECK(Error::diskFull == take.view().error);
 	STRCMP_EQUAL("DISK FULL OR WRITE ERROR: WAV SAVED 1:10", take.banner(20.1).c_str());
+}
+
+// docs/ux/disk-low.md: a disk that gets low during a take, by simulated time: the time left goes down a second a second,
+// is logged once, and at its end the take is saved with no banner, its error 10 s long.
+TEST(WavTake, ADiskThatRunsLowInATake) {
+	FakeRecorder recorder;
+	std::vector<std::string> lines;
+	Take take(recorder, [&](std::string const& line) { lines.push_back(line); });
+	take.combo(0);
+	for (int second = 1; second < 610; second++) {
+		recorder.now = {.recording = true, .frames = second * kSecond, .left = 610u - second};
+		take.update(second);
+		CHECK((second < 10 ? free_room::Level::room : second <= 600 ? free_room::Level::low : free_room::Level::full)
+		      == take.view().disk);
+		LONGS_EQUAL(610 - second, take.view().left);
+	}
+	CHECK((lines == std::vector<std::string>{"master record: start", "disk low: 10:00 of WAV left"}));
+	recorder.now = {.recording = false, .stopped = Error::noRoom, .frames = 610 * kSecond, .left = 0};
+	take.update(610);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::noRoom == take.view().error);
+	STRCMP_EQUAL("", take.banner(610).c_str());
+	STRCMP_EQUAL("WAV SAVED 10:10", take.view().detail.c_str());
+	LONGS_EQUAL(127, take.setupLed(610.0, false)); // the error's fast blink, five seconds
+	LONGS_EQUAL(0, take.setupLed(610.2, false));
+	LONGS_EQUAL(16, take.setupLed(615.0, false));
+	take.update(619.9);
+	CHECK(State::error == take.view().state);
+	take.update(620);
+	CHECK(State::idle == take.view().state);
+}
+
+TEST(WavTake, ATakeStartedOnALowDiskSaysSoInItsBanner) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	recorder.now.left = 492;
+	take.update(1);
+	STRCMP_EQUAL("", take.banner(1).c_str());
+	take.combo(2);
+	STRCMP_EQUAL("WAV STARTED. DISK LOW: 8 MIN LEFT", take.banner(4.9).c_str());
+	STRCMP_EQUAL("", take.banner(5).c_str());
+	take.combo(4);
+	recorder.now.left = 42;
+	take.update(4.1);
+	take.combo(9);
+	STRCMP_EQUAL("WAV STARTED. DISK LOW: 42 S LEFT", take.banner(9).c_str());
+}
+
+TEST(WavTake, AFullDiskRefusesATakeAndSaysWhatToDo) {
+	FakeRecorder recorder;
+	recorder.canCreate = false;
+	recorder.refusal = Error::noRoom;
+	Take take(recorder);
+	take.combo(10);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::noRoom == take.view().error);
+	STRCMP_EQUAL("NO WAV STARTED", take.view().detail.c_str());
+	STRCMP_EQUAL("DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER", take.banner(13.9).c_str());
+	take.update(15);
+	CHECK(State::idle == take.view().state);
+}
+
+TEST(WavTake, RoomAgainIsLoggedAndNothingIsShown) {
+	FakeRecorder recorder;
+	std::vector<std::string> lines;
+	Take take(recorder, [&](std::string const& line) { lines.push_back(line); });
+	uint32_t const lefts[] = {600, 719, 599, 720, 601, 600};
+	for (uint32_t const left : lefts) {
+		recorder.now.left = left;
+		take.update(1);
+	}
+	CHECK((lines == std::vector<std::string>{"disk low: 10:00 of WAV left", "disk low: room again",
+	                                         "disk low: 10:00 of WAV left"}));
+	STRCMP_EQUAL("", take.banner(1).c_str());
+}
+
+namespace {
+struct TagReference {
+	char const* name;
+	uint32_t crc; ///< zlib's CRC-32 of the tag's RGB bytes
+};
+constexpr TagReference kTagReferences[] = {
+#include "disk_low_reference.inc"
+};
+uint32_t tagCrc(std::vector<uint16_t> const& p) {
+	uint32_t crc = ~0u;
+	auto add = [&crc](unsigned byte) {
+		crc ^= byte;
+		for (int bit = 0; bit < 8; bit++) {
+			crc = crc & 1 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
+		}
+	};
+	for (int y = 0; y < 20; y++) {
+		for (int x = 0; x < 152; x++) {
+			unsigned const c = at(p, x, y), r = c >> 11, g = c >> 5 & 63, b = c & 31;
+			add(r << 3 | r >> 2);
+			add(g << 2 | g >> 4);
+			add(b << 3 | b >> 2);
+		}
+	}
+	return ~crc;
+}
+} // namespace
+
+// docs/ux/disk-low.md: the tag in each of the design's pictures (docs/ux/disk-low/1x), pixel for pixel, and nothing outside it.
+TEST(WavTake, TheTagOfALowDiskIsTheDesigns) {
+	using free_room::Level;
+	auto const drawn = [](std::string_view name) -> std::pair<View, bool> {
+		int const n = std::stoi(std::string(name.substr(0, 2)));
+		switch (n) {
+		case 1:
+		case 2:
+			return {{.disk = Level::low, .left = 590, .word = true}, false};
+		case 4:
+			return {{.disk = Level::low, .left = 552, .word = true}, true}; // Setup held goes over the word
+		case 5:
+			return {{.disk = Level::full, .left = 0}, true};
+		case 6:
+			return {{.state = State::recording, .disk = Level::low, .left = 492}, true};
+		case 7:
+			return {{.state = State::recording, .disk = Level::low, .left = 600, .word = true}, false};
+		case 11:
+			return {{.state = State::recording, .disk = Level::low, .left = 42}, false};
+		case 12:
+			return {{.state = State::recording, .gap = true, .disk = Level::low, .left = 252}, false};
+		case 13:
+		case 16:
+			return {{.state = State::error, .error = Error::noRoom, .disk = Level::full}, false};
+		case 14:
+			return {{.state = State::error, .error = Error::noRoom, .frames = 1354 * kSecond, .disk = Level::full, .saved = true}, false};
+		case 15:
+			return {{.state = State::error, .error = Error::noRoom, .frames = 16200 * kSecond, .disk = Level::full, .saved = true}, false};
+		case 17:
+			return {{.state = State::recording, .frames = 1354 * kSecond}, false};
+		default: // 8 to 10
+			return {{.state = State::recording, .frames = 773 * kSecond, .disk = Level::low, .left = 581}, false};
+		}
+	};
+	LONGS_EQUAL(16, std::size(kTagReferences));
+	for (TagReference const& r : kTagReferences) {
+		auto const [view, setup] = drawn(r.name);
+		auto p = blank();
+		CHECK(tagShown(view, setup));
+		drawTag(p, view, setup);
+		LONGS_EQUAL_TEXT(r.crc, tagCrc(p), r.name);
+		for (int i = 0; i < 960 * 160; i++) {
+			if (i % 960 >= 152 || i / 960 >= 20) {
+				LONGS_EQUAL_TEXT(0x1234, p[size_t(i)], r.name);
+			}
+		}
+	}
+	// Low, its word gone and Setup let go: nothing
+	auto p = blank();
+	drawTag(p, {.disk = Level::low, .left = 552});
+	CHECK(p == blank());
+	CHECK_FALSE(tagShown({.disk = Level::low, .left = 552}, false));
+}
+
+// Section 4: the word comes once, waits until nothing is in its way, and then stays four seconds.
+TEST(WavTake, DiskLowIsSaidOnce) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	auto const shown = [&](double now, uint32_t left, bool calm = true) {
+		recorder.now.left = left;
+		take.update(now, calm);
+		return take.view().word;
+	};
+	CHECK_FALSE(shown(1, 601));
+	CHECK_FALSE(shown(2, 600, false)); // something in its way
+	CHECK_FALSE(shown(3, 599, false));
+	CHECK(shown(4, 599));
+	CHECK(shown(5, 599, false)); // once there it stays, whatever happens
+	CHECK(shown(7.9, 599));
+	CHECK_FALSE(shown(8, 599));
+	CHECK_FALSE(shown(9, 601)); // over 600 and under again, but never to 720
+	CHECK_FALSE(shown(10, 600));
+	CHECK_FALSE(shown(11, 5)); // nor a second one as it gets full
+	CHECK_FALSE(shown(12, 720));
+	CHECK(shown(13, 600));
+}
+
+TEST(WavTake, InATakeTheWordComesAtOnceButForAGapsBanner) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	take.combo(0);
+	recorder.now = {.recording = true, .frames = kSecond, .left = 601};
+	take.update(1, false);
+	CHECK_FALSE(take.view().word);
+	recorder.now = {.recording = true, .frames = 2 * kSecond, .dropped = 64, .left = 600};
+	take.update(2, false);
+	CHECK_FALSE(take.view().word); // the gap's banner, 4 s
+	take.update(5.9, false);
+	CHECK_FALSE(take.view().word);
+	take.update(6, false);
+	CHECK(take.view().word);
+	take.update(10, false);
+	CHECK_FALSE(take.view().word);
+}
+
+TEST(WavTake, ATakeStartedOnALowDiskHasNoWordAfterItsBanner) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	recorder.now.left = 500;
+	take.update(1);
+	CHECK(take.view().word);
+	take.combo(2);
+	CHECK_FALSE(take.view().word);
+	for (int second = 3; second < 20; second++) {
+		recorder.now = {.recording = true, .left = 500};
+		take.update(second);
+		CHECK_FALSE(take.view().word);
+	}
+}
+
+// A take that filled the disk: DISK FULL five seconds, then SAVED five.
+TEST(WavTake, AfterDiskFullTheTagSaysSaved) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	take.combo(10);
+	recorder.now = {.stopped = Error::noRoom, .frames = 1354 * kSecond, .left = 0};
+	take.update(20);
+	CHECK_FALSE(take.view().saved);
+	take.update(24.9);
+	CHECK_FALSE(take.view().saved);
+	take.update(25);
+	CHECK(take.view().saved);
+	take.update(29.9);
+	CHECK(State::error == take.view().state);
+	take.update(30);
+	CHECK(State::idle == take.view().state);
 }

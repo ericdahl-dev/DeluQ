@@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType, 
 		    setupModelStackWithSong(modelStackMemory, currentSong)->addTimelineCounter(clip);
 		Error error = clip->changeInstrument(modelStack, newInstrument, nullptr, InstrumentRemoval::NONE);
 		if (error != Error::NONE) {
-			display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+			// DeluQ patch 0148: the clip has the track it had, and the new one is in no list
+			if (!*instrumentAlreadyInSong) {
+				currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+			}
+			return error;
 		}
 
 		if (newInstrument->type == OutputType::KIT) {
@@ -2979,7 +2983,7 @@ void SessionView::transitionToViewForClip(Clip* clip) {
 
 		if (clip->type == ClipType::INSTRUMENT) {
 			// Hook point for specificMidiDevice
-			iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
+			iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
 		}
 	}
 
@@ -3031,7 +3035,7 @@ void SessionView::transitionToViewForClip(Clip* clip) {
 		PadLEDs::renderClipExpandOrCollapse();
 
 		// Hook point for specificMidiDevice
-		iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
+		iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
 	}
 
 	// AudioClips
@@ -3156,7 +3160,7 @@ void SessionView::transitionToSessionView() {
 	}
 
 	// Hook point for specificMidiDevice
-	iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
+	iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
 }
 
 // Might be called during card routine! So renders might fail. Not too likely
@@ -3298,6 +3302,27 @@ Clip* SessionView::getClipForLayout() {
 	}
 }
 
+// DeluQ patch 0152 begin
+/// The Clip whose pad is held in the rows, if one is.
+Clip* SessionView::clipHeldInRows() {
+	return getRootUI() == this && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	               && currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeRows
+	           ? getClipForLayout()
+	           : nullptr;
+}
+
+/// After Clips came or went: the hold goes to the row its Clip is in now. Its pad is still the one the finger is on.
+void SessionView::holdGoesWith(Clip const* held) {
+	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
+		return;
+	}
+	if (int32_t const index = currentSong->sessionClips.getIndexForClip(const_cast<Clip*>(held)); index != -1) {
+		selectedClipYDisplay = index - currentSong->songViewYScroll;
+	}
+}
+// DeluQ patch 0152 end
+
 bool SessionView::gridPressIsStillTap() {
 	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
 }
@@ -3339,7 +3364,8 @@ int32_t SessionView::getClipIndexForLayout() {
 	}
 	case SessionLayoutType::SessionLayoutTypeRows:
 	default: {
-		return (sessionView.selectedClipPressYDisplay + currentSong->songViewYScroll);
+		// DeluQ patch 0152: the row the clip is in now, not the one the finger is on
+		return (sessionView.selectedClipYDisplay + currentSong->songViewYScroll);
 	}
 	}
 }
@@ -4024,7 +4050,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, 
 				Error error = newInstrumentClip->changeInstrument(modelStack, (Instrument*)targetOutput, nullptr,
 				                                                  InstrumentRemoval::NONE);
 				if (error != Error::NONE) {
-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+					// DeluQ patch 0148: there is no copy then. It would stay on the track it was copied from
+					currentSong->sessionClips.deleteAtIndex(0);
+					newClip->~Clip();
+					delugeDealloc(newClip);
+					display->displayError(error);
+					return nullptr;
 				}
 
 				if (targetOutput->type == OutputType::KIT) {
@@ -4980,7 +5011,7 @@ void SessionView::gridTransitionToSessionView() {
 	uiTimerManager.setTimer(TimerName::MATRIX_DRIVER, 35);
 
 	// Hook point for specificMidiDevice
-	iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
+	iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_TRANSITION_TO_SESSION_VIEW);
 }
 
 void SessionView::gridTransitionToViewForClip(Clip* clip) {
@@ -5078,7 +5109,7 @@ void SessionView::gridTransitionToViewForClip(Clip* clip) {
 	PadLEDs::sendOutSidebarColours(); // They'll have been cleared by the first explode render
 
 	// Hook point for specificMidiDevice
-	iterateAndCallSpecificDeviceHook(MIDICableUSBHosted::Hook::HOOK_ON_TRANSITION_TO_CLIP_VIEW);
+	iterateAndCallSpecificDeviceHook(SpecificMidiDevice::Hook::HOOK_ON_TRANSITION_TO_CLIP_VIEW);
 }
 
 int32_t SessionView::gridTrackCount() {

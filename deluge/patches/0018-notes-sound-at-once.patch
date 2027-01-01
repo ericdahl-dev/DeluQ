@@ -13,10 +13,10 @@ Test: HeadlessTests, NotesAtOnce (deluge/tests/unit/headless/notes_at_once_tests
   128 samples, sooner with it, and it is off by default. VoiceBenchTests, AChordsStartIsTimedRenderByRender
 
 diff --git a/deluge/src/deluge/model/voice/voice.cpp b/deluge/src/deluge/model/voice/voice.cpp
-index 3b1806e65c3a048fd9b2c43ee5eef45431f6678e..dc5f5a9d366aecf5fd70db0c96d34b537ca7408e 100644
+index a9562a2dc4e06e5cd966f79fb43eb49021c6a606..36e60f268b2e9b96b62b45b543adb9acc6283518 100644
 --- a/deluge/src/deluge/model/voice/voice.cpp
 +++ b/deluge/src/deluge/model/voice/voice.cpp
-@@ -906,8 +906,10 @@ bool Voice::hpfIsOpen() const {
+@@ -916,8 +916,10 @@ bool Voice::hpfIsOpen() const {
  	// avoids the cpu spike at note on
  	if (justCreated == false) {
  		justCreated = true;

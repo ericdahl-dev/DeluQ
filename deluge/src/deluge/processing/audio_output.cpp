@@ -34,6 +34,7 @@
 #include "storage/storage_manager.h"
 #include "util/lookuptables/lookuptables.h"
 #include <algorithm>
+#include <functional> // DeluQ patch 0137
 #include <new>
 #include <ranges>
 
@@ -285,17 +286,57 @@ renderEnvelope:
 	}
 	// Only render the record-source if it has an active clip: Output::renderOutput is documented to be called only
 	// when there's an activeClip, but this branch bypasses the inValidState guard in Song::renderAudio.
-	else if (modeAllowsMonitoring() && modelStack->song->isOutputActiveInArrangement(this)
-	         && inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && (outputRecordingFrom != nullptr)
-	         && (outputRecordingFrom->getActiveClip() != nullptr)) {
+	else if (letsATrackThrough(*modelStack->song)) { // DeluQ patch 0137
 		rendered = true;
-		std::byte modelStackMemory[MODEL_STACK_MAX_SIZE];
-		ModelStack* songModelStack = setupModelStackWithSong(modelStackMemory, currentSong);
-		outputRecordingFrom->renderOutput(songModelStack, output, reverbBuffer, adjustments.reverbAmount(),
-		                                  sideChainHitPending, shouldLimitDelayFeedback, isClipActive);
+		addTheTrackLetThrough(output, reverbBuffer, adjustments.reverbAmount(), sideChainHitPending, shouldLimitDelayFeedback,
+		                      isClipActive); // DeluQ patch 0137
 	}
 	return rendered;
 }
+
+// DeluQ patch 0137 begin
+bool AudioOutput::letsATrackThrough(Song& song) const {
+	return inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
+	       && outputRecordingFrom->getActiveClip() != nullptr && modeAllowsMonitoring()
+	       && song.isOutputActiveInArrangement(const_cast<AudioOutput*>(this));
+}
+
+// Rendered for each of the audio tracks that let it through, the track ran on that many times as fast, and each of them had every so
+// many blocks of it. Now the first one has it rendered, and all of them add that. With only one nothing is kept, or copied
+void AudioOutput::addTheTrackLetThrough(std::span<StereoSample> output, int32_t* reverbBuffer, int32_t reverbAmount,
+                                        int32_t sideChainHitPending, bool shouldLimitDelayFeedback, bool isClipActive) {
+	bool aloneWithIt = true;
+	for (Output* other = currentSong->firstOutput; other != nullptr && aloneWithIt; other = other->next) {
+		aloneWithIt = other == this || other->type != OutputType::AUDIO || !other->inValidState
+		              || other->getOutputRecordingFrom() != outputRecordingFrom
+		              || !static_cast<AudioOutput*>(other)->letsATrackThrough(*currentSong);
+	}
+	auto const render = [&](std::span<StereoSample> into, int32_t* reverb) {
+		std::byte modelStackMemory[MODEL_STACK_MAX_SIZE];
+		ModelStack* songModelStack = setupModelStackWithSong(modelStackMemory, currentSong);
+		outputRecordingFrom->renderOutput(songModelStack, into, reverb, reverbAmount, sideChainHitPending,
+		                                  shouldLimitDelayFeedback, isClipActive);
+	};
+	hosted::SharedRenders::Render* shared = aloneWithIt ? nullptr : sharedRenders.of(outputRecordingFrom);
+	if (shared == nullptr) {
+		shared = aloneWithIt ? nullptr : sharedRenders.begin(outputRecordingFrom, output.size());
+		if (shared == nullptr) {
+			render(output, reverbBuffer);
+			return;
+		}
+		shared->reverbAmount = reverbAmount;
+		render({reinterpret_cast<StereoSample*>(shared->sound.data()), output.size()}, shared->reverb.data());
+	}
+	std::span const sound{reinterpret_cast<StereoSample const*>(shared->sound.data()), output.size()};
+	std::ranges::transform(output, sound, output.begin(), std::plus{});
+	// This one may send more of it to the reverb than the first, or less
+	bool const asMuch = reverbAmount == shared->reverbAmount;
+	float const share = asMuch || shared->reverbAmount == 0 ? 1.f : (float)reverbAmount / (float)shared->reverbAmount;
+	for (size_t i = 0; i < output.size(); i++) {
+		reverbBuffer[i] += asMuch ? shared->reverb[i] : (int32_t)((float)shared->reverb[i] * share);
+	}
+}
+// DeluQ patch 0137 end
 
 bool AudioOutput::willRenderAsOneChannelOnlyWhichWillNeedCopying() {
 	return (activeClip && ((AudioClip*)activeClip)->voiceSample

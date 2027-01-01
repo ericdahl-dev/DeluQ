@@ -6,10 +6,12 @@
 
 #include "engine_status.h"
 #include "front_panel.h"
+#include "push_export_page.h"
 #include "push_palette.h"
 #include "scroll_command.h"
 #include "surface_mapping.h"
 #include "touch_strip.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -106,6 +108,14 @@ public:
 	Output tracks(TrackKeys const& tracks);
 	/// How many columns the grid those are of has, likewise: what Mute and Solo say with a key's strip.
 	void columns(int count) { columns_ = count; }
+	/// Which of the song's outputs each of the grid's columns is, and the grid column at the Deluge's left edge
+	/// (engine_status::Status::grid, gridScroll), likewise: what a turn, Select, Mute and Solo say with a strip.
+	void grid(std::span<uint8_t const> outputs, int scroll) {
+		gridSaid_ = true;
+		gridScroll_ = scroll;
+		grid_.fill(engine_status::kNotListed);
+		std::copy_n(outputs.begin(), std::min(outputs.size(), grid_.size()), grid_.begin());
+	}
 	/// The selected track, as the engine last said, wherever it is in the grid: what a tap of Mute or Solo is for, and what
 	/// their lights show. Not there: none.
 	Output selected(TrackKey const& track);
@@ -253,6 +263,22 @@ public:
 	static constexpr double kArrowRepeatEvery = 0.15;
 	static constexpr double kNothingHeldAfter = 0.25;
 
+	/// The export page (push_export_page.h; docs/ux/push-export-page.md). It opens over any page: by New held and Record
+	/// pressed, or by upper button 8 on the song's page. While it is open its keys, Master, Undo and encoder 1 are its own, the
+	/// view buttons close it and do what they do, and nothing else is played; while an export works, only CANCEL is. What it
+	/// asks of the engine goes as command_path::ExportPage.
+	/// can: there is an exporter, so the ways in are there. song, job: as the engine says them (export_command.h).
+	/// opened: the engine has the page as open, and so has reckoned the choices. refused: its count of starts that yielded no export.
+	Output exportSeen(bool can, bool opened, export_page::Song const& song, export_job::State const& job, uint32_t refused,
+	                  front_panel::FrontPanel& panel);
+	export_page::ExportPage const& exportPage() const { return export_; }
+	/// Upper button 8 opens the export page: the song is shown, and there is an exporter.
+	bool exportKey() const { return exportCan_ && songShown(); }
+	/// New's release reaches the Deluge no sooner than this after its press, once Record was pressed with it: sooner, the
+	/// firmware takes it for a tap and opens its save screen.
+	static constexpr double kNewReleaseAfter = 0.6;
+	static constexpr int kExportStepsAChoice = 8; ///< Of Master and of encoder 1, as the load question's
+
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
@@ -261,6 +287,11 @@ private:
 	Output played(MidiMessage message, front_panel::FrontPanel& panel);
 	/// A message while the load question is asked, or the release of one it took. Whether it was the question's.
 	bool questionTook(MidiMessage message, front_panel::FrontPanel& panel);
+	/// The export page's: whether this message was its own, or opened it.
+	bool exportTook(MidiMessage message, front_panel::FrontPanel& panel);
+	void openExport(front_panel::FrontPanel& panel);
+	/// What the page asks of the engine, sent.
+	void sendExport(front_panel::FrontPanel& panel);
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
 	/// What the touch strip asks for on the panel: rows, as the Y encoder's detents, and a bend, as a command.
 	static void play(TouchStrip::Effect const& effect, front_panel::FrontPanel& panel);
@@ -428,6 +459,19 @@ private:
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};
 	int columns_ = command_path::SwitchTrack::kNotSaid;
+	bool gridSaid_ = false;
+	int gridScroll_ = 0;
+	std::array<uint8_t, engine_status::kMaxTracks> grid_{};
+	/// What the player sees of a strip of the Mix page now (command_path::Seen), as far as the engine said it.
+	command_path::Seen seenIn(int strip) const {
+		command_path::Seen seen{.columns = columns_};
+		int const column = std::max(0, gridScroll_ + windowLeft_) + strip;
+		if (gridSaid_ && column >= 0 && column < std::min(columns_, int(grid_.size()))
+		    && grid_[size_t(column)] != engine_status::kNotListed) {
+			seen.track = grid_[size_t(column)];
+		}
+		return seen;
+	}
 	bool selectable_ = false;
 	bool muteHeld_ = false;
 	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again, the page changes or another song plays
@@ -486,6 +530,21 @@ private:
 	double loadAnsweredAt_ = -1; ///< When an answer was sent; -1: none waits
 	/// Buttons (CCs) and pads (notes, with bit 7) whose press the question took: their release is its too
 	std::vector<uint8_t> loadTook_;
+	export_page::ExportPage export_;
+	bool exportCan_ = false;       ///< exportSeen()'s
+	bool exportRecording_ = false; ///< The song records: Record works on the page
+	uint32_t exportRefused_ = 0;
+	std::array<uint8_t, 8> exportLights_{}; ///< Its lower buttons' lights as last shown
+	bool exportWasOpen_ = false;
+	/// The way in was pressed, and the engine was told: the page opens once the engine says so, with the song's choices, which it
+	/// reckons only for an open page. The page takes its first choice as it opens.
+	bool exportOpening_ = false;
+	int exportSteps_[2]{};         ///< Of Master and encoder 1, less than a choice
+	std::vector<uint8_t> exportTook_; ///< What was pressed for it: its releases are its own, open or not
+	bool newHeld_ = false;         ///< New, the Deluge's SAVE, is held there
+	double newPressedAt_ = 0;
+	bool newWaits_ = false;        ///< Record was pressed with it: its release waits
+	double newReleaseAt_ = -1;     ///< When the release held back goes to the Deluge; -1: none is
 	int encoderSteps_[front_panel::kEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	PushPalette palette_;
 };

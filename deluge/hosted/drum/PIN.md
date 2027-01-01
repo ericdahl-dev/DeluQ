@@ -44,6 +44,22 @@ move. A sound without it is saved as version 1 of the record, the same bytes as 
 longer, which a build from before it doesn't read: it plays its first preset for that sound and keeps the record it was
 given.
 
+## SLOPE, the EQ peak and WIDTH
+
+Three more, asked for while SNAP SNARE was made and added on 2026-12-31; DeluQ's own code, from the usual textbook forms.
+A sound that uses none of them runs the same loops as before, gives the same samples (the pinned hashes did not move) and
+is saved as the same bytes. One that uses any is saved as version 3 of the record, which has every param; a build from
+before it plays its first preset for that sound and keeps the record it was given.
+
+- **N SLOPE** (`kNoiseSlope`) bends the noise's decay towards a straight line. The line ends at nothing after twice
+  N DECAY's time, which gives it the area under the exponential's curve, and so nearly its loudness (`setSlope()`).
+- **EQ FREQ and EQ GAIN** (`kEqFreq`, `kEqGain`): a bell with a Q of 1, 15 dB up or down, over the whole sound, after the
+  drive and the click. A low peak rings on for some hundredths of a second; the voice waits for it.
+- **N WIDTH** (`kNoiseWidth`): a second noise through a second filter is added on the left and taken off on the right.
+  The two parts have a power of 1 together, so each side is as loud as the mono noise. The drive works on each side.
+
+None is tuned by ear yet: the ranges, the Q and what the middle of SLOPE sounds like are by arithmetic.
+
 ## The presets after the kit's sixteen
 
 CLICK KICK and SNAP SNARE are presets alone, not rows of the card's kit, and both have some CLICK. Eric picked SNAP SNARE
@@ -65,6 +81,18 @@ block-counting plugin, `drum_count <preset> 10` less `drum_count <preset> 0`, on
 | METAL, COWBELL (vibrato: the pitch is worked out every frame) | 10.3 to 10.4 |
 
 MINI is 11.5 million. A drum that has rung out costs nothing.
+
+What the settings of 2026-12-31 add, counted that day the same way but with qemu's log of single instructions, over a
+second of a sound played again and again (`drum_count 2 1 100` and so on; the plain sounds gave the numbers above):
+
+| Setting | CLOSED HAT, 3.7 plain | SNARE, 6.7 plain | Instructions a frame more |
+|---|---|---|---|
+| N SLOPE | 4.0 | 7.7 | 7 to 22 |
+| EQ GAIN | 4.9 | 8.2 | 29 to 33 |
+| N WIDTH | 6.3 | 9.8 | 61 to 71 |
+| All of them | 7.8 | 11.5 | 94 to 109 |
+
+A sound with none of them costs what it did.
 
 ## What folds back
 
