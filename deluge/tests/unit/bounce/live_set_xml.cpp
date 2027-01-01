@@ -9,17 +9,27 @@
 // tracks come right after it, name its id, and play into AudioOut/GroupTrack, which a track outside a group mustn't. That is from published notes on the format, by
 // people who tried it in Live 12.4; no set of ours with a group has been in Live yet (2026-12-30). kKitsAreGroups (live_set.h) turns them off.
 //
-// For later: a track with notes is a MidiTrack, whose main sequencer has MidiClips in its slots, and a plugin goes in the Devices of the track's
-// DeviceChain. Both get their ids from the same Writer.
+// A track with notes is a MidiTrack: its main sequencer has MidiClips in its slots, and a target for each of MIDI's controllers; its freeze sequencer is an
+// audio track's. The plugin is a PluginDevice in the Devices of the track's DeviceChain, with its class ID as four signed numbers, its state in
+// hexadecimal digits, and always 128 parameters, of which those that it doesn't have are blank. That is how Live 12.4.16 itself has saved a set
+// with such tracks (seen 2026-12-29); one of ours has been opened and played in Live 12.4.17 (2027-01-01).
 #include "live_set.h"
+#include "numbered_values.h"
 #include <algorithm>
 #include <charconv>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <utility>
 
 namespace bounce {
 namespace {
+/// The DeluQ plugin's class ID, ABCDEF019182FAEB446C7571446C7131, by which Live finds it.
+constexpr uint32_t kPluginId[] = {0xABCDEF01, 0x9182FAEB, 0x446C7571, 0x446C7131};
+constexpr char const* kPluginName = "DeluQ";
+constexpr int kParameters = 128;  ///< That Live has for any plugin
+constexpr int kControllers = 131; ///< MIDI's, and what else a clip can have an envelope for: bends and pressure
+
 /// Where an event is that holds from the start.
 constexpr char const* kEver = "-63072000";
 
@@ -77,6 +87,7 @@ struct Element {
 	std::string tag;
 	std::vector<Attribute> attributes;
 	std::vector<Element> inside;
+	std::string hex; ///< In place of elements: bytes as digits, in lines
 
 	Element& add(Element element) {
 		inside.push_back(std::move(element));
@@ -91,11 +102,14 @@ struct Element {
 		for (Attribute const& attribute : attributes) {
 			xml += std::string(" ") + attribute.name + "=\"" + escaped(attribute.value) + '"';
 		}
-		if (inside.empty()) {
+		if (inside.empty() && hex.empty()) {
 			xml += " />\n";
 			return;
 		}
 		xml += ">\n";
+		for (size_t at = 0; at < hex.size(); at += 80) {
+			(xml.append(size_t(depth) + 1, '\t') += hex.substr(at, 80)) += '\n';
+		}
 		for (Element const& element : inside) {
 			element.write(xml, depth + 1);
 		}
@@ -113,7 +127,7 @@ struct Value {
 	std::string text;
 };
 Element value(std::string tag, Value is) {
-	return {std::move(tag), {{"Value", std::move(is.text)}}, {}};
+	return {std::move(tag), {{"Value", std::move(is.text)}}, {}, {}};
 }
 std::vector<Element> values(std::initializer_list<std::pair<char const*, Value>> all) {
 	std::vector<Element> elements;
@@ -123,16 +137,16 @@ std::vector<Element> values(std::initializer_list<std::pair<char const*, Value>>
 	return elements;
 }
 Element element(std::string tag, std::vector<Element> inside = {}) {
-	return {std::move(tag), {}, std::move(inside)};
+	return {std::move(tag), {}, std::move(inside), {}};
 }
 Element numbered(std::string tag, uint64_t id, std::vector<Element> inside = {}) {
-	return {std::move(tag), {{"Id", std::to_string(id)}}, std::move(inside)};
+	return {std::move(tag), {{"Id", std::to_string(id)}}, std::move(inside), {}};
 }
 /// Links to a remote control script's object: none.
 std::vector<Element> unlinked(std::initializer_list<char const*> tags) {
 	std::vector<Element> elements;
 	for (char const* tag : tags) {
-		elements.push_back({tag, {{"LomId", "0"}}, {}});
+		elements.push_back({tag, {{"LomId", "0"}}, {}, {}});
 	}
 	return elements;
 }
@@ -142,10 +156,12 @@ Element range(char const* from, char const* to) {
 Element transform() {
 	return element("AutomationTransformViewState", {value("IsTransformPending", false), element("TimeAndValueTransforms")});
 }
+Element mpe() {
+	return element("MpeSettings", values({{"ZoneType", 0}, {"FirstNoteChannel", 1}, {"LastNoteChannel", 15}}));
+}
 Element routing(char const* tag, char const* target, char const* upper, char const* lower) {
 	Element all = element(tag, values({{"Target", target}, {"UpperDisplayString", upper}, {"LowerDisplayString", lower}}));
-	all.add(element("MpeSettings", values({{"ZoneType", 0}, {"FirstNoteChannel", 1}, {"LastNoteChannel", 15}})));
-	return all.add(value("MpePitchBendUsesTuning", true));
+	return all.add(mpe()).add(value("MpePitchBendUsesTuning", true));
 }
 Element toMain() {
 	return routing("AudioOutputRouting", "AudioOut/Main", "Main", "");
@@ -155,6 +171,14 @@ Element toItsGroup() {
 }
 Element toTheOutputs() {
 	return routing("AudioOutputRouting", "AudioOut/External/S0", "Ext. Out", "1/2");
+}
+std::string inHex(std::string const& bytes) {
+	std::string digits;
+	for (char const c : bytes) {
+		digits += "0123456789ABCDEF"[uint8_t(c) >> 4];
+		digits += "0123456789ABCDEF"[uint8_t(c) & 15];
+	}
+	return digits;
 }
 Element noFollowAction() {
 	return element("FollowAction", values({{"FollowTime", 4}, {"IsLinked", true}, {"LoopIterations", 1}, {"FollowActionA", 4}, {"FollowActionB", 0}, {"FollowChanceA", 100},
@@ -179,7 +203,7 @@ public:
 		for (size_t i = 0; i < set_.tracks.size(); i++) {
 			LiveTrack const& track = set_.tracks[i];
 			group = track.isGroup ? int(i + 1) : track.inGroup ? group : -1;
-			tracks.add(track.isGroup ? groupTrack(track, i + 1) : audioTrack(track, i + 1, group));
+			tracks.add(track.isGroup ? groupTrack(track, i + 1) : track.plugin ? midiTrack(track, i + 1) : audioTrack(track, i + 1, group));
 		}
 		Element main = mainTrack();
 		Element preHear = element("PreHearTrack", head("Main", "", -1, {}, false));
@@ -198,7 +222,7 @@ public:
 		live.add(unlinked({"TracksListWrapper", "VisibleTracksListWrapper", "ReturnTracksListWrapper", "ScenesListWrapper", "CuePointsListWrapper"}));
 		Element grooves = element("GroovePool", {value("LomId", 0), element("Grooves"), value("DefaultGrooveId", -1)});
 		live.add(grooves.add(unlinked({"GroovesListWrapper"}))).add(value("AutomationMode", true));
-		return {"Ableton", {{"MajorVersion", "5"}, {"MinorVersion", "12.0_12402"}, {"SchemaChangeCount", "5"}, {"Creator", "DeluQ"}}, {std::move(live)}};
+		return {"Ableton", {{"MajorVersion", "5"}, {"MinorVersion", "12.0_12402"}, {"SchemaChangeCount", "5"}, {"Creator", "DeluQ"}}, {std::move(live)}, {}};
 	}
 
 private:
@@ -232,19 +256,27 @@ private:
 		crossFade.add(target()).add(range("0", "2"));
 		return all.add(std::move(crossFade)).add(unlinked({"SendsListWrapper"})).add(std::move(more));
 	}
-	static Element audioClip(AudioLoop const& loop, int color, Signature const& signature) {
-		std::string const beats = number(loop.beats);
-		std::string const seconds = number(double(loop.frames) / 44100);
-		Element clip{"AudioClip", {{"Id", "0"}, {"Time", "0"}}, values({{"LomId", 0}, {"LomIdView", 0}, {"CurrentStart", 0}, {"CurrentEnd", beats}})};
+	static Element grid(char const* tag, bool snaps) {
+		return element(tag, values({{"FixedNumerator", 1}, {"FixedDenominator", 16}, {"GridIntervalPixel", 20}, {"Ntoles", 2}, {"SnapToGrid", snaps}, {"Fixed", false}}));
+	}
+	/// What a clip of either kind begins with: it loops from its start to its end.
+	static Element clip(char const* tag, std::string const& name, double lasts, int color, Signature const& signature) {
+		std::string const beats = number(lasts);
+		Element clip{tag, {{"Id", "0"}, {"Time", "0"}}, values({{"LomId", 0}, {"LomIdView", 0}, {"CurrentStart", 0}, {"CurrentEnd", beats}}), {}};
 		clip.add(element("Loop", values({{"LoopStart", 0}, {"LoopEnd", beats}, {"StartRelative", 0}, {"LoopOn", true}, {"OutMarker", beats}, {"HiddenLoopStart", 0}, {"HiddenLoopEnd", beats}})));
-		clip.add(values({{"Name", loop.name}, {"Annotation", ""}, {"Color", color}, {"LaunchMode", 0}, {"LaunchQuantisation", 0}}));
+		clip.add(values({{"Name", name}, {"Annotation", ""}, {"Color", color}, {"LaunchMode", 0}, {"LaunchQuantisation", 0}}));
 		clip.add(element("TimeSignature", {element("TimeSignatures", {numbered("RemoteableTimeSignature", 0,
 		                                                                       values({{"Numerator", signature.beats}, {"Denominator", signature.unit}, {"Time", 0}}))})}));
 		clip.add(element("Envelopes", {element("Envelopes")})).add(element("ScrollerTimePreserver", values({{"LeftTime", 0}, {"RightTime", beats}})));
 		clip.add(element("TimeSelection", values({{"AnchorTime", 0}, {"OtherTime", 0}}))).add(values({{"Legato", false}, {"Ram", false}}));
 		clip.add(element("GrooveSettings", {value("GrooveId", -1)})).add(values({{"Disabled", false}, {"VelocityAmount", 0}})).add(noFollowAction());
-		clip.add(element("Grid", values({{"FixedNumerator", 1}, {"FixedDenominator", 16}, {"GridIntervalPixel", 20}, {"Ntoles", 2}, {"SnapToGrid", true}, {"Fixed", false}})));
-		clip.add(values({{"FreezeStart", 0}, {"FreezeEnd", 0}, {"IsWarped", true}, {"TakeId", 1}}));
+		return clip.add(grid("Grid", true)).add(values({{"FreezeStart", 0}, {"FreezeEnd", 0}, {"IsWarped", true}}));
+	}
+	static Element audioClip(AudioLoop const& loop, int color, Signature const& signature) {
+		std::string const beats = number(loop.beats);
+		std::string const seconds = number(double(loop.frames) / 44100);
+		Element clip = Writer::clip("AudioClip", loop.name, loop.beats, color, signature);
+		clip.add(value("TakeId", 1));
 		// 3: relative to the project's folder.
 		Element sample = element("SampleRef", {element("FileRef", values({{"RelativePathType", 3}, {"RelativePath", loop.file}, {"Path", ""}, {"Type", 1}, {"LivePackName", ""}, {"LivePackId", ""},
 		                                                                  {"OriginalFileSize", loop.bytes}, {"OriginalCrc", 0}, {"SourceHint", ""}}))});
@@ -257,8 +289,31 @@ private:
 		                                  {"FadeOutCurveSkew", 0}, {"FadeOutCurveSlope", 0}, {"IsDefaultFadeIn", false}, {"IsDefaultFadeOut", false}})));
 		clip.add(values({{"PitchCoarse", 0}, {"PitchFine", 0}, {"SampleVolume", 1}}));
 		// The file's end is the loop's exact length in beats, so what the file is off by, half a sample at most, doesn't add up.
-		clip.add(element("WarpMarkers", {{"WarpMarker", {{"Id", "0"}, {"SecTime", "0"}, {"BeatTime", "0"}}, {}}, {"WarpMarker", {{"Id", "1"}, {"SecTime", seconds}, {"BeatTime", beats}}, {}}}));
+		clip.add(element("WarpMarkers", {{"WarpMarker", {{"Id", "0"}, {"SecTime", "0"}, {"BeatTime", "0"}}, {}, {}}, {"WarpMarker", {{"Id", "1"}, {"SecTime", seconds}, {"BeatTime", beats}}, {}, {}}}));
 		return clip.add(element("SavedWarpMarkersForStretched")).add(values({{"MarkersGenerated", true}, {"IsSongTempoLeader", false}}));
+	}
+	static Element midiClip(NoteLoop const& loop, int color, Signature const& signature) {
+		Element clip = Writer::clip("MidiClip", loop.name, loop.beats, color, signature);
+		clip.add(values({{"TakeId", 0}, {"IsInKey", false}})).add(element("ScaleInformation", values({{"Root", 0}, {"Name", 0}})));
+		clip.add(unlinked({"AutomationEnvelopesListWrapper"}));
+		std::map<int, Element> keys;
+		int id = 0;
+		for (PlayedNote const& note : loop.notes) {
+			// As Live 12.4.16 saves a note itself: it leaves out VelocityDeviation, Probability and IsEnabled where they are 0, 1 and true.
+			Element& notes = keys.try_emplace(note.key, element("Notes")).first->second;
+			notes.add({"MidiNoteEvent", {{"Time", number(note.at)}, {"Duration", number(note.length)}, {"Velocity", std::to_string(note.velocity)}, {"OffVelocity", "64"},
+			                             {"NoteId", std::to_string(++id)}}, {}, {}});
+		}
+		Element tracks = element("KeyTracks");
+		for (auto& [key, notes] : keys) {
+			tracks.add(numbered("KeyTrack", tracks.inside.size(), {std::move(notes), value("MidiKey", key)}));
+		}
+		clip.add(element("Notes", {std::move(tracks), element("PerNoteEventStore", {element("EventLists")}), element("NoteProbabilityGroups"),
+		                           element("ProbabilityGroupIdGenerator", {value("NextId", 1)}), element("NoteIdGenerator", {value("NextId", id + 1)})}));
+		clip.add(values({{"BankSelectCoarse", -1}, {"BankSelectFine", -1}, {"ProgramChange", -1}, {"NoteEditorFoldInZoom", -1}, {"NoteEditorFoldInScroll", 0},
+		                 {"NoteEditorFoldOutZoom", 3072}, {"NoteEditorFoldOutScroll", -2128}, {"NoteEditorFoldScaleZoom", -1}, {"NoteEditorFoldScaleScroll", 0},
+		                 {"NoteSpellingPreference", 0}, {"AccidentalSpellingPreference", 3}, {"PreferFlatRootNote", false}}));
+		return clip.add(grid("ExpressionGrid", false));
 	}
 	/// A slot a scene; without a track, empty ones. A group's freeze sequencer has none.
 	Element sequencer(char const* tag, LiveTrack const* track = nullptr, bool hasSlots = true) {
@@ -269,10 +324,22 @@ private:
 			if (slot.loop) {
 				content.add(element("Value", {audioClip(*slot.loop, track->color, set_.scenes[i].signature)}));
 			}
+			else if (slot.notes) {
+				content.add(element("Value", {midiClip(*slot.notes, track->color, set_.scenes[i].signature)}));
+			}
 			slots.add(numbered("ClipSlot", i, {value("LomId", 0), std::move(content), value("HasStop", slot.stops)}));
 		}
 		Element all = element(tag, device());
 		all.add(std::move(slots)).add(values({{"MonitoringEnum", 1}, {"KeepRecordMonitoringLatency", true}}));
+		if (track != nullptr && track->plugin) {
+			all.add(element("ClipTimeable", {element("ArrangerAutomation", {element("Events"), transform()})}));
+			all.add(element("Recorder", values({{"IsArmed", false}, {"TakeCounter", 0}})));
+			Element controllers = element("MidiControllers");
+			for (int i = 0; i < kControllers; i++) {
+				controllers.add(target("ControllerTargets." + std::to_string(i)));
+			}
+			return all.add(std::move(controllers));
+		}
 		all.add(element("Sample", {element("ArrangerAutomation", {element("Events"), transform()})}));
 		for (char const* what : {"Volume", "Transposition", "TransientEnvelope", "GrainSize", "Flux", "SampleOffset", "ComplexProFormants", "ComplexProEnvelope"}) {
 			all.add(target(std::string(what) + "ModulationTarget"));
@@ -280,14 +347,55 @@ private:
 		all.add(values({{"PitchViewScrollPosition", -1073741824}, {"SampleOffsetModulationScrollPosition", -1073741824}}));
 		return all.add(element("Recorder", values({{"IsArmed", false}, {"TakeCounter", 0}})));
 	}
-	static Element chain(Element output, Element mixer, std::vector<Element> sequencers) {
+	/// One of the plugin's knobs, or a blank.
+	Element parameter(int index, LivePlugin const& plugin) {
+		bool const isKnob = index < int(plugin.knobs.size());
+		std::string const name = isKnob ? hosted::numbered::kKnobNames[index] : "";
+		int const id = isKnob ? int(hosted::numbered::vst3Id(hosted::numbered::numberOfKnob(index))) : -1;
+		Element all = numbered("PluginFloatParameter", uint64_t(index));
+		all.add(values({{"ParameterName", name}, {"ParameterId", id}, {"ParameterIdFlankBool", false}, {"VisualIndex", isKnob ? index : 1073741823}}));
+		all.add(knob("ParameterValue", isKnob ? number(plugin.knobs[size_t(index)]) : "0.1234567687", "0", "1"));
+		all.add(element("LastUserRange", values({{"First", isKnob ? "0" : "Invalid"}, {"Last", isKnob ? "1" : "Invalid"}})));
+		return all.add(element("LastInternalRange", values({{"First", 0}, {"Last", 1}})));
+	}
+	Element pluginDevice(LivePlugin const& plugin) {
+		auto const itsId = [] {
+			Element uid = element("Uid");
+			for (size_t i = 0; i < std::size(kPluginId); i++) {
+				uid.add(value("Fields." + std::to_string(i), int(kPluginId[i])));
+			}
+			return uid;
+		};
+		constexpr int kInstrument = 1;
+		Element preset = numbered("Vst3Preset", 0, values({{"OverwriteProtectionNumber", 3076}, {"MpeEnabled", 0}}));
+		preset.add(mpe()).add(element("ParameterSettings")).add(values({{"IsOn", true}, {"PowerMacroControlIndex", -1}}));
+		preset.add(element("PowerMacroMappingRange", values({{"Min", 64}, {"Max", 127}})));
+		preset.add(values({{"IsFolded", false}, {"StoredAllParameters", true}, {"DeviceLomId", 0}, {"DeviceViewLomId", 0}, {"IsOnLomId", 0}, {"ParametersListWrapperLomId", 0}}));
+		preset.add(itsId()).add(value("DeviceType", kInstrument)).add({"ProcessorState", {}, {}, inHex(plugin.state)}).add(element("ControllerState"));
+		preset.add(value("Name", "")).add(element("PresetRef"));
+		Element info = numbered("Vst3PluginInfo", 0, values({{"WinPosX", 100}, {"WinPosY", 100}, {"NumAudioInputs", 0}, {"NumAudioOutputs", 1}, {"IsPlaceholderDevice", false}}));
+		info.add(element("Preset", {std::move(preset)})).add(value("Name", kPluginName)).add(itsId()).add(value("DeviceType", kInstrument));
+
+		Element all = numbered("PluginDevice", 0, device());
+		all.add(element("PluginDesc", {std::move(info)})).add(value("MpeEnabled", false)).add(mpe());
+		Element parameters = element("ParameterList");
+		for (int i = 0; i < kParameters; i++) {
+			parameters.add(parameter(i, plugin));
+		}
+		all.add(std::move(parameters)).add(values({{"AxisX", 0}, {"AxisY", 0}}));
+		Element from = element("RoutedInput", {routing("Routable", "AudioIn/None", "No Output", "")});
+		Element on = button("OnOff");
+		from.add(knob("Volume", 1, "0.0003162277571", "15.8489332"));
+		return all.add(element("SideChain", {std::move(on), std::move(from), knob("DryWet", 1, "0", "1")}));
+	}
+	static Element chain(Element output, Element mixer, std::vector<Element> sequencers, std::vector<Element> devices = {}) {
 		Element all = element("DeviceChain");
 		all.add(element("AutomationLanes", {element("AutomationLanes", {numbered("AutomationLane", 0, values({{"SelectedDevice", 0}, {"SelectedEnvelope", 0}, {"IsContentSelectedInDocument", false}, {"LaneHeight", 68}}))}),
 		                                    value("AreAdditionalAutomationLanesFolded", false)}));
 		all.add(element("ClipEnvelopeChooserViewState", values({{"SelectedDevice", 0}, {"SelectedEnvelope", 0}, {"PreferModulationVisible", false}})));
 		all.add(routing("AudioInputRouting", "AudioIn/External/S0", "Ext. In", "1/2")).add(routing("MidiInputRouting", "MidiIn/External.All/-1", "Ext: All Ins", ""));
 		all.add(std::move(output)).add(routing("MidiOutputRouting", "MidiOut/None", "None", "")).add(std::move(mixer)).add(std::move(sequencers));
-		return all.add(element("DeviceChain", {element("Devices"), element("SignalModulations")}));
+		return all.add(element("DeviceChain", {element("Devices", std::move(devices)), element("SignalModulations")}));
 	}
 	/// What a track begins with. userName: the one it was given, if any.
 	static std::vector<Element> head(std::string const& name, std::string const& userName, int color, std::vector<Element> envelopes, bool unfolded, int group = -1) {
@@ -309,6 +417,19 @@ private:
 		Element whole = chain(toMain(), mixer(), {});
 		return all.add(std::move(whole.add(sequencer("FreezeSequencer", nullptr, false))));
 	}
+	/// With a plugin and notes for it.
+	Element midiTrack(LiveTrack const& track, uint64_t id) {
+		Element all = numbered("MidiTrack", id, head(track.name, track.name, track.color, {}, true));
+		all.attributes.insert(all.attributes.end(), {{"SelectedToolPanel", "2"}, {"SelectedTransformationName", "Arpeggiate"}, {"SelectedGeneratorName", "Rhythm"}});
+		all.add(values({{"SavedPlayingSlot", -1}, {"SavedPlayingOffset", 0}, {"Freeze", false}, {"PostProcessFreezeClips", 0}}));
+		Element mix = mixer();
+		Element clips = sequencer("MainSequencer", &track);
+		Element frozen = sequencer("FreezeSequencer");
+		all.add(chain(toMain(), std::move(mix), {std::move(clips), std::move(frozen)}, {pluginDevice(*track.plugin)}));
+		all.add(values({{"ReWireDeviceMidiTargetId", "-2147483648"}, {"PitchbendRange", 96}, {"IsTuned", true}, {"ControllerLayoutRemoteable", 0}}));
+		return all.add(element("ControllerLayoutCustomization", values({{"PitchClassSource", 0}, {"OctaveSource", 2}, {"KeyNoteTarget", 60}, {"StepSize", 1}, {"OctaveEvery", 12},
+		                                                                {"AllowedKeys", 0}, {"FillerKeysMapTo", 0}})));
+	}
 	/// group: the id of the one it is in, or -1.
 	Element audioTrack(LiveTrack const& track, uint64_t id, int group) {
 		Element all = numbered("AudioTrack", id, head(track.name, track.name, track.color, {}, true, group));
@@ -329,7 +450,7 @@ private:
 		std::string const timeId = std::to_string(last_);
 		auto const envelope = [](int id, std::string const& of, char const* event, std::string const& is) {
 			return numbered("AutomationEnvelope", uint64_t(id), {element("EnvelopeTarget", {value("PointeeId", of)}),
-			                                                     element("Automation", {element("Events", {{event, {{"Id", "0"}, {"Time", kEver}, {"Value", is}}, {}}}), transform()})});
+			                                                     element("Automation", {element("Events", {{event, {{"Id", "0"}, {"Time", kEver}, {"Value", is}}, {}, {}}}), transform()})});
 		};
 		std::vector<Element> more{std::move(tempo), std::move(time)};
 		more.push_back(knob("GlobalGrooveAmount", 100, "0", "131.25"));

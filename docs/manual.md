@@ -2968,7 +2968,7 @@ the song. `EXPORTS` isn't synced: its files stay in the shared folder and never 
 Built and tested on a PC; **not yet tried on the board.**
 
 ```
-scripts/bounce.sh --clips [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
+scripts/bounce.sh --clips [--notes] [--tail <seconds>] [--card <card.img>] <song> [<folder>] [<bars>]
 ```
 
 This makes the folder that `--tracks` makes, with all that is in it, and more:
@@ -3010,10 +3010,25 @@ render. A minute of loops takes the room that a minute of a track does.
 
 ### A set for Ableton Live
 
-A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. **Not yet tried:** a whole song, a kit's group, the muted track, timing over
+A small set in this form, with one track and one loop, has been opened and played in Live 12.4.16 on a Mac. A whole song, FIVE ENGINES with `--notes`, opens and plays in Live 12.4.17: 4 tracks as notes with the plugin, 16 as audio. **Not yet tried:** a kit's group, the muted track, timing over
 minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4 won't open it.
 
 `bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
+
+**Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a track that the DeluQ plugin plays as DeluQ
+does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. **One song has been tried so in Live** (January 1, 2027), which is why you have to ask
+for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
+
+With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
+
+- It plays one of DeluQ's own synths: FM1-8P, 303, MINI, DRUM, RXL or M24. The Deluge's own synths, kits and recordings are audio.
+- All its clips have the very same sound, since there is one plugin on the track. A clip with a knob set differently makes the track audio.
+- Nothing in its sound moves in a clip, and there are no bends or pressure. How much goes to the reverb may differ and move: that is audio in any case.
+- Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of
+  the loop. Swing is in the places of the notes, but an arpeggiator that swings is audio.
+- No other track ducks it.
+- It is panned to the middle, and has no modulation effect (chorus, flanger, phaser and so on), compressor, portamento, stereo width, smooth distortion or lowpass gate, no envelopes of the newer forms, and no LFO in time with the song: the plugin
+  lacks those or may play them otherwise.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
   CV track, or one that is silent.
@@ -3023,13 +3038,13 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
   change goes on sounding in it, as does the reverb of the round before as you launch a scene. Mute it to put a reverb of your own on. A song that sends nothing to
   either has no such track.
 - **A scene for each section,** `SECTION 1` and so on, in its color. Launching one stops the tracks that have no clip in it.
-- **A looping clip where they cross,** with the clip's own name if it has one, warped, and as long as the clip to the beat. Clips of different lengths in a scene
+- **A looping clip where they cross,** with the clip's own name if it has one, and as long as the clip to the beat. Audio is warped. Clips of different lengths in a scene
   go on looping against each other.
 - **A second clip of a track in one section** is in a scene of its own after it, `SECTION 1 CLIP 2`. Launched there it takes the first one's
   place, and the section's other clips play on.
 - **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
   nearest, and the report says so.
-- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already.
+- **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already, and in the plugin's sound.
 - **A scene adds up** to the same section on DeluQ ahead of the song's own effects, to within 66 dB under full scale (tested with a song made for it, with the kit's
   `WHOLE KIT` where it has effects). What plays by chance or at a speed of its own is off by more, and the report names it. In a song whose own volume is turned far
   down, the reverb's faint noise comes up with it.
@@ -3040,7 +3055,7 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
   they are, and a drum in a file of its own comes close to that.
 
 **Not in the set:** the song's own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
-`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. All is audio, no notes.
+`HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. Those are all audio.
 
 **Move the whole folder,** not the set alone: it finds its files by their place in the folder, `Ableton Project Info` (empty) included.
 
@@ -3261,7 +3276,7 @@ here works today. The features for later have no plan or date yet.
   `~/deluq-kiosk` with the engine (`deluq-bounce` is, from the next deploy on, for the export from the Push; [Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
 - **Still to try on the board:** the [export from the Push](#export-from-the-push). Its time and its cost there are to be measured,
   and playing on while it exports is to be built.
-- **Exporting synth tracks as notes,** with a plugin, in the Ableton Live set. Until then all is audio, from the Push or with a command:
+- **Synth tracks as notes in an export from the Push:** for now all is audio there. With a command, `--notes` asks for them:
   [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
