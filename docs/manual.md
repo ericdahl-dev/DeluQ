@@ -3274,9 +3274,9 @@ here works today. The features for later have no plan or date yet.
 
 - **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `bounce.sh` installed in
   `~/deluq-kiosk` with the engine (`deluq-bounce` is, from the next deploy on, for the export from the Push; [Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
-- **[Export from the Push](#export-from-the-push), tried on the board:** its time and its cost there to measure, and playing on while it
-  exports.
-- **Synth tracks as notes in an export from the Push.** Until then all is audio there; with a command, `--notes` asks for them:
+- **Still to try on the board:** the [export from the Push](#export-from-the-push). Its time and its cost there are to be measured,
+  and playing on while it exports is to be built.
+- **Synth tracks as notes in an export from the Push:** for now all is audio there. With a command, `--notes` asks for them:
   [every track as a file of its own](#every-track-as-a-file-of-its-own), [every clip as a loop](#every-clip-as-a-loop) and [a set that has the loops](#a-set-for-ableton-live).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
