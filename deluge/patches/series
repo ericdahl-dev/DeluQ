@@ -141,6 +141,7 @@
 0155-a-track-starts-without-its-old-tail.patch
 0156-the-tempo-is-rounded-not-cut.patch
 0162-a-new-key-starts-clean.patch
+0163-an-oscillator-sync-keeps-to-its-buffer.patch
 0165-a-special-controller-goes-with-its-ids.patch
 0166-a-late-clip-joins-again.patch
 0167-numbers-too-large-stop-at-the-end.patch
