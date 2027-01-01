@@ -11,10 +11,10 @@ Test: HeadlessTests, FailedTake (deluge/tests/unit/headless/failed_take_tests.cp
   ARefusalIsDrawnOutsideTheAudioRoutine
 
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 349b9782510ca572a4a2a3f08b72f3dd9a9d9763..2b91b4c2ac83b96003c3e8b3f17377fb030334db 100644
+index dc4ef1596d731fa148413da3186b18ed80e71571..5ae6cb7a098086fb35084d3b9f496e716d9444ba 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
-@@ -286,10 +286,12 @@ Error AudioClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack,
+@@ -287,10 +287,12 @@ Error AudioClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack,
  		// DeluQ patch 0119: an Output has one recorder, and this one's has another's: said here, as no Error has the words
  		if (inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
  		    && outputRecordingFrom->hasRecorder()) {
@@ -30,7 +30,7 @@ index 349b9782510ca572a4a2a3f08b72f3dd9a9d9763..2b91b4c2ac83b96003c3e8b3f17377fb
  	recorder->autoDeleteWhenDone = true;
  	recorder->allowNormalization = shouldNormalize;
 diff --git a/deluge/src/deluge/model/output.cpp b/deluge/src/deluge/model/output.cpp
-index c23e201be05a0bf7d26f50c4e32d574c554921f1..b59b17726f0b7c76c07f6f51f581169755c68e04 100644
+index 00aac454fc0c4a453dcbd68343eceda3d3f3ab44..e71bfe93410ef0308d9e1518c9a9ce8db08f2a0d 100644
 --- a/deluge/src/deluge/model/output.cpp
 +++ b/deluge/src/deluge/model/output.cpp
 @@ -470,11 +470,31 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {

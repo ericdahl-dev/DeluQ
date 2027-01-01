@@ -152,7 +152,8 @@ public:
 	/// sounding, so it counts toward the limits and is the first to be stolen.
 	[[nodiscard]] bool isCullFading() const {
 		return envelopes[0].state >= EnvelopeStage::FAST_RELEASE
-		       && envelopes[0].fastReleaseIncrement >= SOFT_CULL_INCREMENT && !filterSet.lpg().ringingOut();
+		       && envelopes[0].fastReleaseIncrement >= SOFT_CULL_INCREMENT
+		       && !(filterSet.isLPGOn() && filterSet.lpg().ringingOut()); // DeluQ patch 0124
 	}
 
 	bool speedUpRelease(uint32_t minFastReleaseIncrement = SOFT_CULL_INCREMENT);

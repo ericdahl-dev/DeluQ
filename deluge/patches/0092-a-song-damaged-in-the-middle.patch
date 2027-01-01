@@ -17,7 +17,7 @@ Test: HeadlessTests, DamagedInTheMiddle (deluge/tests/unit/headless/damaged_in_t
   the time it takes. ShareSyncTests, DamagedText (share_sync/damaged_text_tests.cpp): the look itself
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
-index ca45f2e5ea9b4c2d13694513c83e8c7d86a7a1a9..a1c31705e96a67382165dec130066e6de45613c6 100644
+index cffc52fcb2104dfd6ff1a3e09f1b18f419b0e404..9da495a05f6f9d1fc965c4d92f25f75a18ea9993 100644
 --- a/deluge/src/definitions_cxx.hpp
 +++ b/deluge/src/definitions_cxx.hpp
 @@ -500,6 +500,7 @@ enum class Error {
@@ -60,7 +60,7 @@ index d6e5c7fbc2faee70d54fe98cd795204b1fd08dbb..f52788c296bf95aca230f0e3b6319e4c
  					}
  					return;
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 5ae4a9cb71b0e6607f50be68a33c40998a191f32..24271a5b444767c167bd8deaf2b44ef4a1572010 100644
+index 30c6a4691a6908f4298499e1c94e10b42d434f62..a2ffb3df4819449ffd0e3ded2ac18513505fdd1a 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -54,6 +54,7 @@
@@ -102,7 +102,7 @@ index 5ae4a9cb71b0e6607f50be68a33c40998a191f32..24271a5b444767c167bd8deaf2b44ef4
  		goto fail;
  	}
  
-@@ -722,6 +738,10 @@ swapDone:
+@@ -725,6 +741,10 @@ swapDone:
  			display->displayPopup(unplayable);
  		}
  	}

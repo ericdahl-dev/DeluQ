@@ -54,6 +54,11 @@
 using namespace sampled_song;
 using namespace deluge::hid::button;
 
+namespace AudioEngine {
+extern StereoSample* renderingBufferOutputPos;
+extern StereoSample* renderingBufferOutputEnd;
+} // namespace AudioEngine
+
 namespace {
 unsigned theSeed = 1;
 int theSong = 0;
@@ -145,6 +150,7 @@ public:
 		doings.clear();
 		theStep = 0;
 		allStops();
+		jcong = seed_; // Boot took the firmware's seed from the real clock.
 		say("song " + std::to_string(number));
 		SongFile song(90 + 20 * upTo(6));
 		char const* const kinds[] = {"sine", "saw", "square", "triangle"};
@@ -181,6 +187,7 @@ public:
 		say("  its tracks:" + has);
 		loadSong(song);
 		loop_.run(0.05);
+		jcong = seed_; // A take keeps what the synths and stretched clips played during the steps.
 		int const steps = std::min(stepCap, 5 + upTo(40));
 		for (theStep = 1; theStep <= steps; theStep++) {
 			// Each step has random numbers of its own, so one left out (WILD_SKIP) or the steps cut short change no other.
@@ -200,16 +207,12 @@ public:
 		backToTheSongView(true);
 		nothingSounds();
 		memoryNow();
-		// Played twice before the save: a song that isn't as loud from one playing to the next (a hosted synth's own
-		// chance, a stretched sample's hops) can't show what the save and load did.
+		// Played twice before the save so a difference can be heard there too.
 		bool const render = !leftOut("render");
 		Heard const first = render ? played() : Heard{};
 		Heard const before = render ? played() : Heard{};
-		// Steady: within a third of what counts as a difference after the load.
-		bool const steady = render && differsAt(first, before, 0.1, 0.007) < 0;
-		if (render && !steady) {
-			printf("song %d plays differently from one playing to the next: not compared after the load (WILD_SEED=%u "
-			       "WILD_SONG=%d)\n   ",
+		if (render && differsAt(first, before, 0.1, 0.007) >= 0) {
+			printf("song %d plays differently twice before the save (WILD_SEED=%u WILD_SONG=%d)\n   ",
 			       number, theSeed, number);
 			for (Heard const* const one : {&first, &before}) {
 				for (double const level : levels(*one)) {
@@ -233,7 +236,7 @@ public:
 			}
 			printf(" levels of song %d, voices %d\n", number, static_cast<int>(AudioEngine::getNumVoices()));
 		}
-		if (steady) {
+		if (render) {
 			playsTheSame(before, after);
 		}
 		if (!leftOut("undo")) {
@@ -400,6 +403,9 @@ private:
 
 	/// Two seconds and a bit of the song from its start, then all stopped and rung out.
 	Heard played() {
+		// Fill the ring, then drop the silence still waiting. Dithering it would spend two random numbers a frame.
+		AudioEngine::routine();
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
 		jcong = 380116160; // The firmware's random numbers from their start-up value, as sampled_song.h's Playing does
 		press(PLAY, true);
 		press(PLAY, false);
@@ -435,9 +441,7 @@ private:
 		}
 		say("levels before the save:" + both[0]);
 		say("levels after the load: " + both[1]);
-		stop(("after a save and a load the song plays differently: in half second " + std::to_string(at)
-		      + ", though it played the same twice before")
-		         .c_str());
+		stop(("after a save and a load the song plays differently: in half second " + std::to_string(at)).c_str());
 	}
 	static std::vector<double> levels(Heard const& heard) {
 		std::vector<double> levels;
@@ -487,22 +491,7 @@ private:
 		say("undone, " + std::to_string(undone) + " times");
 		backToTheSongView(true);
 		loop_.run(0.1);
-		sameSong(withoutEmptyRows(saved), withoutEmptyRows(theSongNow()), "before:  ", "undone:  ",
-		         "edits in a clip's view, all undone, leave another song");
-	}
-	/// Without the note rows that hold nothing: a note put in and undone leaves its row, empty (a finding of this test's,
-	/// with a test of its own), and the rest is still worth comparing.
-	static Values withoutEmptyRows(Values const& values) {
-		Values kept;
-		for (size_t i = 0; i < values.size(); i++) {
-			bool const rowStarts = values[i].first.ends_with("/noteRow/y");
-			bool const rowGoesOn = i + 1 < values.size() && values[i + 1].first.find("/noteRow/") != std::string::npos
-			                       && !values[i + 1].first.ends_with("/noteRow/y");
-			if (!rowStarts || rowGoesOn) {
-				kept.push_back(values[i]);
-			}
-		}
-		return kept;
+		sameSong(saved, theSongNow(), "before:  ", "undone:  ", "edits in a clip's view, all undone, leave another song");
 	}
 	/// One edit that undo takes back.
 	void anEdit() {
@@ -527,10 +516,8 @@ private:
 	}
 
 	/// What a small song is left with, after each song: over many songs it stops growing. Song n against song n/2, so
-	/// that what the first use of something takes for good doesn't count. With 256 KiB of slack: the engine's own grows by
-	/// some 230 bytes for each recording made (a take, a resampling: the audio files it knows, which the line printed
-	/// counts; some 190 bytes a song here), which this lets by; a leak of kilobytes a song stops it within a few hundred
-	/// songs.
+	/// that what the first use of something takes for good doesn't count. The 256 KiB of slack allows for some 230 bytes
+	/// per recording in the audio file cache, reclaimable when the engine needs the memory.
 	void noLeak(int number) {
 		SongFile small(120);
 		small.synth("type=\"sine\"", "", SongFile::row(60, {{0, 48}}), 96);
@@ -784,6 +771,8 @@ TEST(WildSessionInside, TheSession) {
 	if (std::getenv("WILD_INSIDE") == nullptr) {
 		return;
 	}
+	// Hold the scheduler at zero through boot and task registration. MainLoop takes over from there.
+	host_os_timers::setClock([]() -> uint64_t { return 0; });
 	mountTheCard();
 	theSeed = static_cast<unsigned>(fromEnv("WILD_SEED", 1));
 	int const only = fromEnv("WILD_SONG", -1);

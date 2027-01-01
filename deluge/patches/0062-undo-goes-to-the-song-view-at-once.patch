@@ -21,7 +21,7 @@ Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_te
   DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway (including scroll on undo and redo).
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index a9e560674893bb8832e5929734456a7b7a8125ae..958a04e5c79ca439c405fd32395f41b71ab56078 100644
+index 0a9c6ab3d3f061749e72f6701aa5cbd946d4e53e..4884fb7821652bb06edcc537f5a81b05ca620e5f 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -1952,7 +1952,9 @@ void SessionView::removeClip(Clip* clip) {
@@ -36,10 +36,10 @@ index a9e560674893bb8832e5929734456a7b7a8125ae..958a04e5c79ca439c405fd32395f41b7
  
  	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
 diff --git a/deluge/src/deluge/io/midi/midi_follow.cpp b/deluge/src/deluge/io/midi/midi_follow.cpp
-index 138c35eea76ce702f1584757fcd9a32d96f3b572..f7b6d158fb66c05895d93a2f03414943b5098d3a 100644
+index f9ebed49f57b0141dbf635dde904540d8b1094cb..cfa2aa01ed6d931124688792aa546befefc4f7a5 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.cpp
 +++ b/deluge/src/deluge/io/midi/midi_follow.cpp
-@@ -731,9 +731,15 @@ void MidiFollow::clearStoredClips() {
+@@ -744,9 +744,15 @@ void MidiFollow::clearStoredClips() {
  /// removes a specific clip pointer from the clipForLastNoteReceived array
  /// if a clip is deleted, it should be removed from this array to ensure note off's don't get sent
  /// to delete clips
@@ -57,10 +57,10 @@ index 138c35eea76ce702f1584757fcd9a32d96f3b572..f7b6d158fb66c05895d93a2f03414943
  		}
  	}
 diff --git a/deluge/src/deluge/io/midi/midi_follow.h b/deluge/src/deluge/io/midi/midi_follow.h
-index be08f17908a66cda0b5bee0ef0a26804418df64b..c1113aef43f9576f7c60e8de3d0681b1f7cd398a 100644
+index 33b661371ba27e7cad3dbbe25dc0ac059037623e..f711cae2217f5ddb3a9a6456414f87471c5059bb 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.h
 +++ b/deluge/src/deluge/io/midi/midi_follow.h
-@@ -63,7 +63,8 @@ public:
+@@ -61,7 +61,8 @@ public:
  	                        ModelStack* modelStack);
  
  	void clearStoredClips();

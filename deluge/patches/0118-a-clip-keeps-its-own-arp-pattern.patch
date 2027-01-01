@@ -42,10 +42,10 @@ index 5764223f40c7ba59c5ff6b4ecddf90f8e599d932..2a160385de599052e9758690d5588012
  	if (!isInstrumentInList(instrumentToReplace, currentSong->firstOutput)
  	    && !isInstrumentInList(instrumentToReplace, currentSong->firstHibernatingInstrument)) {
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index f0e1a65b9379906658ee70d881a50a5c6e3ef9df..8d43a9cf2257f07e67c4447611b3a20e20caa181 100644
+index 2f3ea4bf7d781eff58ef89d3c88b3fcd45dc0b8f..6edfa154da8f1fc8270bf8ba2cae003b5cd167d9 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -2260,11 +2260,19 @@ Error InstrumentClip::setAudioInstrument(Instrument* newInstrument, Song* song,
+@@ -2258,11 +2258,19 @@ Error InstrumentClip::setAudioInstrument(Instrument* newInstrument, Song* song,
  	}
  
  	// Arp stuff, so long as not a Kit (but remember, Sound/Synth is the only other option in this function)

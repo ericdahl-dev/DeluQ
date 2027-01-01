@@ -155,6 +155,10 @@ const Released kReleased[] = {
     {14016, Drum::kVibratoDepth, 0, 127},
     {14017, Drum::kVolume, 0, 127},
     {14018, Drum::kClick, 0, 127},
+    {14019, Drum::kNoiseSlope, 0, 127},
+    {14020, Drum::kEqFreq, 0, 127},
+    {14021, Drum::kEqGain, 0, 127},
+    {14022, Drum::kNoiseWidth, 0, 127},
 
     {15000, Rxl::kPitch, 0, 127},
     {15001, Rxl::kSweep, 0, 127},

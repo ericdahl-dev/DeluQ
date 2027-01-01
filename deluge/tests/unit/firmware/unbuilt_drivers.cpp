@@ -3,7 +3,9 @@
 // function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and
 // the value its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
+#include "firmware_host.h"
 #include "host_encoder_pins.h"
+#include "io/debug/print.h"
 #include "unbuilt.h"
 
 extern "C" {
@@ -114,6 +116,11 @@ bool directMonitoring = true;
 OutputSource outputSource = OutputSource::MAIN_MIX;
 bool routingToTrackBuses = false;
 } // namespace deluge::usb_audio
+
+// The debug port, which SysEx can ask to print to a MIDI cable (io/debug/print.cpp).
+namespace Debug {
+MIDICable* midiDebugCable = nullptr;
+} // namespace Debug
 
 // The encoders (hid/encoders.cpp) are the host profile's (unbuilt_encoders.cpp, or the firmware's own).
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)

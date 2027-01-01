@@ -73,7 +73,7 @@ TEST_GROUP(DevicePagePixels){};
 // cases): each is its picture (docs/ux/push-device-page-2/*.png), compared the same way
 // (push_device_page_2_reference.inc).
 TEST(DevicePagePixels, EachCaseOfASynthWithSettingsIsTheDesignsPicture) {
-	CHECK_EQUAL(23u, cases::pagedReferences().size());
+	CHECK_EQUAL(24u, cases::pagedReferences().size());
 	for (cases::PagedReference const& reference : cases::pagedReferences()) {
 		Picture picture(cases::pagedPageOf(reference));
 		STRCMP_EQUAL(reference.name, (reference.name + differingRows(picture, reference)).c_str());

@@ -15,7 +15,7 @@ Test: HeadlessTests, CutPreset (deluge/tests/unit/headless/cut_preset_tests.cpp)
   places, and whole ones of every kind. ShareSyncTests, CutOff (share_sync/cut_off_tests.cpp): the look itself
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
-index 95bf2c7f82c0116eca1e55839f87087d263805a0..ca45f2e5ea9b4c2d13694513c83e8c7d86a7a1a9 100644
+index a8dac6a7af5cf207c430919126ecf127968c0f78..cffc52fcb2104dfd6ff1a3e09f1b18f419b0e404 100644
 --- a/deluge/src/definitions_cxx.hpp
 +++ b/deluge/src/definitions_cxx.hpp
 @@ -499,6 +499,7 @@ enum class Error {

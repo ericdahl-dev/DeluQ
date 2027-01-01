@@ -150,7 +150,7 @@ static double db(double ratio) {
 
 // A plain tone: one wave, no drop, no noise, no drive to speak of.
 static void plain(Drum& e, int wave, int note = 69) {
-	const int pots[Drum::kParamCount] = {note, 0, 40, 100, 80, 40, 0, 0, wave, 64, 0, 64, 20, 0, 0, 0, 0, 96, 0};
+	const int pots[Drum::kParamCount] = {note, 0, 40, 100, 80, 40, 0, 0, wave, 64, 0, 64, 20, 0, 0, 0, 0, 96, 0, 0, 64, 64, 0};
 	for (int id = 0; id < Drum::kParamCount; id++) {
 		e.setParam(id, pots[id]);
 	}
@@ -584,22 +584,338 @@ static void clickTests() {
 static void recordTests() {
 	Drum e;
 	uint8_t record[Drum::kRecordBytes];
-	CHECK(e.save(record) == Drum::kRecordBytes - 1);
+	constexpr size_t kFirst = 5 + Drum::kClick, kSecond = kFirst + 1; // what versions 1 and 2 are long
+	CHECK(e.save(record) == kFirst);
 	CHECK(record[4] == 1);
 	e.setParam(Drum::kClick, 77);
-	CHECK(e.save(record) == Drum::kRecordBytes);
+	CHECK(e.save(record) == kSecond);
 	CHECK(std::memcmp(record, "DRUM\x02", 5) == 0);
 	Drum other;
-	CHECK(other.load(record));
+	CHECK(other.load(std::span<const uint8_t>(record, kSecond)));
 	CHECK(other.param(Drum::kClick) == 77);
-	CHECK(other.save(std::span<uint8_t>(record, Drum::kRecordBytes - 1)) == 0); // no room
-	CHECK(!other.load(std::span<const uint8_t>(record, Drum::kRecordBytes - 1))); // version 2, cut short
+	CHECK(other.save(std::span<uint8_t>(record, kSecond - 1)) == 0); // no room
+	CHECK(!other.load(std::span<const uint8_t>(record, kSecond - 1))); // version 2, cut short
 	Drum plainKick;
 	const size_t old = plainKick.save(record);
+	uint8_t plainKickRecord[Drum::kRecordBytes];
+	CHECK(plainKick.save(plainKickRecord) == old);
 	CHECK(other.load(std::span<const uint8_t>(record, old)));
 	CHECK(other.param(Drum::kClick) == 0); // an old record has none
 	record[4] = 3;
 	CHECK(!other.load(std::span<const uint8_t>(record, old)));
+	// (EQ FREQ too, though it isn't heard without a gain: what was set comes back)
+	for (int id : {Drum::kNoiseSlope, Drum::kEqFreq, Drum::kEqGain, Drum::kNoiseWidth}) { // any of these makes version 3
+		Drum shaped;
+		CHECK(shaped.param(id) == Drum::plainValue(id));
+		shaped.setParam(id, 99);
+		CHECK(shaped.save(std::span<uint8_t>(record, Drum::kRecordBytes - 1)) == 0);
+		CHECK(shaped.save(record) == Drum::kRecordBytes);
+		CHECK(std::memcmp(record, "DRUM\x03", 5) == 0);
+		CHECK(other.load(record));
+		for (int all = 0; all < Drum::kParamCount; all++) {
+			CHECK(other.param(all) == shaped.param(all));
+		}
+		CHECK(other.load(std::span<const uint8_t>(plainKickRecord, old))); // and an older record puts it back to plain
+		CHECK(other.param(id) == Drum::plainValue(id));
+		record[4] = 4;
+		CHECK(!other.load(record)); // a version from later on
+	}
+}
+
+static uint64_t hashOf(const std::vector<double>& x);
+
+// Left and right of a hit
+struct Sides {
+	std::vector<double> left, right;
+};
+static Sides sides(Drum& e, int frames, int block = 64) {
+	std::vector<int32_t> buf(static_cast<size_t>(frames) * 2, 0);
+	for (int at = 0; at < frames; at += block) {
+		e.renderAdd(buf.data() + 2 * at, static_cast<size_t>(std::min(frames - at, block)));
+	}
+	Sides out;
+	for (int i = 0; i < frames; i++) {
+		out.left.push_back(buf[static_cast<size_t>(2 * i)] / kScale);
+		out.right.push_back(buf[static_cast<size_t>(2 * i + 1)] / kScale);
+	}
+	return out;
+}
+// Noise alone, bright, with its decay and one more param
+static void hiss(Drum& e, int decay) {
+	plain(e, 0);
+	e.setParam(Drum::kMix, 127);
+	e.setParam(Drum::kFilterType, 127);
+	e.setParam(Drum::kNoiseFilter, 40);
+	e.setParam(Drum::kNoiseDecay, decay);
+}
+static int framesOf(Drum& e, int most) {
+	std::vector<int32_t> buf(2 * 64);
+	int frames = 0;
+	while (e.sounding() && frames < most) {
+		e.renderAdd(buf.data(), 64);
+		frames += 64;
+	}
+	return frames;
+}
+
+// N SLOPE: the noise's decay from the exponential to a straight line that is at nothing after twice N DECAY's time
+static void slopeTests() {
+	const double tau = 0.002 * std::pow(2.0, 90 * 10.5 / 127) * kRate; // N DECAY 90
+	const auto hit = [](int decay, int slope) {
+		Drum e;
+		hiss(e, decay);
+		e.setParam(Drum::kNoiseSlope, slope);
+		e.noteOn(60, 127);
+		return render(e, 3 * kRate);
+	};
+	{ // straight: the level falls by the same amount in the same time, and is gone at the end
+		Drum e;
+		hiss(e, 90);
+		e.setParam(Drum::kNoiseFilter, 127); // the very top alone: too quiet for the soft limit to bend it
+		e.setParam(Drum::kNoiseSlope, 127);
+		e.noteOn(60, 127);
+		const auto x = render(e, 3 * kRate);
+		const double start = rms(x, 0, 2000) / (1 - 1000 / (2 * tau));
+		for (double part : {0.25, 0.5, 0.75}) {
+			const int at = static_cast<int>(part * 2 * tau);
+			const double level = rms(x, at - 1000, at + 1000) / start;
+			std::printf("a straight decay, %.0f %% of the way: at %.2f of its start\n", 100 * part, level);
+			CHECK(std::fabs(level - (1 - part)) < 0.06);
+		}
+		CHECK(peak(x, static_cast<int>(2 * tau * 0.98), static_cast<int>(2 * tau)) < 0.05 * peak(x));
+		CHECK(peak(x, static_cast<int>(2 * tau * 1.005)) == 0.0);
+	}
+	{ // in between it bends from one to the other: over sooner, as much sound in all, never a jump from step to step
+		const double all = rms(hit(60, 0), 0, 3 * kRate); // and the loudness hardly moves
+		int before = 1 << 30;
+		for (int slope = 0; slope <= 127; slope++) {
+			Drum e;
+			hiss(e, 60);
+			e.setParam(Drum::kNoiseSlope, slope);
+			e.noteOn(60, 127);
+			const int frames = framesOf(e, 60 * kRate);
+			CHECK(!e.sounding());
+			CHECK(frames <= before + 64 && (slope == 0 || frames > 0.8 * before));
+			before = frames;
+			CHECK(std::fabs(20 * std::log10(rms(hit(60, slope), 0, 3 * kRate) / all)) < 1.5);
+		}
+	}
+	for (int decay : {0, 1, 64, 126, 127}) { // it ends, whatever the time, with a clap and an attack too
+		for (int slope : {1, 2, 60, 125, 126, 127}) {
+			for (int kind = 0; kind < 3; kind++) {
+				Drum e;
+				hiss(e, decay);
+				e.setParam(Drum::kNoiseSlope, slope);
+				e.setParam(kind == 1 ? Drum::kClap : Drum::kNoiseAttack, kind == 0 ? 0 : 4);
+				e.noteOn(60, 127);
+				const double longest = 0.002 * std::pow(2.0, decay * 10.5 / 127) * kRate * 9.3 + 4 * 485 + 400;
+				CHECK(framesOf(e, 60 * kRate) < longest + 64);
+				CHECK(!e.sounding());
+			}
+		}
+	}
+	{ // a tone that outlives the noise goes on as if the noise were not there: its envelope stays at nothing
+		Drum both, alone;
+		for (Drum* e : {&both, &alone}) {
+			plain(*e, 0);
+			e->setParam(Drum::kMix, 64);
+			e->setParam(Drum::kNoiseDecay, 30);
+			e->setParam(Drum::kNoiseSlope, e == &both ? 127 : 0);
+			e->noteOn(60, 127);
+		}
+		const auto x = render(both, kRate), y = render(alone, kRate);
+		double most = 0;
+		for (size_t i = 11025; i < x.size(); i++) {
+			most = std::max(most, std::fabs(x[i] - y[i]));
+		}
+		CHECK(most < 1e-6 && peak(x, 11025) > 0.05);
+	}
+}
+
+// EQ FREQ and EQ GAIN: a peak or a dip after the drive, over the whole sound
+static void eqTests() {
+	const auto hit = [](int freq, int gain, int drive = 90) {
+		Drum e;
+		hiss(e, 127);
+		e.setParam(Drum::kNoiseFilter, 0);
+		e.setParam(Drum::kDrive, drive);
+		e.setParam(Drum::kEqFreq, freq);
+		e.setParam(Drum::kEqGain, gain);
+		e.noteOn(60, 127);
+		return render(e, kRate);
+	};
+	const auto flat = hit(64, 64);
+	CHECK(hit(0, 64) == flat && hit(127, 64) == flat); // no gain: the same samples wherever it stands
+	const auto before = spectrum(flat, 4000, 16384);
+	for (int freq : {30, 64, 100}) {
+		const double hz = 440 * std::pow(2.0, (28 + freq * 104.0 / 127 - 69) / 12);
+		for (int gain : {1, 32, 96, 127}) {
+			const double want = (gain - 64) * 15.0 / 63;
+			const auto after = spectrum(hit(freq, gain), 4000, 16384);
+			const auto change = [&](double from, double to) {
+				return db(band(after, 16384, from, to) / band(before, 16384, from, to));
+			};
+			const double middle = change(hz / 1.04, hz * 1.04), below = change(hz / 32, hz / 16);
+			std::printf("EQ at %.0f Hz by %+.1f dB: %+.1f dB there, %+.1f dB four to five octaves under it\n", hz, want, middle, below);
+			CHECK(std::fabs(middle - want) < 0.5);
+			CHECK(hz / 32 < 20 || std::fabs(below) < 0.5);
+			CHECK(std::fabs(change(hz / 1.6, hz / 1.4)) < std::fabs(want)); // less beside it
+			CHECK(change(hz / 1.6, hz / 1.4) * want > 0);
+		}
+	}
+	CHECK(hit(64, 0) == hit(64, 1)); // the two lowest are one step
+	{ // a low peak that still rings when the drum is over: no step at the end, and it ends
+		Drum e;
+		hiss(e, 10);
+		e.setParam(Drum::kNoiseSlope, 127);
+		e.setParam(Drum::kEqFreq, 0);
+		e.setParam(Drum::kEqGain, 127);
+		e.setParam(Drum::kNoiseFilter, 0);
+		e.setParam(Drum::kFilterType, 0);
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		CHECK(!e.sounding());
+		int last = kRate - 1;
+		while (last > 0 && x[static_cast<size_t>(last)] == 0.0) {
+			last--;
+		}
+		CHECK(std::fabs(x[static_cast<size_t>(last)]) < 0.0005); // 66 dB under a full hit
+	}
+	{ // nor does it keep a long, driven tone alive: the voice ends when the tone is over, but for the peak's own ring
+		int frames[2];
+		for (int k = 0; k < 2; k++) {
+			Drum e;
+			plain(e, 0, 33);
+			e.setParam(Drum::kDrive, 127);
+			e.setParam(Drum::kEqFreq, 0);
+			e.setParam(Drum::kEqGain, k == 0 ? 64 : 127);
+			e.noteOn(60, 127);
+			frames[k] = framesOf(e, 60 * kRate);
+		}
+		std::printf("a driven tone is over after %.2f s, with a peak %.2f s\n", frames[0] / 44100.0, frames[1] / 44100.0);
+		CHECK(frames[1] < frames[0] + kRate / 4);
+	}
+	{ // over the click too
+		Drum with, without;
+		for (Drum* e : {&with, &without}) {
+			plain(*e, 0, 0);
+			e->setParam(Drum::kToneDecay, 0);
+			e->setParam(Drum::kToneAttack, 127);
+			e->setParam(Drum::kClick, 100);
+			e->setParam(Drum::kEqFreq, 80); // 1.8 kHz
+			e->setParam(Drum::kEqGain, e == &with ? 110 : 64);
+			e->noteOn(60, 127);
+		}
+		CHECK(rms(render(with, 400), 0, 400) > 1.5 * rms(render(without, 400), 0, 400));
+	}
+}
+
+// N WIDTH: left and right, each as loud as the mono noise, less and less alike
+static void widthTests() {
+	double alike = 1.01;
+	Drum mono;
+	hiss(mono, 127);
+	mono.noteOn(60, 127);
+	const auto one = sides(mono, 2 * kRate);
+	CHECK(one.left == one.right);
+	const double level = rms(one.left, 0, kRate);
+	for (int width : {1, 32, 64, 96, 127}) {
+		Drum e;
+		hiss(e, 127);
+		e.setParam(Drum::kNoiseWidth, width);
+		e.noteOn(60, 127);
+		const auto x = sides(e, 2 * kRate);
+		double sum = 0;
+		for (int i = 0; i < kRate; i++) {
+			sum += x.left[static_cast<size_t>(i)] * x.right[static_cast<size_t>(i)];
+		}
+		const double l = rms(x.left, 0, kRate), r = rms(x.right, 0, kRate), now = sum / kRate / (l * r);
+		std::printf("N WIDTH %d: left and right alike by %.3f, %+.2f and %+.2f dB against mono\n", width, now,
+		            20 * std::log10(l / level), 20 * std::log10(r / level));
+		CHECK(std::fabs(20 * std::log10(l / level)) < 0.3 && std::fabs(20 * std::log10(r / level)) < 0.3);
+		CHECK(now < alike);
+		alike = now;
+	}
+	CHECK(std::fabs(alike) < 0.03); // all the way: nothing in common
+	{ // the tone stays in the middle: with no noise in the mix there is no width
+		Drum e;
+		plain(e, 0);
+		e.setParam(Drum::kNoiseWidth, 127);
+		e.noteOn(60, 127);
+		const auto x = sides(e, 8000);
+		CHECK(x.left == x.right && peak(x.left) > 0.5);
+		e.setParam(Drum::kMix, 50);
+		e.noteOn(60, 127);
+		const auto y = sides(e, 8000);
+		CHECK(y.left != y.right);
+	}
+}
+
+// All of them at once: however time is cut, no allocation, a choke, and no trace in the next plain hit
+static void shapedTests() {
+	const auto shape = [](Drum& e, int preset) {
+		e.loadPreset(preset);
+		e.setParam(Drum::kNoiseSlope, 100);
+		e.setParam(Drum::kEqFreq, 90);
+		e.setParam(Drum::kEqGain, 100);
+		e.setParam(Drum::kNoiseWidth, 80);
+	};
+	for (int preset : {1, 4, 7, 16}) {
+		std::vector<std::vector<double>> runs;
+		for (int block : {1, 7, 64, 1000}) {
+			Drum e;
+			shape(e, preset);
+			e.noteOn(60, 110);
+			auto x = sides(e, 3000, block);
+			e.noteOn(64, 90);
+			const auto y = sides(e, 20000, block);
+			x.left.insert(x.left.end(), x.right.begin(), x.right.end());
+			x.left.insert(x.left.end(), y.left.begin(), y.left.end());
+			x.left.insert(x.left.end(), y.right.begin(), y.right.end());
+			runs.push_back(x.left);
+		}
+		for (size_t i = 1; i < runs.size(); i++) {
+			CHECK(runs[i] == runs[0]);
+		}
+	}
+	{
+		Drum e;
+		shape(e, 3);
+		e.setParam(Drum::kNoiseDecay, 110);
+		static int32_t buf[2 * 4096];
+		const long before = allocations;
+		e.noteOn(60, 127);
+		e.renderAdd(buf, 4096);
+		e.choke();
+		CHECK(e.sounding());
+		e.renderAdd(buf, 4096);
+		CHECK(!e.sounding());
+		CHECK(allocations == before);
+	}
+	{ // a plain sound after a shaped one is what it is on a voice that never had one
+		Drum a, b;
+		shape(a, 1);
+		b.loadPreset(1);
+		a.noteOn(60, 127);
+		b.noteOn(60, 127);
+		sides(a, 500);
+		sides(b, 500);
+		a.loadPreset(1);
+		a.noteOn(60, 127);
+		b.noteOn(60, 127);
+		CHECK(render(a, 20000) == render(b, 20000));
+	}
+	uint64_t all = 1469598103934665603ULL; // pinned as the presets are, both sides
+	for (int preset = 0; preset < Drum::kPresets; preset++) {
+		Drum e;
+		shape(e, preset);
+		e.noteOn(60, 127);
+		const auto x = sides(e, kRate);
+		all = (all ^ hashOf(x.left)) * 1099511628211ULL;
+		all = (all ^ hashOf(x.right)) * 1099511628211ULL;
+	}
+	std::printf("hash of the presets' hits with slope, peak and width: 0x%016llxULL\n", static_cast<unsigned long long>(all));
+	CHECK(all == 0x432446d1b8e9786fULL);
 }
 
 static uint64_t hashOf(const std::vector<double>& x) {
@@ -764,6 +1080,10 @@ int main() {
 	referenceTests();
 	clickTests();
 	recordTests();
+	slopeTests();
+	eqTests();
+	widthTests();
+	shapedTests();
 	seamTests();
 	std::printf(failures == 0 ? "drum: all tests pass\n" : "drum: %d FAILED\n", failures);
 	return failures == 0 ? 0 : 1;

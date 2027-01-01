@@ -33,21 +33,22 @@ something you did wrong.
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
 9. [The physical synth's exciters](#the-physical-synths-exciters)
-10. [The FM1-8P synth](#the-fm1-8p-synth)
-11. [The 303 synth](#the-303-synth)
-12. [The MINI synth](#the-mini-synth)
-13. [The DRUM synth](#the-drum-synth)
-14. [The RXL synth](#the-rxl-synth)
-15. [The M24 synth](#the-m24-synth)
-16. [HAZE, a texture effect](#haze-a-texture-effect)
-17. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-18. [MIDI out](#midi-out)
-19. [MIDI in](#midi-in)
-20. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-21. [Known limits and quirks](#known-limits-and-quirks)
-22. [Troubleshooting](#troubleshooting)
-23. [Coming](#coming)
-24. [Keeping this manual current](#keeping-this-manual-current)
+10. [The complex synth's modulators](#the-complex-synths-modulators)
+11. [The FM1-8P synth](#the-fm1-8p-synth)
+12. [The 303 synth](#the-303-synth)
+13. [The MINI synth](#the-mini-synth)
+14. [The DRUM synth](#the-drum-synth)
+15. [The RXL synth](#the-rxl-synth)
+16. [The M24 synth](#the-m24-synth)
+17. [HAZE, a texture effect](#haze-a-texture-effect)
+18. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+19. [MIDI out](#midi-out)
+20. [MIDI in](#midi-in)
+21. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+22. [Known limits and quirks](#known-limits-and-quirks)
+23. [Troubleshooting](#troubleshooting)
+24. [Coming](#coming)
+25. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -675,12 +676,12 @@ off, with the drum's name. With Affect entire on (Shift + Device) the page is th
 Push or the board; the pictures are checked pixel for pixel against the design's on a PC. **An RXL sound has four
 pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is said here of SHAPE and TRIM holds for them.
 
-- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** seven: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
   the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
 - **A setting is turned like a control**, about 0.9 of a turn from end to end, WAVE and CLAP one position every 12
-  steps, FLT TYPE and FINE resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
+  steps, FLT TYPE, FINE and EQ GAIN resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
   touching another encoder starts a new undo step. The exception: **while you record into the arranger** the Deluge
   keeps no undo steps, so a setting turned then stays as you turned it, and Delete and a touch then can't be undone
   either.
@@ -700,7 +701,7 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   values themselves are kept in the song.
 - **A setting that does nothing right now** is dim and says why in its bar's place: `MIX NOISE` (the tone's
   settings with MIX at all noise), `MIX TONE` (the noise's with MIX at all tone), `NO DEPTH` (VIB RATE with VIB DPTH
-  off). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
+  off), `NO GAIN` (EQ FREQ with EQ GAIN at 0 dB). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
 - **The top line** has the pages, then `DRUM` and the drum's name, where the other synths have the track's number
   and the three health readouts. A readout shows only when it isn't quiet (an underrun, the output clipping, or the
   load), at the right of the name. With Shift held on a kit's drum it says `DEVICE: KIT`: Shift + Device gives the
@@ -1582,6 +1583,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **An overdub over several rounds:** what the clip had plays once a round, at its own speed, for as long as you record. (On the Deluge it
+    gets slower with every round, and the overdub has it so.)
+  - **Two audio tracks that let the same track through**, as two empty samplers or loopers set to record it do: you hear it from both, so
+    louder, at its own speed. (On the Deluge it runs twice as fast.)
   - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
     name.
   - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
@@ -2013,6 +2018,17 @@ hold. A sound that has one of these patched to something, and a volume release l
 part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
 open it took off a little there.
 
+**A mono, legato or auto synth with a ladder low-pass** (12 dB, 24 dB or drive) keeps its filter right when a new note takes over
+from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
+the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.
+
+**A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
+filter with some resonance now clips when it is driven past full scale, where it crackled.
+
+**A kit or an audio track with a filter, or with DECIMATION,** starts each time without what it last held. While nothing of the
+track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
+track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
@@ -2032,6 +2048,24 @@ nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so
 was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
+
+## The complex synth's modulators
+
+The Deluge's COMPLEX synth mode, one of the modes in a synth's MASTER menu, gives each oscillator a modulator that works on its
+wave. In MODULATOR 1 and MODULATOR 2, TYPE says how, and the menu shows only what that type uses. (Tested on a PC; **not
+yet tried on the Push or the board.** There is no Device page for them: use [the menus](#where-deeper-things-are).)
+
+**PHASE DIST** is a new TYPE, after RINGMOD: phase distortion, which bends the wave's shape. More of it is brighter, without
+the harshness of deep FM. RATIO is how many bends there are in a cycle, and the modulator's level how far they go.
+SHAPE is how sharp they are, and TIMBRE makes the two halves of the cycle uneven. On a square wave it does nothing at a
+whole RATIO until you turn TIMBRE.
+
+**DETUNE,** also new, takes a modulator off its RATIO by up to 50 cents, so that a held note keeps moving. The PHYSICAL mode has it
+too: there two resonators a few cents apart beat against each other.
+
+**Complex sounds you saved before this can change:** a modulator of the FM type now goes about a sixth as deep at the
+same level, so a sound that uses one is plainer. Turn its level up to get closer. At 50 it goes about as deep as 20 did,
+so what was deeper than that is out of reach. A sine with SHAPE (feedback) differs a little. The other synth modes are as they were.
 
 ## The FM1-8P synth
 
@@ -2083,7 +2117,10 @@ board and heard. What works today, in the tests on a PC:
 - **The eight controls are on the Push's encoders**, on the Device page: press **Device** on an FM1-8P track
   ([The Device page](#the-device-page)).
 
-Not there yet: there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+The track's pan, on the Mix page, places it from left to right, as it does any other sound (not yet tried on the board). A pan
+patched to an LFO or locked to a note does nothing for it.
+
+Not there yet: the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -2285,7 +2322,7 @@ song below load and play in the tests on a PC. The DRUM clip on the project's we
 
 A DRUM's hit did nothing there before; now it works as a sampled kick's does, and so do the other hosted sounds.
 
-**Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+**Fifteen settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
 
@@ -2301,7 +2338,14 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
 | TRIM | CLICK | a click in front of a kick: a burst of 5 ms at the hit, 1 to 6 kHz, louder and brighter as you turn it up. The same at any MIX and DRIVE | off, 1 to 100 % |
+| TRIM | EQ FREQ | where the EQ's peak is | 41 Hz to 16.7 kHz |
+| TRIM | EQ GAIN | how far the peak goes up, or down for a dip, over the whole sound, after DRIVE and CLICK. About an octave and a half wide. At 0 dB there is none | -15 to +15 dB |
+| TRIM | N WIDTH | the noise in stereo: from the same on both sides to a left and a right of their own, each as loud as before. The tone and CLICK stay in the middle. Summed to mono, a noise at 100 % is 3 dB quieter | MONO, 1 to 100 % |
+| TRIM | N SLOPE | the shape of the noise's decay: from the usual curve, quick at first and with a long tail, to a straight line that is at nothing after twice N DECAY's time. Little changes in loudness | CURVE, 1 to 99 %, LINE |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
+
+EQ FREQ, EQ GAIN, N WIDTH and N SLOPE are new, and do nothing until you turn them: every preset and every song saved before them
+sounds as it did. A sound that uses one of them can't be read by a DeluQ from before 2026-12-31, which plays a KICK in its place.
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
 guess, by arithmetic.

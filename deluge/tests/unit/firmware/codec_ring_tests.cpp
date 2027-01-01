@@ -8,6 +8,7 @@
 #include "definitions.h"
 #include "engine_late.h"
 #include "master_record.h"
+#include "ring_memory.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -253,6 +254,9 @@ TEST(CodecRing, TheRingIsAlignedToItsSizeAndTheInputIsSilent) {
 	CHECK_EQUAL(kRingFrames * 2, getTxBufferEnd() - getTxBufferStart());
 	CHECK_EQUAL(0u, (uintptr_t)getTxBufferStart() % (kRingFrames * 2 * sizeof(int32_t)));
 	CHECK_EQUAL(SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS, getRxBufferEnd() - getRxBufferStart());
+	// The rings' memory (ring_memory.h), which the offline codec has too.
+	POINTERS_EQUAL(host_audio::ring_memory::tx, getTxBufferStart());
+	POINTERS_EQUAL(host_audio::ring_memory::rx, getRxBufferStart());
 	auto const rxPlace = [] { return (int32_t*)getRxBufferCurrentPlace() - getRxBufferStart(); };
 	auto const before = rxPlace();
 	ScriptedCard card(std::vector<Step>(5));

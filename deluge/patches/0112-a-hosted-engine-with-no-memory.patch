@@ -15,7 +15,7 @@ Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_ro
   without the patch
 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index a0fff3fc51a30686497627c49d498f7dda0a644f..8c3b05e3f342921cf551c880684c6c7952f93261 100644
+index 8921f78f8cdd0123b34c8ad11356a5b9068e05a7..3aac43c354066f908883abf68efb6c64494e2248 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -584,10 +584,18 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P

@@ -1,0 +1,154 @@
+Subject: What is heard as a track is recorded keeps its speed
+Purpose: Two ways in which it didn't. An audio clip that is overdubbed in place for more rounds than it is long plays what it had once a round,
+  but stretched over all the rounds so far: half as fast in the second, a third in the third, and so it was in the overdub. It goes by
+  the length of one round now, as its guide does. And a track that two audio tracks let through, as two empty samplers or loopers set to
+  record it do, was rendered for each of them: it ran on twice as fast, and each of them, and its recording, had every other block. Now
+  the first has it rendered and the others add the same sound, and the same of its reverb. With only one that lets it through nothing is
+  kept or copied. There is room for eight such tracks at once, there from the start; more than that are rendered for each as before
+Why not host-side: the clip's speed is worked out, and the track rendered, inside the firmware's own functions; what a block's sounds are
+  kept in is host code (deluge/hosted/shared_renders.h)
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main does both, by reading
+Files: none
+Ticket: t6pgx54a
+Test: HeadlessTests, OverdubRounds (deluge/tests/unit/headless/overdub_rounds_tests.cpp) and SharedSource (shared_source_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..8e188d8306f67ccaf6b03d3c95ca78f647a87c16 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -743,8 +743,10 @@ void AudioClip::render(ModelStackWithTimelineCounter* modelStack, std::span<q31_
+ 	}
+ 
+ 	uint32_t sampleLengthInSamples = sampleHolder.getDurationInSamples(true); // In the sample rate of the file!
++	// DeluQ patch 0137: overdubbed in place, the clip grows by a round each time, and plays all it had in each, as its guide has it
++	int32_t const lengthInTicks = getCurrentlyRecordingLinearly() && originalLength > 0 ? originalLength : loopLength;
+ 	uint32_t clipLengthInSamples =
+-	    (playbackHandler.getTimePerInternalTickBig() * loopLength) >> 32; // We haven't rounded... should we?
++	    (playbackHandler.getTimePerInternalTickBig() * lengthInTicks) >> 32; // We haven't rounded... should we?
+ 
+ 	// To stop things getting insane, limit to 32x speed
+ 	// if ((sampleLengthInSamples >> 5) > clipLengthInSamples) return false;
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 5eed547691d047ff9b87b827ac2eafc8fcf328a2..09490c91c11d09844df1e0f90c910768b68fb6a3 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2763,6 +2763,8 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+ 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
+ 
++	AudioOutput::sharedRenders.nextBlock(); // DeluQ patch 0137
++
+ 	AudioEngine::logAction("Start output render");
+ 	// DeluQ patch 0007 begin: per-output meters
+ 	// The mix before each output renders, for the tap: one render's worth, as the audio engine renders.
+diff --git a/deluge/src/deluge/processing/audio_output.cpp b/deluge/src/deluge/processing/audio_output.cpp
+index 489399cf5a59cd87462828e04f0da2bd2d4f2b59..3fd709b71486d67b4216bd580e3bb941cbd19f41 100644
+--- a/deluge/src/deluge/processing/audio_output.cpp
++++ b/deluge/src/deluge/processing/audio_output.cpp
+@@ -34,6 +34,7 @@
+ #include "storage/storage_manager.h"
+ #include "util/lookuptables/lookuptables.h"
+ #include <algorithm>
++#include <functional> // DeluQ patch 0137
+ #include <new>
+ #include <ranges>
+ 
+@@ -285,17 +286,57 @@ renderEnvelope:
+ 	}
+ 	// Only render the record-source if it has an active clip: Output::renderOutput is documented to be called only
+ 	// when there's an activeClip, but this branch bypasses the inValidState guard in Song::renderAudio.
+-	else if (modeAllowsMonitoring() && modelStack->song->isOutputActiveInArrangement(this)
+-	         && inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && (outputRecordingFrom != nullptr)
+-	         && (outputRecordingFrom->getActiveClip() != nullptr)) {
++	else if (letsATrackThrough(*modelStack->song)) { // DeluQ patch 0137
+ 		rendered = true;
++		addTheTrackLetThrough(output, reverbBuffer, adjustments.reverbAmount(), sideChainHitPending, shouldLimitDelayFeedback,
++		                      isClipActive); // DeluQ patch 0137
++	}
++	return rendered;
++}
++
++// DeluQ patch 0137 begin
++bool AudioOutput::letsATrackThrough(Song& song) const {
++	return inputChannel == AudioInputChannel::SPECIFIC_OUTPUT && outputRecordingFrom != nullptr
++	       && outputRecordingFrom->getActiveClip() != nullptr && modeAllowsMonitoring()
++	       && song.isOutputActiveInArrangement(const_cast<AudioOutput*>(this));
++}
++
++// Rendered for each of the audio tracks that let it through, the track ran on that many times as fast, and each of them had every so
++// many blocks of it. Now the first one has it rendered, and all of them add that. With only one nothing is kept, or copied
++void AudioOutput::addTheTrackLetThrough(std::span<StereoSample> output, int32_t* reverbBuffer, int32_t reverbAmount,
++                                        int32_t sideChainHitPending, bool shouldLimitDelayFeedback, bool isClipActive) {
++	bool aloneWithIt = true;
++	for (Output* other = currentSong->firstOutput; other != nullptr && aloneWithIt; other = other->next) {
++		aloneWithIt = other == this || other->type != OutputType::AUDIO || !other->inValidState
++		              || other->getOutputRecordingFrom() != outputRecordingFrom
++		              || !static_cast<AudioOutput*>(other)->letsATrackThrough(*currentSong);
++	}
++	auto const render = [&](std::span<StereoSample> into, int32_t* reverb) {
+ 		std::byte modelStackMemory[MODEL_STACK_MAX_SIZE];
+ 		ModelStack* songModelStack = setupModelStackWithSong(modelStackMemory, currentSong);
+-		outputRecordingFrom->renderOutput(songModelStack, output, reverbBuffer, adjustments.reverbAmount(),
+-		                                  sideChainHitPending, shouldLimitDelayFeedback, isClipActive);
++		outputRecordingFrom->renderOutput(songModelStack, into, reverb, reverbAmount, sideChainHitPending,
++		                                  shouldLimitDelayFeedback, isClipActive);
++	};
++	hosted::SharedRenders::Render* shared = aloneWithIt ? nullptr : sharedRenders.of(outputRecordingFrom);
++	if (shared == nullptr) {
++		shared = aloneWithIt ? nullptr : sharedRenders.begin(outputRecordingFrom, output.size());
++		if (shared == nullptr) {
++			render(output, reverbBuffer);
++			return;
++		}
++		shared->reverbAmount = reverbAmount;
++		render({reinterpret_cast<StereoSample*>(shared->sound.data()), output.size()}, shared->reverb.data());
++	}
++	std::span const sound{reinterpret_cast<StereoSample const*>(shared->sound.data()), output.size()};
++	std::ranges::transform(output, sound, output.begin(), std::plus{});
++	// This one may send more of it to the reverb than the first, or less
++	bool const asMuch = reverbAmount == shared->reverbAmount;
++	float const share = asMuch || shared->reverbAmount == 0 ? 1.f : (float)reverbAmount / (float)shared->reverbAmount;
++	for (size_t i = 0; i < output.size(); i++) {
++		reverbBuffer[i] += asMuch ? shared->reverb[i] : (int32_t)((float)shared->reverb[i] * share);
+ 	}
+-	return rendered;
+ }
++// DeluQ patch 0137 end
+ 
+ bool AudioOutput::willRenderAsOneChannelOnlyWhichWillNeedCopying() {
+ 	return (activeClip && ((AudioClip*)activeClip)->voiceSample
+diff --git a/deluge/src/deluge/processing/audio_output.h b/deluge/src/deluge/processing/audio_output.h
+index cb7915539245d7770acf1fb7ef2c9e2417bf5ef3..4c5ddbef5a3391d5646d2f3e5e3c0cd229bf7036 100644
+--- a/deluge/src/deluge/processing/audio_output.h
++++ b/deluge/src/deluge/processing/audio_output.h
+@@ -22,6 +22,7 @@
+ #include "model/global_effectable/global_effectable_for_clip.h"
+ #include "model/output.h"
+ #include "modulation/envelope.h"
++#include "shared_renders.h" // DeluQ patch 0137: deluge/hosted
+ #include "util/container/enum_to_string_map.hpp"
+ 
+ class ModelStackWithTimelineCounter;
+@@ -103,6 +104,8 @@ public:
+ 
+ 	AudioOutputMode mode{AudioOutputMode::player};
+ 
++	static inline hosted::SharedRenders sharedRenders; // DeluQ patch 0137
++
+ 	Output* getOutputRecordingFrom() override { return outputRecordingFrom; }
+ 	void clearRecordingFrom() override { setOutputRecordingFrom(nullptr); }
+ 	// Specific-track recording only makes sense from another audio-capable output, and never from one that (directly or
+@@ -188,6 +191,13 @@ protected:
+ 
+ 	/// returns true for loopers and samplers without a file
+ 	bool modeAllowsMonitoring() const;
++	// DeluQ patch 0137 begin
++	/// Whether the track it is set to record is heard through it now
++	bool letsATrackThrough(Song& song) const;
++	/// Adds what that track renders in this block
++	void addTheTrackLetThrough(std::span<StereoSample> output, int32_t* reverbBuffer, int32_t reverbAmount,
++	                           int32_t sideChainHitPending, bool shouldLimitDelayFeedback, bool isClipActive);
++	// DeluQ patch 0137 end
+ 	/// Which output to record from. Only valid when inputChannel is AudioInputChannel::SPECIFIC_OUTPUT.
+ 	Output* outputRecordingFrom{nullptr};
+ };

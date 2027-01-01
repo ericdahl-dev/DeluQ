@@ -8,8 +8,8 @@
                                                         16-bar clip in Session, two knob moves as automation
   drum-presets.py --check  writes nothing: fails if any of those files is not what it would write
 
-A file holds its sound as the engine's record in hex ("DRUM", a version, a byte a param; version 1, without CLICK, for a
-sound that has none, as the engine saves it).
+A file holds its sound as the engine's record in hex ("DRUM", a version, a byte a param), of the oldest version that holds
+the sound, as the engine saves it: version 1 ends before CLICK, version 2 after it, version 3 has every param.
 """
 import os
 import re
@@ -46,7 +46,8 @@ BARS = 16
 TICKS_A_STEP = 24  # 96 ticks a quarter note in the template song
 TICKS_A_BAR = 16 * TICKS_A_STEP
 BPM = 124
-CLICK = 18  # the last param (Drum::kClick)
+VERSION_PARAMS = (18, 19, 23)  # how many params each version of the record has (kVersionParams)
+PLAIN = (0, 0, 64, 64, 0)  # what the params after the first version's are when unused (Drum::plainValue)
 KIT = 16  # the kit's and the song's sounds: the first ones (Drum::kKitPresets)
 
 
@@ -60,8 +61,11 @@ def presets():
 
 
 def record(pots):
-    click = pots[CLICK] != 0
-    return (b"DRUM" + bytes([2 if click else 1]) + bytes(pots if click else pots[:CLICK])).hex()
+    used = len(pots)
+    while used > VERSION_PARAMS[0] and pots[used - 1] == PLAIN[used - 1 - VERSION_PARAMS[0]]:
+        used -= 1
+    version = next(i for i, params in enumerate(VERSION_PARAMS) if params >= used)
+    return (b"DRUM" + bytes([version + 1]) + bytes(pots[: VERSION_PARAMS[version]])).hex()
 
 
 def position(pot):
@@ -208,8 +212,8 @@ def song_file(sounds):
 
 def files():
     sounds = presets()
-    if len(sounds) != 18 or any(len(pots) != CLICK + 1 for _, pots in sounds):
-        raise SystemExit("expected the engine's 18 presets of 19 params")
+    if len(sounds) != 18 or any(len(pots) != VERSION_PARAMS[-1] for _, pots in sounds):
+        raise SystemExit("expected the engine's 18 presets of 23 params")
     out = {}
     for index, (name, pots) in enumerate(sounds):
         out["SYNTHS/DRUM/D%02d %s.XML" % (index + 1, name)] = synth_preset(pots)

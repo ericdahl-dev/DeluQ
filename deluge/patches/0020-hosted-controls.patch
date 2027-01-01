@@ -41,19 +41,19 @@ Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_ro
   file names and the engine's eight, without the firmware.
 
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index b9c6b13e41429761afb5cd09527f81e98c6e04d1..d8c6555217e3c480b8c850f800bf761e0595a97b 100644
+index 1d5f1e20a5002bb3aeba4d8b8b6165eaf194880a..e95bc256cf0a3272bbe84ae119926a20062ac821 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
 @@ -136,7 +136,7 @@ const uint32_t mutePadActionUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITION
  
  const uint32_t verticalScrollUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
  
--constexpr int32_t kNumNonGlobalParamsForAutomation = 84;
-+constexpr int32_t kNumNonGlobalParamsForAutomation = 84 + 8; // DeluQ patch 0020: and the eight hosted controls
+-constexpr int32_t kNumNonGlobalParamsForAutomation = 86;
++constexpr int32_t kNumNonGlobalParamsForAutomation = 86 + 8; // DeluQ patch 0020: and the eight hosted controls
  constexpr int32_t kNumGlobalParamsForAutomation = 40;
  
  // synth and kit rows FX - sorted in the order that Parameters are scrolled through on the display
-@@ -250,6 +250,15 @@ const std::array<std::pair<params::Kind, ParamType>, kNumNonGlobalParamsForAutom
+@@ -252,6 +252,15 @@ const std::array<std::pair<params::Kind, ParamType>, kNumNonGlobalParamsForAutom
      {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_STUTTER_RATE},
      // Compressor Threshold
      {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_COMPRESSOR_THRESHOLD},
@@ -69,7 +69,7 @@ index b9c6b13e41429761afb5cd09527f81e98c6e04d1..d8c6555217e3c480b8c850f800bf761e
      // Mono Expression: X - Pitch Bend
      {params::Kind::EXPRESSION, Expression::X_PITCH_BEND},
      // Mono Expression: Y - Mod Wheel
-@@ -2969,6 +2978,25 @@ void AutomationView::selectGlobalParam(int32_t offset, Clip* clip) {
+@@ -2971,6 +2980,25 @@ void AutomationView::selectGlobalParam(int32_t offset, Clip* clip) {
  	automationParamType = AutomationParamType::PER_SOUND;
  }
  
@@ -95,7 +95,7 @@ index b9c6b13e41429761afb5cd09527f81e98c6e04d1..d8c6555217e3c480b8c850f800bf761e
  // used with SelectEncoderAction to get the next synth or kit non-affect entire param
  void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
  	bool foundPatchCable = false;
-@@ -3015,6 +3043,13 @@ void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
+@@ -3017,6 +3045,13 @@ void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
  				                                        kNumNonGlobalParamsForAutomation);
  			}
  		}
@@ -193,7 +193,7 @@ index 5b452206b55631c16904a48845a3006d7ed9715c..ec62088428098e69d4c171d1e92eef16
  		    ;
  		}
 diff --git a/deluge/src/deluge/modulation/params/param.h b/deluge/src/deluge/modulation/params/param.h
-index 59b379815fa3c7d3b9f287e74821e6df190609f3..f5ac7da139eb69c931b7fb1aab982d591641a8c3 100644
+index f4a17ef2ce9a3bb8df867233d3959d343ecd87ec..991687321ba2c0d8dd357d638a62e50d9d9e1041 100644
 --- a/deluge/src/deluge/modulation/params/param.h
 +++ b/deluge/src/deluge/modulation/params/param.h
 @@ -216,6 +216,10 @@ enum UnpatchedShared : ParamType {
@@ -233,7 +233,7 @@ index ab0cd0abd4cf746421ff2bc1fb837135842a3f48..edaf57e3e3cdefa96df7548adde390f7
  	summaries[1].paramCollection = new (memory_patched) PatchedParamSet(&summaries[1]);
  	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8d154bdb9 100644
+index 7ca9c95e37e6f1f37b626523499d77df3ded1505..6174a2c7c014e4d72df6e281f04ebb691a010728 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -81,6 +81,15 @@ extern "C" {
@@ -252,7 +252,7 @@ index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8
  struct ParamValue {
  	int32_t param;
  	int32_t value;
-@@ -1845,6 +1854,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -1856,6 +1865,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
                                    int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                    bool noteMightBeConstant) {
  	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
@@ -261,7 +261,7 @@ index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8
  		hosted_->noteOn(noteCodePostArp, velocity);
  		reassessRenderSkippingStatus(modelStack);
  		return;
-@@ -2943,6 +2954,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2954,6 +2965,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  	int32_t panR = 0;
  
  	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
@@ -269,7 +269,7 @@ index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8
  		hosted_.renderAdd(sound_memory, output.size());
  	}
  
-@@ -4869,6 +4881,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
+@@ -4882,6 +4894,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
  		reader.exitTag("portamento");
  	}
@@ -283,7 +283,7 @@ index 1d4d25e3acc1c82fd442ecf91fed289a3feff304..181a80f167ea94af829526c989ce42a8
  	else if (!strcmp(tagName, "compressorShape")) {
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
  		                           readAutomationUpToPos);
-@@ -5168,6 +5187,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
+@@ -5181,6 +5200,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
  	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
  
  	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);

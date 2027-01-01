@@ -56,7 +56,7 @@ index 9c43a0bfab87ee37577053dda886e1081872f44b..c43a239743e3288d4622dc0ec3a52be0
  void forgetClip(InstrumentClip const* clip);
  
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 270f489b45bd2130505dffd271395656478cecaa..c43ad41d3600369b96e0bfb489c7981ca9200071 100644
+index 5cbf3a58323cd55b4e69d8f519332f25238c5cb2..80e637aa73fc54afad790ffab4b6cfc721cd09d6 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
 @@ -20,6 +20,8 @@
@@ -68,7 +68,7 @@ index 270f489b45bd2130505dffd271395656478cecaa..c43ad41d3600369b96e0bfb489c7981c
  #include "gui/views/arranger_view.h"
  #include "gui/views/automation_view.h"
  #include "gui/views/session_view.h"
-@@ -3260,6 +3262,15 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+@@ -3258,6 +3260,15 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
  
  		bool clipIsActive = song->isClipActive(this);
  
@@ -84,7 +84,7 @@ index 270f489b45bd2130505dffd271395656478cecaa..c43ad41d3600369b96e0bfb489c7981c
  		for (int32_t i = 0; i < noteRows.getNumElements();) {
  			NoteRow* noteRow = noteRows.getElement(i);
  
-@@ -3269,7 +3280,8 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+@@ -3267,7 +3278,8 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
  			    && (!noteRow->drum || noteRow->drum->type != DrumType::SOUND
  			        || ((SoundDrum*)noteRow->drum)->skippingRendering)
  			    && (!noteRow->drum || noteRow->drum->type != DrumType::SOUND
@@ -94,7 +94,7 @@ index 270f489b45bd2130505dffd271395656478cecaa..c43ad41d3600369b96e0bfb489c7981c
  
  				// OI!! Don't nest any of those conditions inside other if statements. We need the "else" below to take
  				// effect. Thanks
-@@ -3297,8 +3309,29 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+@@ -3295,8 +3307,29 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
  					delugeDealloc(toDealloc);
  				}
  

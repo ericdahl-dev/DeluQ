@@ -69,10 +69,10 @@ index a853e0413287721bfc8d1f2e6c68b486b0ddf46c..1e0b7ac2e95499a8a5be329b6031d792
  	// could not hold the whole of a rebase's difference.
  	Error setPresetParameter(Song* song, ModControllable* owner, deluge::modulation::params::Kind kind, int32_t id,
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bcaad535e4 100644
+index 464591750cc96215af33998bba7e2e8dcd231a29..a5252e11b14626194f55123a4a6b42416ad2108b 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2743,6 +2743,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2742,6 +2742,9 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
  	int32_t outputIndex = -1;
  	// DeluQ patch 0007 end
@@ -82,7 +82,7 @@ index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bc
  	for (Output *output = firstOutput, *next; output; output = next) {
  		// Read alongside inValidState (same cache line): rendering this Output often evicts it
  		next = output->next;
-@@ -2777,10 +2780,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2776,10 +2779,16 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
  			}
  			// DeluQ patch 0007 end
@@ -99,7 +99,7 @@ index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bc
  			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
  				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
  			}
-@@ -2795,6 +2804,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2794,6 +2803,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  		AudioEngine::logAction(buf);
  #endif
  	}
@@ -112,7 +112,7 @@ index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bc
  	AudioEngine::logAction("done rendering outputs");
  	// If recording the "MIX", this is the place where we want to grab it - before any master FX or volume applied
  	// Go through each SampleRecorder, feeding them audio
-@@ -2824,6 +2839,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2823,6 +2838,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  
  	globalEffectable.processReverbSendAndVolume(outputBuffer, reverbBuffer, volumePostFX, postReverbVolume,
  	                                            reverb_send_amount >> 1);
@@ -123,7 +123,7 @@ index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bc
  	AudioEngine::logAction("done global effectables");
  
  	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
-@@ -3870,6 +3889,9 @@ traverseClips:
+@@ -3869,6 +3888,9 @@ traverseClips:
  	newOutput->trackLink = oldOutput->trackLink;
  	oldOutput->trackLink = false;
  
@@ -133,7 +133,7 @@ index 56ba3b5e56d30e6e44fc979965272d86c5767df8..5013546c8b295ea7eab3dd6f7ba1d1bc
  	retargetRecordingFromReferences(oldOutput, newOutput);
  
  	// DeluQ patch 0051: no row of the arranger keeps it
-@@ -5876,6 +5898,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+@@ -5875,6 +5897,9 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
  	newOutput->trackLink = oldOutput->trackLink;
  	oldOutput->trackLink = false;
  
