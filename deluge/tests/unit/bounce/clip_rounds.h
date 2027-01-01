@@ -1,5 +1,5 @@
 // How long a clip has to play until it comes round to where it began, with everything in it (clip_loops.h): its rows with lengths
-// of their own, there and back, notes that play every so many rounds, swing, an LFO in time with the song, what ducks it.
+// of their own, there and back, notes that play every so many rounds, samples that take turns, swing, an LFO in time with the song, what ducks it.
 // And what in it never comes round, in a musician's words: a loop has to leave something of that out.
 #pragma once
 #include <cstdint>

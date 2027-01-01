@@ -130,6 +130,22 @@ public:
 		fs::copy_file(image, std::getenv("HEADLESS_CARD"), fs::copy_options::overwrite_existing);
 		CHECK(fileSystem.mount(1).has_value());
 	}
+	/// Start the next try on the same card. Only the sectors written need copying back.
+	void undoWrites() {
+		int const before = open(disk().c_str(), O_RDONLY | O_CLOEXEC);
+		int const card = open(std::getenv("HEADLESS_CARD"), O_WRONLY | O_CLOEXEC);
+		CHECK(before >= 0 && card >= 0);
+		for (Step& step : done_) {
+			if (!step.flush) {
+				CHECK_EQUAL((ssize_t)step.bytes.size(), pread(before, step.bytes.data(), step.bytes.size(), step.at));
+				put(card, step);
+			}
+		}
+		close(card);
+		close(before);
+		done_.clear();
+		CHECK(fileSystem.mount(1).has_value());
+	}
 
 	/// Calls check for each disk a cut could leave from here on: from the moment before the first write to the end.
 	/// written() is how much had been written to the image by then.
@@ -632,26 +648,27 @@ TEST(PowerCut, AFileThatFailedToTakeAnothersPlaceNeverTakesIt) {
 	f_unlink(to.c_str());
 	CHECK_EQUAL(FR_OK, f_unlink("CUTFAIL"));
 }
-// And as the song is saved: any of its last accesses, with the end of the song's text and all of the replacement among them.
+// Every access of the save, through the last of the song's text and the replacement.
 TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
 	if (!canTest()) {
 		return;
 	}
+	loadASynth();
 	save("CUT");
 	std::string const old = sampled_song::readCardFile("SONGS/CUT.XML");
 	writeCardFile("SONGS/TEMP0000.XML", "keep", 4); // this one isn't ours to remove
 	fillAPageOf("SONGS", true);
 	currentSong->setBPM(currentSong->calculateBPM() + 10, false);
-	int asked = 0;
-	auto const savedWith = [&](int at) {
-		writeCardFile("SONGS/CUT.XML", old.data(), old.size());
+	Recording recording;
+	int failures = 0;
+	for (int at = 0;; at++) {
+		recording.undoWrites();
 		currentUIMode = UI_MODE_NONE;
 		CHECK(openUI(&saveSongUI));
 		saveSongUI.enteredText.set("CUT");
 		CardFails card(at, false);
 		bool const saved = saveSongUI.performSave(true);
 		card.stop();
-		asked = card.asked();
 		if (getCurrentUI() == &saveSongUI) {
 			saveSongUI.close();
 		}
@@ -662,23 +679,20 @@ TEST(PowerCut, ASongWhoseSaveFailedIsStillTheOldOne) {
 		CHECK_TEXT(saved ? has != old && has.size() > 1000 : has == old, when.c_str());
 		CHECK_TEXT(readCardFile("SONGS/TEMP0000.XML") == "keep", when.c_str());
 		if (!saved) {
+			failures++;
 			FILINFO info{};
 			CHECK_EQUAL_TEXT(FR_NO_FILE, f_stat("SONGS/TEMP0001.XML", &info), when.c_str());
 		}
-		else {
-			f_unlink("SONGS/TEMP0001.XML"); // the last unlink itself can fail after the replacement
+		if (card.asked() <= at) {
+			CHECK_TEXT(saved, when.c_str());
+			printf("\na card that fails at one of %d accesses in a save: %d times the save failed\n", at, failures);
+			break;
 		}
-		return saved;
-	};
-	CHECK(savedWith(1 << 30));
-	int const all = asked;
-	int failures = 0;
-	for (int at = all - 60; at < all; at++) {
-		failures += savedWith(at) ? 0 : 1;
 	}
+	recording.stop();
 	fillAPageOf("SONGS", false);
 	f_unlink("SONGS/TEMP0000.XML");
-	printf("\na card that fails at one of %d accesses in a save: %d times the save failed\n", all, failures);
+	changeRootUI(&sessionView);
 	CHECK(failures > 5);
 }
 

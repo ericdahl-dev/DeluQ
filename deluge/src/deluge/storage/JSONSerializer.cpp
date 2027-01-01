@@ -49,6 +49,20 @@ void JsonSerializer::write(char const* output) {
 	writeChars(output);
 }
 
+// DeluQ patch 0147: a text's double quotes are written as single ones. A double quote would end the text for the
+// firmware's reader, which knows no escape in a value, and take what follows it in the file along. Any other text is
+// written as it was, to the byte.
+static void writeText(JsonSerializer& writer, char const* text) {
+	if (strchr(text, '"') == nullptr) {
+		writer.write(text);
+		return;
+	}
+	for (char const* at = text; *at != 0; at++) {
+		char const one[2] = {*at == '"' ? '\'' : *at, 0};
+		writer.write(one);
+	}
+}
+
 void JsonSerializer::writeTag(char const* tag, int32_t number, bool box) {
 	char buffer[12];
 	intToString(number, buffer);
@@ -66,7 +80,11 @@ void JsonSerializer::writeTag(char const* tag, char const* contents, bool box, b
 	write("\": ");
 	if (quote)
 		write("\"");
-	write(contents);
+	// DeluQ patch 0147
+	if (quote)
+		writeText(*this, contents);
+	else
+		write(contents);
 	if (quote)
 		write("\"");
 	if (box)
@@ -144,7 +162,7 @@ void JsonSerializer::writeAttribute(char const* name, char const* value, bool on
 	write("\"");
 	write(name);
 	write("\": \"");
-	write(value);
+	writeText(*this, value); // DeluQ patch 0147
 	write("\"");
 	firstItemHasBeenWritten = true;
 }

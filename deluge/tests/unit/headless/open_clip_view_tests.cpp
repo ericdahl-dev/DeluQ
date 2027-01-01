@@ -573,6 +573,89 @@ TEST(OpenClipView, AClipHeldInTheRowsStaysHeld) {
 		}
 	}
 }
+// Below the overdub, the held clip moves up a row as the overdub goes, and the hold with it (engine patch 0152). The loop command
+// then makes an overdub of that clip, below it, which moves it up once more; letting go of the pad it was pressed on ends the hold.
+TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldARowHigher) {
+	if (noRealCard()) {
+		return;
+	}
+	for (Ends const ends : kEveryEnd) {
+		std::string const when = "ended by " + std::to_string(int(ends));
+		Player player;
+		anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+		Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+		CHECK(currentSong->sessionClips.getClipAtIndex(1)->isPendingOverdub);
+		int const y = -currentSong->songViewYScroll;
+		sessionView.padAction(3, y, 127);
+		LONGS_EQUAL_TEXT(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW, currentUIMode, when.c_str());
+		isHeld(below);
+		AudioEngine::audioSampleTimer += kSampleRate; // no tap, which would open the clip
+		deleteWhatWaits(player, ends);
+		LONGS_EQUAL_TEXT(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW, currentUIMode, when.c_str());
+		isHeld(below);
+		if (ends == Ends::theLoopCommand) {
+			below->armedForRecording = true;
+			playbackHandler.recording = RecordingMode::NORMAL;
+			playbackHandler.loopCommand(OverDubType::Normal);
+			LONGS_EQUAL(3, currentSong->sessionClips.getNumElements());
+			CHECK(currentSong->sessionClips.getClipAtIndex(0)->isPendingOverdub);
+			POINTERS_EQUAL(below->output, currentSong->sessionClips.getClipAtIndex(0)->output);
+			POINTERS_EQUAL(below, currentSong->sessionClips.getClipAtIndex(1));
+			isHeld(below);
+			playbackHandler.loopCommand(OverDubType::Normal); // and deletes it again
+			LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+			isHeld(below);
+		}
+		sessionView.modEncoderAction(0, 1);
+		player.run(5);
+		sessionView.padAction(3, y, 0);
+		nothingIsHeld();
+		theSongViewIsUp(player);
+	}
+}
+// An overdub that has begun to record is taken away by an undo itself, and not as one that waits.
+TEST(OpenClipView, AClipHeldInTheRowsBelowIsStillHeldAsARecordingIsUndone) {
+	if (noRealCard()) {
+		return;
+	}
+	Player player;
+	Clip* const overdub = anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+	for (int i = 0; i < 1000 && overdub->isPendingOverdub; i++) {
+		player.run(1);
+	}
+	CHECK_FALSE(overdub->isPendingOverdub);
+	Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+	int const y = -currentSong->songViewYScroll;
+	sessionView.padAction(3, y, 127);
+	isHeld(below);
+	AudioEngine::audioSampleTimer += kSampleRate; // no tap
+	player.tap(BACK);
+	LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+	isHeld(below);
+	sessionView.padAction(3, y, 0);
+	nothingIsHeld();
+}
+// Save then deletes the clip held, not the one in the row it was pressed in.
+TEST(OpenClipView, SaveDeletesTheClipHeldThoughItHasMovedUp) {
+	if (noRealCard()) {
+		return;
+	}
+	Player player;
+	anOverdubThatWaits(player, Track::audio, SessionLayoutType::SessionLayoutTypeRows);
+	Clip* const below = currentSong->sessionClips.getClipAtIndex(0);
+	Clip* const other = currentSong->sessionClips.getClipAtIndex(2);
+	int const y = -currentSong->songViewYScroll;
+	sessionView.padAction(3, y, 127);
+	isHeld(below);
+	deleteWhatWaits(player, Ends::stop);
+	isHeld(below);
+	player.tap(SAVE);
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+	POINTERS_EQUAL(other, currentSong->sessionClips.getClipAtIndex(0));
+	nothingIsHeld();
+	sessionView.padAction(3, y, 0);
+	nothingIsHeld();
+}
 TEST(OpenClipView, ItsPadPressedInTheRowsDeletesIt) {
 	if (noRealCard()) {
 		return;

@@ -102,7 +102,7 @@ using What = SwitchTrack::What;
 /// as the grid's columns are, and the strips.
 void ask(int track, What what, int columns = SwitchTrack::kNotSaid) {
 	auto& commands = command_path::queue();
-	CHECK(commands.post(SwitchTrack{.window = 0, .strip = track, .what = what, .columns = columns},
+	CHECK(commands.post(SwitchTrack{.window = 0, .strip = track, .what = what, .seen = {.columns = columns}},
 	                    commands.song(), serial_ports::picBytesRead()));
 }
 Clip* clipOf(int track) {

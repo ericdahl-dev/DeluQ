@@ -5,6 +5,7 @@
 #include "definitions_cxx.hpp"
 #include "drum_command_engine.h"
 #include "engine_status.h"
+#include "export_command_engine.h"
 #include "extern.h"
 #include "hid/buttons.h"
 #include "haze_command_engine.h"
@@ -71,6 +72,9 @@ command_times::What whatIs(BrowseTrack const& /*command*/) {
 command_times::What whatIs(AnswerLoad const& /*command*/) {
 	return command_times::What::answer;
 }
+command_times::What whatIs(ExportPage const& /*command*/) {
+	return command_times::What::answer;
+}
 command_times::What whatIs(DeleteClip const& /*command*/) {
 	return command_times::What::clip;
 }
@@ -127,6 +131,9 @@ std::optional<bool> doIt(Bend const& command, bool songIsGone) {
 	return act(command, songIsGone);
 }
 std::optional<bool> doIt(TurnMaster const& command, bool songIsGone) {
+	return act(command, songIsGone);
+}
+std::optional<bool> doIt(ExportPage const& command, bool songIsGone) {
 	return act(command, songIsGone);
 }
 std::optional<bool> doIt(ScrollBy const& command, bool songIsGone) {
@@ -222,6 +229,7 @@ void poll() {
 	say(said);
 	scroll_command::say();
 	load_question::state(); // says it to the surface
+	export_command::tend();
 	polling = false;
 }
 

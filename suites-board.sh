@@ -4,7 +4,7 @@
 # real-time rights), one summary line per suite, each suite's output in suite-<name>.txt. DELUGE_DOCKER=1 runs each in
 # the deluge-armhf container instead, as before the board had the armhf libraries.
 # Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
-#   there), HEADLESS_AUDIO (default hw:EVO4), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
+#   there), HEADLESS_AUDIO (default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
 # suites.txt (copied with this script) says which suites are pure. Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
@@ -59,7 +59,7 @@ report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'
 # which may be busy for a while after another run. With groups, those only.
 headless() {
 	name=$1; card=$2; shift 2; limit=$HEADLESS_TIMEOUT
-	H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_CARD=$card HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
+	H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-auto} HEADLESS_CARD=$card HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
 	for try in 1 2 3 4; do
 		if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 			$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \

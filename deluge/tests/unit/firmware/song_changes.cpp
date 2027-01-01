@@ -14,6 +14,7 @@
 #include <charconv>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -151,14 +152,36 @@ private:
 		sum = (sum ^ 0x1FF) * 0x100000001B3ull; // where one ends
 	}
 	void open(char const* tag) {
+		if (std::string_view(tag) == "noteRow") {
+			rowAt_ = sums;
+			rowsOwn_ = 0;
+			rowsValues_.clear();
+			inARow_ = true;
+		}
+		else if (inARow_) {
+			rowsOwn_++; // a kit row's sound
+		}
 		path_.emplace_back(tag);
 		add(sums.work, tag); // a clip or a note row made or deleted
 	}
 	void close() {
+		bool const rowEnds = inARow_ && !path_.empty() && path_.back() == "noteRow";
 		if (!path_.empty()) {
 			path_.pop_back();
 		}
 		add(sums.work, ">");
+		if (!rowEnds) {
+			return;
+		}
+		inARow_ = false;
+		// A row with nothing but its pitch: a note put in and undone, or taken out, leaves one, and a save writes it. No work.
+		if (rowsOwn_ == 0) {
+			sums = rowAt_;
+			return;
+		}
+		for (auto const& [kind, where, text] : rowsValues_) {
+			each(kind, where, text);
+		}
 	}
 	[[nodiscard]] Kind kindOf(std::string_view name, std::string_view text) const {
 		if (has(kView, name) || has(kViewToo, name)) {
@@ -198,27 +221,151 @@ private:
 			for (std::string const& tag : path_) {
 				where += tag + "/";
 			}
-			each(kind, where + std::string(name), std::string(text));
+			if (inARow_) {
+				rowsValues_.emplace_back(kind, where + std::string(name), std::string(text)); // said if the row counts
+			}
+			else {
+				each(kind, where + std::string(name), std::string(text));
+			}
+		}
+		if (inARow_ && name != "y") {
+			rowsOwn_++;
 		}
 		if (++values_ % 32 == 0) {
-			// As a save lets it: with the card's routine locked, so that nothing it asks of the card is done in here. What
-			// it does is no part of the look.
-			bool const locked = sdRoutineLock;
-			sdRoutineLock = true;
-			Adder* const looking = std::exchange(adder, nullptr);
-			host_main::audioRoutineIfDue();
-			adder = looking;
-			sdRoutineLock = locked;
+			sound();
 		}
 	}
+
+protected:
+	/// The audio routine's turn. As a save lets it: with the card's routine locked, so that nothing it asks of the card is done
+	/// in here. What it does is no part of the look.
+	static void sound() {
+		bool const locked = sdRoutineLock;
+		sdRoutineLock = true;
+		Adder* const looking = std::exchange(adder, nullptr);
+		host_main::audioRoutineIfDue();
+		adder = looking;
+		sdRoutineLock = locked;
+	}
+
+private:
 
 	std::vector<std::string> path_;
 	std::string name_;
 	std::string pieces_;
 	bool inQuotes_ = false;
 	uint32_t values_ = 0;
+	bool inARow_ = false;                 ///< Between a note row's start and its end
+	song_changes::Song rowAt_;            ///< The sums before that row
+	int rowsOwn_ = 0;                     ///< What it has besides its pitch
+	std::vector<std::tuple<Kind, std::string, std::string>> rowsValues_; ///< Its values, for each, held until it counts
 	std::vector<Drum*> drums_; ///< Of the kit written last
 	std::unordered_map<Drum const*, int32_t> drumIndexes_; ///< Of every kit so far, in the file's order
+};
+
+/// Takes what Song::writeToFile() writes and makes the file's text of it, as the firmware's XMLSerializer does (Serializer.cpp),
+/// into memory. The drums' order is the look's (Adder).
+class Writer final : public Adder {
+public:
+	std::string text;
+
+	void writeAttribute(char const* name, int32_t number, bool onNewLine) override {
+		writeAttribute(name, std::to_string(number).c_str(), onNewLine);
+	}
+	void writeAttribute(char const* name, char const* value, bool onNewLine) override {
+		// Engine patch 0147's rule: a value with a double quote goes between single ones; one with both kinds has its double quotes
+		// written as single ones, for the readers know no escape.
+		std::string_view const all(value);
+		bool const hasDouble = all.find('"') != std::string_view::npos;
+		bool const single = hasDouble && all.find('\'') == std::string_view::npos;
+		attribute(name, onNewLine, single ? '\'' : '"');
+		size_t const from = text.size();
+		text += all;
+		if (hasDouble && !single) {
+			std::replace(text.begin() + ptrdiff_t(from), text.end(), '"', '\'');
+		}
+		text += single ? '\'' : '"';
+		turn();
+	}
+	void writeAttributeHex(char const* name, int32_t number, int32_t numChars, bool onNewLine) override {
+		attribute(name, onNewLine);
+		text += "0x";
+		hex(uint32_t(number), numChars);
+		text += '"';
+		turn();
+	}
+	void writeAttributeHexBytes(char const* name, uint8_t* data, int32_t numBytes, bool onNewLine) override {
+		attribute(name, onNewLine);
+		for (int32_t i = 0; i < numBytes; i++) {
+			hex(data[i], 2);
+		}
+		text += '"';
+		turn();
+	}
+	void writeTagNameAndSeperator(char const* tag) override {
+		text += tag;
+		text += '=';
+	}
+	void write(char const* output) override { text += output; }
+	void writeTag(char const* tag, int32_t number, bool box) override { writeTag(tag, std::to_string(number).c_str(), box, true); }
+	void writeTag(char const* tag, char const* contents, bool /*box*/, bool /*quote*/) override {
+		printIndents();
+		((((text += '<') += tag) += '>') += contents) += "</";
+		(text += tag) += ">\n";
+		turn();
+	}
+	void writeOpeningTag(char const* tag, bool startNewLineAfter, bool /*box*/) override {
+		writeOpeningTagBeginning(tag, false, true);
+		writeOpeningTagEnd(startNewLineAfter);
+	}
+	void writeOpeningTagBeginning(char const* tag, bool /*box*/, bool /*newLineBefore*/) override {
+		printIndents();
+		(text += '<') += tag;
+		indent_++;
+	}
+	void writeOpeningTagEnd(bool startNewLineAfter) override { text += startNewLineAfter ? ">\n" : ">"; }
+	void closeTag(bool /*box*/) override {
+		text += " />\n";
+		indent_--;
+	}
+	void writeClosingTag(char const* tag, bool shouldPrintIndents, bool /*box*/) override {
+		indent_--;
+		if (shouldPrintIndents) {
+			printIndents();
+		}
+		((text += "</") += tag) += ">\n";
+	}
+	void writeArrayStart(char const* tag, bool startNewLineAfter, bool box) override { writeOpeningTag(tag, startNewLineAfter, box); }
+	void writeArrayEnding(char const* tag, bool shouldPrintIndents, bool box) override { writeClosingTag(tag, shouldPrintIndents, box); }
+	void printIndents() override { text.append(size_t(std::max(indent_, 0)), '\t'); }
+	void reset() override {
+		text.clear();
+		indent_ = 0;
+	}
+
+private:
+	void attribute(char const* name, bool onNewLine, char quote = '"') {
+		if (onNewLine) {
+			text += '\n';
+			printIndents();
+		}
+		else {
+			text += ' ';
+		}
+		((text += name) += '=') += quote;
+	}
+	void hex(uint32_t number, int32_t digits) { // as intToHex(): upper case, the lowest digits
+		for (int32_t at = digits - 1; at >= 0; at--) {
+			text += "0123456789ABCDEF"[(number >> (at * 4)) & 0xF];
+		}
+	}
+	void turn() {
+		if (++written_ % 32 == 0) {
+			sound();
+		}
+	}
+	int indent_ = 0;
+	uint32_t written_ = 0;
 };
 
 std::span<Drum* const> drumsForALook(Kit& kit, InstrumentClip* orderFrom, ::Song& song) {
@@ -239,6 +386,19 @@ Song now(std::function<void(Kind, std::string const&, std::string const&)> const
 	hosted::song_file::drumsForALook = nullptr;
 	adder = nullptr;
 	return adding.sums;
+}
+
+std::string asAFile() {
+	if (currentSong == nullptr) {
+		return {};
+	}
+	Writer writing;
+	adder = &writing;
+	hosted::song_file::drumsForALook = &drumsForALook;
+	currentSong->writeToFile();
+	hosted::song_file::drumsForALook = nullptr;
+	adder = nullptr;
+	return std::move(writing.text);
 }
 } // namespace song_changes
 

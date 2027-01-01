@@ -6,7 +6,6 @@
 #include "processing/sound/sound_drum.h"
 #include <cstring>
 #include <fcntl.h>
-#include <string_view>
 #include <sys/file.h>
 #include <unistd.h>
 #include <utility>
@@ -15,47 +14,13 @@ extern Song* currentSong;
 
 namespace bounce {
 namespace fs = std::filesystem;
+using export_files::kMark;
+using export_files::kUnfinished;
 namespace {
-/// The hidden folder's name: a dot, the folder's, and this, by which the next export knows one that was left.
-constexpr char const* kUnfinished = ".deluq-tracks";
-
-/// In the hidden folder until it has its name: a finished export, or another's folder, whatever its name, has none.
-constexpr char const* kMark = ".unfinished";
-
-/// Removes what an export that was cut short left beside this one: a hidden folder of such a name, with the mark in it, that nobody
-/// holds. An export holds its own until it is finished.
-void removeLeftovers(fs::path const& beside) {
-	std::error_code error;
-	std::vector<fs::path> left;
-	for (auto const& entry : fs::directory_iterator(beside, error)) {
-		std::string const name = entry.path().filename().string();
-		if (name.front() == '.' && name.ends_with(kUnfinished) && entry.is_directory(error) && !entry.is_symlink(error)) {
-			left.push_back(entry.path());
-		}
-	}
-	for (auto const& folder : left) {
-		int const fd = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-		if (fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0 && fs::exists(folder / kMark, error)) {
-			fs::remove_all(folder, error);
-		}
-		if (fd >= 0) {
-			::close(fd);
-		}
-	}
-}
 fs::path beside(fs::path const& folder) {
 	return folder.has_parent_path() ? folder.parent_path() : fs::path(".");
 }
 } // namespace
-
-std::string inAFileName(std::string const& name) {
-	std::string safe;
-	for (unsigned char const c : name) {
-		safe += c < ' ' || c > '~' || std::string_view("<>:\"/\\|?*").find(char(c)) != std::string_view::npos ? '_' : char(c);
-	}
-	safe.erase(safe.find_last_not_of(" .") + 1);
-	return safe.substr(0, 100);
-}
 
 ExportFolder::~ExportFolder() {
 	if (held_ >= 0) {
@@ -73,7 +38,7 @@ std::string ExportFolder::open(std::string const& folder) {
 	if (files_.exists(folder_.string())) {
 		return folder + " is there already";
 	}
-	removeLeftovers(beside(folder_));
+	export_files::unfinishedIn(beside(folder_), true);
 	hidden_ = beside(folder_) / ("." + folder_.filename().string() + kUnfinished);
 	if (files_.exists(hidden_.string()) || !files_.makeFolder(hidden_.string())) {
 		return hidden_.string() + ": can't make the folder, or another export is writing it";
@@ -95,12 +60,15 @@ std::string ExportFolder::open(std::string const& folder) {
 
 bool ExportFolder::add(std::string const& name) {
 	added_.push_back(pathOf(name));
-	return files_.makeFolder(added_.back());
+	bool const made = files_.makeFolder(added_.back());
+	failed_ |= !made;
+	return made;
 }
 
 bool ExportFolder::write(std::string const& name, std::string const& text) {
 	int const fd = files_.create(pathOf(name));
 	if (fd < 0) {
+		failed_ = true;
 		return false;
 	}
 	bool ok = true;
@@ -111,6 +79,10 @@ bool ExportFolder::write(std::string const& name, std::string const& text) {
 	}
 	ok = ok && files_.sync(fd) == 0;
 	files_.close(fd);
+	if (!ok) {
+		failed_ = true;
+		files_.remove(pathOf(name));
+	}
 	return ok;
 }
 
@@ -126,6 +98,14 @@ std::string ExportFolder::publish() {
 	files_.syncFolder(beside(folder_).string());
 	::close(std::exchange(held_, -1));
 	return "";
+}
+
+std::string ExportFolder::publishIncomplete() {
+	fs::path const wanted = folder_;
+	for (int i = 1; i == 1 || files_.exists(folder_.string()); i++) {
+		folder_ = wanted.string() + " INCOMPLETE" + (i > 1 ? " " + std::to_string(i) : "");
+	}
+	return publish();
 }
 
 std::vector<Column> columns() {

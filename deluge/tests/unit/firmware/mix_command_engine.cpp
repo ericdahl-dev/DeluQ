@@ -3,12 +3,15 @@
 #include "definitions_cxx.hpp"
 #include "engine_status.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/performance_view.h"
+#include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "haze_command_engine.h"
 #include "mix_command.h"
@@ -29,6 +32,10 @@
 #include <utility>
 
 namespace params = deluge::modulation::params;
+
+namespace deluge::gui {
+extern UI* lastUIBeforeNullifying; // ui.cpp: getCurrentUI(), while none is open
+}
 
 namespace mix_command {
 namespace {
@@ -70,6 +77,27 @@ Output* trackInStrip(int window, int strip) {
 		}
 	}
 	return nullptr;
+}
+
+/// Whether a strip is no longer the track the player saw there (command_path::Seen): the grid has another number of
+/// columns, or the strip shows another of the song's outputs, or none. The one check of every command that names a
+/// strip. Such a command is dropped, not sent after its track: where an output is in the song says which it was only
+/// while none is added or deleted, so a track that moved can't be told from another that took its place, and a turn or
+/// a press that changes nothing is seen and done again, on strips that are said anew by then.
+bool moved(int window, int strip, command_path::Seen const& seen) {
+	using command_path::Seen;
+	if (seen.columns != Seen::kNotSaid && seen.columns != gridColumns()) {
+		return true;
+	}
+	if (seen.track == Seen::kNotSaid) {
+		return false;
+	}
+	Output const* const now = trackInStrip(window, strip);
+	int32_t index = 0;
+	for (Output const* o = currentSong->firstOutput; o != nullptr && o != now; o = o->next) {
+		index++;
+	}
+	return now == nullptr || index != seen.track;
 }
 
 /// A track's parameter turned by knob positions, through the parameter-edit seam (engine patch 0002), the code a
@@ -193,16 +221,31 @@ Output* selectedTrack() {
 	                                                                                                : nullptr;
 }
 
+/// Whether the song that plays waits for a loaded one to take its place. No view is up then, but presses still go to the one
+/// that was (getCurrentUI(); LoadSongUI::performLoad()).
+bool songWaits() {
+	return getRootUI() == nullptr && currentSong != nullptr && preLoadedSong != nullptr && preLoadedSongIsComplete;
+}
+
+/// Whether what gets the presses in that wait is a view, or the browser the song was chosen in, and no menu.
+bool viewWaits() {
+	UI* const was = getCurrentUI();
+	return was != nullptr
+	       && (was == &loadSongUI || was == &sessionView || was == &arrangerView || was == &performanceView
+	           || was->toClipMinder() != nullptr);
+}
+
 /// The view for a clip that is shown in place of another: the same view, if the clip has it, else the one it had last.
 RootUI* viewFor(Clip* clip) {
-	if (getRootUI() == &automationView) {
+	UI* const up = getCurrentUI(); // the root UI, or in the wait the view that was
+	if (up == &automationView) {
 		return &automationView;
 	}
 	if (clip->type != ClipType::INSTRUMENT) {
 		return &audioClipView;
 	}
-	if (getRootUI() == &deluge::gui::keyboardScreen || getRootUI() == &instrumentClipView) {
-		return getRootUI();
+	if (up == &deluge::gui::keyboardScreen || up == &instrumentClipView) {
+		return static_cast<RootUI*>(up);
 	}
 	return static_cast<InstrumentClip*>(clip)->onKeyboardScreen ? static_cast<RootUI*>(&deluge::gui::keyboardScreen)
 	                                                            : &instrumentClipView;
@@ -220,11 +263,21 @@ HeldStep::~HeldStep() {
 }
 
 bool menuOpen() {
+	if (songWaits()) {
+		return !viewWaits();
+	}
 	return getRootUI() == nullptr || getCurrentUI() != static_cast<UI*>(getRootUI());
 }
 
 bool canSelect() {
-	return !menuOpen() && isNoUIModeActive();
+	if (menuOpen()) {
+		return false;
+	}
+	// The wait for a loaded song is a mode of its own, and another beside it a hold
+	return isNoUIModeActive()
+	       || (songWaits()
+	           && (isUIModeActiveExclusively(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED)
+	               || isUIModeActiveExclusively(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_UNARMED)));
 }
 
 ModelStackWithAutoParam* parameterOf(Param param, char* memory, Output* output) {
@@ -275,6 +328,9 @@ namespace command_path {
 bool act(TurnParam const& command) {
 	using namespace mix_command;
 	int const at = slot(command.window, command.strip);
+	if (at >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next turn
+	}
 	Output* const output = at < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr) {
 		return false;
@@ -304,6 +360,9 @@ bool act(TurnParam const& command) {
 
 bool act(SelectTrack const& command) {
 	using namespace mix_command;
+	if (slot(command.window, command.strip) >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next press
+	}
 	Output* const output =
 	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr || !canSelect()) {
@@ -314,6 +373,14 @@ bool act(SelectTrack const& command) {
 		return false;
 	}
 	currentSong->setCurrentClip(clip);
+	if (songWaits()) {
+		// Nothing is drawn, nor a view opened, but the presses still go to the one that was: it has to be one of this clip's
+		if (getCurrentUI()->toClipMinder() != nullptr) {
+			deluge::gui::lastUIBeforeNullifying = viewFor(clip);
+		}
+		view.sendMidiFollowFeedback();
+		return true;
+	}
 	if (!rootUIIsClipMinderScreen()) {
 		// Session and the Arranger, as SessionView::gridSelectPressedClipIfHeld() has it: the song's clips are drawn again,
 		// and a controller that follows is told the clip's values
@@ -331,8 +398,7 @@ bool act(SelectTrack const& command) {
 
 bool act(SwitchTrack const& command) {
 	using namespace mix_command;
-	if (command.strip != SwitchTrack::kSelected && command.columns != SwitchTrack::kNotSaid
-	    && command.columns != gridColumns()) {
+	if (command.strip != SwitchTrack::kSelected && moved(command.window, command.strip, command.seen)) {
 		return true; // The strips have moved: they are said now, for the next press
 	}
 	Output* const output = command.strip == SwitchTrack::kSelected ? selectedTrack()

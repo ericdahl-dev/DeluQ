@@ -7,7 +7,7 @@
 # is. The stop waits for the engine to let go of the lock.
 # Needs sudo without a password on the board for systemctl (sudo -n: without it, the run waits for the lock as before).
 # Checked by board-scripts-test.sh.
-BOARD_PAUSE_HOST=arduino@192.168.3.74
+BOARD_PAUSE_HOST=${BOARD:-}
 BOARD_PAUSE_UNIT=deluq-engine
 board_paused=0
 
