@@ -218,7 +218,8 @@ TEST(ModFXLevelTests, OldLevelOverNew) {
 	DOUBLES_EQUAL(4.80, modfx::legacyLevelDB(ModFXType::WARBLE, 0), 0.01);
 	DOUBLES_EQUAL(-2.83, modfx::legacyLevelDB(ModFXType::WARBLE, kMax), 0.01);
 	DOUBLES_EQUAL(2.01, modfx::legacyLevelDB(ModFXType::DIMENSION, 0), 0.01);
-	DOUBLES_EQUAL(0, modfx::legacyLevelDB(ModFXType::FLANGER, 0), 0);
+	// Not to the bit: the armhf build's division leaves -5e-7 dB. Only the two types above are converted
+	DOUBLES_EQUAL(0, modfx::legacyLevelDB(ModFXType::FLANGER, 0), 1e-5);
 }
 
 TEST(ModFXLevelTests, OnlyWarbleAndDimensionSaveAVersion) {
