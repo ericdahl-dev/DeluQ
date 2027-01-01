@@ -747,8 +747,10 @@ void AudioClip::render(ModelStackWithTimelineCounter* modelStack, std::span<q31_
 	}
 
 	uint32_t sampleLengthInSamples = sampleHolder.getDurationInSamples(true); // In the sample rate of the file!
+	// DeluQ patch 0137: overdubbed in place, the clip grows by a round each time, and plays all it had in each, as its guide has it
+	int32_t const lengthInTicks = getCurrentlyRecordingLinearly() && originalLength > 0 ? originalLength : loopLength;
 	uint32_t clipLengthInSamples =
-	    (playbackHandler.getTimePerInternalTickBig() * loopLength) >> 32; // We haven't rounded... should we?
+	    (playbackHandler.getTimePerInternalTickBig() * lengthInTicks) >> 32; // We haven't rounded... should we?
 
 	// To stop things getting insane, limit to 32x speed
 	// if ((sampleLengthInSamples >> 5) > clipLengthInSamples) return false;

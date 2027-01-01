@@ -1583,6 +1583,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **An overdub over several rounds:** what the clip had plays once a round, at its own speed, for as long as you record. (On the Deluge it
+    gets slower with every round, and the overdub has it so.)
+  - **Two audio tracks that let the same track through**, as two empty samplers or loopers set to record it do: you hear it from both, so
+    louder, at its own speed. (On the Deluge it runs twice as fast.)
   - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
     name.
   - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
