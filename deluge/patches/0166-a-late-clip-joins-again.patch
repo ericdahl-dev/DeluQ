@@ -1,0 +1,242 @@
+Subject: An audio clip whose card data is late joins again in time, not at its next loop
+Purpose: A sample cluster that is late by one render ended the clip's voice, so the clip was silent until its loop wrapped. A start whose
+  first cluster was late could play on from the last pass's place, past the clip's end. Now the clip waits for the read, silent, and
+  joins in sync. Acts on misses alone: with every read in time the sound is the same to the bit
+Why not host-side: only the clip and its voice know that a read was missed, and where the clip should be by now
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main
+Files: none
+Ticket: 1z0w4ew1
+Test: HeadlessTests, LateClip (deluge/tests/unit/headless/late_clip_tests.cpp): native and stretched, at the start, in mid-play and at
+  the wrap, late by 1 render to 5.5 clusters. 51 of the first 76 fail without the patch
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 4b53592e5113bb98674c4712f491747053909c74..08fbfbcf4c9d742ad00bf76ec51765778a6aee2c 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -566,13 +566,18 @@ doUnassignment:
+ 			// Ok, get playback all set up
+ 			doingLateStart = false;
+ 			maySetupCache = true;
++			voiceSample->recoveringClip = false; // DeluQ patch 0166: new pass
+ 
+ 			setupPlaybackBounds();
+ 
+ 			voiceSample->noteOn(&guide, 0, getClusterPriority());
+ 			voiceSample->forAudioClip = true;
+-			voiceSample->setupClusersForInitialPlay(&guide, ((Sample*)sampleHolder.audioFile), 0, false,
+-			                                        getClusterPriority());
++			// DeluQ patch 0166: a failed seek leaves the previous pass's position intact.
++			if (!voiceSample->setupClusersForInitialPlay(&guide, (Sample*)sampleHolder.audioFile, 0, false,
++			                                             getClusterPriority())) {
++				handleReadFailure();
++				shouldResetEnvelope = voiceSample != nullptr;
++			}
+ 
+ possiblyResetEnvelopeAndGetOut:
+ 			if (shouldResetEnvelope) {
+@@ -628,6 +633,10 @@ void AudioClip::resumePlayback(ModelStackWithTimelineCounter* modelStack, bool m
+ 	    currentInternalTickCount - sequenceSyncStartedNumTicksAgo; // Finally, we've got our value
+ 
+ 	setupPlaybackBounds();
++	// DeluQ patch 0166: the pending start will use the new sync point.
++	if (voiceSample && voiceSample->recoveringClip) {
++		return;
++	}
+ 	sampleZoneChanged(modelStack); // Will only do any thing if there is in fact a voiceSample - which is what we want
+ 
+ 	if (!mayMakeSound) {
+@@ -685,7 +694,7 @@ void AudioClip::setSampleMarker(uint64_t& marker, uint64_t position) {
+ }
+ 
+ void AudioClip::sampleZoneChanged(ModelStackWithTimelineCounter const* modelStack) {
+-	if (voiceSample) {
++	if (voiceSample && !voiceSample->recoveringClip) { // DeluQ patch 0166: no valid position yet
+ 
+ 		int32_t priorityRating = getClusterPriority();
+ 
+@@ -735,6 +744,11 @@ void AudioClip::render(ModelStackWithTimelineCounter* modelStack, std::span<q31_
+ 			return;
+ 		}
+ 
++		// DeluQ patch 0166: the envelope ran during the gap. Ramp from silence to its current level.
++		if (voiceSample->recoveringClip) {
++			amplitudeIncrement += amplitude / static_cast<int32_t>(outputBuffer.size());
++			amplitude = 0;
++		}
+ 		doingLateStart = false;
+ 	}
+ 
+@@ -923,13 +937,48 @@ justDontTimeStretch:
+ 
+ 	if (!stillActive) {
+ doUnassign:
+-		unassignVoiceSample(false);
++		// DeluQ patch 0166: never restart a clip fading out after a stop.
++		if (static_cast<AudioOutput*>(output)->envelope.state >= EnvelopeStage::FAST_RELEASE) {
++			unassignVoiceSample(false);
++		}
++		else {
++			handleReadFailure();
++		}
++	}
++	else if (voiceSample->recoveringClip) {
++		// DeluQ patch 0166: leave speculative allocation to ordinary playback.
++		voiceSample->recoveringClip = false;
+ 	}
+ 	else {
+ 		prefetchClustersAhead(sample);
+ 	}
+ }
+ 
++// DeluQ patch 0166: a clean end drops the current cluster. A late read leaves it on the failing head.
++void AudioClip::handleReadFailure() {
++	Cluster* missed = voiceSample->clusters[0];
++	if ((!missed || missed->loaded) && voiceSample->timeStretcher) {
++		missed = voiceSample->timeStretcher->olderPartReader.clusters[0];
++	}
++	maySetupCache = false;
++	if (!missed || missed->loaded || !guide.sequenceSyncLengthTicks) {
++		unassignVoiceSample(false);
++		return;
++	}
++
++	// Keep one reason across teardown so the queue can't drop the read.
++	missed->addReason();
++	voiceSample->beenUnassigned(false);
++	voiceSample->clusters[0] = missed;
++	voiceSample->currentPlayPos = nullptr;
++	voiceSample->reassessmentLocation = nullptr;
++	voiceSample->clusterStartLocation = nullptr;
++	voiceSample->noteOn(&guide, 0, getClusterPriority());
++	voiceSample->forAudioClip = true;
++	doingLateStart = true;
++	voiceSample->recoveringClip = true;
++}
++
+ // The VoiceSample holds reasons on the Clusters it's about to play, but only enqueues each one as playback reaches the
+ // one before, which on a slow card can be too late. So have the AudioFileManager hold a few more beyond those, until
+ // the VoiceSample gets to them and holds them itself.
+@@ -943,7 +992,9 @@ void AudioClip::prefetchClustersAhead(Sample* sample) {
+ 	if (furthestCluster == nullptr) {
+ 		return;
+ 	}
+-	if (furthestCluster == prefetchedAheadOf && audioFileManager.getPrefetchGeneration() == prefetchGenerationSeen) {
++	// DeluQ patch 0166: the first prefetch after a trimmed restart may be the reader's own lookahead.
++	if (!voiceSample->deferredLookahead && furthestCluster == prefetchedAheadOf
++	    && audioFileManager.getPrefetchGeneration() == prefetchGenerationSeen) {
+ 		return;
+ 	}
+ 	prefetchedAheadOf = nullptr;
+@@ -955,7 +1006,7 @@ void AudioClip::prefetchClustersAhead(Sample* sample) {
+ 	}
+ 
+ 	// While recording, Clusters past what's been written aren't on the card yet
+-	if (recorder != nullptr) {
++	if (recorder != nullptr && (!voiceSample->deferredLookahead || recorder->sample == sample)) { // DeluQ patch 0166
+ 		return;
+ 	}
+ 
+@@ -971,6 +1022,17 @@ void AudioClip::prefetchClustersAhead(Sample* sample) {
+ 		if (!audioFileManager.prefetchCluster(sample, clusterIndex)) {
+ 			return; // Try again next time
+ 		}
++		// DeluQ patch 0166: borrow the ordinary prefetch instead of allocating during the seek.
++		if (voiceSample->deferredLookahead) {
++			voiceSample->deferredLookahead = false;
++			Cluster* next = sample->clusters.getElement(clusterIndex)->cluster;
++			if (next && !voiceSample->clusters[1]) {
++				next->addReason();
++				voiceSample->clusters[1] = next;
++				audioFileManager.claimPrefetch(next);
++			}
++			return;
++		}
+ 	}
+ 	prefetchedAheadOf = furthestCluster;
+ 	prefetchGenerationSeen = audioFileManager.getPrefetchGeneration();
+diff --git a/deluge/src/deluge/model/clip/audio_clip.h b/deluge/src/deluge/model/clip/audio_clip.h
+index b3f2d5b174fcbf2201bc6065597564ee6221f223..972b67be8e1b9dfecfd5a1663e225f8e4d312dc1 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.h
++++ b/deluge/src/deluge/model/clip/audio_clip.h
+@@ -173,6 +173,7 @@ private:
+ 	LoopType getLoopingType(ModelStackWithTimelineCounter const* modelStack);
+ 	LoopType getLoopingType(bool clipContinuesAtEnd);
+ 	void prefetchClustersAhead(Sample* sample);
++	void handleReadFailure(); // DeluQ patch 0166
+ 	void clearSample(Action* action);
+ 	/// Priority for loading our Clusters - see ClusterPriority::forAudioClip()
+ 	[[nodiscard]] int32_t getClusterPriority() const;
+diff --git a/deluge/src/deluge/model/voice/voice_sample.cpp b/deluge/src/deluge/model/voice/voice_sample.cpp
+index 45d51ac325618b60fe3a89538e221c5e6b5a95e7..fb387a9a83583dbd329171ff1a973bbd9ad6341d 100644
+--- a/deluge/src/deluge/model/voice/voice_sample.cpp
++++ b/deluge/src/deluge/model/voice/voice_sample.cpp
+@@ -46,6 +46,7 @@ void VoiceSample::beenUnassigned(bool wontBeUsedAgain) {
+ void VoiceSample::noteOn(SamplePlaybackGuide* guide, uint32_t samplesLate, int32_t priorityRating) {
+ 
+ 	doneFirstRenderYet = false;
++	deferredLookahead = false; // DeluQ patch 0166: discard the old pass
+ 	cache = nullptr;
+ 
+ 	pendingSamplesLate = samplesLate; // We store this to deal with later, because in order to deal with this we need to
+@@ -409,15 +410,30 @@ LateStartAttemptStatus VoiceSample::attemptLateSampleStart(SamplePlaybackGuide*
+ 
+ 	int32_t clusterIndex = startAtClusterIndex;
+ 
++	// DeluQ patch 0166: keep a late read pinned until it arrives or the clock passes it in either direction.
++	if (recoveringClip) {
++		for (Cluster* pending : clusters) {
++			if (pending && !pending->loaded
++			    && (clusterIndex - static_cast<int32_t>(pending->clusterIndex)) * voiceSource->playDirection <= 0) {
++				return LateStartAttemptStatus::WAIT;
++			}
++		}
++		deferredLookahead = false;
++	}
++
+ 	// We load our new Clusters into a secondary array first, to preserve the reason-holding power of whatever is
+ 	// already in our main one until we unassign them below
+ 	std::array<Cluster*, kNumClustersLoadedAhead> newClusters{};
+ 
+ 	for (int32_t l = 0; l < kNumClustersLoadedAhead; l++) {
+ 
+-		// Grab it.
+-		newClusters[l] = sample->clusters.getElement(clusterIndex)
+-		                     ->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
++		// DeluQ patch 0166: enqueue the wanted cluster even beyond the prefetch. Defer only the lookahead.
++		auto* entry = sample->clusters.getElement(clusterIndex);
++		if (recoveringClip && l && !entry->cluster) {
++			deferredLookahead = true;
++			break;
++		}
++		newClusters[l] = entry->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
+ 
+ 		// If failure (would only happen in insanely rare case where there's no free RAM)
+ 		if (l == 0 && !newClusters[l]) {
+@@ -541,6 +557,10 @@ bool VoiceSample::weShouldBeTimeStretchingNow(Sample* sample, SamplePlaybackGuid
+ 
+ 		timeStretcher->init(sample, this, guide, (int64_t)playSample << 24, sample->numChannels, phaseIncrement,
+ 		                    timeStretchRatio, playDirection, priorityRating, 0, loopingType);
++		// DeluQ patch 0166: the fresh clip seek already ignores markers. No hop or transient cache needed yet.
++		if (recoveringClip) {
++			return true;
++		}
+ 		bool success = reassessReassessmentLocation(
+ 		    guide, sample,
+ 		    priorityRating); // Got to - because time stretching affects the SampleLowLevelReader's adherence to markers
+diff --git a/deluge/src/deluge/model/voice/voice_sample.h b/deluge/src/deluge/model/voice/voice_sample.h
+index d3519842517373ca379d2f91e8e70d6831b62ab1..f97fa8e7fea715bcdabaafe6751ff2494099db24 100644
+--- a/deluge/src/deluge/model/voice/voice_sample.h
++++ b/deluge/src/deluge/model/voice/voice_sample.h
+@@ -97,9 +97,11 @@ public:
+ 	bool doneFirstRenderYet = false;
+ 	bool fudging = false;
+ 	bool writingToCache = false; // Value is only valid if cache assigned
+-	// These two share one byte, so VoiceSample stays the same size with ping-pong (another bool would push the members
++	// These flags share one byte, so VoiceSample stays the same size with ping-pong (another bool would push the members
+ 	// after them along by 4 bytes, and the whole object up to the next 16)
+ 	bool forAudioClip : 1 = false; // This is a wee bit of a hack - but we need to be able to know this
++	bool recoveringClip : 1 = false; // DeluQ patch 0166: until the first good render after a miss
++	bool deferredLookahead : 1 = false; // DeluQ patch 0166: restart normal streaming next window
+ 
+ private:
+ 	bool loopIncomingTurned : 1 = false; // The loop crossfade's incoming pass runs the other way (ping-pong)

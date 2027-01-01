@@ -173,6 +173,7 @@ private:
 	LoopType getLoopingType(ModelStackWithTimelineCounter const* modelStack);
 	LoopType getLoopingType(bool clipContinuesAtEnd);
 	void prefetchClustersAhead(Sample* sample);
+	void handleReadFailure(); // DeluQ patch 0166
 	void clearSample(Action* action);
 	/// Priority for loading our Clusters - see ClusterPriority::forAudioClip()
 	[[nodiscard]] int32_t getClusterPriority() const;
