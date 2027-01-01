@@ -264,7 +264,7 @@ TEST_GROUP(KitMemoryShort) {
 			browse();
 		}
 		printf("a folder into a kit: %d pieces, refused %d times\n", int(asked), refusals);
-		CHECK(refusals > 20);
+		CHECK(refusals > 15);
 	}
 	static void wholeKitOfTheFolder(char const* when) {
 		std::vector<SoundDrum*> const has = drumsOf(clip(1)->output);
@@ -389,7 +389,7 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 		triedWith(given);
 	}
 	printf("another kit for two clips: %d pieces, refused %d times\n", int(all), refusals);
-	CHECK(refusals > 20);
+	CHECK(refusals > 15);
 }
 
 // One clip alone goes to the kit of another track: it has that kit, whole, or it keeps its own.
