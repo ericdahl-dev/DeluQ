@@ -220,9 +220,13 @@ TEST_GROUP(KitMemoryShort) {
 			put(std::string(kFolder) + "/" + name + ".WAV", std::string(wav.begin(), wav.end()));
 		}
 	}
-	/// The folder is made into a kit again and again, with one piece of memory more each time, until all are given.
 	void folderIntoAKit(std::string const& osc) {
 		put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("FIRST", osc)), clipOf("ZZK0", 1, "0x30000000")));
+		withEachPieceMore(false);
+		withEachPieceMore(true); // the files are known by now: a try that fails adds nothing to what the engine keeps of them
+	}
+	/// The folder is made into a kit again and again, with one piece of memory more each time, until all are given.
+	void withEachPieceMore(bool filesKnown) {
 		load(1);
 		browse();
 		std::string const before = saved();
@@ -246,13 +250,13 @@ TEST_GROUP(KitMemoryShort) {
 				noneHeld(when.c_str());
 				same(before, saved(), when.c_str());
 				POINTERS_EQUAL_TEXT(&sampleBrowser, getCurrentUI(), when.c_str());
-				// Again: it leaves no more behind, now that the files are known
-				uint64_t const used = memoryInUse();
-				if (!tried()) {
+				if (filesKnown) { // Again: it leaves no more behind
+					uint64_t const used = memoryInUse();
+					CHECK_FALSE_TEXT(tried(), when.c_str());
 					clearPopup();
 					UNSIGNED_LONGS_EQUAL_TEXT(used, memoryInUse(), when.c_str());
-					continue;
 				}
+				continue;
 			}
 			STRCMP_EQUAL_TEXT("", popup().c_str(), when.c_str());
 			wholeKitOfTheFolder(when.c_str());
