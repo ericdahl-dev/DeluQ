@@ -1,8 +1,9 @@
 Subject: An oscillator sync at the lowest pitches keeps to its buffer
 Purpose: renderOscSync counts the samples to the next crossover by dividing by the resetting oscillator's phase increment. The lowest
   note with the sound and the oscillator transposed all the way down has an increment of a few tens, and any pitch modulation rounds
-  that to 0 (Voice::adjustPitch()): a wave with pulse width, rendered as synced to its own cycle, then divided by zero. An increment of
-  1 could make the count wrap around to 0. The divisor is at least 1 and the quotient at most 2^31 - 1; every other increment gives
+  that to 0 (Voice::adjustPitch()): a wave with pulse width, rendered as synced to its own cycle, then divided by zero. On ARM that gives
+  2^32 - 1 (host_divide.cpp), the count wraps around to 0 and the render never ends: the engine stood still. An increment of
+  1 could make the count wrap around to 0 too. The divisor is at least 1 and the quotient at most 2^31 - 1; every other increment gives
   the count it gave
 Why not host-side: the count is made inside the engine's render
 Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same line, by reading
