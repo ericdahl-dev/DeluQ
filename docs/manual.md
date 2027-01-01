@@ -1586,6 +1586,9 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
   plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
+- **A card that is late** leaves a short gap in an audio clip, which then goes on in time with the song, as soon as the card
+  has caught up. Before, the clip could stay silent until its loop began again. (Passes the engine's tests; not yet tried
+  on the board.)
 - **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
   lasts the bars it was recorded for and plays back in time, rests and all: a track that is silent for a while, because it rests,
   is muted, has its clip off or waits for another that is soloed, is recorded as silence. You get what you hear of the track. With no

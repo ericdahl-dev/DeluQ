@@ -139,5 +139,7 @@
 0152-a-hold-goes-with-its-clip.patch
 0153-a-takes-rounds-go-with-it.patch
 0155-a-track-starts-without-its-old-tail.patch
+0156-the-tempo-is-rounded-not-cut.patch
 0162-a-new-key-starts-clean.patch
 0165-a-special-controller-goes-with-its-ids.patch
+0166-a-late-clip-joins-again.patch

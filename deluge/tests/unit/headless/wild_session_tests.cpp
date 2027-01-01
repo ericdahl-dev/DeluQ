@@ -347,10 +347,7 @@ private:
 		Values values;
 		song_changes::now([&](song_changes::Kind kind, std::string const& where, std::string const& value) {
 			// The tempo's fraction of a sample a tick: a load rounds it (savesTheSame() has how far it may).
-			// And the tempo's parameter: a load cuts the tempo to a hundredth of a BPM below where it rounds (195 becomes
-			// 194.99 there, the clock stays: a finding of this test's, with a test of its own).
-			if (kind != song_changes::Kind::view && where != "song/timerTickFraction"
-			    && where != "song/songParams/layeredUnpatchedParams/tempo") {
+			if (kind != song_changes::Kind::view && where != "song/timerTickFraction") {
 				values.emplace_back(where, value);
 			}
 		});
