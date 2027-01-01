@@ -2113,7 +2113,10 @@ board and heard. What works today, in the tests on a PC:
 - **The eight controls are on the Push's encoders**, on the Device page: press **Device** on an FM1-8P track
   ([The Device page](#the-device-page)).
 
-Not there yet: there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+The track's pan, on the Mix page, places it from left to right, as it does any other sound (not yet tried on the board). A pan
+patched to an LFO or locked to a note does nothing for it.
+
+Not there yet: the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
