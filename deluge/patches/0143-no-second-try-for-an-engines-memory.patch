@@ -1,0 +1,42 @@
+Subject: A song refused for a hosted engine's memory isn't read a second time
+Purpose: While a song plays, one that turns out not to fit is read once more, with room made (patch 0089): the clips that are off, the
+  arrangement and the undo steps of the song that plays are deleted for it. Since patch 0112 a song whose hosted engine gets no memory
+  is refused as one that doesn't fit, so it went the same way. But an engine's memory is the host's, of which that frees nothing: the
+  second try failed too, and unsaved work was gone. Now such a song is refused at once, and the song that plays stays whole
+Why not host-side: the song loader decides on the second try; the slot (deluge/hosted) only counts how often memory was short
+Upstream: local-only (hosted engines are DeluQ's)
+Files: none
+Ticket: avdzlsq3
+Test: HeadlessTests, DamagedSong (deluge/tests/unit/headless/damaged_song_tests.cpp):
+  OneWhoseEngineGetsNoMemoryCostsTheSongThatPlaysNothing. It fails without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 7ecdcc36179684a0aedb4a89ba73e412e680c54a..cc4478a8cecaabed5fce023f5920ad1188c553ca 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -58,6 +58,7 @@
+ #include "cut_off.h" // DeluQ patch 0080: deluge/hosted
+ #include "room_for_a_song.h" // DeluQ patch 0089: deluge/hosted
+ #include "damaged_text.h" // DeluQ patch 0092: deluge/hosted
++#include "hosted_slot.h" // DeluQ patch 0143: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -504,6 +505,7 @@ void LoadSongUI::performLoad() {
+ 		playbackHandler.songSwapShouldPreserveTempo = Buttons::isButtonPressed(deluge::hid::button::TEMPO_ENC);
+ 	}
+ 
++	uint32_t const enginesRefused = hosted::Slot::timesOutOfMemory(); // DeluQ patch 0143
+ readTheSong: // DeluQ patch 0089
+ 	void* songMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
+ 	if (!songMemory) {
+@@ -512,7 +514,8 @@ ramError:
+ 
+ someError:
+ 		// DeluQ patch 0089: they didn't fit after all. Again, with room made
+-		if (bothFit && error == Error::INSUFFICIENT_RAM) {
++		// DeluQ patch 0143: but not for a hosted engine: its memory is the host's, of which this frees nothing
++		if (bothFit && error == Error::INSUFFICIENT_RAM && hosted::Slot::timesOutOfMemory() == enginesRefused) {
+ 			activeDeserializer->closeWriter();
+ 			makeRoomBesideTheSongThatPlays();
+ 			bothFit = false;

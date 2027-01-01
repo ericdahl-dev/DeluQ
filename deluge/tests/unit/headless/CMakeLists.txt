@@ -29,6 +29,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     freeze_tests.cpp
     idle_tests.cpp
     realtime_tests.cpp
+    memory_lock_tests.cpp
     output_meters_song_tests.cpp
     engine_status_tests.cpp
     note_repeat_tests.cpp
@@ -73,10 +74,13 @@ if (DELUGE_HOST_MAIN_LOOP)
   # pad_latency_tests.cpp: the measurement's own song.
   target_compile_definitions(HeadlessTests PRIVATE PAD_LATENCY_SONG="${CMAKE_CURRENT_LIST_DIR}/pad_latency/SONGS/PADTEST.XML")
   # known_start.cpp: a voice start that the machine held up isn't what one costs.
-  # filled_memory.cpp: the blocks the firmware is given, filled with a byte of the test's choice.
+  # filled_memory.cpp: the blocks the firmware is given, filled with a byte of the test's choice, or refused.
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections "LINKER:--wrap=_ZN11AudioEngine12voiceStartedEj"
-    "LINKER:--wrap=_ZN12MemoryRegion5allocEjbPv")
+    "LINKER:--wrap=_ZN12MemoryRegion5allocEjbPv" "LINKER:--wrap=_ZN22GeneralMemoryAllocator5allocEjbbPv")
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+  # export_command_tests.cpp: one export with the exporter itself (../bounce), which is built first.
+  add_dependencies(HeadlessTests deluq-bounce)
+  target_compile_definitions(HeadlessTests PRIVATE DELUQ_BOUNCE="$<TARGET_FILE:deluq-bounce>")
   # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one
   # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It
   # still links CppUTest's library, which the profile's allocator stand-in (../parameters/mocks/memory.cpp) calls on a

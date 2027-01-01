@@ -40,10 +40,14 @@ jobs:
           sh board-setup-test.sh
           sh scripts/bounce-test.sh
           sh scripts/pad-latency-board-test.sh
+          sh scripts/stall-probe-test.sh
           sh scripts/hosted-armhf-test.sh
           python3 -I scripts/bench-summary-test.py
           python3 -I scripts/beside-engine-test.py
           python3 -I scripts/fm18p-bank-presets-test.py
+          python3 -I scripts/drum-presets.py --check
+          python3 -I scripts/rxl-presets.py --check
+          python3 -I scripts/m24-presets.py --check
           python3 -I scripts/hardware-compare-test.py
           python3 -B scripts/hdmi_grab_test.py
           # The design rules' tests (docs/ux): each imports the renderers beside it, so from that folder, as a module

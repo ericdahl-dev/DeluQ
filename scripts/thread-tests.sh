@@ -39,7 +39,10 @@ log="$BUILD/run.log"
 # The output shown as it comes and kept, to tell a race from TSan's other errors, which share its exit code.
 { $run "$@" 2>&1; echo $? > "$BUILD/run.status"; } | tee "$log"
 status=$(cat "$BUILD/run.status")
-if [ "$status" = 0 ]; then
+if [ "$status" = 0 ] && grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)' "$log"; then
+	echo "ThreadTests: FAIL (no test ran: a filter that matches nothing is no pass)"
+	exit 1
+elif [ "$status" = 0 ]; then
 	echo "ThreadTests: PASS (no data race reported)"
 	exit 0
 elif grep -q "WARNING: ThreadSanitizer: data race" "$log"; then

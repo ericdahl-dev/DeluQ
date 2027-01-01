@@ -13,8 +13,12 @@
 #include "processing/audio_output.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
+#include "processing/sound/synth_mode_traits.h"
+#include "storage/multi_range/multisample_range.h"
 #include <algorithm>
+#include <bit>
 #include <functional>
+#include <map>
 #include <numeric>
 #include <utility>
 
@@ -30,8 +34,34 @@ struct Cycle {
 	std::string otherwise;
 };
 
+/// Samples of a zone that take turns, one to a note (round robin): they come round after a number of notes, whatever time that takes.
+struct Turns {
+	/// Notes that take a turn: so many each time after so many ticks.
+	struct Notes {
+		int64_t ticks;
+		int64_t count;
+	};
+	int64_t samples;
+	std::vector<Notes> notes;
+	bool told = true;    ///< The loop's notes are about what plays them
+	bool counted = true; ///< Else it isn't known how many the notes make: an arpeggio plays them, or one sounds on into the next
+
+	/// How many times these ticks, in which all else comes round, until the samples do.
+	[[nodiscard]] int64_t timesOf(int64_t ticks) const {
+		int64_t played = 0;
+		for (Notes const& some : notes) {
+			if (!counted || ticks % some.ticks != 0) {
+				return samples; // Right for any number
+			}
+			played += ticks / some.ticks * some.count;
+		}
+		return samples / std::gcd(samples, played);
+	}
+};
+
 struct Listener {
 	std::vector<Cycle> cycles;
+	std::vector<Turns> turns;
 	std::vector<std::string> notes;
 	Drum const* only = nullptr; ///< Of a kit, the one that is told of; null: all
 	bool heeds = true;
@@ -141,6 +171,67 @@ int64_t periodOf(LFOConfig const& lfo) {
 		return even % 2 == 0 ? even * 3 / 2 : even * 3;
 	default:
 		return even;
+	}
+}
+
+/// The samples of a zone that this note can play, a bit each. More than one: they take turns.
+uint32_t samplesFor(MultisampleRange& zone, Note const& note) {
+	uint32_t loaded = 0;
+	uint32_t inItsBand = 0;
+	for (uint8_t slot = 0; slot <= zone.rrCount; slot++) {
+		SampleHolderForVoice const* const holder = zone.getVariantHolder(slot);
+		if (holder == nullptr || holder->audioFile == nullptr) {
+			continue;
+		}
+		loaded |= 1U << slot;
+		if (note.velocity >= zone.getVelocityRangeMin(slot) && note.velocity <= zone.getVelocityRangeMax(slot)) {
+			inItsBand |= 1U << slot;
+		}
+	}
+	return zone.rrMode != MultisampleRange::RRMode::Velocity ? loaded : inItsBand != 0 ? inItsBand : 1;
+}
+
+/// The samples that these rows play on this sound, where a zone has more than one. pitchOf: a row's note, as the sound gets it.
+void listenToTurns(Sound& sound, std::vector<NoteRow*> const& rows, std::function<int32_t(NoteRow const&)> const& pitchOf, Clip const& clip, bool arpeggio,
+                   Listener& listener) {
+	for (Source& source : sound.sources) {
+		if (source.oscType != OscType::SAMPLE || !source.hasMultisampleRanges() || !synth_mode::mayHaveResourceOscillators(sound.getSynthMode())) {
+			continue;
+		}
+		std::map<std::pair<int32_t, uint32_t>, Turns> all; // by the zone, and by which of its samples
+		for (NoteRow* const row : rows) {
+			int32_t const which = source.getRangeIndex(pitchOf(*row) + sound.transpose);
+			if (which >= source.ranges.getNumElements()) {
+				continue;
+			}
+			auto& zone = static_cast<MultisampleRange&>(*source.ranges.getElement(which));
+			int32_t const length = row->loopLengthIfIndependent != 0 ? row->loopLengthIfIndependent : clip.loopLength;
+			for (int32_t i = 0; i < row->notes.getNumElements(); i++) {
+				Note& note = *row->notes.getElement(i);
+				Iterance const iterance = note.getIterance();
+				uint32_t const samples = samplesFor(zone, note);
+				if (std::popcount(samples) < 2 || note.isDrone(length) || note.getFill() == FillMode::FILL
+				    || (iterance.divisor == 0 && iterance != kDefaultIteranceValue)) {
+					continue; // One that is held all the way round keeps its sample. And what the loop leaves out
+				}
+				if (zone.rrMode == MultisampleRange::RRMode::Random || zone.rrMode == MultisampleRange::RRMode::NoRepeat) {
+					listener.tell("its samples are picked by chance: the loop has them as they fell this once");
+					continue;
+				}
+				Turns& turns = all.try_emplace({which, samples}, Turns{.samples = std::popcount(samples)}).first->second;
+				turns.counted = !arpeggio && sound.polyphonic != PolyphonyMode::LEGATO;
+				int32_t const rounds = std::max<int32_t>(iterance.divisor, 1);
+				int64_t count = iterance.divisor == 0 ? 1 : 0;
+				for (int32_t round = 0; round < iterance.divisor; round++) {
+					count += iterance.passesCheck(round, false);
+				}
+				turns.notes.push_back({int64_t(length) * rounds, count});
+			}
+		}
+		for (auto& [which, turns] : all) {
+			turns.told = listener.heeds;
+			listener.turns.push_back(std::move(turns));
+		}
 	}
 }
 
@@ -269,6 +360,10 @@ void listenToSounds(Clip& clip, Listener& listener) {
 	if (clip.output->type == OutputType::SYNTH) {
 		auto& instrumentClip = static_cast<InstrumentClip&>(clip);
 		listenToSound(static_cast<SoundInstrument&>(*clip.output), clip.paramManager, held, listener);
+		std::vector<NoteRow*> rows;
+		forEachRow(clip, [&](NoteRow& row) { rows.push_back(&row); });
+		listenToTurns(static_cast<SoundInstrument&>(*clip.output), rows, [](NoteRow const& row) { return int32_t(row.y); }, clip,
+		              instrumentClip.arpSettings.mode != ArpMode::OFF, listener);
 		listenToArpeggio(&instrumentClip.arpSettings, *clip.paramManager.getUnpatchedParamSet(), held, listener);
 		return;
 	}
@@ -277,6 +372,8 @@ void listenToSounds(Clip& clip, Listener& listener) {
 		bool const drone = row.notes.getElement(0)->isDrone(length);
 		listener.about(&drum);
 		listenToSound(drum, row.paramManager, drone, listener);
+		listenToTurns(drum, {&row}, [](NoteRow const&) { return int32_t(kNoteForDrum); }, clip,
+		              drum.arpSettings.mode != ArpMode::OFF || static_cast<InstrumentClip&>(clip).arpSettings.mode != ArpMode::OFF, listener);
 		listenToArpeggio(&drum.arpSettings, *row.paramManager.getUnpatchedParamSet(), drone, listener);
 	});
 	listener.about(nullptr);
@@ -346,6 +443,16 @@ void listenToDucking(Clip& clip, std::vector<Clip*> const& others, Listener& lis
 }
 } // namespace
 
+std::vector<int64_t> loopsOfNotes(Clip& clip) {
+	Listener listener;
+	listenToNotes(clip, listener);
+	std::vector<int64_t> loops{thereAndBack(clip.loopLength, clip.sequenceDirectionMode)};
+	for (Cycle const& cycle : listener.cycles) {
+		loops.push_back(cycle.ticks);
+	}
+	return loops;
+}
+
 Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* drum) {
 	Listener listener;
 	listener.only = drum;
@@ -371,6 +478,16 @@ Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* d
 		}
 		else if (std::find(rounds.notes.begin(), rounds.notes.end(), cycle.otherwise) == rounds.notes.end()) {
 			rounds.notes.push_back(cycle.otherwise);
+		}
+	}
+	// Last, as they go by how much is played until all else has come round.
+	for (Turns const& turns : listener.turns) {
+		if (int64_t const together = rounds.ticks * turns.timesOf(rounds.ticks); together <= most) {
+			rounds.ticks = together;
+		}
+		else if (std::string const note = "its samples that take turns don't come round within 64 bars: the loop has them as they fell this once";
+		         turns.told && std::find(rounds.notes.begin(), rounds.notes.end(), note) == rounds.notes.end()) {
+			rounds.notes.push_back(note);
 		}
 	}
 	int64_t const beat = currentSong->getBarLength() / 4;

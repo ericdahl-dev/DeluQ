@@ -48,7 +48,7 @@ spec.loader.exec_module(settings)
 PIECE = 256 * 1024
 MOST_NAMED = 40  # files named at once; how many more is said
 CARD, PREVIOUS, NOTE = "card.img", "card.img.prev", "card.img.prev.only"
-PROGRAMS = ("deluq", "HdmiKiosk")  # the ones whose old version is kept too
+PROGRAMS = ("deluq", "deluq-bounce", "HdmiKiosk")  # the ones whose old version is kept too; deluq-bounce is the export's
 TEMPORARY = ".deluq-carry.tmp"
 # Seconds before the look that a file must have been saved for what the look found to count: FAT's clock has steps of two, so one
 # saved again right after, as big and in the same place, has the same entry.

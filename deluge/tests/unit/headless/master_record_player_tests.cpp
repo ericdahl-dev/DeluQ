@@ -9,6 +9,7 @@
 #include "host_audio.h"
 #include "master_record.h"
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -50,18 +51,18 @@ public:
 		next_ = kRingFrames;
 	}
 	long take(host_audio::Period& period) override {
-		int32_t const* const frames = period.frames();
+		usleep(100); // not a spin on a real-time thread
 		constexpr unsigned long count = host_audio::Period::kFrames;
 		size_t const at = (size_t)taken_.load(std::memory_order_relaxed) * kChannels;
-		if (at + count * kChannels <= got_.size()) {
-			std::memcpy(&got_[at], frames, count * kChannels * sizeof(int32_t));
+		if (at + count * kChannels > got_.size()) {
+			return -EAGAIN; // full until stop()
 		}
+		std::memcpy(&got_[at], period.frames(), count * kChannels * sizeof(int32_t));
 		for (unsigned long i = 0; i < count; i++) {
 			setSlot((slot_ + i) % kRingFrames, next_++);
 		}
 		slot_ = (slot_ + count) % kRingFrames;
 		taken_.fetch_add((uint32_t)count, std::memory_order_release);
-		usleep(100); // not a spin on a real-time thread
 		return (long)count;
 	}
 	/// Frames taken so far.
@@ -140,7 +141,7 @@ TEST(MasterRecordPlayer, TheFileHoldsTheTopBitsOfEveryFrameTheCardTook) {
 	master_record::Recorder recorder({.folder = folder, .log = [](std::string const&) {}});
 	host_audio::setSink(&recorder);
 	CHECK(recorder.start());
-	NumberingCard card(kPeriods + 64);
+	NumberingCard card(kPeriods);
 	CHECK(host_audio::startOn(card));
 	for (int i = 0; i < 20000 && card.taken() < kPeriods * kPeriodFrames; i++) {
 		usleep(500);
@@ -150,8 +151,7 @@ TEST(MasterRecordPlayer, TheFileHoldsTheTopBitsOfEveryFrameTheCardTook) {
 	master_record::Recorder::Result const result = recorder.stop();
 	host_audio::setSink(nullptr);
 	uint32_t const taken = card.taken();
-	CHECK(taken >= kPeriods * kPeriodFrames);
-	CHECK(taken <= (kPeriods + 64) * kPeriodFrames);
+	LONGS_EQUAL(kPeriods * kPeriodFrames, taken);
 	LONGS_EQUAL(0, result.dropped);
 	LONGS_EQUAL(taken, result.frames);
 

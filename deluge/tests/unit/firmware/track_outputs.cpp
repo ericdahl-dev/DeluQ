@@ -91,6 +91,11 @@ void renderStarts(bool heard) {
 	pairs.update(currentSong, std::span{tracks}.first(count), pairsNow);
 }
 
+uint8_t firstOutputOf(int32_t index) {
+	int const pair = pairsNow != 0 ? pairs.pairOf(index) : TrackPairs::kNone;
+	return pair < 0 ? 0 : uint8_t(3 + 2 * pair);
+}
+
 void sent(size_t frames, size_t renderOffset) {
 	TrackRing::Sources sources{};
 	for (unsigned pair = 0; pair < pairsNow; pair++) {

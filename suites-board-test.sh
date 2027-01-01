@@ -29,6 +29,7 @@ setup() {
 		cat > "$S/$t" <<EOF
 #!/bin/sh
 echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
+if [ "\${SLOW:-}" = $t ]; then echo "TEST(Slow, one) starts"; sleep 5; fi
 if [ "\${ZERO:-}" = $t ]; then echo "OK (0 tests, 0 ran, 0 checks, 0 ignored, 0 filtered out, 0 ms)"
 else echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"; fi
 EOF
@@ -54,7 +55,7 @@ for t in $BOARD_SUITES; do
 	grep -q "^$t " "$T/ran.log" 2>/dev/null || fail "$t didn't run"
 done
 grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
-grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
+grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=auto HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
 	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
 # The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K,
 # Takes32K and Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).
@@ -70,6 +71,14 @@ rm -rf "$T"
 # A suite that ran no test is no pass (pc-suites.sh refuses one too): "OK (0 tests" in any suite fails the run.
 case=zero-tests; failed_before=$failed; failed=0; setup; run 95 env ZERO=ParameterTests
 grep -q "^ParameterTests: FAIL" "$T/out.txt" || fail "a run of 0 tests is called: $(grep '^ParameterTests' "$T/out.txt")"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
+# A run that hits its limit says so, with the test it was in, and fails.
+case=limit-hit; failed_before=$failed; failed=0; setup; run 95 env SLOW=HeadlessTests HEADLESS_TIMEOUT=1
+grep -q "^HeadlessTests: FAIL (exit 137)" "$T/out.txt" || fail "a killed run is called: $(grep '^HeadlessTests' "$T/out.txt")"
+grep -q "Stopped at its limit of 1 s, in TEST(Slow, one)" "$T/out.txt" || fail "doesn't say the limit was hit: $(grep -i limit "$T/out.txt")"
 [ $failed = 0 ] && echo "PASS $case"
 [ $failed_before = 0 ] || failed=1
 rm -rf "$T"

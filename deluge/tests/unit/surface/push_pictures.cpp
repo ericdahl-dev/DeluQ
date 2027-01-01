@@ -6,17 +6,18 @@
 
 namespace surface {
 namespace {
-std::string overlayOf(take::Take const* take, double now) {
+std::string overlayOf(take::Take const* take, bool setupHeld, double now) {
 	if (take == nullptr) {
 		return {};
 	}
 	take::View const& view = take->view();
 	std::string const banner = take->banner(now);
-	if (view.state == take::State::idle && banner.empty()) {
+	if (!take::tagShown(view, setupHeld) && banner.empty()) {
 		return {};
 	}
 	return std::to_string(int(view.state)) + "/" + std::to_string(view.gap) + "/" + std::to_string(int(view.error)) + "/"
-	       + take::elapsed(view.frames) + "/" + banner;
+	       + take::elapsed(view.frames) + "/" + std::to_string(int(view.disk)) + "/" + std::to_string(view.left) + "/"
+	       + std::to_string(view.word) + std::to_string(view.saved) + std::to_string(setupHeld) + "/" + banner;
 }
 /// The page with the key of the track a tap would switch marked.
 mix::Page tapped(mix::Page page, engine_status::Status const& status, SwitchHold const& hold) {
@@ -56,7 +57,8 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 }
 
 std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double now) {
-	std::string overlay = overlayOf(in.take, now);
+	std::string const takes = overlayOf(in.take, in.setupHeld, now);
+	std::string overlay = takes + (in.banner.empty() ? "" : "|" + in.banner);
 	bool const page = in.mix || in.device;
 	bool const oledSeen = !page || model_.page().dock;
 	auto const sameHand = [](device::Hand const& a, device::Hand const& b) { return a == b; };
@@ -79,7 +81,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
-	bool const due = in.start != start_ || in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
+	bool const due = in.start != start_ || in.load != load_ || in.exporting != exporting_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
 	                 || in.hand.frozen != hand_.frozen || in.hand.freezeEnds != hand_.freezeEnds
 	                 || box != box_;
@@ -87,6 +89,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	mix_ = in.mix;
 	hold_ = in.hold;
 	load_ = in.load;
+	exporting_ = in.exporting;
 	start_ = in.start;
 	device_ = in.device;
 	hand_ = in.hand;
@@ -100,6 +103,9 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		else if (in.load) {
 			load_view::render(*in.load, pixels);
+		}
+		else if (in.exporting) {
+			export_page::render(*in.exporting, push_page::Pixels(pixels));
 		}
 		else if (in.mix) {
 			mix::render(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(), oled, pixels);
@@ -124,8 +130,8 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		else {
 			drawOled(oled, pixels);
 		}
-		if (page) {
-			bool const plain = !in.start && !in.load && !in.hand.haze;
+		if (page && !in.exporting) {
+			bool const plain = !in.start && !in.load && !in.exporting && !in.hand.haze;
 			bool const ends = in.hand.frozen && in.hand.freezeEnds && box.text.empty();
 			if (plain && in.mix && !ends && box.text.empty() && model_.page().sends == mix::Page::Sends::notPerStep) {
 				mix::drawNotPerStep({pixels}); // Over FROZEN too, for as long as the step is held
@@ -136,8 +142,11 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 			drawMasterBox({pixels}, box);
 		}
 		if (!overlay_.empty()) {
-			take::drawTag(pixels, in.take->view());
-			if (std::string const banner = in.take->banner(now); !banner.empty()) {
+			if (!takes.empty()) {
+				take::drawTag(pixels, in.take->view(), in.setupHeld);
+			}
+			std::string const own = in.take != nullptr ? in.take->banner(now) : "";
+			if (std::string const& banner = own.empty() ? in.banner : own; !banner.empty()) {
 				take::drawBanner(pixels, banner);
 			}
 		}

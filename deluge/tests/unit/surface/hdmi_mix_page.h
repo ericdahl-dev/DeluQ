@@ -11,6 +11,7 @@
 // levels, holds and names are readout.h's, the colors the Push page's (push_mix_page.h), the font font5x7.h's.
 #pragma once
 #include "engine_status.h"
+#include "hdmi_help.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "popup_text.h"
@@ -49,6 +50,9 @@ Plan planFor(int places);
 Rect stripRect(int i, Plan const& plan);
 /// Pixels lit of a meter this many pixels tall by a level in dB: floor((clamp(dB, -48, 6) + 48) x pixels / 54 + 0.5).
 int meterHeight(double db, int pixels);
+/// The fader mark's height on a meter this many pixels tall for a volume knob position, 0 to 128: the Push page's curve
+/// (mix::faderMarkHeight(); docs/ux/push-mix-page.md section 13), 40 x log10(position / 102) dB. 0 for silence.
+int faderHeight(int position, int pixels);
 /// A track's name (capitals) in at most this many lines of this many characters: whole words where they fit, the
 /// last line cut keeping its number (readout::fitName()); the reference renderer's name_lines().
 std::vector<std::string> nameLines(std::string_view name, int lines, size_t characters);
@@ -94,6 +98,7 @@ struct Strip {
 	bool off = false;     ///< Session: its active clip is off
 	double level = readout::kSilent; ///< The meter, dB
 	double peak = readout::kSilent;  ///< The peak line, dB
+	std::optional<int> volume; ///< Its volume knob's position, 0 to 128: the fader mark. None for one without a volume
 	std::string peakText;  ///< "-12", "0", "+3"; empty for silence (drawn "--")
 	std::string levelText; ///< The same, at most 4 changes a second
 	bool over = false;     ///< The peak on a red box: an over lately, and nothing covering the strips
@@ -108,7 +113,17 @@ struct WavBlock {
 	std::string time;  ///< The elapsed time, M:SS or H:MM:SS
 	std::string name;  ///< The file's name without .WAV, at most 23 characters
 	std::string detail;
+	uint8_t low = 0;   ///< The disk is low (docs/ux/disk-low.md): 0 no, 1 yes, 2 its word shows. Not 0: also with state 0
+	uint32_t left = 0; ///< Seconds of WAV left, with it
 	bool operator==(WavBlock const&) const = default;
+};
+/// An export's block, there too (docs/ux/push-export-page.md section 5), ahead of the take's and HAZE's. Nothing sets it yet: the shared
+/// memory comes with the page's way in.
+struct ExportBlock {
+	enum class Kind : uint8_t { none, working, done, failed } kind = Kind::none;
+	int percent = 0; ///< Working: 99 at most
+	int things = 0;  ///< Done, but so many things to check
+	bool operator==(ExportBlock const&) const = default;
 };
 /// The screen as shown: everything Painter draws.
 struct View {
@@ -122,6 +137,7 @@ struct View {
 	std::string selected; ///< The selected track's name, at most 10; empty for none
 	bool frozen = false;  ///< HAZE is: said in SELECTED's place, or in the second line of the WAV take's
 	WavBlock wav;         ///< The WAV take: shown in place of mode and selected when its state isn't idle
+	ExportBlock exporting; ///< Shown in place of all three
 	mix::Play play = mix::Play::none; ///< none: no transport (no engine, no song)
 	std::string position; ///< "12.3", "COUNT", "STOP"
 	std::string bpm;
@@ -134,6 +150,8 @@ struct View {
 	std::string reduction;
 	std::optional<Banner> banner;
 	bool panel = false;
+	/// The help page in the mix's place (hdmi_help.h), or none. The panel doesn't show with it
+	help::View help = help::View::none;
 	uint64_t frames = 0; ///< The Push picture's: the panel is drawn again when it moves on
 	bool operator==(View const&) const = default;
 };

@@ -12,7 +12,7 @@
 // aren't on its drums: they work on all of them together. KitChecks tells whether there were any.
 //
 // The reverb: the engine takes the song's volume off what tracks send to it, and not off the tracks until later. Here it is put back, so that the
-// reverb is as loud against the tracks as it is heard.
+// reverb is as loud against the tracks as it is heard. That is right for a volume that stands still, as it does for the tracks' files (bounce.cpp).
 //
 // On the firmware's thread only, as the offline codec.
 #pragma once

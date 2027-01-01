@@ -4,7 +4,7 @@
 # real-time rights), one summary line per suite, each suite's output in suite-<name>.txt. DELUGE_DOCKER=1 runs each in
 # the deluge-armhf container instead, as before the board had the armhf libraries.
 # Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
-#   there), HEADLESS_AUDIO (default hw:EVO4), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
+#   there), HEADLESS_AUDIO (default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
 # suites.txt (copied with this script) says which suites are pure. Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
@@ -33,11 +33,15 @@ report() {
 	if [ "$2" = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)'; then verdict=PASS
 	else verdict="FAIL (exit $2)"; failed=1; fi
 	echo "$1: $verdict ${counts:-no CppUTest summary}${extra:+ | $extra}"
-	[ "$verdict" = PASS ] || grep -vE '^$' "$3" | tail -15 | sed 's/^/    /'
+	[ "$verdict" = PASS ] || {
+		# 137: timeout -s KILL stopped the run at its time limit, not a test that failed.
+		[ "$2" != 137 ] || echo "    Stopped at its limit of ${limit:-?} s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$3" | tail -1)"
+		grep -vE '^$' "$3" | tail -15 | sed 's/^/    /'
+	}
 }
 # pure <suite> [VAR=value...]: a suite that needs no audio device.
 pure() {
-	t=$1; shift
+	t=$1; shift; limit=600
 	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 		v=""; [ $t = InstrumentTests ] && v="-v $S/recorded:$RECORDED:ro"
 		$(in_docker $v -- "$@") timeout -s KILL 600 /run/$t > "$S/suite-$t.txt" 2>&1
@@ -54,8 +58,8 @@ report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'
 # headless <name> <card image> [-sg <group>...]: HeadlessTests as headless-run.sh runs it: real-time, through the sound card,
 # which may be busy for a while after another run. With groups, those only.
 headless() {
-	name=$1; card=$2; shift 2
-	H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_CARD=$card HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
+	name=$1; card=$2; shift 2; limit=$HEADLESS_TIMEOUT
+	H="HEADLESS_AUDIO=${HEADLESS_AUDIO:-auto} HEADLESS_CARD=$card HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
 	for try in 1 2 3 4; do
 		if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 			$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \

@@ -329,6 +329,10 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
 	if (!isUnfinishedAutoOverdub) {
 
 		if (action) {
+			// DeluQ patch 0153: the rounds it grew by go with the sample, if this isn't the action that began the take
+			if (originalLength > 0 && loopLength > originalLength) {
+				action->recordClipLengthChange(this, originalLength);
+			}
 			// Must happen before sampleHolder.filePath.set()
 			action->recordAudioClipSampleChange(this);
 		}

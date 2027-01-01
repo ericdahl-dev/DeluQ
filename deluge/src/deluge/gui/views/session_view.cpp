@@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType, 
 		    setupModelStackWithSong(modelStackMemory, currentSong)->addTimelineCounter(clip);
 		Error error = clip->changeInstrument(modelStack, newInstrument, nullptr, InstrumentRemoval::NONE);
 		if (error != Error::NONE) {
-			display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+			// DeluQ patch 0148: the clip has the track it had, and the new one is in no list
+			if (!*instrumentAlreadyInSong) {
+				currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+			}
+			return error;
 		}
 
 		if (newInstrument->type == OutputType::KIT) {
@@ -1780,8 +1784,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {
 	return clip;
 }
 
+// DeluQ patch 0145: room in the song's list for one more clip, made before the clip and its track are. With none to insert it, the
+// clip was freed with its new track in the song, whose active clip it still was
+static bool roomForAClip() {
+	if (currentSong->sessionClips.ensureEnoughSpaceAllocated(1)) {
+		return true;
+	}
+	display->displayError(Error::INSUFFICIENT_RAM);
+	return false;
+}
+
 Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	// Allocate memory for audio clip
 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(AudioClip));
@@ -1817,6 +1834,9 @@ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
 
 Clip* SessionView::createNewInstrumentClip(OutputType outputType, int32_t yDisplay) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	// Allocate memory for instrument clip
 	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
@@ -3282,6 +3302,27 @@ Clip* SessionView::getClipForLayout() {
 	}
 }
 
+// DeluQ patch 0152 begin
+/// The Clip whose pad is held in the rows, if one is.
+Clip* SessionView::clipHeldInRows() {
+	return getRootUI() == this && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	               && currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeRows
+	           ? getClipForLayout()
+	           : nullptr;
+}
+
+/// After Clips came or went: the hold goes to the row its Clip is in now. Its pad is still the one the finger is on.
+void SessionView::holdGoesWith(Clip const* held) {
+	if (held == nullptr || !isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+	    || currentSong->sessionLayout != SessionLayoutType::SessionLayoutTypeRows) {
+		return;
+	}
+	if (int32_t const index = currentSong->sessionClips.getIndexForClip(const_cast<Clip*>(held)); index != -1) {
+		selectedClipYDisplay = index - currentSong->songViewYScroll;
+	}
+}
+// DeluQ patch 0152 end
+
 bool SessionView::gridPressIsStillTap() {
 	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
 }
@@ -3323,7 +3364,8 @@ int32_t SessionView::getClipIndexForLayout() {
 	}
 	case SessionLayoutType::SessionLayoutTypeRows:
 	default: {
-		return (sessionView.selectedClipPressYDisplay + currentSong->songViewYScroll);
+		// DeluQ patch 0152: the row the clip is in now, not the one the finger is on
+		return (sessionView.selectedClipYDisplay + currentSong->songViewYScroll);
 	}
 	}
 }
@@ -3899,6 +3941,9 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
 
 Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, Clip* sourceClip) {
 	actionLogger.deleteAllLogs();
+	if (!roomForAClip()) { // DeluQ patch 0145
+		return nullptr;
+	}
 
 	Clip* newClip = nullptr;
 
@@ -4005,7 +4050,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, 
 				Error error = newInstrumentClip->changeInstrument(modelStack, (Instrument*)targetOutput, nullptr,
 				                                                  InstrumentRemoval::NONE);
 				if (error != Error::NONE) {
-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+					// DeluQ patch 0148: there is no copy then. It would stay on the track it was copied from
+					currentSong->sessionClips.deleteAtIndex(0);
+					newClip->~Clip();
+					delugeDealloc(newClip);
+					display->displayError(error);
+					return nullptr;
 				}
 
 				if (targetOutput->type == OutputType::KIT) {
@@ -4020,7 +4070,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, 
 			if (targetOutput == nullptr) {
 				AudioOutput* newOutput = currentSong->createNewAudioOutput();
 				if (!newOutput) {
-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
+					// DeluQ patch 0145: there is no copy then, as with a synth's clip. It stayed on the track it was copied from
+					currentSong->sessionClips.deleteAtIndex(0);
+					newClip->~Clip();
+					delugeDealloc(newClip);
+					display->displayError(Error::INSUFFICIENT_RAM);
+					return nullptr;
 				}
 				else {
 					// Only a new output takes the source's settings. cloneFrom() copies its baselines too, which would
@@ -4067,8 +4122,10 @@ void SessionView::gridClonePad(uint32_t sourceX, uint32_t sourceY, uint32_t targ
 		return;
 	}
 
-	gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip);
-	display->popupTextTemporary("COPIED");
+	// DeluQ patch 0145: COPIED only if it was; why not has been said
+	if (gridCreateClip(gridSectionFromY(targetY), gridTrackFromX(targetX, gridTrackCount()), sourceClip) != nullptr) {
+		display->popupTextTemporary("COPIED");
+	}
 }
 
 void SessionView::gridStartSection(uint32_t section, bool instant) {

@@ -739,7 +739,13 @@ gotAnInstrument:
 	if (oldInstrumentShouldBeReplaced && needToAddInstrumentToSong) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
-		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
+		// DeluQ patch 0148: with no memory to go back, the one previewed stays
+		if (Error const error = currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
+		    error != Error::NONE) {
+			currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
+			display->displayError(error);
+			return;
+		}
 
 		replacedWholeInstrument = true;
 	}
@@ -760,7 +766,14 @@ gotAnInstrument:
 
 		Error error = instrumentClipToLoadFor->changeInstrument(modelStack, initialInstrument, nullptr,
 		                                                        InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED);
-		// TODO: deal with errors!
+		// DeluQ patch 0148
+		if (error != Error::NONE) {
+			if (needToAddInstrumentToSong) {
+				currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
+			}
+			display->displayError(error);
+			return;
+		}
 
 		if (needToAddInstrumentToSong) {
 			currentSong->addOutput(initialInstrument);
@@ -1092,11 +1105,27 @@ giveUsedError:
 		}
 	}
 
+	// DeluQ patch 0148: with no memory for it there is the one there was
+	uint8_t const itsDefaultVelocity = newInstrument->defaultVelocity;
+	auto const refused = [&](Error why) {
+		newInstrument->defaultVelocity = itsDefaultVelocity;
+		if (loadedFromFile) {
+			currentSong->deleteOutput(newInstrument);
+		}
+		else if (needToAddInstrumentToSong) {
+			currentSong->deleteOrAddToHibernationListOutput(newInstrument);
+		}
+		return why;
+	};
+
 	// If swapping whole Instrument...
 	if (shouldReplaceWholeInstrument) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
-		currentSong->replaceInstrument(instrumentToReplace, newInstrument);
+		// DeluQ patch 0148
+		if (error = currentSong->replaceInstrument(instrumentToReplace, newInstrument); error != Error::NONE) {
+			return refused(error);
+		}
 
 		replacedWholeInstrument = true;
 	}
@@ -1111,7 +1140,9 @@ giveUsedError:
 
 		Error error = instrumentClipToLoadFor->changeInstrument(
 		    modelStack, newInstrument, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
-		// TODO: deal with errors!
+		if (error != Error::NONE) { // DeluQ patch 0148
+			return refused(error);
+		}
 
 		if (needToAddInstrumentToSong) {
 			currentSong->addOutput(newInstrument);
@@ -1195,6 +1226,31 @@ giveUsedError:
 	return Error::NONE;
 }
 
+// DeluQ patch 0146 begin
+/// Whether there was memory for all of a drum's rows to change to another: a copy of its ParamManager is then backed up for each clip
+/// but the browser's, and there is room to back up the old ones.
+static bool prepareRowsFor(SoundDrum* newDrum, ParamManagerForTimeline& paramManager, SoundDrum* oldDrum, Kit* kit,
+                           InstrumentClip* browsersClip) {
+	int32_t rows = 1;
+	for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
+		if (oldDrum == nullptr || clip->output != kit || clip == browsersClip
+		    || clip->getNoteRowForDrum(oldDrum) == nullptr) {
+			continue;
+		}
+		ParamManagerForTimeline copy;
+		if (copy.cloneParamCollectionsFrom(&paramManager, false, true) != Error::NONE) {
+			return false;
+		}
+		currentSong->backUpParamManager(newDrum, clip, &copy);
+		if (currentSong->getBackedUpParamManagerForExactClip(newDrum, clip) == nullptr) {
+			return false;
+		}
+		rows++;
+	}
+	return currentSong->backedUpParamManagers.ensureEnoughSpaceAllocated(rows);
+}
+// DeluQ patch 0146 end
+
 Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 	FileItem* currentFileItem = getCurrentFileItem();
 	Kit* kitToLoadFor = static_cast<Kit*>(instrumentToReplace);
@@ -1233,12 +1289,21 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 	// out of the backups first - setDrum() backs up the old ParamManager, which can move the backups around
 	ParamManagerForTimeline paramManager;
 	if (!currentSong->getBackedUpParamManagerPreferablyWithClip(newDrum, instrumentClipToLoadFor, &paramManager)) {
+		error = Error::FILE_CORRUPTED;
+	}
+	// DeluQ patch 0146: before any row is touched, all that the rows will need: the other clips' rows a copy of the new drum's
+	// ParamManager each, and the old drum's a place each to be kept in for Back. Going on without lost the sound that
+	// clip had for it, and its automation, or froze (E101)
+	else if (!prepareRowsFor(newDrum, paramManager, oldDrum, kitToLoadFor, instrumentClipToLoadFor)) {
+		error = Error::INSUFFICIENT_RAM;
+	}
+	if (error != Error::NONE) {
 		currentSong->deleteBackedUpParamManagersForModControllable(newDrum);
 		void* toDealloc = dynamic_cast<void*>(newDrum);
 		newDrum->~SoundDrum();
 		delugeDealloc(toDealloc);
 		display->removeLoadingAnimation();
-		return Error::FILE_CORRUPTED;
+		return error;
 	}
 
 	kitToLoadFor->addDrum(newDrum);
@@ -1252,7 +1317,7 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 	noteRow->setDrum(newDrum, kitToLoadFor, modelStackWithNoteRow, instrumentClipToLoadFor, &paramManager, true);
 
 	// The same Drum is shared by NoteRows in every Clip of this Kit - move all of them onto the new drum, otherwise
-	// they'd be left pointing at the old one once it's deleted. They clone their ParamManager from the row above.
+	// they'd be left pointing at the old one once it's deleted. DeluQ patch 0146: prepareRowsFor() has a ParamManager for each.
 	for (InstrumentClip* clip : InstrumentClips::everywhere(currentSong)) {
 		if (oldDrum == nullptr || clip->output != kitToLoadFor) {
 			continue;
@@ -1267,7 +1332,9 @@ Error LoadInstrumentPresetUI::performLoadSynthToKit() {
 			    setupModelStackWithTimelineCounter(otherModelStackMemory, currentSong, clip)
 			        ->addNoteRow(clip->getNoteRowId(thisNoteRow, i), thisNoteRow);
 			thisNoteRow->stopCurrentlyPlayingNote(otherModelStackWithNoteRow);
-			thisNoteRow->setDrum(newDrum, kitToLoadFor, otherModelStackWithNoteRow, instrumentClipToLoadFor, nullptr,
+			ParamManagerForTimeline itsOwn; // DeluQ patch 0146
+			currentSong->getBackedUpParamManagerForExactClip(newDrum, clip, &itsOwn);
+			thisNoteRow->setDrum(newDrum, kitToLoadFor, otherModelStackWithNoteRow, instrumentClipToLoadFor, &itsOwn,
 			                     true);
 		}
 	}

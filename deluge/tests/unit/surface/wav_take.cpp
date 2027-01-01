@@ -50,7 +50,11 @@ std::string shortened(std::string_view name, size_t characters) {
 	return std::string(name.substr(0, characters - digits)) + std::string(name.substr(name.size() - digits));
 }
 
-constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART"};
+constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART", "DISK FULL"};
+/// 8 MIN, or 42 S under a minute.
+std::string amount(uint32_t seconds) {
+	return seconds >= 60 ? std::to_string(seconds / 60) + " MIN" : std::to_string(seconds) + " S";
+}
 } // namespace
 
 std::string elapsed(uint64_t frames) {
@@ -85,11 +89,21 @@ void Take::combo(double now) {
 	switch (view_.state) {
 	case State::idle:
 	case State::error: {
-		view_ = View{.state = State::starting};
+		view_ = View{.state = State::starting, .disk = view_.disk, .left = view_.left};
 		droppedSeen_ = 0;
 		gapBannerAt_ = -1e9;
 		say("master record: start");
 		bool const opened = control_.start();
+		errorSeconds_ = kErrorSeconds;
+		if (!opened && control_.status().stopped == Error::noRoom) {
+			view_.state = State::error;
+			view_.error = Error::noRoom;
+			view_.detail = "NO WAV STARTED";
+			errorAt_ = now;
+			said_ = true;
+			show("DISK FULL: DELETE OLD WAV TAKES ON A COMPUTER", 4, now);
+			return;
+		}
 		view_.stem = stemOf(control_.name());
 		if (!opened) {
 			view_.state = State::error;
@@ -101,6 +115,11 @@ void Take::combo(double now) {
 		}
 		view_.state = State::recording;
 		startedAt_ = now;
+		if (view_.disk != free_room::Level::room) {
+			said_ = true;
+			show("WAV STARTED. DISK LOW: " + amount(view_.left) + " LEFT", 3, now);
+			return;
+		}
 		show("WAV STARTED: " + view_.stem + ".WAV", 1.5, now);
 		return;
 	}
@@ -130,6 +149,7 @@ void Take::finished(uint64_t frames, Error error, double now) {
 	view_.state = State::error;
 	view_.error = error;
 	errorAt_ = now;
+	errorSeconds_ = error == Error::noRoom ? kFullSeconds : kErrorSeconds;
 	if (error == Error::cantFinish) {
 		view_.detail = "NOT SAVED WHOLE";
 		show("WAV NOT SAVED WHOLE", 4, now);
@@ -137,20 +157,61 @@ void Take::finished(uint64_t frames, Error error, double now) {
 	}
 	std::string const t = elapsed(frames);
 	view_.detail = "WAV SAVED " + t;
+	if (error == Error::noRoom) {
+		return; // no banner: it was told of before, and the tag and the HDMI screen say it
+	}
 	show(error == Error::sizeCap ? "4 GB WAV LIMIT: WAV SAVED " + t : "DISK FULL OR WRITE ERROR: WAV SAVED " + t, 4, now);
 }
 
-void Take::update(double now) {
+void Take::look(Control::Status const& status) {
+	// Not known: no warning
+	free_room::Level const disk = status.left ? free_room::levelAfter(view_.disk, *status.left) : free_room::Level::room;
+	view_.left = status.left.value_or(0);
+	if (disk != free_room::Level::room && view_.disk == free_room::Level::room) {
+		say("disk low: " + elapsed(view_.left * kRate) + " of WAV left");
+	}
+	else if (disk == free_room::Level::room && view_.disk != free_room::Level::room) {
+		say(status.left ? "disk low: room again" : "disk low: the room left isn't known now");
+	}
+	view_.disk = disk;
+}
+
+// docs/ux/disk-low.md section 4
+void Take::word(double now, bool calm) {
+	if (view_.disk == free_room::Level::room) {
+		said_ = false; // the next time counts as new
+		view_.word = false;
+		return;
+	}
+	bool const inTake = view_.state == State::recording;
+	bool const waits = inTake ? now < gapBannerAt_ + kGapBannerSeconds
+	                          : view_.state != State::idle || !calm || !banner(now).empty();
+	if (!said_ && !waits) {
+		said_ = true;
+		view_.word = true;
+		wordUntil_ = now + kWordSeconds;
+	}
+	view_.word = view_.word && now < wordUntil_;
+}
+
+void Take::update(double now, bool calm) {
+	step(now);
+	word(now, calm);
+}
+
+void Take::step(double now) {
+	Control::Status const status = control_.status();
+	look(status);
 	if (view_.state == State::error) {
-		if (now - errorAt_ >= kErrorSeconds) {
+		if (now - errorAt_ >= errorSeconds_) {
 			view_.state = State::idle;
 		}
+		view_.saved = errorSeconds_ == kFullSeconds && now - errorAt_ >= kErrorSeconds;
 		return;
 	}
 	if (view_.state != State::recording && view_.state != State::stopping) {
 		return;
 	}
-	Control::Status const status = control_.status();
 	view_.frames = status.frames;
 	if (status.dropped > droppedSeen_) {
 		say("master record: gap, " + std::to_string(status.dropped - droppedSeen_) + " frames dropped");
@@ -158,7 +219,7 @@ void Take::update(double now) {
 		view_.gap = true;
 		if (now - gapBannerAt_ >= kGapBannerEverySeconds) {
 			gapBannerAt_ = now;
-			show("DISK TOO SLOW: WAV GAP AT " + elapsed(status.lastGapAt), 4, now);
+			show("DISK TOO SLOW: WAV GAP AT " + elapsed(status.lastGapAt), kGapBannerSeconds, now);
 		}
 	}
 	if (!status.recording) { // finished: the stop asked for, by itself (disk full, the 4 GB limit), or the engine's stop
@@ -179,6 +240,9 @@ uint8_t Take::setupLed(double now, bool held) const {
 		}
 		return ms % 1000 < 500 ? 127 : 16;
 	case State::error:
+		if (now - errorAt_ >= kErrorSeconds) {
+			break; // the second half of a full disk's
+		}
 		return ms % 250 < 125 ? 127 : 0;
 	case State::starting:
 	case State::stopping:
@@ -189,16 +253,78 @@ uint8_t Take::setupLed(double now, bool held) const {
 	return idleSetupLed(held);
 }
 
-void drawTag(Pixels pixels, View const& view) {
+namespace {
+void filled(Canvas const& s, std::string_view text, uint16_t color) {
+	s.fill(0, 0, kTagWidth, kTagHeight, color);
+	s.text(8, 3, text, 2, kBlack);
+}
+void outlined(Canvas const& s, uint16_t edge) {
+	s.fill(0, 0, kTagWidth, kTagHeight, edge);
+	s.fill(2, 2, kTagWidth - 4, kTagHeight - 4, kBlack);
+}
+/// LEFT and the time left. edge: the outline's color; none: the tag is filled.
+void drawLeft(Canvas const& s, uint32_t left, std::optional<uint16_t> edge) {
+	if (edge) {
+		outlined(s, *edge);
+	}
+	else {
+		s.fill(0, 0, kTagWidth, kTagHeight, kAmber);
+	}
+	s.text(8, 3, "LEFT", 2, edge ? kAmber : kBlack);
+	s.text(62, 3, elapsed(left * kRate), 2, edge ? kWhite : kBlack);
+}
+/// SAVED 22:34, or SAVED 1H22 from an hour on: 11 characters at most.
+std::string savedText(uint64_t frames) {
+	uint64_t const minutes = frames / kRate / 60;
+	if (minutes < 60) {
+		return "SAVED " + elapsed(frames);
+	}
+	char text[24];
+	std::snprintf(text, sizeof text, "SAVED %lluH%02llu", (unsigned long long)(minutes / 60), (unsigned long long)(minutes % 60));
+	return text;
+}
+} // namespace
+
+bool tagShown(View const& view, bool setupHeld) {
+	return view.state != State::idle || (view.disk != free_room::Level::room && (view.word || setupHeld));
+}
+
+void drawTag(Pixels pixels, View const& view, bool setupHeld) {
+	if (!tagShown(view, setupHeld)) {
+		return;
+	}
 	Canvas const s{pixels};
+	bool const low = view.disk != free_room::Level::room;
 	switch (view.state) {
 	case State::idle:
+		if (view.left < free_room::kFullSeconds) {
+			filled(s, "DISK FULL", kAmber);
+		}
+		else if (setupHeld) {
+			drawLeft(s, view.left, kDim);
+		}
+		else {
+			filled(s, "DISK LOW", kAmber);
+		}
 		return;
 	case State::error:
+		if (view.saved) {
+			filled(s, savedText(view.frames), kRed);
+			return;
+		}
 		s.fill(0, 0, kTagWidth, kTagHeight, kRed);
 		s.text(8, 3, kPushErrorTag[(int)(view.error == Error::none ? Error::cantCreate : view.error)], 2, kBlack);
 		return;
 	case State::recording:
+		if (low && view.word) {
+			filled(s, "DISK LOW", kAmber);
+			return;
+		}
+		if (low) {
+			bool const warn = view.gap || view.left < free_room::kLastMinuteSeconds;
+			drawLeft(s, view.left, warn ? std::nullopt : std::optional(kRed));
+			return;
+		}
 		if (view.gap) {
 			s.fill(0, 0, kTagWidth, kTagHeight, kAmber);
 			s.text(8, 3, "GAP", 2, kBlack);
@@ -210,11 +336,7 @@ void drawTag(Pixels pixels, View const& view) {
 	case State::stopping: {
 		bool const live = view.state == State::recording;
 		uint16_t const edge = live ? kRed : kDim;
-		s.fill(0, 0, kTagWidth, kTagHeight, kBlack);
-		s.fill(0, 0, kTagWidth, 2, edge);
-		s.fill(0, kTagHeight - 2, kTagWidth, 2, edge);
-		s.fill(0, 0, 2, kTagHeight, edge);
-		s.fill(kTagWidth - 2, 0, 2, kTagHeight, edge);
+		outlined(s, edge);
 		if (view.state == State::stopping) {
 			s.text(8, 3, "WAV SAVING", 2, kDim);
 			return;

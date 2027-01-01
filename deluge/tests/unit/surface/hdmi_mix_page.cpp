@@ -89,6 +89,11 @@ int meterHeight(double db, int pixels) {
 	return int(std::floor((clamped + 48) * pixels / 54 + 0.5));
 }
 
+int faderHeight(int position, int pixels) {
+	constexpr int kKnobTop = 128, kKnobDefault = 102; // the Deluge's 50 and 40
+	return position <= 0 ? 0 : meterHeight(40 * std::log10(double(std::min(position, kKnobTop)) / kKnobDefault), pixels);
+}
+
 std::vector<std::string> nameLines(std::string_view name, int lines, size_t characters) {
 	std::string const all = upper(name);
 	if (lines == 1 || all.size() <= characters) {
@@ -190,6 +195,9 @@ Strip Model::strip(int g, bool covered) const {
 		s.over = m.over && !covered;
 		s.peakText = s.over ? format("+%d", *m.over) : decibelText(m.number);
 		s.levelText = decibelText(levels_[size_t(t)].shown);
+		if (track.hasVolume) {
+			s.volume = track.volume;
+		}
 	}
 	return s;
 }
@@ -237,20 +245,29 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	               underrunAlert};
 
 	// The WAV take: the surface's state, shown whatever the song (docs/ux/master-record.md section 5).
-	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0) {
+	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0 || wav.low != 0) {
 		v.wav = {.state = wav.state,
 		         .gap = wav.gap != 0,
 		         .error = wav.error,
 		         .time = take::elapsed(wav.frames),
 		         .name = std::string(wav.name, strnlen(wav.name, sizeof wav.name)).substr(0, 23),
-		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail))};
+		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail)),
+		         .low = wav.low,
+		         .left = wav.left};
+	}
+
+	// An export from the Push, in the same place, ahead of the take (docs/ux/push-export-page.md section 5)
+	if (ExportLine const& line = snapshot.dashboard.exporting; line.kind >= 1 && line.kind <= 3) {
+		v.exporting = {.kind = ExportBlock::Kind(line.kind), .percent = std::min<int>(line.percent, 99), .things = line.things};
 	}
 
 	// The overlays: the engine's state now, not the song shown.
-	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
+	v.help = help::pageOf(snapshot.dashboard.help) != nullptr ? snapshot.dashboard.help : help::View::none;
+	bool const helping = v.help != help::View::none;
+	v.panel = !helping && panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);
 	v.frames = snapshot.frames;
-	bool const covered = v.panel || v.banner;
+	bool const covered = v.panel || v.banner || helping;
 
 	// The meters, from each publish of the dashboard (ten times a second).
 	if (dashboards_ != snapshot.dashboards) {
@@ -278,6 +295,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 			v.message = Message::starting;
 			v.load = v.underruns = v.output = none;
 			v.panel = false;
+			v.help = help::View::none;
 			v.banner.reset();
 			return;
 		}
@@ -334,7 +352,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 			start_.begin(now);
 		}
 		starting_ = starting;
-		bool const needed = view_.message == Message::notRunning || view_.banner || view_.panel || view_.wav.state != 0;
+		bool const needed = view_.message == Message::notRunning || view_.help != help::View::none || view_.banner || view_.panel || view_.wav.state != 0;
 		if (start_.step(now, starting, needed)) {
 			view_.start = startBuild_;
 		}
@@ -389,14 +407,16 @@ struct Parts {
 	int nameScale = 4; ///< The key's lines, 7 x scale + 8 apart
 	std::array<int, 3> labels{-12, -24, -36}; ///< The dB scale labels beside full and wide rows: not 0 (the peak's row)
 	int labelCount = 3;
+	int faderWidth = 10; ///< The fader mark, and its rows above and below the middle one
+	int faderHalf = 9;
 };
 constexpr Parts kParts[5] = {
     {4, 40, 60, 96, 10, 200, 236, 9, 330, 60, 6, 402, 60, 6, 212, 60, 200, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3, 5, 5,
-     {-24, -36}, 2}, // wide: not -12, in the level number's row
+     {-24, -36}, 2, 18, 17}, // wide: not -12, in the level number's row
     {4, 40, 60, 96, 7, 160, 196, 6, 260, 50, 5, 320, 50, 5, 144, 60, 68, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3},
     {4, 40, 56, 88, 6, 140, 172, 5, 222, 44, 4, 272, 44, 4, 144, 56, 68, 324, 392, 48, 1, {0, -12, -24, -36}, 4, 2, 3},
-    {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2},
-    {-1, -1, -1, 84, 4, -1, -1, 4, 128, 36, 4, 170, 36, 4, 82, 84, 22, 126, 0, 40, 1, {0, -24}, 2, 1, 2},
+    {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2, 4, 4, {}, 0, 8, 7},
+    {-1, -1, -1, 84, 4, -1, -1, 4, 128, 36, 4, 170, 36, 4, 82, 84, 22, 126, 0, 40, 1, {0, -24}, 2, 1, 2, 4, 4, {}, 0, 6, 5},
 };
 
 struct Canvas {
@@ -519,11 +539,15 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 	s.right(r.x + kTileWidth - 12, r.y + 15, t.value, 6, value, fill);
 }
 
+std::string clock(uint32_t seconds) {
+	return take::elapsed(uint64_t(seconds) * 44100);
+}
+
 // The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	int const filled = frozen ? kFrozenRect.y - 64 : 50; // A filled first line ends where HAZE's box begins
-	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
+	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART", "WAV DISK FULL"};
 	if (wav.state == 4) {
 		s.fill(16, 64, 588, filled, color::red);
 		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
@@ -534,6 +558,24 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 	if (wav.state == 3) {
 		s.text(24, 67, "WAV SAVING", 6, color::dim);
+	}
+	else if (wav.state == 2 && wav.low != 0) {
+		// The time left in the take's place, which goes under it (docs/ux/disk-low.md section 5)
+		bool const word = wav.low == 2;
+		bool const warn = word || wav.gap || wav.left < free_room::kLastMinuteSeconds;
+		uint16_t const ground = warn ? color::amber : color::black;
+		s.fill(16, 64, 588, filled, ground);
+		s.text(24, 67, word ? "DISK LOW" : "LEFT", 6, warn ? color::black : color::amber, ground);
+		if (!word) {
+			s.text(198, 67, clock(wav.left), 6, warn ? color::black : color::white, ground);
+			if (wav.gap) {
+				s.text(468, 67, "GAP", 6, color::black, ground);
+			}
+		}
+		if (!frozen) {
+			s.text(24, 122, "WAV " + wav.time, 4, color::text);
+		}
+		return;
 	}
 	else if (wav.gap) {
 		s.fill(16, 64, 588, filled, color::amber);
@@ -551,10 +593,62 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 }
 
+/// A low disk with no take (docs/ux/disk-low.md section 5), in the mode line's place.
+void drawDiskLow(Canvas const& s, WavBlock const& wav) {
+	std::string const line = wav.left < free_room::kFullSeconds ? "DISK FULL: NO WAV"
+	                         : wav.left >= 60                   ? format("DISK LOW: %u MIN OF WAV", unsigned(wav.left / 60))
+	                                                            : format("DISK LOW: %u S OF WAV", unsigned(wav.left));
+	if (wav.low == 2) {
+		s.fill(16, 70, 588, 40, color::amber);
+		s.text(24, 76, line, 4, color::black, color::amber);
+	}
+	else {
+		s.text(24, 76, line, 4, color::amber);
+	}
+}
+
+void drawExport(Canvas const& s, ExportBlock const& its) {
+	if (its.kind == ExportBlock::Kind::working) {
+		int const percent = std::clamp(its.percent, 0, 99);
+		s.text(24, 67, "EXPORT", 6, color::white);
+		s.right(604, 67, format("%d %%", percent), 6, color::white);
+		s.fill(24, 122, 580, 28, color::trough);
+		s.frame(24, 122, 580, 28, color::dim, 1);
+		s.fill(28, 126, std::max(1, 572 * percent / 100), 20, color::white);
+		return;
+	}
+	bool const failed = its.kind == ExportBlock::Kind::failed;
+	if (!failed && its.things == 0) {
+		s.text(24, 67, "EXPORT DONE", 6, color::white);
+		return;
+	}
+	uint16_t const box = failed ? color::red : color::amber;
+	s.fill(16, 64, 588, 50, box);
+	s.text(24, 67, failed ? "EXPORT FAILED" : format("EXPORT: CHECK %d", std::min(its.things, 99)), 6, color::black, box);
+}
+
 /// HAZE is frozen (docs/ux/push-haze.md section 6): across a room the one thing of it nobody must miss.
 void drawFrozen(Canvas const& s) {
 	s.fill(kFrozenRect, color::white);
 	s.text(24, 115, "HAZE FROZEN", 5, color::black, color::white);
+}
+
+/// The popup's banner, over the strips' tops or in the help page's title's place.
+void drawBanner(Canvas const& s, Banner const& b) {
+	s.fill(kBannerRect, color::white);
+	s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
+	s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+}
+
+/// The help page's rows (docs/ux/hdmi-help-page.md): a control, and what it does.
+void drawHelp(Canvas const& s, help::Page const& page) {
+	int y = 290;
+	for (help::Row const& row : page.shown()) {
+		s.text(24, y, row.control, 5, color::white);
+		s.text(714, y, row.does, 5, color::text);
+		y += 56;
+	}
+	s.text(24, 1034, "SHIFT + SETUP: BACK TO THE TRACKS", 4, color::dim);
 }
 
 void drawPlay(Canvas const& s, mix::Play play) {
@@ -583,6 +677,13 @@ struct Geometry {
 	Parts const& p;
 	Rect box() const { return {x - 4, y, w + 8, h}; }
 	Rect meter() const { return {x + p.mx - 4, y + p.my, p.mw, p.mh}; }
+	/// The fader mark's place at this volume: 2 px right of the meter, its middle row on the volume's, never under the
+	/// meter's bottom row, so that its lowest rows stay clear of the name key.
+	Rect fader(int volume) const {
+		Rect const m = meter();
+		int const middle = m.y + m.height - std::max(faderHeight(volume, m.height), 1);
+		return {m.x + m.width + 2, middle - p.faderHalf, p.faderWidth, 2 * p.faderHalf + 1};
+	}
 	Rect peak() const { return {x, y + p.peakY - 4, p.mx - 12, 7 * p.peakScale + 8}; }
 	Rect level() const { return {x, y + p.levelY, p.mx - 12, 7 * p.levelScale}; }
 };
@@ -624,6 +725,18 @@ void drawMeter(Canvas const& s, Geometry const& g, Strip const& t, std::vector<R
 	}
 }
 
+/// The fader mark (section 5): a left-pointing triangle beside the meter, its tip on the volume's row.
+void drawFader(Canvas const& s, Geometry const& g, Strip const& t) {
+	if (!t.volume) {
+		return;
+	}
+	Rect const r = g.fader(*t.volume);
+	for (int row = 0; row < r.height; row++) {
+		int const in = std::abs(row - g.p.faderHalf);
+		s.fill(r.x + in, r.y + row, r.width - in, 1, t.dimmed ? color::dim : color::white);
+	}
+}
+
 void drawPeak(Canvas const& s, Geometry const& g, Strip const& t) {
 	int const x = g.x, y = g.y;
 	if (t.over) {
@@ -645,7 +758,7 @@ void drawLevel(Canvas const& s, Geometry const& g, Strip const& t) {
 	       quiet ? color::dim : color::text);
 }
 
-/// Everything in the strip but its meter and its numbers.
+/// Everything in the strip but its meter, its fader mark and its numbers.
 void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 	int const x = g.x, y = g.y, w = g.w;
 	Parts const& p = g.p;
@@ -784,12 +897,24 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
 	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
 	                                                  + wav.name + "/" + wav.detail;
-	header(kWavRect, leftKey + (view.frozen ? "/frozen" : ""), [&] {
+	std::string const lowKey = wav.low == 0 ? "" : format("/low%d/%u", wav.low, unsigned(wav.left));
+	ExportBlock const& exporting = view.exporting;
+	std::string const exportKey = exporting.kind == ExportBlock::Kind::none ? "" : format("export/%d/%d/%d/", int(exporting.kind), exporting.percent, exporting.things);
+	header(kWavRect, exportKey + leftKey + lowKey + (view.frozen ? "/frozen" : ""), [&] {
+		if (exporting.kind != ExportBlock::Kind::none) {
+			drawExport(s, exporting);
+			return;
+		}
 		if (view.frozen) {
 			drawFrozen(s);
 		}
 		if (wav.state == 0) {
-			s.text(24, 76, view.mode, 4, color::dim);
+			if (wav.low != 0) {
+				drawDiskLow(s, wav);
+			}
+			else {
+				s.text(24, 76, view.mode, 4, color::dim);
+			}
 			if (!view.selected.empty() && !view.frozen) {
 				s.text(24, 116, "SELECTED", 4, color::dim);
 				s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
@@ -832,9 +957,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 
 	// The mix area: a message, or the strips; another layout, and all of it is drawn again (section 12).
 	Plan const plan = planFor(view.places);
-	std::string const mixKey = format("%d/%d/%d", int(view.message), view.message == Message::none ? view.places : 0,
-	                                  int(plan.kind))
-	                           + (view.start ? "/start/" + *view.start : "");
+	bool const playable = view.message == Message::none || view.message == Message::noSong;
+	help::Page const* const helpPage = playable && !view.start ? help::pageOf(view.help) : nullptr;
+	std::string const mixKey = helpPage ? format("help/%d", int(view.help)) // Whatever the tracks do under it
+	                                    : format("%d/%d/%d", int(view.message),
+	                                             view.message == Message::none ? view.places : 0, int(plan.kind))
+	                                          + (view.start ? "/start/" + *view.start : "");
 	size_t const headerRects = changed.size();
 	bool const whole = mixKey_ != mixKey;
 	if (whole) {
@@ -853,6 +981,26 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 				s.center(0, 900, kWidth, "ENGINE STARTING", 6, color::dim);
 			}
 			changed.push_back(kMixRegion);
+		}
+		return changed;
+	}
+	if (helpPage) {
+		if (whole) {
+			drawHelp(s, *helpPage);
+			changed.push_back(kMixRegion);
+		}
+		// The title, or the banner while there is one
+		if (due(view.banner ? format("banner %d ", view.banner->scale) + view.banner->text : "title")) {
+			clear(kBannerRect);
+			if (view.banner) {
+				drawBanner(s, *view.banner);
+			}
+			else {
+				s.text(24, 194, helpPage->title, 8, color::white);
+			}
+			if (!whole) {
+				changed.push_back(kBannerRect);
+			}
 		}
 		return changed;
 	}
@@ -917,7 +1065,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 		changed.push_back(kReductionRect);
 	}
 
-	// The strips: each its rest, its meter, its peak and its level number
+	// The strips: each its rest, its meter, its peak, its level number and its fader mark
 	s.inStrip = true;
 	for (int i = 0; strips && i < view.places; i++) {
 		Strip const& t = view.strips[size_t(i)];
@@ -934,10 +1082,14 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 		std::string const meterKey = format("%d %d", lit, up);
 		std::string const peakKey = t.peakText + (t.over ? "/over" : "") + cut;
 		std::string const levelKey = t.levelText + cut;
+		// Its row, not its position: a turn too small to move it draws nothing
+		std::string const faderKey = t.volume ? format("%d", g.fader(*t.volume).y) : "";
 		bool const restDue = due(rest);
 		size_t const meterUnit = unit;
 		std::string const oldMeter = keys_.size() > meterUnit ? keys_[meterUnit] : std::string();
 		bool const meterDue = due(meterKey), peakDue = due(peakKey), levelDue = due(levelKey);
+		std::string const oldFader = keys_.size() > unit ? keys_[unit] : std::string();
+		bool const faderDue = due(faderKey);
 		if (restDue) {
 			clear(g.box());
 			if (t.shown) {
@@ -946,6 +1098,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 					drawMeter(s, g, t, &meters_);
 					drawPeak(s, g, t);
 					drawLevel(s, g, t);
+					drawFader(s, g, t);
 				}
 			}
 			changed.push_back(g.box());
@@ -981,6 +1134,20 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			drawLevel(s, g, t);
 			changed.push_back(g.level());
 		}
+		if (faderDue) { // From where it was to where it is, and nothing between
+			Rect place = g.fader(0);
+			int oldY = 0;
+			bool const was = std::sscanf(oldFader.c_str(), "%d", &oldY) == 1;
+			if (was) {
+				place.y = oldY;
+				clear(place);
+				changed.push_back(place);
+			}
+			drawFader(s, g, t);
+			if (t.volume) {
+				changed.push_back(g.fader(*t.volume));
+			}
+		}
 	}
 	s.inStrip = false;
 	s.cover = -1;
@@ -1003,10 +1170,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 		}
 		else {
-			Banner const& b = *view.banner;
-			s.fill(kBannerRect, color::white);
-			s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
-			s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+			drawBanner(s, *view.banner);
 		}
 		changed.push_back(*overlay);
 	}

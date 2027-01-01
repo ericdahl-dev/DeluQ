@@ -3570,7 +3570,10 @@ Error NoteRow::readFromFile(Deserializer& reader, int32_t* minY, InstrumentClip*
 				}
 			}
 
-			paramManager.setupWithPatching();
+			// DeluQ patch 0144: with no memory for them the song doesn't fit. Going on froze
+			if (Error const error = paramManager.setupWithPatching(); error != Error::NONE) {
+				return error;
+			}
 			Sound::initParams(&paramManager);
 
 finishedNormalStuff:

@@ -53,6 +53,7 @@ struct ClipLoop {
 	int32_t peak = 0;      ///< Of the 32-bit full scale
 	std::vector<std::string> notes; ///< What the loop doesn't have as the clip plays it, or why there is no file
 	std::string missing;   ///< Why it sounded and has no file; empty if all is well
+	bool clipped = false;  ///< It is louder than its file can hold, somewhere
 };
 
 struct TrackOfClips {

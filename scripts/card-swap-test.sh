@@ -34,6 +34,7 @@ board() {
 	put "$K/card.img" '<a x="1"/>' SETTINGS/MidiDevices.XML
 	echo old > "$K/deluq"; echo new > "$K/.new/deluq"
 	echo old > "$K/HdmiKiosk"; echo new > "$K/.new/HdmiKiosk"
+	echo old > "$K/deluq-bounce"; echo new > "$K/.new/deluq-bounce"
 }
 look() { python3 -I "$TOOL" look "$K" --share "$S" "$@" > "$T/looked" 2>&1; }
 swap() { python3 -I "$TOOL" swap "$K" --share "$S" "$@" > "$T/said" 2>&1; }
@@ -48,6 +49,7 @@ unchanged() {
 board
 look && swap && ok "a deploy" || bad "plain: $(cat "$T/looked" "$T/said")"
 is "$K/deluq" new && is "$K/deluq.prev" old && is "$K/HdmiKiosk.prev" old && ok "the new engine, and the old one kept" || bad "engines: $(ls "$K")"
+is "$K/deluq-bounce" new && is "$K/deluq-bounce.prev" old && ok "the new exporter, and the old one kept" || bad "exporter: $(ls "$K")"
 [ "$(on_card "$K/card.img" SETTINGS/MidiDevices.XML)" = '<a x="1"/>' ] && ok "the settings came along" || bad "settings: $(cat "$T/said")"
 fsck.fat -n "$K/card.img" > "$T/fsck" 2>&1 && ok "the card is sound" || bad "fsck.fat: $(cat "$T/fsck")"
 
@@ -203,6 +205,7 @@ mkdir -p "$K/.new"
 python3 -I "$TOOL" look "$K" --new "$K/card.img.prev" --share "$S" > "$T/looked" 2>&1 && python3 -I "$TOOL" back "$K" --share "$S" > "$T/said" 2>&1 ||
 	bad "back: $(cat "$T/looked" "$T/said")"
 cmp -s "$K/card.img" "$T/before.img" && is "$K/deluq" old && is "$K/HdmiKiosk" old && cmp -s "$K/card.img.prev" "$T/today.img" && ok "back" || bad "back: $(ls "$K")"
+is "$K/deluq-bounce" old && is "$K/deluq-bounce.prev" new && ok "back: the exporter before, with its engine" || bad "back, exporter: $(ls "$K")"
 is "$S/SONGS/SINCE.XML" since && ok "with what was saved since in the share" || bad "back: $(cat "$T/said")"
 python3 -I "$TOOL" back "$K" --share "$S" > "$T/said" 2>&1
 cmp -s "$K/card.img" "$T/today.img" && is "$K/deluq" new && ok "and back again" || bad "back twice: $(cat "$T/said")"

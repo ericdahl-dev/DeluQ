@@ -15,17 +15,18 @@
 # it returns early on the first and counts as passed), as pc-suites.sh's Streaming32K, Takes32K and Card32K do. The groups are in
 # scripts/card32k-groups.sh, shipped as groups-streaming32k.txt, groups-takes32k.txt and groups-card32k.txt.
 # The suites are listed in suites.txt, which is copied to the board with suites-board.sh.
-# Usage: ./suites-run.sh   Env: HEADLESS_AUDIO (the sound card, default hw:EVO4), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (as headless-run.sh),
+# Usage: ./suites-run.sh   Env: HEADLESS_AUDIO (the sound card, default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (each HeadlessTests run's limit, default 600 s: it took 167 s on the board on 2026-12-21, and
+#   the suite has grown since; a run stopped at its limit says so, with the test it was in),
 #   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
 set -e
 cd "$(dirname "$0")"
+. ./board-env.sh
 . ./board-pause.sh
 B=build-cross-all
 # The board's suites are the lines of suites.txt (its column 4 isn't -): their ninja targets, and where each builds under $B.
 TARGETS=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $2 }' suites.txt))
 EXECUTABLES=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $3 }' suites.txt))
 BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-150}
-BOARD=arduino@192.168.3.74
 # Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
 RECORDED=/home/arduino/deluge-run/suites/recorded
 
@@ -53,5 +54,5 @@ board_pause
 tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img card32k.img groups-streaming32k.txt groups-takes32k.txt groups-card32k.txt -C "$PWD/deluge/tests/unit/instruments" \
 	recorded -C "$PWD" suites-board.sh suites.txt |
 	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
-		HEADLESS_AUDIO=${HEADLESS_AUDIO:-hw:EVO4} HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
-		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-150} sh ./suites-board.sh'"
+		HEADLESS_AUDIO=$HEADLESS_AUDIO HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
+		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-600} sh ./suites-board.sh'"
