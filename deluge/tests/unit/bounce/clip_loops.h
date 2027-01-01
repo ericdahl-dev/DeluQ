@@ -55,6 +55,7 @@ struct ClipLoop {
 	int32_t peak = 0;      ///< Of the 32-bit full scale
 	std::vector<std::string> notes; ///< What the loop doesn't have as the clip plays it, or why there is no file
 	std::string missing;   ///< Why it sounded and has no file; empty if all is well
+	bool clipped = false;  ///< It is louder than its file can hold, somewhere
 	/// The clip as notes for the DeluQ plugin, or why it can't be (track_notes.h). Null: not looked at, as in an export that is all audio.
 	std::shared_ptr<ClipNotes const> asNotes;
 };

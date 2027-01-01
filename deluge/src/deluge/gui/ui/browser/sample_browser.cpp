@@ -77,6 +77,7 @@
 #include "storage/multi_range/multisample_range.h"
 #include "storage/storage_manager.h"
 #include "util/d_string.h"
+#include "util/exceptions.h" // DeluQ patch 0149
 #include "util/functions.h"
 #include "util/sample_velocity_parse.h"
 #include <algorithm>
@@ -2486,18 +2487,17 @@ getOut:
 					goto getOut;
 				}
 
-				void* drumMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
-				if (!drumMemory) {
+				drum = SoundDrum::make(); // DeluQ patch 0149
+				if (!drum) {
 					goto getOut;
 				}
-
-				drum = new (drumMemory) SoundDrum();
 				source = &drum->sources[0];
 
 				range = source->getOrCreateFirstRange();
 				if (!range) {
+					void* toDealloc = dynamic_cast<void*>(drum); // DeluQ patch 0149
 					drum->~SoundDrum();
-					delugeDealloc(drumMemory);
+					delugeDealloc(toDealloc);
 					goto getOut;
 				}
 
@@ -2561,7 +2561,10 @@ getOut:
 					}
 				}
 
-				drum->drumName = newName.get();
+				try { // DeluQ patch 0149: a long name asks for memory, and throws without
+					drum->drumName = newName.get();
+				} catch (deluge::exception) {
+				}
 			}
 skipNameStuff:
 

@@ -245,20 +245,29 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	               underrunAlert};
 
 	// The WAV take: the surface's state, shown whatever the song (docs/ux/master-record.md section 5).
-	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0) {
+	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0 || wav.low != 0) {
 		v.wav = {.state = wav.state,
 		         .gap = wav.gap != 0,
 		         .error = wav.error,
 		         .time = take::elapsed(wav.frames),
 		         .name = std::string(wav.name, strnlen(wav.name, sizeof wav.name)).substr(0, 23),
-		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail))};
+		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail)),
+		         .low = wav.low,
+		         .left = wav.left};
+	}
+
+	// An export from the Push, in the same place, ahead of the take (docs/ux/push-export-page.md section 5)
+	if (ExportLine const& line = snapshot.dashboard.exporting; line.kind >= 1 && line.kind <= 3) {
+		v.exporting = {.kind = ExportBlock::Kind(line.kind), .percent = std::min<int>(line.percent, 99), .things = line.things};
 	}
 
 	// The overlays: the engine's state now, not the song shown.
-	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
+	v.help = help::pageOf(snapshot.dashboard.help) != nullptr ? snapshot.dashboard.help : help::View::none;
+	bool const helping = v.help != help::View::none;
+	v.panel = !helping && panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);
 	v.frames = snapshot.frames;
-	bool const covered = v.panel || v.banner;
+	bool const covered = v.panel || v.banner || helping;
 
 	// The meters, from each publish of the dashboard (ten times a second).
 	if (dashboards_ != snapshot.dashboards) {
@@ -286,6 +295,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 			v.message = Message::starting;
 			v.load = v.underruns = v.output = none;
 			v.panel = false;
+			v.help = help::View::none;
 			v.banner.reset();
 			return;
 		}
@@ -342,7 +352,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 			start_.begin(now);
 		}
 		starting_ = starting;
-		bool const needed = view_.message == Message::notRunning || view_.banner || view_.panel || view_.wav.state != 0;
+		bool const needed = view_.message == Message::notRunning || view_.help != help::View::none || view_.banner || view_.panel || view_.wav.state != 0;
 		if (start_.step(now, starting, needed)) {
 			view_.start = startBuild_;
 		}
@@ -529,11 +539,15 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 	s.right(r.x + kTileWidth - 12, r.y + 15, t.value, 6, value, fill);
 }
 
+std::string clock(uint32_t seconds) {
+	return take::elapsed(uint64_t(seconds) * 44100);
+}
+
 // The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	int const filled = frozen ? kFrozenRect.y - 64 : 50; // A filled first line ends where HAZE's box begins
-	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
+	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART", "WAV DISK FULL"};
 	if (wav.state == 4) {
 		s.fill(16, 64, 588, filled, color::red);
 		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
@@ -544,6 +558,24 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 	if (wav.state == 3) {
 		s.text(24, 67, "WAV SAVING", 6, color::dim);
+	}
+	else if (wav.state == 2 && wav.low != 0) {
+		// The time left in the take's place, which goes under it (docs/ux/disk-low.md section 5)
+		bool const word = wav.low == 2;
+		bool const warn = word || wav.gap || wav.left < free_room::kLastMinuteSeconds;
+		uint16_t const ground = warn ? color::amber : color::black;
+		s.fill(16, 64, 588, filled, ground);
+		s.text(24, 67, word ? "DISK LOW" : "LEFT", 6, warn ? color::black : color::amber, ground);
+		if (!word) {
+			s.text(198, 67, clock(wav.left), 6, warn ? color::black : color::white, ground);
+			if (wav.gap) {
+				s.text(468, 67, "GAP", 6, color::black, ground);
+			}
+		}
+		if (!frozen) {
+			s.text(24, 122, "WAV " + wav.time, 4, color::text);
+		}
+		return;
 	}
 	else if (wav.gap) {
 		s.fill(16, 64, 588, filled, color::amber);
@@ -561,10 +593,62 @@ void drawWav(Canvas const& s, WavBlock const& wav, bool frozen) {
 	}
 }
 
+/// A low disk with no take (docs/ux/disk-low.md section 5), in the mode line's place.
+void drawDiskLow(Canvas const& s, WavBlock const& wav) {
+	std::string const line = wav.left < free_room::kFullSeconds ? "DISK FULL: NO WAV"
+	                         : wav.left >= 60                   ? format("DISK LOW: %u MIN OF WAV", unsigned(wav.left / 60))
+	                                                            : format("DISK LOW: %u S OF WAV", unsigned(wav.left));
+	if (wav.low == 2) {
+		s.fill(16, 70, 588, 40, color::amber);
+		s.text(24, 76, line, 4, color::black, color::amber);
+	}
+	else {
+		s.text(24, 76, line, 4, color::amber);
+	}
+}
+
+void drawExport(Canvas const& s, ExportBlock const& its) {
+	if (its.kind == ExportBlock::Kind::working) {
+		int const percent = std::clamp(its.percent, 0, 99);
+		s.text(24, 67, "EXPORT", 6, color::white);
+		s.right(604, 67, format("%d %%", percent), 6, color::white);
+		s.fill(24, 122, 580, 28, color::trough);
+		s.frame(24, 122, 580, 28, color::dim, 1);
+		s.fill(28, 126, std::max(1, 572 * percent / 100), 20, color::white);
+		return;
+	}
+	bool const failed = its.kind == ExportBlock::Kind::failed;
+	if (!failed && its.things == 0) {
+		s.text(24, 67, "EXPORT DONE", 6, color::white);
+		return;
+	}
+	uint16_t const box = failed ? color::red : color::amber;
+	s.fill(16, 64, 588, 50, box);
+	s.text(24, 67, failed ? "EXPORT FAILED" : format("EXPORT: CHECK %d", std::min(its.things, 99)), 6, color::black, box);
+}
+
 /// HAZE is frozen (docs/ux/push-haze.md section 6): across a room the one thing of it nobody must miss.
 void drawFrozen(Canvas const& s) {
 	s.fill(kFrozenRect, color::white);
 	s.text(24, 115, "HAZE FROZEN", 5, color::black, color::white);
+}
+
+/// The popup's banner, over the strips' tops or in the help page's title's place.
+void drawBanner(Canvas const& s, Banner const& b) {
+	s.fill(kBannerRect, color::white);
+	s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
+	s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+}
+
+/// The help page's rows (docs/ux/hdmi-help-page.md): a control, and what it does.
+void drawHelp(Canvas const& s, help::Page const& page) {
+	int y = 290;
+	for (help::Row const& row : page.shown()) {
+		s.text(24, y, row.control, 5, color::white);
+		s.text(714, y, row.does, 5, color::text);
+		y += 56;
+	}
+	s.text(24, 1034, "SHIFT + SETUP: BACK TO THE TRACKS", 4, color::dim);
 }
 
 void drawPlay(Canvas const& s, mix::Play play) {
@@ -813,12 +897,24 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
 	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
 	                                                  + wav.name + "/" + wav.detail;
-	header(kWavRect, leftKey + (view.frozen ? "/frozen" : ""), [&] {
+	std::string const lowKey = wav.low == 0 ? "" : format("/low%d/%u", wav.low, unsigned(wav.left));
+	ExportBlock const& exporting = view.exporting;
+	std::string const exportKey = exporting.kind == ExportBlock::Kind::none ? "" : format("export/%d/%d/%d/", int(exporting.kind), exporting.percent, exporting.things);
+	header(kWavRect, exportKey + leftKey + lowKey + (view.frozen ? "/frozen" : ""), [&] {
+		if (exporting.kind != ExportBlock::Kind::none) {
+			drawExport(s, exporting);
+			return;
+		}
 		if (view.frozen) {
 			drawFrozen(s);
 		}
 		if (wav.state == 0) {
-			s.text(24, 76, view.mode, 4, color::dim);
+			if (wav.low != 0) {
+				drawDiskLow(s, wav);
+			}
+			else {
+				s.text(24, 76, view.mode, 4, color::dim);
+			}
 			if (!view.selected.empty() && !view.frozen) {
 				s.text(24, 116, "SELECTED", 4, color::dim);
 				s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
@@ -861,9 +957,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 
 	// The mix area: a message, or the strips; another layout, and all of it is drawn again (section 12).
 	Plan const plan = planFor(view.places);
-	std::string const mixKey = format("%d/%d/%d", int(view.message), view.message == Message::none ? view.places : 0,
-	                                  int(plan.kind))
-	                           + (view.start ? "/start/" + *view.start : "");
+	bool const playable = view.message == Message::none || view.message == Message::noSong;
+	help::Page const* const helpPage = playable && !view.start ? help::pageOf(view.help) : nullptr;
+	std::string const mixKey = helpPage ? format("help/%d", int(view.help)) // Whatever the tracks do under it
+	                                    : format("%d/%d/%d", int(view.message),
+	                                             view.message == Message::none ? view.places : 0, int(plan.kind))
+	                                          + (view.start ? "/start/" + *view.start : "");
 	size_t const headerRects = changed.size();
 	bool const whole = mixKey_ != mixKey;
 	if (whole) {
@@ -882,6 +981,26 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 				s.center(0, 900, kWidth, "ENGINE STARTING", 6, color::dim);
 			}
 			changed.push_back(kMixRegion);
+		}
+		return changed;
+	}
+	if (helpPage) {
+		if (whole) {
+			drawHelp(s, *helpPage);
+			changed.push_back(kMixRegion);
+		}
+		// The title, or the banner while there is one
+		if (due(view.banner ? format("banner %d ", view.banner->scale) + view.banner->text : "title")) {
+			clear(kBannerRect);
+			if (view.banner) {
+				drawBanner(s, *view.banner);
+			}
+			else {
+				s.text(24, 194, helpPage->title, 8, color::white);
+			}
+			if (!whole) {
+				changed.push_back(kBannerRect);
+			}
 		}
 		return changed;
 	}
@@ -1051,10 +1170,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 		}
 		else {
-			Banner const& b = *view.banner;
-			s.fill(kBannerRect, color::white);
-			s.fill(28, 180, kWidth - 56, 92 - 8, color::black);
-			s.center(0, 176 + (92 - 7 * b.scale) / 2, kWidth, b.text, b.scale, color::white);
+			drawBanner(s, *view.banner);
 		}
 		changed.push_back(*overlay);
 	}

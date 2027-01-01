@@ -17,6 +17,7 @@
 #include "storage/storage_manager.h"
 #include <algorithm>
 #include <cstdlib>
+#include <initializer_list>
 #include <optional>
 #include <utility>
 #include <string>
@@ -59,7 +60,8 @@ void saved() {
 	asItsFile = song_changes::now();
 }
 
-/// The song's name with the next number after it that no file in its folder has: NIGHT BUS, NIGHT BUS 2, NIGHT BUS 3.
+/// The song's name with the next number after it that no song file in its folder has, in XML or in JSON: NIGHT BUS,
+/// NIGHT BUS 2, NIGHT BUS 3.
 /// Empty for a song with no name, and when none is free.
 std::string nextFreeName() {
 	std::string base = currentSong->name.get();
@@ -76,11 +78,16 @@ std::string nextFreeName() {
 	std::string const dir = currentSong->dirPath.get();
 	for (int n = from; n < from + 500; n++) {
 		std::string const name = base + " " + std::to_string(n);
-		auto const exists = StorageManager::fileExists((dir + "/" + name + ".XML").c_str());
-		if (!exists) {
-			return {};
+		// A song's file is .XML or .Json (engine patch 0133, hasSongExtension()); the card's names have no case
+		bool taken = false;
+		for (char const* const extension : {".XML", ".JSON"}) {
+			auto const exists = StorageManager::fileExists((dir + "/" + name + extension).c_str());
+			if (!exists) {
+				return {};
+			}
+			taken = taken || *exists;
 		}
-		if (!*exists) {
+		if (!taken) {
 			return name;
 		}
 	}

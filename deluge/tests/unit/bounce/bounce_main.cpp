@@ -5,6 +5,8 @@
 //   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
 //                                              Live with them (live_set.h). With --notes as well: with notes and the DeluQ plugin where
 //                                              that plays them as DeluQ does
+//   deluq-bounce ... --tracks <folder> --progress   how far it is as well, and what isn't right, for a program (firmware/export_lines.h).
+//                                              SIGTERM ends it, and nothing is left of the folder
 //   deluq-bounce ... --tracks <folder> --of arrangement | song-view | nothing   what the tracks' files are of, in place of the
 //                                              arrangement if there is one, else the song view; nothing: with --clips, the loops alone
 // Tracks print a line each first: its file, channels and peak, or why there is none. With one missing the others are there,
@@ -13,6 +15,7 @@
 // <seconds> s (<x> real time) -> <out>". Exit status: 0 bounced; 1 it failed (the reason on stderr, no WAV left);
 // 2 bad arguments.
 #include "bounce.h"
+#include "export_progress.h"
 #include "host_stop.h"
 #include <cmath>
 #include <cstdio>
@@ -24,7 +27,7 @@ namespace {
 int usage(char const* why) {
 	std::fprintf(stderr,
 	             "deluq-bounce: %s\nusage: deluq-bounce --card <card.img> (--song <SONGS/NAME.XML> | --song-file <file>) "
-	             "(--out <file.wav> | --tracks <folder> [--clips [--notes]] [--of <what>]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
+	             "(--out <file.wav> | --tracks <folder> [--clips [--notes]] [--of <what>] [--progress]) [--bars <n>] [--tail <seconds>] [--temp <dir>]\n",
 	             why);
 	return 2;
 }
@@ -48,6 +51,10 @@ int main(int argc, char** argv) {
 		}
 		if (arg == "--notes") {
 			options.withNotes = true;
+			continue;
+		}
+		if (arg == "--progress") {
+			bounce::progress::tell = [](std::string const& line) { std::printf("%s\n", line.c_str()); };
 			continue;
 		}
 		if (i + 1 >= argc) {
@@ -108,6 +115,9 @@ int main(int argc, char** argv) {
 		return usage(bad.c_str());
 	}
 	auto const result = bounce::run(options);
+	if (!options.tracks.empty()) {
+		bounce::progress::end(result);
+	}
 	for (auto const& track : result.tracks) {
 		if (track.file.empty()) {
 			std::printf("  %s: %s\n", track.name.c_str(), track.missing.empty() ? "silent, no file" : ("MISSING, " + track.missing).c_str());

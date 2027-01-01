@@ -66,6 +66,7 @@ public:
 	bool undoJustOneConsequencePerNoteRow(ModelStack* modelStack);
 	bool allowedToDoReversion();
 	void notifyClipRecordingAborted(Clip* clip);
+	Action* whatBeganRecordingOf(Clip const* clip); // DeluQ patch 0153
 
 	Action* firstAction[2];
 

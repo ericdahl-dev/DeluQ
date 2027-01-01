@@ -79,6 +79,27 @@ Output* trackInStrip(int window, int strip) {
 	return nullptr;
 }
 
+/// Whether a strip is no longer the track the player saw there (command_path::Seen): the grid has another number of
+/// columns, or the strip shows another of the song's outputs, or none. The one check of every command that names a
+/// strip. Such a command is dropped, not sent after its track: where an output is in the song says which it was only
+/// while none is added or deleted, so a track that moved can't be told from another that took its place, and a turn or
+/// a press that changes nothing is seen and done again, on strips that are said anew by then.
+bool moved(int window, int strip, command_path::Seen const& seen) {
+	using command_path::Seen;
+	if (seen.columns != Seen::kNotSaid && seen.columns != gridColumns()) {
+		return true;
+	}
+	if (seen.track == Seen::kNotSaid) {
+		return false;
+	}
+	Output const* const now = trackInStrip(window, strip);
+	int32_t index = 0;
+	for (Output const* o = currentSong->firstOutput; o != nullptr && o != now; o = o->next) {
+		index++;
+	}
+	return now == nullptr || index != seen.track;
+}
+
 /// A track's parameter turned by knob positions, through the parameter-edit seam (engine patch 0002), the code a
 /// gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording, the track marked
 /// edited. With no popup (docs/ux/push-mix-page.md section 12): the seam shows none for its turns (engine patch 0010), and
@@ -307,6 +328,9 @@ namespace command_path {
 bool act(TurnParam const& command) {
 	using namespace mix_command;
 	int const at = slot(command.window, command.strip);
+	if (at >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next turn
+	}
 	Output* const output = at < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr) {
 		return false;
@@ -336,6 +360,9 @@ bool act(TurnParam const& command) {
 
 bool act(SelectTrack const& command) {
 	using namespace mix_command;
+	if (slot(command.window, command.strip) >= 0 && moved(command.window, command.strip, command.seen)) {
+		return true; // The strips have moved: they are said now, for the next press
+	}
 	Output* const output =
 	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
 	if (output == nullptr || !canSelect()) {
@@ -371,8 +398,7 @@ bool act(SelectTrack const& command) {
 
 bool act(SwitchTrack const& command) {
 	using namespace mix_command;
-	if (command.strip != SwitchTrack::kSelected && command.columns != SwitchTrack::kNotSaid
-	    && command.columns != gridColumns()) {
+	if (command.strip != SwitchTrack::kSelected && moved(command.window, command.strip, command.seen)) {
 		return true; // The strips have moved: they are said now, for the next press
 	}
 	Output* const output = command.strip == SwitchTrack::kSelected ? selectedTrack()

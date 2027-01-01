@@ -540,6 +540,45 @@ TEST(TakeEnds, ATakeUndoneInALaterRoundHasAllItsRoundsInTheSongSaved) {
 	}
 }
 
+// An undo in a take that began before something else was done, here a change of the tempo: that is what is undone. The take goes on
+// with all its rounds, for which the clip got too short: the take was squeezed into it. Undone once it has ended, it goes, and the
+// clip is as long as it was; an overdub gives back what the clip had.
+TEST(TakeEnds, AnUndoInATakeAfterATempoChangeLeavesTheTakeItsRounds) {
+	if (noRealCard()) {
+		return;
+	}
+	for (bool const overdub : {false, true}) {
+		char const* const when = overdub ? "an overdub" : "a first take";
+		MainLoop loop;
+		loadSong(overdub ? aTune(putWav("SINE300H", 1, sine(300)), 44100, kBar / 2, "Looper/FX") : aTune("", 0, kBar / 2));
+		std::string const had = audioClip().sampleHolder.filePath.get();
+		record();
+		loop.run(0.4);
+		uint64_t const tempo = currentSong->timePerTimerTickBig;
+		currentSong->setBPM(100, true);
+		loop.run(1);
+		CHECK_TEXT(audioClip().getCurrentlyRecordingLinearly(), when);
+		CHECK_EQUAL_TEXT(kBar, audioClip().loopLength, when); // its second round
+
+		actionLogger.revert(BEFORE);
+		CHECK_TEXT(tempo == currentSong->timePerTimerTickBig, when);
+		CHECK_TEXT(audioClip().getCurrentlyRecordingLinearly(), when);
+		CHECK_EQUAL_TEXT(kBar, audioClip().loopLength, when);
+		currentSong->setBPM(110, true); // so that the take's end is an action of its own too
+
+		endWithTheLoop(audioClip());
+		loop.run(1.5);
+		CHECK_FALSE_TEXT(audioClip().getCurrentlyRecordingLinearly(), when);
+		CHECK_EQUAL_TEXT(kBar, audioClip().loopLength, when);
+		CHECK_COMPARE_TEXT(audioClip().sampleHolder.getDurationInSamples(true), >, 1.9 * 44100, when); // two rounds of 1 s or more
+
+		actionLogger.revert(BEFORE);
+		CHECK_EQUAL_TEXT(kBar / 2, audioClip().loopLength, when);
+		STRCMP_EQUAL_TEXT(had.c_str(), audioClip().sampleHolder.filePath.get(), when);
+		stop(loop);
+	}
+}
+
 // An overdub of more than one round, stopped: the clip has what it had, and is as long as that. It was as long as the rounds, the
 // old recording stretched over them.
 TEST(TakeEnds, AnOverdubStoppedInItsSecondRoundLeavesTheClipAsItWas) {

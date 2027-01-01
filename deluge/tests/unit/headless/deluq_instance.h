@@ -23,6 +23,7 @@
 #include "host_divide.h"
 #include "host_audio.h"
 #include "host_main.h"
+#include "free_room.h"
 #include "master_record.h"
 #include "pad_latency_run.h"
 #include "sound_card_keeper.h"
@@ -35,6 +36,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace deluq {
 
@@ -90,6 +92,16 @@ struct Config {
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.
 	std::string recordingsFolder;
+	/// The export from the Push (docs/ux/push-export-page.md; export_command_engine.h): the exporter's program, deluq-bounce.
+	/// Empty: no export, and the page has no way in. It needs the Push 2's MIDI and the share, where the finished folders go, in
+	/// EXPORTS. fromEnvironment(): DELUQ_BOUNCE, or the deluq-bounce beside this program if there is one.
+	std::string exporter;
+	/// Where the exporter has its copy of the card, and the song as it is now its file. fromEnvironment(): DELUQ_EXPORT_TEMP.
+	/// Empty: deluq-export-temp beside the shared folder, on a disk, for the copy is as big as the card and /tmp may be memory.
+	std::string exportTemp;
+	/// The processors the exporter may run on. fromEnvironment(): DELUQ_EXPORT_CORES, numbers with commas, or 3: the one that
+	/// isn't the engine's on the UNO Q. Empty: those of this program.
+	std::vector<int> exportCores;
 	/// A firmware freeze waits for the Push 2's Master button and resumes, silent meanwhile (freeze_wait.h); it needs the
 	/// Push 2's MIDI. Else it ends the program. deluq_main.cpp turns it on; a test's freeze it doesn't expect fails it.
 	bool resumeFreezes = false;
@@ -191,6 +203,7 @@ public:
 	Report const& stop();
 
 private:
+	bool exportConfigured_ = false;
 	enum class When : uint8_t { betweenSlices, inAWait }; ///< host_main::run()'s two calls
 	void housekeeping(When when);
 	void showWrongRate(bool cardPlaying);
@@ -210,6 +223,7 @@ private:
 	bool runnerStarted_ = false;
 	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
 	std::unique_ptr<usb_midi::Out> usbMidi_; ///< USB MIDI out, while it runs
+	std::unique_ptr<free_room::Reader> freeRoom_; ///< The room on the takes' disk, for the recorder; it outlives it
 	/// The WAV take's recorder, fed by the sound card's player (host_audio::setSink()), and the surface's handle on it.
 	std::unique_ptr<master_record::Recorder> recorder_;
 	std::unique_ptr<surface::take::Control> wavControl_;

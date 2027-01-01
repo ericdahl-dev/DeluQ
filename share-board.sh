@@ -70,7 +70,7 @@ put() {
 	echo "wrote $1"
 }
 
-# lan: SHARE_IFACE's network, e.g. 192.168.0.0/22 for 192.168.3.74/22.
+# lan: SHARE_IFACE's network in CIDR form (its address with the host bits zeroed, e.g. a /22).
 lan() {
 	cidr=$(ip -4 -o addr show dev "$IFACE" | awk '{for (i = 1; i < NF; i++) if ($i == "inet") { print $(i + 1); exit }}')
 	[ -n "$cidr" ] || { echo "$IFACE has no IPv4 address: is the board on the LAN?" >&2; return 1; }
