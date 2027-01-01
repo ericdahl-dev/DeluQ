@@ -19,10 +19,12 @@
 #include "definitions_cxx.hpp"
 #include "modulation/params/param_collection.h"
 #include "modulation/patch/patch_cable.h"
+#include "modulation/patch/unipolar_cable.h" // DeluQ patch 0177
 #include "modulation/warble_compat.h"
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span> // DeluQ patch 0177
 
 class Song;
 struct PatchCablePresetValues;
@@ -238,7 +240,10 @@ public:
 	/// unipolar cable whose depth another controls is left as it was, as its centre moves with that depth.
 	/// Call once, after convertLegacyUnipolarCables().
 	/// @param effectiveLength the loop length the automation wraps at
-	void scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager, int32_t effectiveLength);
+	/// @param scaleNodes DeluQ patch 0177: the scale's curve, in units of warble::kScaleOne, if the warble's rate is
+	/// automated. The depths and knobs follow it, and scale is then only for the values they have without automation
+	void scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager, int32_t effectiveLength,
+	                       std::span<const deluge::modulation::unipolar::Node> scaleNodes = {});
 	void deleteAllAutomation(Action* action, ModelStackWithParamCollection* modelStack) override;
 	void nudgeNonInterpolatingNodesAtPos(int32_t pos, int32_t offset, int32_t lengthBeforeLoop, Action* action,
 	                                     ModelStackWithParamCollection* modelStack) override;

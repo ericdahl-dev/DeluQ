@@ -33,11 +33,13 @@
 #include "modulation/params/param_set.h"
 #include "modulation/patch/patcher.h"
 #include "modulation/patch/polarity.h"
+#include "modulation/patch/unipolar_cable.h" // DeluQ patch 0177
 #include "modulation/sidechain/sidechain.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/effects_plan.h"
 #include "processing/sound/sound_template.h"
 #include "processing/source.h"
+#include "util/containers.h" // DeluQ patch 0177
 #include "util/misc.h"
 #include <array>
 #include <bitset>
@@ -445,6 +447,10 @@ public:
 	/// @param rateKnobs each LFO's rate param, by LFO_ID
 	std::array<double, LFO_COUNT> legacyWarbleScales(std::span<const int32_t, LFO_COUNT> rateKnobs,
 	                                                 uint32_t tickInverse) const;
+	/// DeluQ patch 0177: the curve of an old warble's scale (in units of warble::kScaleOne), if its rate is automated
+	/// and that matters; else empty
+	deluge::vector<deluge::modulation::unipolar::Node> legacyWarbleScaleCurve(int32_t lfo, ParamManager& paramManager,
+	                                                                          int32_t effectiveLength) const;
 	/// Scales the depths of the old warbles' cables too
 	void convertLegacyParams(ParamManager& paramManager, uint32_t tickInverse, int32_t effectiveLength) final;
 	void convertLegacyPresets(uint32_t tickInverse) final;

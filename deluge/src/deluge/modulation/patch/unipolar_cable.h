@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list> // DeluQ patch 0177
 #include <limits>
 #include <span>
 
@@ -137,6 +138,30 @@ inline bool interpolatedAt(std::span<const Node> a, std::span<const Node> b, int
 	Node const* nodeA = detail::nodeAt(a, pos);
 	Node const* nodeB = detail::nodeAt(b, pos);
 	return (nodeA == nullptr || nodeA->interpolated) && (nodeB == nullptr || nodeB->interpolated);
+}
+
+/// DeluQ patch 0177: calls setNode(pos, interpolated) for each node of a curve made from these: one wherever any of
+/// them has one, in no particular order and maybe more than once. Where one jumps while another ramps, the ramp goes on
+/// up to the tick before, which gets a node too: without it the whole segment would hold still, and then jump.
+/// @param length where the curves wrap, or 0 if that isn't known: then nothing is added before a jump at 0
+template <class SetNode>
+void forEachJoinedNode(std::initializer_list<std::span<const Node>> curves, int32_t length, SetNode setNode) {
+	auto any = [&](auto const& test) { return std::any_of(curves.begin(), curves.end(), test); };
+	for (std::span<const Node> curve : curves) {
+		for (Node const& node : curve) {
+			const int32_t pos = node.pos;
+			const bool jumps = any([&](std::span<const Node> c) {
+				Node const* at = detail::nodeAt(c, pos);
+				return at != nullptr && !at->interpolated;
+			});
+			const int32_t before = (pos > 0 ? pos : length) - 1;
+			if (jumps && before >= 0 && any([&](std::span<const Node> c) { return detail::rampsInto(c, pos); })
+			    && !any([&](std::span<const Node> c) { return detail::nodeAt(c, before) != nullptr; })) {
+				setNode(before, true);
+			}
+			setNode(pos, !jumps);
+		}
+	}
 }
 
 /// Converts a legacy unipolar cable's amount automation for a linear param, following the knob's automation.

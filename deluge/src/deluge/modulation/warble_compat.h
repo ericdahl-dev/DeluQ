@@ -60,6 +60,9 @@ inline double depthScale(uint32_t phaseIncrement) {
 	return below->scale + fraction * (above->scale - below->scale);
 }
 
+/// DeluQ patch 0177: a scale of 1.0 as a node of a scale's curve holds it
+constexpr int32_t kScaleOne = 1 << 30;
+
 struct Rescaled {
 	int32_t amount;
 	/// How far to move the destination's knob to make up for the smaller offset a unipolar cable then adds

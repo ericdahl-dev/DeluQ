@@ -2038,6 +2038,10 @@ than that, because DeluQ renders in longer pieces: a warble you set by ear on De
 a slow rate and up to 8 times as deep at a fast one. Turn its depth down and save the song again. A song made on a Deluge
 is now closer to how it sounds there. This is the LFO's shape; the modulation effect of that name is next.
 
+If such an LFO's rate is automated in a clip, each part of the clip is turned down by the rate it has there. So after loading, the
+depth has automation of its own, and so has the knob that a unipolar cable goes to. A rate that another LFO or an envelope moves
+counts where its knob stands. Save the song, and it stays that way.
+
 **The modulation effects WARBLE and DIMENSION** are now about as loud as the others. They were up to 5 dB (WARBLE) and 2 dB
 (DIMENSION) louder. A song or preset saved before this is turned up by as much when it is loaded, in the volume of the
 sound, kit, audio track or song that has the effect, so its level stays within about 0.2 dB. Two exceptions:
