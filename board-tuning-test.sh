@@ -103,6 +103,31 @@ for case in "f f" "7 f" ""; do # the engine free to go on core 3; one thread of 
 done
 check wifi-thread-stays-unless-the-engine-is-off-its-core "$bad"
 
+# The exporter (EXPORT on the Push) runs on core 3, as a process that the engine started, in the service's group with it: it is
+# not the engine, so the thread stays on that core. It starts as a shell. The engine itself is a child too, of the flock that
+# starts it: a thread of its on core 3 still counts, and so does any other process there that isn't the exporter.
+child() { # child <pid> <name> <parent> <mask of its thread>
+	mkdir -p "$T/proc/$1/task/$1"; echo "$2" > "$T/proc/$1/comm"
+	printf 'PPid:\t%s\nCpus_allowed:\t%s\n' "$3" "$4" | tee "$T/proc/$1/status" > "$T/proc/$1/task/$1/status"
+	echo "$1" >> "$ENGINE/cgroup.procs"
+}
+bad=""
+for name in deluq-bounce sh; do
+	engine 7 7; echo deluq > "$T/proc/50/comm"; child 60 "$name" 50 8
+	WIFI_LOOKS=2 tune wifi
+	got=$(moves); [ "$got" = "-pc 3 77/" ] || bad="$bad; with $name on core 3: taskset got $got"
+	grep -q "isn't kept off" "$T/out.txt" && bad="$bad; with $name: says the engine isn't kept off"
+	tune wifi-off; moves > /dev/null
+done
+engine 7 f; child 60 deluq-bounce 50 8
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; a thread of the engine's own beside the exporter: taskset got $got"
+engine 7 7; child 60 deluq-bounce 1 8 # nobody of the service started it
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; an exporter that isn't the engine's: taskset got $got"
+engine 7 7; echo flock > "$T/proc/50/comm"; child 60 deluq 50 f
+WIFI_LOOKS=2 tune wifi; got=$(moves); [ -z "$got" ] || bad="$bad; the engine as flock's child: taskset got $got"
+rm -r "$T/proc/60"
+check wifi-thread-stays-on-its-core-beside-the-exporter "$bad"
+
 # The engine's limit gone while the thread is on core 3: it goes back.
 bad=""
 engine 7 7
@@ -122,5 +147,30 @@ wait $w
 got=$(moves); [ "$got" = "-pc 3 79/-pc 3 81/" ] || bad="$bad; taskset got $got"
 grep -q 'no Wi-Fi receive thread found' "$T/out.txt" || bad="$bad; didn't say there was none"
 check wifi-thread-that-comes-late-or-anew "$bad"
+
+# beside: the services that carry the network and the logs go to the Wi-Fi's core with all their threads, only while
+# the engine is kept off it; beside-off gives them every core again. A service that isn't there is passed over.
+unit() { mkdir -p "$T/sys/fs/cgroup/system.slice/$1"; echo "$2" > "$T/sys/fs/cgroup/system.slice/$1/cgroup.procs"; }
+bad=""
+engine 7 7; moves > /dev/null
+thread 90 tailscaled 1 0-3; unit tailscaled.service 90
+thread 91 sshd 1 0-3; unit ssh.service 91
+tune beside || bad="$bad; beside failed ($(tail -1 "$T/out.txt"))"
+got=$(moves); [ "$got" = "-apc 3 90/-apc 3 91/" ] || bad="$bad; beside: taskset got $got"
+grep -q 'tailscaled.service (90): on core 3' "$T/out.txt" || bad="$bad; the move isn't said"
+# A session opened over ssh after beside isn't in ssh.service but in a scope of its own under user.slice, and took core 3
+# from sshd: beside-off gives it every core too. One opened before (every core), or pinned elsewhere by hand, is left.
+session() { mkdir -p "$T/sys/fs/cgroup/user.slice/user-1000.slice/session-$1.scope"; echo "$2" >> "$T/sys/fs/cgroup/user.slice/user-1000.slice/session-$1.scope/cgroup.procs"; }
+thread 95 bash 94 3; session 4 95
+thread 96 bash 93 0-3; session 2 96
+thread 97 rsync 96 1; session 2 97
+tune beside-off || bad="$bad; beside-off failed"
+got=$(moves); [ "$got" = "-apc 0-3 90/-apc 0-3 91/-apc 0-3 95/" ] || bad="$bad; beside-off: taskset got $got"
+grep -q 'session of a user (95): on core 0-3' "$T/out.txt" || bad="$bad; the session's move isn't said"
+engine f f
+tune beside || bad="$bad; beside failed with the engine on every core"
+got=$(moves); [ -z "$got" ] || bad="$bad; moved though the engine may use core 3: $got"
+grep -q "nothing moved" "$T/out.txt" || bad="$bad; didn't say that nothing moved"
+check services-beside-the-engine-on-core-3-and-back "$bad"
 
 exit $failed

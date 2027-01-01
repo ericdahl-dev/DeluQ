@@ -24,6 +24,7 @@
 #include "hid/buttons.h"
 #include "instruments.h"
 #include "mocks/memory.h"
+#include "model/clip/clip_instance.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/flash_storage.h"
@@ -1800,6 +1801,230 @@ TEST(InstrumentInputTests, AnInstrumentIsReplacedInASongWhichGoesOn) {
 	}
 }
 
+// A synth that two clips share is replaced as above, with memory running out at one piece after another: both clips and the track have the new
+// one, or all is as it was. The second clip's parameters are a copy of the first's; with no memory for it the engine froze
+// (E050) with the audio routine locked, so that all stood still (engine patch 0148).
+TEST(InstrumentInputTests, ASharedSynthIsReplacedInEveryClipOrInNone) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		world.learn(*world.synth, 20, params::LOCAL_PAN);
+		InstrumentClip* const second = world.addSynthClip();
+		ParamManagerForTimeline new_params;
+		auto* replacement =
+		    static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
+		CHECK(replacement != nullptr);
+		replacement->setupAsBlankSynth(&new_params);
+		world.song->backUpParamManager(replacement, nullptr, &new_params, true);
+		world.song->backedUpParamManagers.shrinkAllocationToFit(); // so that it has to grow
+
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20);
+		world.song->replaceInstrument(world.synth, replacement, false);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+
+		CHECK_FALSE(AudioEngine::audioRoutineLocked);
+		bool const replaced = world.synth_clip->output == replacement;
+		SoundInstrument* const has = replaced ? replacement : world.synth;
+		CHECK(second->output == has);
+		CHECK(world.song->getOutputIndex(has) >= 0);
+		LONGS_EQUAL(3, world.song->getNumOutputs());
+		CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
+		CHECK(second->paramManager.containsAnyMainParamCollections());
+		CHECK(has->isBoundToPresetValues(&world.synth_clip->paramManager));
+		CHECK(has->isBoundToPresetValues(&second->paramManager));
+		world.synth = has;
+		world.cc(20, 90); // the learned knob is the track's either way
+		CHECK(world.shownBySynth(world.synth_clip, params::LOCAL_PAN) != 0);
+		if (!replaced) {
+			world.song->deleteOutput(replacement);
+			refused++;
+		}
+		if (enough) {
+			CHECK(replaced);
+			break;
+		}
+	}
+	CHECK(refused > 1);
+}
+
+// The same for a track with clips in the session and clips that only the arrangement has, among other tracks' clips and instances with none.
+// One clip has parameters of its own waiting for the new synth, from when it last had it: it gets those, and the others the synth's.
+TEST(InstrumentInputTests, ASharedSynthIsReplacedInTheSessionAndTheArrangementAlike) {
+	constexpr int32_t p = params::LOCAL_PAN;
+	constexpr int32_t kOwn = 1 << 29;
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		InstrumentClip* const second = world.addSynthClip(); // after the kit's and the audio clip
+		InstrumentClip* const own = world.addArrangementClip();
+		InstrumentClip* const last = world.addArrangementClip();
+		own->section = last->section = 255; // as the arranger marks its own clips
+		int32_t pos = 0;
+		for (Clip* const clip : {static_cast<Clip*>(second), static_cast<Clip*>(last), static_cast<Clip*>(nullptr),
+		                         static_cast<Clip*>(own)}) { // not in the order of the song's own list
+			int32_t const i = world.synth->clipInstances.insertAtKey(pos);
+			CHECK(i >= 0);
+			ClipInstance* const instance = world.synth->clipInstances.getElement(i);
+			instance->length = 96;
+			instance->clip = clip;
+			pos += 96;
+		}
+		std::array<InstrumentClip*, 4> const clips{world.synth_clip, second, own, last};
+
+		ParamManagerForTimeline new_params;
+		auto* replacement =
+		    static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
+		CHECK(replacement != nullptr);
+		replacement->setupAsBlankSynth(&new_params);
+		ParamManagerForTimeline its_own;
+		CHECK(its_own.cloneParamCollectionsFrom(&new_params, false, true) == Error::NONE);
+		world.song->backUpParamManager(replacement, nullptr, &new_params, true);
+		its_own.getPatchedParamSet()->params[p].setCurrentValueBasicForSetup(kOwn);
+		world.song->backUpParamManager(replacement, own, &its_own, true);
+
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20);
+		Error const error = world.song->replaceInstrument(world.synth, replacement, false);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+
+		CHECK_FALSE(AudioEngine::audioRoutineLocked);
+		SoundInstrument* const has = error == Error::NONE ? replacement : world.synth;
+		for (InstrumentClip* const clip : clips) {
+			CHECK(clip->output == has);
+			CHECK(clip->paramManager.containsAnyMainParamCollections());
+			CHECK(has->isBoundToPresetValues(&clip->paramManager));
+			LONGS_EQUAL(clip == own && error == Error::NONE ? kOwn : 0,
+			            clip->paramManager.getPatchedParamSet()->params[p].getCurrentValue());
+		}
+		LONGS_EQUAL(4, has->clipInstances.getNumElements());
+		if (error != Error::NONE) {
+			world.song->deleteOutput(replacement);
+			refused++;
+		}
+		world.synth = has;
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+	}
+	CHECK(refused > 1);
+}
+
+// A synth's track becomes a MIDI track, whole or with one clip alone: with no memory for a clip's MIDI parameters it froze half way
+// (E052), with the audio routine locked (engine patch 0148).
+TEST(InstrumentInputTests, ASynthsClipsGoToMidiOrStay) {
+	for (bool const whole : {true, false}) {
+		size_t refused = 0;
+		for (size_t n = 0;; n++) {
+			Instruments world;
+			InstrumentClip* const second = world.addSynthClip();
+			Instrument* const midi = StorageManager::createNewNonAudioInstrument(OutputType::MIDI_OUT, 5, -1);
+			CHECK(midi != nullptr);
+			std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+			parameter_test::resetAllocator();
+			parameter_test::failAllocationsAfter(n, 1 << 20);
+			Error const error =
+			    whole ? world.song->replaceInstrument(world.synth, midi)
+			          : second->changeInstrument(world.stack(memory)->addTimelineCounter(second), midi, nullptr,
+			                                     InstrumentRemoval::NONE);
+			bool const enough = parameter_test::allocationAttempts() <= n;
+			parameter_test::resetAllocator();
+			CHECK_FALSE(AudioEngine::audioRoutineLocked);
+			Output* const synth = world.synth;
+			CHECK(second->output == (error == Error::NONE ? static_cast<Output*>(midi) : synth));
+			CHECK(world.synth_clip->output == (error == Error::NONE && whole ? static_cast<Output*>(midi) : synth));
+			CHECK(second->paramManager.containsAnyMainParamCollections());
+			CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
+			if (error != Error::NONE) {
+				world.song->deleteOutput(midi);
+				refused++;
+			}
+			else if (!whole) {
+				world.song->addOutput(midi);
+			}
+			if (enough) {
+				CHECK(error == Error::NONE);
+				break;
+			}
+		}
+		CHECK(refused > 0);
+	}
+}
+
+// The last clip of a track is deleted to make room, with no memory at all: by the loader of a song that doesn't fit beside the one that plays
+// (Song::deleteSoundsWhichWontSound()), or by hand. Its track's sound had no parameters left then, and froze as it stopped
+// auditioning (E170; engine patch 0150).
+TEST(InstrumentInputTests, WithNoMemoryAtAllATrackCanStillGoWithItsLastClip) {
+	for (bool const byTheLoader : {true, false}) {
+		Instruments world;
+		for (int32_t c = 0; c < world.song->sessionClips.getNumElements(); c++) {
+			world.song->sessionClips.getClipAtIndex(c)->activeIfNoSolo = false;
+		}
+		world.synth->editedByUser = true;
+		world.kit->editedByUser = true;
+		view.setActiveModControllableTimelineCounter(world.song);
+		world.song->backedUpParamManagers.shrinkAllocationToFit();
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(0, 1 << 20);
+		if (byTheLoader) {
+			world.song->deleteSoundsWhichWontSound();
+		}
+		else {
+			for (int32_t c = world.song->sessionClips.getNumElements() - 1; c >= 0; c--) {
+				Clip* const clip = world.song->sessionClips.getClipAtIndex(c);
+				world.song->sessionClips.deleteAtIndex(c);
+				world.song->deleteClipObject(clip, false, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED);
+			}
+		}
+		parameter_test::resetAllocator();
+		int32_t const left = byTheLoader ? 1 : 0; // the loader keeps a kit, less its silent rows
+		LONGS_EQUAL(left, world.song->sessionClips.getNumElements());
+		LONGS_EQUAL(left, world.song->getNumOutputs());
+		CHECK(!byTheLoader || world.song->firstOutput == world.kit);
+		POINTERS_EQUAL(nullptr, world.song->firstHibernatingInstrument);
+	}
+}
+
+// One clip alone goes to a synth that another clip plays: its parameters are a copy of that clip's. With no memory for them it stays with
+// the synth it had (engine patch 0148).
+TEST(InstrumentInputTests, AClipGoesToAnotherClipsSynthOrStays) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		InstrumentClip* const second = world.addSynthClip();
+		ParamManagerForTimeline new_params;
+		auto* other = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
+		CHECK(other != nullptr);
+		other->setupAsBlankSynth(&new_params);
+		std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+		CHECK(second->changeInstrument(world.stack(memory)->addTimelineCounter(second), other, &new_params,
+		                               InstrumentRemoval::NONE)
+		      == Error::NONE);
+		world.song->addOutput(other);
+		world.song->deleteBackedUpParamManagersForClip(second);
+
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1 << 20);
+		Error const error = world.synth_clip->changeInstrument(world.stack(memory)->addTimelineCounter(world.synth_clip),
+		                                                       other, nullptr, InstrumentRemoval::NONE);
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+
+		CHECK_FALSE(AudioEngine::audioRoutineLocked);
+		CHECK(world.synth_clip->output == (error == Error::NONE ? other : world.synth));
+		CHECK(world.synth_clip->paramManager.containsAnyMainParamCollections());
+		if (enough) {
+			CHECK(error == Error::NONE);
+			break;
+		}
+		refused += error == Error::INSUFFICIENT_RAM ? 1 : 0;
+	}
+	CHECK(refused > 0);
+}
+
 namespace {
 // The pad of the grid layout that holds a clip: a column per output with a clip, the song's first output rightmost,
 // and a row per section, the first at the bottom (SessionView::gridXFromTrack(), SessionView::gridYFromSection()).
@@ -1858,13 +2083,23 @@ TEST(InstrumentInputTests, ANewAudioClipIsThereWithItsTrackOrNeitherIs) {
 		Instruments world;
 		LeaveTheSongView const leave;
 		deluge::gui::setRootUILowLevel(&sessionView);
-		currentSong->sessionClips.shrinkAllocationToFit(); // so that the list has to grow
-		parameter_test::resetAllocator();
+		// Clips until the list has to grow for one more: it keeps some places to spare
+		while (true) {
+			parameter_test::resetAllocator();
+			parameter_test::failAllocationsAfter(0, 1 << 20);
+			bool const room = currentSong->sessionClips.ensureEnoughSpaceAllocated(1);
+			parameter_test::resetAllocator();
+			if (!room) {
+				break;
+			}
+			world.addSynthClip();
+		}
+		int32_t const clips = currentSong->sessionClips.getNumElements();
 		parameter_test::failAllocationsAfter(n, 1 << 20); // for good, as the list asks twice
-		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, 3);
+		Clip* const made = sessionView.createNewClip(OutputType::AUDIO, clips);
 		bool const enough = parameter_test::allocationAttempts() <= n;
 		parameter_test::resetAllocator();
-		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->sessionClips.getNumElements());
+		LONGS_EQUAL(made != nullptr ? clips + 1 : clips, currentSong->sessionClips.getNumElements());
 		LONGS_EQUAL(made != nullptr ? 4 : 3, currentSong->getNumOutputs());
 		LONGS_EQUAL(made != nullptr ? 4 : 3, clipsThatOutputsHave());
 		if (enough) {
@@ -2062,6 +2297,55 @@ TEST(InstrumentInputTests, ANewRowsDrumMadeWithAffectEntireOnIsTheOneItsMenuEdit
 	POINTERS_EQUAL(new_drum, soundEditor.currentSound);
 	POINTERS_EQUAL(new_drum, soundEditor.currentModControllable);
 	POINTERS_EQUAL(&new_row->paramManager, soundEditor.currentParamManager);
+}
+
+// A new row's drum with memory running out at one piece after another: it is there, or the screen says why not. With no room for it in the
+// engine's list of sounds an exception that nothing caught ended the engine (engine patch 0149).
+TEST(InstrumentInputTests, ANewRowsDrumIsMadeOrRefused) {
+	size_t refused = 0;
+	for (size_t n = 0;; n++) {
+		Instruments world;
+		world.song->setCurrentClip(world.kit_clip);
+		deluge::gui::setRootUILowLevel(&instrumentClipView);
+		view.setActiveModControllableTimelineCounter(world.kit_clip);
+		struct Leave {
+			~Leave() {
+				parameter_test::resetAllocator();
+				soundEditor.currentSound = nullptr;
+				soundEditor.currentModControllable = nullptr;
+				soundEditor.currentParamManager = nullptr;
+				view.setActiveModControllableTimelineCounter(currentSong);
+				firmware_host::showNoUI();
+			}
+		} const leave;
+		int32_t const index = world.kit_clip->noteRows.getNumElements();
+		NoteRow* const row = world.kit_clip->noteRows.insertNoteRowAtIndex(index);
+		CHECK(row != nullptr);
+		std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+		firmware_host::shownError() = Error::NONE;
+		AudioEngine::sounds.shrink_to_fit(); // so that it has to grow
+		parameter_test::resetAllocator();
+		parameter_test::failAllocationsAfter(n, 1);
+		bool made = false;
+		try {
+			made = instrumentClipView.setUpDrumCreator(
+			    currentSong->setupModelStackWithCurrentClip(memory.data())->addNoteRow(index, row), false);
+		} catch (deluge::exception) {
+			FAIL("an exception");
+		}
+		bool const enough = parameter_test::allocationAttempts() <= n;
+		parameter_test::resetAllocator();
+		// It is there too if only its menu couldn't be opened, and then has its parameters
+		CHECK(row->drum != nullptr || !made);
+		CHECK_EQUAL(row->drum != nullptr, row->paramManager.containsAnyMainParamCollections());
+		CHECK_EQUAL(made, firmware_host::shownError() == Error::NONE);
+		if (enough) {
+			CHECK(made);
+			break;
+		}
+		refused += made ? 0 : 1;
+	}
+	CHECK(refused > 2);
 }
 
 // A sample chosen for a drum goes back to the drum's oscillator menu, even with AFFECT ENTIRE on by then - turned on in

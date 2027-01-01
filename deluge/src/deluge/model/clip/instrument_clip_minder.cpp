@@ -239,17 +239,23 @@ gotError:
 		//  This is how we feed a ParamManager into the replaceInstrument() function
 		currentSong->backUpParamManager((ModControllableAudio*)newInstrument->toModControllable(), nullptr,
 		                                &newParamManager, true);
-		currentSong->replaceInstrument(getCurrentInstrument(), newInstrument, false);
+		error = currentSong->replaceInstrument(getCurrentInstrument(), newInstrument, false); // DeluQ patch 0148
 	}
 
 	// Or if just adding new Instrument
 	else {
 		// There'll be no samples cos it's new and blank
-		// TODO: deal with errors
-		Error error = clip->changeInstrument(modelStack, newInstrument, &newParamManager,
-		                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, false);
+		error = clip->changeInstrument(modelStack, newInstrument, &newParamManager, // DeluQ patch 0148
+		                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, false);
 
-		currentSong->addOutput(newInstrument);
+		if (error == Error::NONE) { // DeluQ patch 0148
+			currentSong->addOutput(newInstrument);
+		}
+	}
+	// DeluQ patch 0148: with no memory for it the clip keeps the one it has
+	if (error != Error::NONE) {
+		currentSong->deleteOutput(newInstrument);
+		goto gotError;
 	}
 
 	newInstrument->editedByUser = true;

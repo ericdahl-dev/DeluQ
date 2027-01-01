@@ -1695,7 +1695,29 @@ TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
 	core.fromPush({0xB0, 20, 127}, panel);
 	CHECK((panel.verbs
 	       == Verbs{Verb::command(SwitchTrack{
-	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .columns = 2})}));
+	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .seen = {.columns = 2}})}));
+}
+
+// So do a turn of a strip's encoder and its Select, and with them which of the song's outputs the strip showed: the
+// grid's column 1 is the song's output 4 here, so that with as many columns and another track there nothing is done.
+TEST(SurfaceMix, ATurnAndASelectSayWhichTrackTheStripShowed) {
+	Core core;
+	PanelPeer panel;
+	core.selectable(true); // a key selects only once the engine says a track can be
+	core.tracks(twoTracks());
+	core.columns(2);
+	uint8_t const outputs[] = {7, 4};
+	core.grid(outputs, 0);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 72, 3}, panel);
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(TurnParam{.window = 0,
+	                                        .strip = 1,
+	                                        .param = Param::volume,
+	                                        .steps = 3,
+	                                        .seen = {.columns = 2, .track = 4}}),
+	                Verb::command(SelectTrack{.window = 0, .strip = 0, .seen = {.columns = 2, .track = 7}})}));
 }
 
 // Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
@@ -1722,6 +1744,28 @@ TEST(SurfaceMix, NoTapAcrossSongs) {
 		LONGS_EQUAL(1, panel.verbs.size());
 		panel.verbs.clear();
 	}
+}
+
+// Another song that takes the playing one's place ends the latch: the next key picks its track, and doesn't mute it.
+TEST(SurfaceMix, ALatchedMuteEndsWithItsSong) {
+	Core core;
+	PanelPeer panel;
+	core.selectable(true);
+	core.tracks(twoTracks());
+	core.fromPush({0xB0, 112, 127}, panel);
+	for (MidiMessage const press : {MidiMessage{0xB0, 49, 127}, {0xB0, 60, 127}, {0xB0, 60, 0}, {0xB0, 49, 0}}) {
+		core.fromPush(press, panel);
+	}
+	core.tick(1, panel);
+	CHECK(core.switchHold().latched);
+	panel.playing++;
+	Shown const after(core.tick(1.1, panel).toPush);
+	CHECK_EQUAL(123, after.ccs[60]); // Mute, lit only while it is held or latched
+	CHECK_FALSE(core.switchHold().what.has_value());
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SelectTrack{.window = 0, .strip = 0})}));
 }
 
 // Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.

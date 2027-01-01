@@ -4,6 +4,9 @@
 #include "instruments.h"
 #include "mocks/memory.h"
 #include "modulation/arpeggiator.h"
+#include <algorithm>
+#include <array>
+#include <limits>
 #include <set>
 
 TEST_GROUP(ArpNoteOffTests){};
@@ -172,4 +175,76 @@ TEST(ArpNoteOffTests, AKitRowBelowAHeldOneDeletedLeavesItsNoteToBeSwitchedOff) {
 
 	LONGS_EQUAL(2, instruction.noteCodeOffPostArp[0]);
 	CHECK_FALSE(arp.hasAnyInputNotesActive());
+}
+
+// A key pressed while others are held takes a place in the arp's list, and the records beside it are moved to make
+// room: the new key's place keeps a copy of one of them, with the note the arp played for that key, marked as
+// arpeggiated. With the arp switched off then, each key the arp was playing is started once as its own note. The new
+// key, which the arp never played, starts nothing; with the copy left in its record it started another key's note a
+// second time. Below, between and above the held keys, since which record is copied depends on where the room is made.
+TEST(ArpNoteOffTests, AKeyPressedBesideHeldOnesStartsNoNoteOfTheirs) {
+	constexpr int32_t kG = 67;
+	constexpr int32_t kB = 71;
+	for (int32_t newKey : {55, 62, 65, 69, 76}) {
+		Played played;
+		Arpeggiator arp;
+		played.on(arp, kC);
+		played.on(arp, kG);
+		played.on(arp, kB);
+		played.steps(arp, 6);     // All three keys have been played by the arp
+		played.on(arp, newKey);   // Before any step plays it
+
+		played.settings.mode = ArpMode::OFF; // The arp is switched off with all four held
+		std::multiset<int32_t> starts;
+		for (int32_t r = 0; r < 8; r++) {
+			ArpReturnInstruction instruction;
+			arp.doTickForward(&played.settings, &instruction, r, false); // A tick hands back one held note
+			if (instruction.arpNoteOn != nullptr) {
+				starts.insert(instruction.arpNoteOn->noteCodeOnPostArp[0]);
+			}
+			played.sounding.handle(instruction);
+		}
+		for (int32_t note : {kC, kG, kB}) {
+			CHECK_TEXT(starts.count(note) <= 1, "a held key's note was started twice");
+		}
+		CHECK_TEXT(starts.count(newKey) == 0, "the new key, which the arp never played, was started");
+		LONGS_EQUAL(starts.size(), starts.count(kC) + starts.count(kG) + starts.count(kB));
+
+		for (int32_t key : {kC, kG, kB, newKey}) {
+			played.off(arp, key);
+		}
+		played.render(arp);
+		CHECK(played.sounding.notes.empty());
+	}
+}
+
+// Bass steps play the lowest key in place of the one whose turn it is. Four keys pressed in every order, played for
+// a while and released one by one with steps and renders between: once every key is up, nothing sounds.
+TEST(ArpNoteOffTests, WithBassStepsNothingSoundsOnceEveryKeyIsUp) {
+	Played played;
+	played.settings.bassProbability = std::numeric_limits<uint32_t>::max();
+	Arpeggiator arp;
+	std::array<int32_t, 4> keys{60, 64, 67, 71};
+	int32_t roundsLeftSounding = 0;
+	for (int32_t round = 0; round < 96; round++) {
+		std::next_permutation(keys.begin(), keys.end());
+		for (int32_t key : keys) {
+			played.on(arp, key);
+		}
+		played.steps(arp, 1 + round % 7);
+		for (int32_t key : keys) {
+			played.off(arp, key);
+			if (round % 3 == 1) {
+				played.steps(arp, 1);
+			}
+			else if (round % 3 == 2) {
+				played.render(arp);
+			}
+		}
+		played.render(arp);
+		CHECK_FALSE(arp.hasAnyInputNotesActive());
+		roundsLeftSounding += !played.sounding.notes.empty();
+		played.sounding.notes.clear();
+	}
+	LONGS_EQUAL(0, roundsLeftSounding);
 }

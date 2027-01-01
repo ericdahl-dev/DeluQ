@@ -3,6 +3,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "CppUTest/TestRegistry.h"
+#include "board_only.h"
 #include "boot_once.h"
 #include "engine_status.h"
 #include "headless_song.h"
@@ -145,10 +146,10 @@ TEST(HeadlessTime, DelayMSWaitsItsTime) {
 TEST_GROUP(HeadlessScheduler){};
 
 TEST(HeadlessScheduler, RunsTheAudioRoutineWithNoUnderruns) {
-	char const* device = std::getenv("HEADLESS_AUDIO");
-	if (device == nullptr) {
+	if (board_only::skipped("HeadlessScheduler.RunsTheAudioRoutineWithNoUnderruns")) {
 		return;
 	}
+	char const* device = std::getenv("HEADLESS_AUDIO");
 	const double seconds = envSeconds("HEADLESS_SECONDS", 10);
 	bootOnce();
 	CHECK(host_audio::start(device));
@@ -283,7 +284,7 @@ TEST(HeadlessSong, LoadsTheSongsTempoAndClips) {
 TEST_GROUP(HeadlessPlayback){};
 
 TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
-	if (std::getenv("HEADLESS_AUDIO") == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
+	if (board_only::skipped("HeadlessPlayback.PlaysTheSongAudiblyWithNoUnderruns", true)) {
 		return;
 	}
 	// A DeluQ instance (deluq_instance.h), as the engine service's program runs one, from the same environment

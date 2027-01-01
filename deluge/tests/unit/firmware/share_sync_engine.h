@@ -32,6 +32,10 @@ struct Settings {
 	/// An export that found the share's file being written, or just changed, is tried again after this long, then after twice
 	/// as long, and so on, kRetries times; then the player is told.
 	double retrySeconds = 10.0;
+	/// As the engine stops, a share that doesn't answer one call for this long is given up, and exports that take longer than
+	/// this in all: takes and settings are saved after them, and systemd ends the engine after 90 s.
+	double stopCallSeconds = 10.0;
+	double stopSeconds = 45.0;
 };
 
 /// The firmware's thread, before atStart(). Settings with no share root turn it off.
@@ -51,7 +55,7 @@ bool busy();
 /// Whether saves wait to be exported.
 bool savesWaiting();
 /// The engine stopping (the firmware's thread, the card still open): an export under way is finished and saves
-/// waiting are exported, at once; a whole sync running is dropped (the next one does its work again).
+/// waiting are exported, at once, unless the share hangs (Settings::stopCallSeconds; the next start's sync takes them); a whole sync running is dropped (the next one does its work again).
 void finishWaiting();
 
 /// The last sync that finished (start-up, asked for or an export).

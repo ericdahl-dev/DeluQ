@@ -276,11 +276,21 @@ void Runner::run(Options options) {
 			wavTake.emplace(*options.wav, [](std::string const& line) { std::printf("%s\n", line.c_str()); });
 		}
 		hdmi::MirrorPublisher::DashboardSource dashboard = options.dashboard;
-		if (dashboard && wavTake) {
-			dashboard = [&wavTake, source = options.dashboard](hdmi::DashboardData& data) {
+		PushSession const* shown = nullptr; // the session, once it is made: which help page the HDMI screen shows
+		if (dashboard) {
+			dashboard = [&wavTake, &shown, source = options.dashboard](hdmi::DashboardData& data) {
 				source(data);
+				data.help = shown != nullptr ? hdmi::help::viewOf(shown->core(), data.status) : hdmi::help::View::none;
+				// An export's line (docs/ux/push-export-page.md section 5), as the Push's session has it
+				PushSession::ExportLine const line = shown != nullptr ? shown->exportLine() : PushSession::ExportLine{};
+				data.exporting = {.kind = line.kind, .percent = line.percent, .things = line.things};
+				if (!wavTake) {
+					return;
+				}
 				take::View const& view = wavTake->view();
 				data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
+				data.wav.low = view.disk == free_room::Level::room ? 0 : view.word ? 2 : 1;
+				data.wav.left = view.disk != free_room::Level::room ? view.left : 0;
 				data.wav.frames = view.frames;
 				std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
 				std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
@@ -291,6 +301,7 @@ void Runner::run(Options options) {
 		Link link; // plugs into the PIC link, from this thread, which uses it from now on
 		PushSession session(link.panel(), &note_repeat::surfaceRepeater(), factoryColors.kept(),
 		                    {.replyTimeoutSeconds = options.replyTimeoutSeconds, .logInput = options.logPush2Midi, .startBuild = options.startBuild});
+		shown = &session;
 		PushQueue toPush;
 		toPush.setPort(midi.get());
 		unsigned connections = midi ? 1 : 0;   // numbers given out, one for each port found
@@ -391,7 +402,7 @@ void Runner::run(Options options) {
 				}
 				if (now - wavUpdatedAt >= 0.1) {
 					wavUpdatedAt = now;
-					wavTake->update(now);
+					wavTake->update(now, session.calm());
 				}
 			}
 			std::optional<hdmi::EngineReadings> forPush;

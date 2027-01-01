@@ -55,7 +55,7 @@ for t in $BOARD_SUITES; do
 	grep -q "^$t " "$T/ran.log" 2>/dev/null || fail "$t didn't run"
 done
 grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
-grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
+grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=auto HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
 	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
 # The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K,
 # Takes32K and Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).

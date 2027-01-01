@@ -10,6 +10,7 @@
 #pragma once
 #include "load_question_state.h"
 #include "command_path.h"
+#include "export_command.h"
 #include "front_panel.h"
 #include "master_words.h"
 #include "midi_in.h"
@@ -115,6 +116,12 @@ public:
 	/// How long Master's value stays up after the last touch or turn, in seconds.
 	static constexpr double kMasterStays = 1.5;
 
+	/// Whether nothing is going on that the word DISK LOW waits for while no take runs (docs/ux/disk-low.md section 4), as
+	/// of the last step: the start screen, a load or its question, a popup, a menu, Setup held, an encoder touched, or a
+	/// button round the display pressed in the last kCalmAfter seconds. Without a Push 2 the first four count.
+	bool calm() const { return calm_; }
+	static constexpr double kCalmAfter = 2.0;
+
 	bool mixShown() const { return core_.mixShown(); }
 	/// As Core's: the Device page shown, and the track encoders touched.
 	bool deviceShown() const { return core_.deviceShown(); }
@@ -123,6 +130,14 @@ public:
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }
 	Counts counts() const;
+	/// The export's line on the HDMI screen (hdmi::WavTake's export bytes): working while one is under way, whatever the Push
+	/// shows; how it ended for as long as the Push's page says so.
+	struct ExportLine {
+		uint8_t kind = 0; ///< hdmi::ExportBlock::Kind's number
+		uint8_t percent = 0;
+		uint8_t things = 0;
+	};
+	ExportLine exportLine() const;
 
 private:
 	/// What is known of the Push 2 at one port, made anew for each.
@@ -176,8 +191,16 @@ private:
 	start_screen::Watch start_;
 	bool startBegun_ = false, startOnDisplay_ = false; ///< Begun, and once more as the first display came
 	bool pressed_ = false;  ///< Anything on the Push 2 pressed, touched or turned yet
+	bool calm_ = false;
+	bool keyPressed_ = false;    ///< A button round the display, since the last step
+	double keyPressedAt_ = -1e9; ///< The step after that
+	bool menu_ = false;          ///< The firmware shows a menu
 	bool wantsScreen_ = false; ///< The firmware shows a popup or an error
 	unsigned display_ = 0; ///< The display's number at the last step
+	export_command::Said export_; ///< As the engine last said it (export_command.h)
+	uint32_t exportSeen_ = 0;
+	static constexpr double kCutOffSeconds = 3; ///< As WAV SAVED
+	double cutOffAt_ = -1; ///< When the banner after a power cut in an export came up; -1: not yet
 	Counts counts_;
 	Out out_;
 };

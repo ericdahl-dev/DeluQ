@@ -48,6 +48,7 @@ public:
 		link_.sendToFirmware();
 	}
 	bool mixShown() const { return session_.mixShown(); }
+	surface::Core const& core() const { return session_.core(); }
 	int windowLeft() const { return session_.windowLeft(); }
 	uint64_t picBytesLost() const { return link_.picBytesLost(); }
 	front_panel::Mirror const& mirror() const { return link_.mirror(); }
