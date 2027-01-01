@@ -48,16 +48,15 @@ index 86a27eb5165fb84ffc48443a31faf887f31e02bb..d21628975b0085025322764a1f80869c
  	///
  	/// Assumes the input is 24-bit peak-to-peak (-2^23 to 2^23), and keeps the output in that range.
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..f1575686a8f75ab057b9488139009d228f693886 100644
+index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..85c76f00b466a381f55fb21e405f958f20a50d1f 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -3263,6 +3263,9 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
- 			// Special state to make it grab the actual value the first time it's rendered
- 			postReverbVolumeLastTime = -1;
+@@ -3249,6 +3249,8 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
  
+ 			// Do Mod FX
+ 			modfx.tickLFO(modFXTimeOff, paramFinalValues[params::GLOBAL_MOD_FX_RATE - params::FIRST_GLOBAL]);
 +			// DeluQ patch 0170: a drum's compressor stood still. It goes on from where it would be, had it been rendered
 +			compressor.rest(static_cast<float>(modFXTimeOff));
-+
- 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
- 		}
  
+ 			// Do arp
+ 			getArpBackInTimeAfterSkippingRendering(arpSettings);
