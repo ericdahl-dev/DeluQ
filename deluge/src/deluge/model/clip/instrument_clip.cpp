@@ -2108,7 +2108,7 @@ bool InstrumentClip::possiblyDeleteEmptyNoteRow(NoteRow* noteRow, bool onlyIfNoD
 void InstrumentClip::assignDrumsToNoteRows(ModelStackWithTimelineCounter* modelStack,
                                            bool shouldGiveMIDICommandsToDrums,
                                            int32_t numNoteRowsPreviouslyDeletedFromBottom,
-                                           RowsForKit* rowsForKit) {
+                                           RowsForKit* rowsForKit) { // DeluQ patch 0174
 
 	Kit* kit = (Kit*)output;
 
@@ -2204,7 +2204,8 @@ noUnassignedDrumsLeft:
 			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, thisNoteRow);
 
 			thisNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
-			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit)); // DeluQ patch 0174
+			                    // DeluQ patch 0174
+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
 			nextPotentiallyUnassignedDrum = nextPotentiallyUnassignedDrum->next;
 
 			if (shouldGiveMIDICommandsToDrums) {
@@ -2241,7 +2242,8 @@ noUnassignedDrumsLeft:
 			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, newNoteRow);
 
 			newNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
-			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit)); // DeluQ patch 0174
+			                    // DeluQ patch 0174
+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
 		}
 	}
 }

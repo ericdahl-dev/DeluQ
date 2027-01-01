@@ -13,7 +13,7 @@ Test: HeadlessTests, KitMemoryShort (deluge/tests/unit/headless/kit_memory_short
   AClipGoesToAnotherTracksKitOrStays. They fail without the patch
 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 42f81b5787285e8dbdbf940791c3bdf15e969356..c449e22a0d71d30287eb678bdb2c11f8468027e6 100644
+index 42f81b5787285e8dbdbf940791c3bdf15e969356..ab7220f2e116f9d174d72e2d9f366cad93221bfc 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
 @@ -36,6 +36,7 @@
@@ -206,7 +206,7 @@ index 42f81b5787285e8dbdbf940791c3bdf15e969356..c449e22a0d71d30287eb678bdb2c11f8
                                             bool shouldGiveMIDICommandsToDrums,
 -                                           int32_t numNoteRowsPreviouslyDeletedFromBottom) {
 +                                           int32_t numNoteRowsPreviouslyDeletedFromBottom,
-+                                           RowsForKit* rowsForKit) {
++                                           RowsForKit* rowsForKit) { // DeluQ patch 0174
  
  	Kit* kit = (Kit*)output;
  
@@ -220,23 +220,25 @@ index 42f81b5787285e8dbdbf940791c3bdf15e969356..c449e22a0d71d30287eb678bdb2c11f8
  			numNoteRowsInsertedAtBottom++;
  		}
  		yScroll += numNoteRowsInsertedAtBottom;
-@@ -2076,7 +2203,8 @@ noUnassignedDrumsLeft:
+@@ -2076,7 +2203,9 @@ noUnassignedDrumsLeft:
  			int32_t noteRowId = getNoteRowId(thisNoteRow, i);
  			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, thisNoteRow);
  
 -			thisNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow);
 +			thisNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
-+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit)); // DeluQ patch 0174
++			                    // DeluQ patch 0174
++			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
  			nextPotentiallyUnassignedDrum = nextPotentiallyUnassignedDrum->next;
  
  			if (shouldGiveMIDICommandsToDrums) {
-@@ -2112,7 +2240,8 @@ noUnassignedDrumsLeft:
+@@ -2112,7 +2241,9 @@ noUnassignedDrumsLeft:
  			int32_t noteRowId = getNoteRowId(newNoteRow, i);
  			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, newNoteRow);
  
 -			newNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow);
 +			newNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
-+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit)); // DeluQ patch 0174
++			                    // DeluQ patch 0174
++			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
  		}
  	}
  }
