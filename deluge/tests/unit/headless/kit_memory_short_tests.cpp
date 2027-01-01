@@ -39,22 +39,28 @@ namespace params = deluge::modulation::params;
 constexpr char const* kFolder = "SAMPLES/ZZKITDIR";
 constexpr char const* kLongName = "CYMBAL WITH A LONG NAME";
 
-/// A drum with this cutoff, as in a kit's file.
-std::string drum(std::string const& name, std::string const& osc = "type=\"sine\" />") {
+/// A drum with a cutoff of its own, as in a kit's file, or without params, as most in a song: its rows have them.
+std::string drum(std::string const& name, std::string const& osc = "type=\"sine\" />", bool withParams = true) {
 	return "<sound name=\"" + name
 	       + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 " + osc
-	       + "\n<osc2 type=\"sine\" />\n<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
-	         "lpfFrequency=\"0x20000000\">\n</defaultParams>\n</sound>\n";
+	       + "\n<osc2 type=\"sine\" />\n"
+	       + (withParams ? "<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+	                       "lpfFrequency=\"0x20000000\">\n</defaultParams>\n"
+	                     : "")
+	       + "</sound>\n";
+}
+std::string songsDrum(std::string const& name) {
+	return drum(name, "type=\"sine\" />", false);
 }
 std::string kitInSong(std::string const& name, std::string const& drums) {
 	return "<kit presetName=\"" + name + "\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
 	       + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
 }
-/// A clip of this kit, with a row for each of its first drums: notes in the first two, this cutoff in all.
+/// A clip of this kit, with a row for each of its first drums: notes in the first three, this cutoff in all.
 std::string clipOf(std::string const& kit, int drums, std::string const& cutoff) {
 	std::string rows;
 	for (int i = 0; i < drums; i++) {
-		rows += "<noteRow drumIndex=\"" + std::to_string(i) + "\"" + (i < 2 ? " noteData=\"0x00000000000000306414\"" : "")
+		rows += "<noteRow drumIndex=\"" + std::to_string(i) + "\"" + (i < 3 ? " noteData=\"0x00000000000000306414\"" : "")
 		        + ">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" lpfFrequency=\""
 		        + cutoff + "\">\n</soundParams>\n</noteRow>\n";
 	}
@@ -195,7 +201,7 @@ TEST_GROUP(KitMemoryShort) {
 		CHECK(soundEditor.setup(of, &deluge::gui::menu_item::file0SelectorMenu, 0, SoundEditor::KitTarget::DRUM));
 		CHECK(openUI(&soundEditor));
 		POINTERS_EQUAL(&sampleBrowser, getCurrentUI());
-		STRCMP_EQUAL(kFolder, sampleBrowser.currentDir.get());
+		sampleBrowser.currentDir.set(kFolder); // For a sampled drum it opens where that drum's sample is
 		clearPopup();
 	}
 	/// No sample of the folder is held by anything.
@@ -220,7 +226,7 @@ TEST_GROUP(KitMemoryShort) {
 		load(1);
 		browse();
 		std::string const before = saved();
-		Drum* const first = drumsOf(clip(1)->output)[0];
+		SoundDrum* const first = drumsOf(clip(1)->output)[0];
 		int refusals = 0;
 		uint32_t asked = 1;
 		for (uint32_t given = 0; given <= asked; given++) {
@@ -310,7 +316,7 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 	if (!card) {
 		return;
 	}
-	put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("KICK") + drum("SNARE") + drum("TOM")),
+	put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", songsDrum("KICK") + songsDrum("SNARE") + songsDrum("TOM")),
 	                              clipOf("ZZK0", 3, "0x10000000") + clipOf("ZZK0", 3, "0xE0000000")));
 	std::string next = drum("SNARE") + drum(kLongName) + drum("KICK") + drum("HAT") + drum("COWBELL");
 	put("KITS/ZZKA.XML", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kit firmwareVersion=\"c1.4.0\" "
@@ -336,7 +342,7 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 		POINTERS_EQUAL_TEXT(clip(1)->output, clip(2)->output, when.c_str());
 		CHECK_TEXT(currentSong->getOutputIndex(clip(1)->output) >= 0, when.c_str());
 		for (int i : {1, 2}) {
-			wholeClip(clip(i), 2, when.c_str());
+			wholeClip(clip(i), 3, when.c_str());
 		}
 		if (clip(1)->output == opened) {
 			refusals++;
@@ -368,8 +374,11 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 		}
 		return requests;
 	};
-	triedWith(UINT32_MAX);
-	before = saved(); // Back gives the second clip's rows the first one's sound, with memory to spare too
+	// Back gives the second clip's rows the first one's sound, with memory to spare too, and may leave a row in another place
+	for (int i = 0; i < 3; i++) {
+		triedWith(UINT32_MAX);
+	}
+	before = saved();
 	uint32_t const all = triedWith(UINT32_MAX);
 	CHECK(all > 20);
 	for (uint32_t given = 0; given <= all; given++) {
@@ -385,7 +394,8 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 		return;
 	}
 	put("SONGS/ZZKMS.XML",
-	    songOf(kitInSong("ZZK0", drum("KICK") + drum("SNARE")) + kitInSong("ZZK1", drum("SNARE") + drum(kLongName) + drum("KICK") + drum("HAT")),
+	    songOf(kitInSong("ZZK0", songsDrum("KICK") + songsDrum("SNARE"))
+	               + kitInSong("ZZK1", songsDrum("SNARE") + songsDrum(kLongName) + songsDrum("KICK") + songsDrum("HAT")),
 	           clipOf("ZZK0", 2, "0x10000000") + clipOf("ZZK0", 2, "0xE0000000") + clipOf("ZZK1", 4, "0x30000000")));
 	load(2);
 	std::string const before = saved();
