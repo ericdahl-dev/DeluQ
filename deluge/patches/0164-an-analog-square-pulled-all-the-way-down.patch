@@ -1,7 +1,8 @@
 Subject: An analog square with its pulse width pulled all the way down sounds on
-Purpose: A pulse width of exactly -2^31, which a cable reaches at half its depth, has no positive counterpart. An analog square's phase and
-  its increment were divided by 0 there, which gives the largest number (host_divide.cpp), and the wave stood still: an LFO on the pulse
-  width made the sound drop out at the bottom of each of its turns. The width's size now stops at 2^31 - 1. Every other width gives what it gave
+Purpose: A pulse width of exactly -2^31 has no positive counterpart. Cables reach it: aftertouch at half its depth, an LFO at its full depth,
+  or two that pull the same way. An analog square's phase and its increment were divided by 0 there, which gives the largest number
+  (host_divide.cpp), and the wave stood still: the sound dropped out for as long as the width stayed there. The width's size now stops at
+  2^31 - 1. Every other width gives what it gave
 Why not host-side: the width is worked on inside the engine's render of an oscillator
 Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same lines, by reading
 Files: none

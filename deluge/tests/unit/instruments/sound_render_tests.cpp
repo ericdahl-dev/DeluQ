@@ -1181,8 +1181,9 @@ TEST(SoundRender, ACableToAFiltersMorphAloneIsHeard) {
 	}
 }
 
-// Half a cable's full depth pulls a pulse width down to exactly -2^31, which has no positive counterpart. An analog square
-// divided its cycle by zero there and stood still: silence, where any width above it is heard (engine patch 0164)
+// Aftertouch at half a cable's full depth pulls a pulse width down to exactly -2^31, which has no positive counterpart. An
+// analog square divided its cycle by zero there and stood still: silence, where any width above it is heard (engine patch
+// 0164)
 TEST(SoundRender, AnAnalogSquareWithItsPulseWidthPulledAllTheWayDownIsHeard) {
 	auto const loudness_at = [&](int32_t depth) {
 		setUpFilteredNote();
