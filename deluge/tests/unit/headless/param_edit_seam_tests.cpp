@@ -169,21 +169,26 @@ TEST(ParamEditSeam, ASeamTurnMovesTheParameterAsAGoldKnobTurnDoes) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	openTheCardsSongInClipView();
-	*view.activeModControllableModelStack.modControllable->getModKnobMode() = 1;
-	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* frequency = patchedParam(memory, params::LOCAL_LPF_FREQ);
-	int32_t const start = frequency->autoParam->getCurrentValue();
-	int32_t const startKnobPos = knobPosOf(frequency);
-	CHECK(startKnobPos <= 64 - 3);
+	for (bool const linked : {false, true}) { // Track Link: the clip's own value, or the track's
+		openTheCardsSongInClipView();
+		getCurrentClip()->output->setTrackLink(linked);
+		*view.activeModControllableModelStack.modControllable->getModKnobMode() = 1;
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithAutoParam* frequency = patchedParam(memory, params::LOCAL_LPF_FREQ);
+		int32_t const start = frequency->autoParam->getCurrentValue();
+		int32_t const startKnobPos = knobPosOf(frequency);
+		CHECK(startKnobPos <= 64 - 3);
+		actionLogger.deleteAllLogs();
 
-	view.modEncoderActionForParam(frequency, 3);
-	int32_t const bySeam = frequency->autoParam->getCurrentValue();
-	LONGS_EQUAL(startKnobPos + 3, knobPosOf(frequency));
+		view.modEncoderActionForParam(frequency, 3);
+		int32_t const bySeam = frequency->autoParam->getCurrentValue();
+		LONGS_EQUAL(startKnobPos + 3, knobPosOf(frequency));
 
-	frequency->autoParam->setCurrentValueBasicForSetup(start);
-	view.modEncoderAction(1, 3);
-	LONGS_EQUAL(bySeam, frequency->autoParam->getCurrentValue());
+		actionLogger.undo();
+		LONGS_EQUAL(start, frequency->autoParam->getCurrentValue());
+		view.modEncoderAction(1, 3);
+		LONGS_EQUAL(bySeam, frequency->autoParam->getCurrentValue());
+	}
 }
 
 // A gold knob turned to a parameter's center blinks its indicator and holds the knob there, so leaving the center

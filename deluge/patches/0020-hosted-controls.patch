@@ -1,7 +1,8 @@
 Subject: Hosted controls: eight params of a Sound that its hosted engine names, scales and plays
 Purpose: A Sound gets eight more unpatched params, UNPATCHED_HOSTED_1 to 8 ("hosted control 1 to 8"), after
-  portamento. They are ordinary params: a knob turns them, they automate, record, undo and link across clips as any
-  unpatched param does. What each one is belongs to the sound's hosted engine (deluge/hosted, patch 0019): FM1-8P's
+  portamento. They are ordinary params: a knob turns them, they automate, record and undo as any unpatched param does,
+  but for Track Link: each is its clip's own, linked or not, since an unset baseline (below) is a marker and no value to
+  keep a clip's offset from. What each one is belongs to the sound's hosted engine (deluge/hosted, patch 0019): FM1-8P's
   are cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus. Sound hands the
   eight, as this block has them, to the Slot before the engine renders, and before a note-on, since a silent Sound
   isn't rendered. They start at a marker, hosted::Slot::kUnset: an unset control plays the engine's record, so a
@@ -37,6 +38,7 @@ Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_ro
   held it automates that step and locks nothing. InstrumentTests, AutomationViewTests,
   TheHostedControlsAreLanesOfAHostedSoundOnly: the eight lanes under the engine's names, in both directions, and
   none for a plain sound; the recorded values (deluge/tests/unit/instruments/recorded) have the eight.
+  HeadlessTests, HostedSettings, AControlIsItsClipsOwnWhateverTrackLinkSays.
   ParameterTests, HostedControls (deluge/tests/unit/parameters/hosted_controls_tests.cpp): the Slot's unset rule, the
   file names and the engine's eight, without the firmware.
 
@@ -206,6 +208,23 @@ index f4a17ef2ce9a3bb8df867233d3959d343ecd87ec..991687321ba2c0d8dd357d638a62e50d
 +	UNPATCHED_HOSTED_8 = UNPATCHED_HOSTED_1 + 7,
  	UNPATCHED_SOUND_MAX_NUM,
  };
+ 
+diff --git a/deluge/src/deluge/modulation/params/param_collection.cpp b/deluge/src/deluge/modulation/params/param_collection.cpp
+index cbd302b4749fab50727ccfd8d23b81bb5f602579..eca2237d8e07ed1e1476da97706f895345afc289 100644
+--- a/deluge/src/deluge/modulation/params/param_collection.cpp
++++ b/deluge/src/deluge/modulation/params/param_collection.cpp
+@@ -95,6 +95,12 @@ Output* ParamCollection::getLinkedOutput(ModelStackWithThreeMainThings const* mo
+ 	    && modelStack->modControllable->isQuantizedStuttering()) {
+ 		return nullptr;
+ 	}
++	// DeluQ patch 0020: a hosted control is its clip's own, linked or not. Its baseline may be the unset marker, which is no value to
++	// keep an offset from
++	if (kind == Kind::UNPATCHED_SOUND && id >= deluge::modulation::params::UNPATCHED_HOSTED_1
++	    && id <= deluge::modulation::params::UNPATCHED_HOSTED_8) {
++		return nullptr;
++	}
+ 	return output;
+ }
  
 diff --git a/deluge/src/deluge/modulation/params/param_manager.cpp b/deluge/src/deluge/modulation/params/param_manager.cpp
 index ab0cd0abd4cf746421ff2bc1fb837135842a3f48..edaf57e3e3cdefa96df7548adde390f79a268d42 100644

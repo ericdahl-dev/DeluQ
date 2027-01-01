@@ -95,6 +95,12 @@ Output* ParamCollection::getLinkedOutput(ModelStackWithThreeMainThings const* mo
 	    && modelStack->modControllable->isQuantizedStuttering()) {
 		return nullptr;
 	}
+	// DeluQ patch 0020: a hosted control is its clip's own, linked or not. Its baseline may be the unset marker, which is no value to
+	// keep an offset from
+	if (kind == Kind::UNPATCHED_SOUND && id >= deluge::modulation::params::UNPATCHED_HOSTED_1
+	    && id <= deluge::modulation::params::UNPATCHED_HOSTED_8) {
+		return nullptr;
+	}
 	return output;
 }
 
