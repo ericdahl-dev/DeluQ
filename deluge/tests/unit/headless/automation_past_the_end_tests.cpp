@@ -128,41 +128,66 @@ TEST(AutomationPastTheEnd, AndInARowWithALengthOfItsOwn) {
 	CHECK(Recording::hasNodeAt(Recording::within(row->paramManager, 96), one.at % 96));
 }
 
-// In an arrangement, a clip put in and taken out again by an undo as it plays stays marked as playing, but no tick moves it
-// any more. Its synth's bends are still recorded, and once the time since the last tick of anything was longer than what was
-// left of the clip, that was past its end: freeze iiii, with no length changed at all.
-TEST(AutomationPastTheEnd, AndInAClipThatAnUndoTookOutOfTheArrangement) {
+// In an arrangement, a clip put in and taken out again as it plays, by an undo or by hand, stayed marked as playing, though no
+// tick moved it any more, and its synth's bends were still recorded into it (freeze iiii, until engine patch 0094 kept them within
+// its length). It ends as at the end of its place in the arrangement (engine patch 0151), and plays again with a redo.
+TEST(AutomationPastTheEnd, AClipTakenOutOfThePlayingArrangementIsRecordedIntoNoMore) {
 	if (noRealCard()) {
 		return;
 	}
-	loadSong(SongFile(120).synth("type=\"sine\"", "", "").synth("type=\"sine\"", "", "", 3840));
-	auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
-	Clip* const other = currentSong->sessionClips.getClipAtIndex(1); // plays on throughout
-	for (Clip* const one : {static_cast<Clip*>(clip), other}) {
-		CHECK(one->output->clipInstances.insertAtIndex(0) == Error::NONE);
-		ClipInstance* const instance = one->output->clipInstances.getElement(0);
-		instance->pos = 0;
-		instance->length = one->loopLength;
-		instance->clip = one;
-	}
-	currentSong->lastClipInstanceEnteredStartPos = 0;
-	MainLoop loop;
-	Action* const action = actionLogger.getNewAction(ActionType::CLIP_INSTANCE_EDIT, ActionAddition::NOT_ALLOWED);
-	CHECK(action != nullptr);
-	action->recordClipInstanceExistenceChange(clip->output, clip->output->clipInstances.getElement(0),
-	                                          ExistenceChangeType::CREATE);
-	playbackHandler.recording = RecordingMode::NORMAL;
-	playbackHandler.playButtonPressed(0);
-	loop.run(0.8);
-	CHECK(currentPlaybackMode == &arrangement);
-	actionLogger.undo();
-	LONGS_EQUAL(0, clip->output->clipInstances.getNumElements());
-	loop.run(2.5);
-	CHECK(playbackHandler.isEitherClockActive());
-	CHECK(currentSong->isClipActive(clip));
+	enum class Way { undone, byHand, undoneAndRedone };
+	for (Way const way : {Way::undone, Way::byHand, Way::undoneAndRedone}) {
+		loadSong(SongFile(120).synth("type=\"sine\"", "", "").synth("type=\"sine\"", "", "", 3840));
+		auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+		Clip* const other = currentSong->sessionClips.getClipAtIndex(1); // plays on throughout
+		for (Clip* const one : {static_cast<Clip*>(clip), other}) {
+			CHECK(one->output->clipInstances.insertAtIndex(0) == Error::NONE);
+			ClipInstance* const instance = one->output->clipInstances.getElement(0);
+			instance->pos = 0;
+			instance->length = one->loopLength * (one == clip ? 8 : 1);
+			instance->clip = one;
+		}
+		currentSong->lastClipInstanceEnteredStartPos = 0;
+		MainLoop loop;
+		Action* const action = actionLogger.getNewAction(ActionType::CLIP_INSTANCE_EDIT, ActionAddition::NOT_ALLOWED);
+		CHECK(action != nullptr);
+		action->recordClipInstanceExistenceChange(clip->output, clip->output->clipInstances.getElement(0),
+		                                          ExistenceChangeType::CREATE);
+		playbackHandler.recording = RecordingMode::NORMAL;
+		playbackHandler.playButtonPressed(0);
+		loop.run(0.8);
+		CHECK(currentPlaybackMode == &arrangement);
+		CHECK(currentSong->isClipActive(clip));
+		if (way == Way::byHand) { // as the arranger does with a clip's pad pressed and let go
+			ClipInstance const taken = *clip->output->clipInstances.getElement(0);
+			clip->output->clipInstances.deleteAtIndex(0);
+			arrangement.rowEdited(clip->output, taken.pos, taken.pos + taken.length, clip, nullptr);
+		}
+		else {
+			actionLogger.undo();
+		}
+		LONGS_EQUAL(0, clip->output->clipInstances.getNumElements());
+		CHECK_FALSE(currentSong->isClipActive(clip));
+		loop.run(0.5);
+		CHECK(playbackHandler.isEitherClockActive());
+		CHECK(currentSong->isClipActive(other));
 
-	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
-	auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(clip);
-	static_cast<MelodicInstrument*>(clip->output)->processParamFromInputMIDIChannel(CC_NUMBER_PITCH_BEND, 1 << 30, stack);
-	Recording::within(clip->paramManager, 384);
+		if (way == Way::undoneAndRedone) {
+			actionLogger.redo();
+			LONGS_EQUAL(1, clip->output->clipInstances.getNumElements());
+			CHECK(currentSong->isClipActive(clip));
+			int32_t const at = clip->lastProcessedPos;
+			loop.run(0.5);
+			CHECK(clip->lastProcessedPos != at);
+		}
+		else {
+			alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+			auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(clip);
+			static_cast<MelodicInstrument*>(clip->output)->processParamFromInputMIDIChannel(CC_NUMBER_PITCH_BEND, 1 << 30, stack);
+			ExpressionParamSet* const expression = clip->paramManager.getExpressionParamSet();
+			LONGS_EQUAL(0, expression == nullptr ? 0 : expression->params[0].nodeCount());
+		}
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+	}
 }

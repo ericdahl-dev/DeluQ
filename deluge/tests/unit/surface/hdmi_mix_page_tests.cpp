@@ -3,6 +3,7 @@
 // values are the design's own numbers and its reference renderer's (docs/ux/hdmi_mix_page.py and its test).
 #include "CppUTest/TestHarness.h"
 #include "font5x7.h"
+#include "page_shot.h"
 #include "hdmi_mix_page.h"
 #include "hdmi_mix_page_cases.h"
 #include <algorithm>
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -155,6 +158,19 @@ TEST(HdmiMixPageLayout, MeterHeightsAreEvenInDecibels) {
 	CHECK_EQUAL(216, page::meterHeight(-12, 324));
 	CHECK_EQUAL(144, page::meterHeight(0, 162));
 	CHECK_EQUAL(56, page::meterHeight(-24, 126));
+}
+
+// Section 5, "Fader mark": the volume knob's gain on the meter's scale, as push-mix-page.md section 13 lists it.
+TEST(HdmiMixPageLayout, FaderHeightsAreTheKnobsGainOnTheMetersScale) {
+	CHECK_EQUAL(624, page::faderHeight(102, 702)); // the 0 dB tick
+	CHECK_EQUAL(675, page::faderHeight(128, 702)); // +3.9 dB
+	CHECK_EQUAL(519, page::faderHeight(64, 702));  // -8.1 dB
+	CHECK_EQUAL(144, page::faderHeight(102, 162));
+	CHECK_EQUAL(0, page::faderHeight(6, 702)); // under -48 dB
+	CHECK_EQUAL(0, page::faderHeight(0, 702));
+	for (int n = 0; n <= 128; n++) { // the Push's marks point at the same dB: its meter has 81 px
+		CHECK_EQUAL(surface::mix::faderMarkHeight(n), page::faderHeight(n, 81));
+	}
 }
 
 // Section 5, "Name key": 8 characters a line; in full strips a long name wraps at a space, whole words on the second
@@ -417,6 +433,20 @@ TEST(HdmiMixPageModel, StripsAreTheGridsColumns) {
 	CHECK_FALSE(v.strips[4].dimmed);
 	CHECK_FALSE(v.strips[1].dimmed); // soloed wins over muted
 	CHECK(v.strips[7].dimmed);
+}
+
+// Section 5: the volume is the engine's (engine_status::Track::volume); a track without one has no mark.
+TEST(HdmiMixPageModel, AFaderMarkOnlyForATrackWithAVolume) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(3);
+	es::Track* const tracks = s.dashboard.status.tracks;
+	tracks[0].hasVolume = true;
+	tracks[0].volume = 87;
+	tracks[2].kind = es::Kind::midi;
+	page::View const& v = model.update(s, true, 5, 0);
+	CHECK(v.strips[0].volume == std::optional<int>(87));
+	CHECK_FALSE(v.strips[1].volume.has_value()); // a synth with no active clip
+	CHECK_FALSE(v.strips[2].volume.has_value());
 }
 
 // Section 5: the peak is Ballistics' held number; the level is where the meter stands, in whole dB, changing at most
@@ -808,6 +838,91 @@ TEST(HdmiMixPagePixels, HazeFrozenTakesTheSelectedLinesPlace) {
 	CHECK(p.px == without);
 }
 
+// A low disk (docs/ux/disk-low.md, hdmi_disk_low_reference.inc): the header's left block in each of the design's pictures,
+// pixel for pixel, with nothing else of the screen changed but the rule under it.
+TEST(HdmiMixPagePixels, TheHeaderOfALowDiskIsTheDesigns) {
+	struct {
+		char const* name;
+		uint32_t crc;
+	} constexpr references[] = {
+#include "hdmi_disk_low_reference.inc"
+	};
+	std::map<std::string, page::WavBlock> const blocks = {
+	    {"01-idle-word", {.low = 2, .left = 599}},
+	    {"02-idle-after", {.low = 1, .left = 552}},
+	    {"03-idle-full", {.low = 1, .left = 0}},
+	    {"04-low-during-word", {.state = 2, .time = "12:34", .low = 2, .left = 600}},
+	    {"05-low-during", {.state = 2, .time = "12:53", .low = 1, .left = 581}},
+	    {"06-last-minute", {.state = 2, .time = "21:52", .low = 1, .left = 42}},
+	    {"07-low-with-gap", {.state = 2, .gap = true, .time = "18:22", .low = 1, .left = 252}},
+	    {"08-low-haze-frozen", {.state = 2, .time = "12:53", .low = 1, .left = 581}},
+	    {"09-full-during", {.state = 4, .error = 5, .detail = "WAV SAVED 22:34", .low = 1}},
+	    {"10-full-before", {.state = 4, .error = 5, .detail = "NO WAV STARTED", .low = 1}},
+	    {"11-room-again", {.state = 2, .time = "22:34", .name = "DELUQ-20261221-213405"}}};
+	Picture const plain(cases::straight("normal"));
+	CHECK_EQUAL(blocks.size(), std::size(references));
+	for (auto const& r : references) {
+		cases::Case c = cases::straight("normal");
+		c.view.wav = blocks.at(r.name);
+		c.view.frozen = std::string_view(r.name) == "08-low-haze-frozen";
+		Picture const p(c);
+		std::vector<uint8_t> rgb;
+		for (int y = 0; y < page::kHeight; y++) {
+			for (int x = 0; x < page::kWidth; x++) {
+				uint32_t const pixel = p.px[size_t(y) * page::kWidth + x];
+				if (x >= 16 && x < 612 && y >= 62 && y < 159) {
+					rgb.insert(rgb.end(), {uint8_t(pixel >> 16), uint8_t(pixel >> 8), uint8_t(pixel)});
+				}
+				else if (y != 160 && y != 161 && pixel != plain.px[size_t(y) * page::kWidth + x]) {
+					FAIL(r.name);
+				}
+			}
+		}
+		LONGS_EQUAL_TEXT(r.crc, surface::page_shot::crc32(rgb.data(), rgb.size()), r.name);
+	}
+}
+
+// An export (docs/ux/push-export-page.md section 5, hdmi_export_reference.inc): its line and bar in the place of the mode, the take and
+// HAZE FROZEN, with nothing else touched.
+TEST(HdmiMixPagePixels, AnExportHasTheModesPlace) {
+	using Kind = page::ExportBlock::Kind;
+	struct {
+		char const* name;
+		std::array<uint32_t, 13> bands; ///< The CRC-32 of every 8 rows of x 16 to 611, y 62 to 158, as RGB bytes
+	} const references[] = {
+#include "hdmi_export_reference.inc"
+	};
+	std::map<std::string, page::ExportBlock> const blocks{
+	    {"working", {Kind::working, 31}}, {"most", {Kind::working, 100}}, {"done", {Kind::done}}, {"check", {Kind::done, 0, 5}}, {"many", {Kind::done, 0, 120}}, {"failed", {Kind::failed}}};
+	LONGS_EQUAL(blocks.size(), std::size(references));
+	for (auto const& reference : references) {
+		cases::Case c = cases::straight("normal");
+		page::Painter painter;
+		Picture p;
+		painter.draw(c.view, c.push, p.px);
+		std::vector<uint32_t> const without = p.px;
+		c.view.exporting = blocks.at(reference.name);
+		c.view.frozen = true;
+		std::vector<hdmi::Rect> const changed = painter.draw(c.view, c.push, p.px);
+		CHECK_EQUAL(1u, changed.size());
+		CHECK((changed.at(0) == hdmi::Rect{16, 62, 596, 97}));
+		for (size_t band = 0; band < reference.bands.size(); band++) {
+			std::vector<uint8_t> rgb;
+			for (size_t y = 62 + band * 8; y < std::min<size_t>(159, 70 + band * 8); y++) {
+				for (size_t x = 16; x < 612; x++) {
+					uint32_t const pixel = p.px[y * page::kWidth + x];
+					rgb.insert(rgb.end(), {uint8_t(pixel >> 16), uint8_t(pixel >> 8), uint8_t(pixel)});
+				}
+			}
+			CHECK_EQUAL_TEXT(reference.bands[band], surface::page_shot::crc32(rgb.data(), rgb.size()), reference.name);
+		}
+		c.view.exporting = {};
+		c.view.frozen = false;
+		painter.draw(c.view, c.push, p.px);
+		CHECK(p.px == without);
+	}
+}
+
 TEST_GROUP(HdmiMixPageText){};
 
 // Section 3: nothing under scale 4 (28 px), and every character drawn has a glyph; section 4: every string reads on
@@ -976,6 +1091,47 @@ TEST(HdmiMixPageRedraws, AMeterChangeTouchesOnlyItsRows) {
 		CHECK(rects[i].x == meter.x && rects[i].width == 68 && rects[i].height == 3);
 	}
 	CHECK((hdmi::Rect{104 + 224 + 4, 176 + 92, 132, 57} == rects[2]));
+}
+
+// Section 12: a volume turned moves its fader mark alone: two rectangles of 10 x 19, 380 of the screen's 2 million
+// pixels, however many strips there are; a turn that doesn't move the mark's row, and a page drawn again, nothing.
+TEST(HdmiMixPageRedraws, AVolumeTurnTouchesOnlyItsFaderMark) {
+	cases::Case c = cases::straight("normal");
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.draw(c.view, c.push, px);
+	int const x = 104 + 224 + 4 + 140 + 68 + 2;
+	auto const place = [&](int volume) {
+		return hdmi::Rect{x, 938 - page::faderHeight(volume, 702) - 9, 10, 19};
+	};
+	c.view.strips[1].volume = 64; // was 96
+	std::vector<hdmi::Rect> rects = painter.draw(c.view, c.push, px);
+	CHECK_EQUAL(2, rects.size());
+	CHECK(rects[0] == place(96));
+	CHECK(rects[1] == place(64));
+	CHECK(Picture(c).px == px);
+	c.view.strips[1].volume = 5; // both under the scale's bottom
+	painter.draw(c.view, c.push, px);
+	c.view.strips[1].volume = 0;
+	CHECK(painter.draw(c.view, c.push, px).empty());
+	c.view.strips[1].volume.reset(); // its clip gone: no volume
+	CHECK_EQUAL(1, painter.draw(c.view, c.push, px).size());
+	CHECK(Picture(c).px == px);
+	// All of 64 strips' volumes at once (another song): what one frame costs at the most
+	c = cases::straight("normal", 64, 63, 64);
+	page::Painter many;
+	many.draw(c.view, c.push, px);
+	for (page::Strip& s : c.view.strips) {
+		if (s.volume) {
+			s.volume = *s.volume < 64 ? 128 : 20;
+		}
+	}
+	int pixels = 0;
+	for (hdmi::Rect const& r : many.draw(c.view, c.push, px)) {
+		pixels += r.width * r.height;
+	}
+	CHECK(pixels > 0 && pixels <= 64 * 2 * 6 * 11); // 0.4 % of the screen
+	CHECK(Picture(c).px == px);
 }
 
 // Section 12: drawn change by change, the picture is what a fresh draw makes of the last page: the banner and panel
@@ -1233,6 +1389,34 @@ TEST(HdmiMixPageWav, AnErrorSaysWhy) {
 	auto const texts = drawnFor(model.update(s, true, 5, 0));
 	CHECK(hasText(texts, {24, 67, "WAV DISK FULL", 6, mix::color::black, 0, false}));
 	CHECK(hasText(texts, {24, 122, "WAV SAVED 1:10", 4, mix::color::text, 0, false}));
+}
+
+// An export's block goes before the line of a low disk (docs/ux/disk-low.md section 5), which is back once the export's is gone.
+TEST(HdmiMixPageWav, AnExportGoesBeforeALowDisk) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.low = 1, .left = 552};
+	page::View v = model.update(s, true, 5, 0);
+	auto const says = [](std::vector<page::Drawn> const& texts, std::string_view text) {
+		return std::ranges::any_of(texts, [&](page::Drawn const& d) { return d.text == text; });
+	};
+	v.exporting = {page::ExportBlock::Kind::working, 31};
+	auto const during = drawnFor(v);
+	CHECK(says(during, "EXPORT"));
+	CHECK_FALSE(says(during, "DISK LOW: 9 MIN OF WAV"));
+	v.exporting = {};
+	auto const after = drawnFor(v);
+	CHECK(says(after, "DISK LOW: 9 MIN OF WAV"));
+}
+
+// With no take the shared memory's low disk still reaches the header.
+TEST(HdmiMixPageWav, ALowDiskIsSaidWithNoTake) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.low = 2, .left = 42};
+	auto const texts = drawnFor(model.update(s, true, 5, 0));
+	CHECK(hasText(texts, {24, 76, "DISK LOW: 42 S OF WAV", 4, mix::color::black, 0, false}));
+	CHECK_FALSE(std::ranges::any_of(texts, [](page::Drawn const& d) { return d.text == "SESSION - 8 TRACKS"; }));
 }
 
 TEST(HdmiMixPageWav, AFailedFinishShowsThePart) {

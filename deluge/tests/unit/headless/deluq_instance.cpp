@@ -1,4 +1,6 @@
 #include "deluq_instance.h"
+#include "export_command_engine.h"
+#include <filesystem>
 #include "definitions.h"
 #include "engine_status.h"
 #include "freeze_wait.h"
@@ -122,7 +124,8 @@ public:
 		        .stopped = surface::take::Error(uint8_t(s.stopped)),
 		        .frames = s.frames,
 		        .dropped = s.dropped,
-		        .lastGapAt = s.lastGapAt};
+		        .lastGapAt = s.lastGapAt,
+		        .left = s.left};
 	}
 	std::string name() override { return recorder_.name(); }
 
@@ -131,6 +134,7 @@ private:
 };
 static_assert(uint8_t(master_record::Stop::sizeCap) == uint8_t(surface::take::Error::sizeCap));
 static_assert(uint8_t(master_record::Stop::cantFinish) == uint8_t(surface::take::Error::cantFinish));
+static_assert(uint8_t(master_record::Stop::noRoom) == uint8_t(surface::take::Error::noRoom));
 
 /// printf onto the end of a string.
 void add(std::string& text, char const* format, ...) {
@@ -234,6 +238,29 @@ Config Config::fromEnvironment() {
 		config.padLatencyCsv = csv;
 	}
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
+	if (char const* bounce = std::getenv("DELUQ_BOUNCE"); bounce != nullptr) {
+		config.exporter = bounce;
+	}
+	else {
+		std::error_code error;
+		auto const beside = std::filesystem::read_symlink("/proc/self/exe", error).parent_path() / "deluq-bounce";
+		if (!error && std::filesystem::exists(beside, error)) {
+			config.exporter = beside.string();
+		}
+	}
+	if (char const* temp = std::getenv("DELUQ_EXPORT_TEMP"); temp != nullptr && temp[0] != '\0') {
+		config.exportTemp = temp;
+	}
+	char const* cores = std::getenv("DELUQ_EXPORT_CORES");
+	for (char const* at = cores != nullptr ? cores : "3"; *at != '\0';) {
+		char* end = nullptr;
+		long const core = std::strtol(at, &end, 10);
+		if (end == at) {
+			break;
+		}
+		config.exportCores.push_back(int(core));
+		at = *end == ',' ? end + 1 : end;
+	}
 	return config;
 }
 
@@ -245,6 +272,7 @@ static Config prepared(Config config) {
 		config.share.clear();
 		config.settingsFile.clear();
 		config.recordingsFolder.clear();
+		config.exporter.clear();
 	}
 	return config;
 }
@@ -281,8 +309,10 @@ Instance::Instance(Config config)
 	// The WAV take (docs/ux/master-record.md): its recorder made (its ring allocated) before the player sees it, and fed
 	// by every card the keeper opens from now on.
 	if (config_.push2Midi && !config_.recordingsFolder.empty()) {
-		recorder_ = std::make_unique<master_record::Recorder>(master_record::Recorder::Options{
+		freeRoom_ = std::make_unique<free_room::Reader>(free_room::Reader::Options{
 		    .folder = config_.recordingsFolder, .log = [this](std::string const& line) { log(line); }});
+		recorder_ = std::make_unique<master_record::Recorder>(master_record::Recorder::Options{
+		    .folder = config_.recordingsFolder, .log = [this](std::string const& line) { log(line); }, .room = freeRoom_.get()});
 		wavControl_ = std::make_unique<RecorderControl>(*recorder_);
 		host_audio::setSink(recorder_.get());
 	}
@@ -313,6 +343,28 @@ Instance::Instance(Config config)
 	if (share_sync_engine::configured() && StorageManager::initSD() == Error::NONE) {
 		share_sync_engine::atStart();
 	}
+	// The export from the Push: what a power cut left of one is cleared now, as the engine starts (export_job.h)
+	if (char const* const card = std::getenv("HEADLESS_CARD");
+	    config_.push2Midi && !config_.exporter.empty() && !config_.share.empty() && card != nullptr) {
+		// The exporter's copy of the whole card needs a disk, and /tmp may be memory: beside the shared folder, unless a place is named
+		std::string const temp = !config_.exportTemp.empty()
+		                             ? config_.exportTemp
+		                             : (std::filesystem::path(config_.share).parent_path() / "deluq-export-temp").string();
+		std::error_code ignored;
+		std::filesystem::create_directories(temp, ignored);
+		export_command::configure({.places = {.exporter = config_.exporter,
+		                                      .card = card,
+		                                      .exports = config_.share + "/EXPORTS",
+		                                      .temp = temp},
+		                           .limits = {.cores = config_.exportCores,
+		                                      .ended = freeRoom_ ? std::function<void()>([this] { freeRoom_->look(); })
+		                                                         : std::function<void()>()},
+		                           .songs = temp + "/deluq-export-songs",
+		                           .take = recorder_ ? std::function<bool()>([this] { return recorder_->status().recording; })
+		                                             : std::function<bool()>(),
+		                           .log = [this](std::string const& line) { log(line); }});
+		exportConfigured_ = true;
+	}
 	report_.songLoaded = loadStartSong(config_.padLatencyHits > 0);
 	if (!report_.songLoaded && !host_stop::requested()) {
 		log(padLatency_ ? "pad latency: the card has no SONGS/PADTEST.XML, the measurement's own song: it needs a card of its own "
@@ -326,6 +378,7 @@ Instance::Instance(Config config)
 	}
 	if (config_.push2Display || config_.hdmiMirror) { // the HDMI dashboard and the Push 2's Mix page read them
 		output_meters::install();
+		engine_status::trackOutputOf = track_outputs::firstOutputOf; // each track's outputs, for the screens to show
 		engine_status::install(); // it says why if it can't: the song plays on
 	}
 	if (!config_.waitForSoundCard) {
@@ -585,6 +638,9 @@ Report const& Instance::stop() {
 		report_.playing = playbackHandler.isEitherClockActive();
 		engine_late::read(report_.late);
 	}
+	if (std::exchange(exportConfigured_, false)) {
+		export_command::shutDown(); // an export under way is canceled first, and its folder is gone
+	}
 	sayFirstLate(); // unless a status line had it
 	host_main::watchForLate(nullptr);
 	if (noteRepeat_) {
@@ -644,6 +700,7 @@ Report const& Instance::stop() {
 	track_outputs::follow(0); // before the meters, whose tap it goes on to
 	output_meters::uninstall();
 	engine_status::uninstall();
+	engine_status::trackOutputOf = nullptr;
 	share_sync_engine::configure({}); // its saves no longer noted
 	host_main::hurry(false);
 	return report_;

@@ -1,0 +1,93 @@
+Subject: A name with a double quote in it is written so that it reads back
+Purpose: The writers put a name into a song or preset as it is, so a double quote in it ended the value for every reader: the name came
+  back cut short, and the attribute after it, or the rest of the tag, was lost. Now an XML value with a double quote goes between single
+  quotes, which the firmware's reader has always taken; a value with both kinds of quote, and a JSON text with a double quote, has its
+  double quotes written as single ones, since the readers know no escape. Any other value is written as before, to the byte, and no
+  reader is changed, so no file that exists reads differently
+Why not host-side: the names are written by the firmware's own serializers
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main writes the names raw as well, by reading
+Files: none
+Ticket: b1j9sjrt
+Test: HeadlessTests, SavedNames (deluge/tests/unit/headless/saved_names_tests.cpp); DamagedInTheMiddle
+  (deluge/tests/unit/headless/damaged_in_the_middle_tests.cpp): WhateverNameIsInASongItsSaveLoads,
+  NamesFromAnotherProgramsFileLoadAgainOnceSaved, MidiPresetsLoad
+
+diff --git a/deluge/src/deluge/storage/JSONSerializer.cpp b/deluge/src/deluge/storage/JSONSerializer.cpp
+index 5118c1b4bc0b867559f5b0d7f0249f54a84e6943..b44dd3297e185a53b538da753f1edbc980f41a6f 100644
+--- a/deluge/src/deluge/storage/JSONSerializer.cpp
++++ b/deluge/src/deluge/storage/JSONSerializer.cpp
+@@ -49,6 +49,20 @@ void JsonSerializer::write(char const* output) {
+ 	writeChars(output);
+ }
+ 
++// DeluQ patch 0147: a text's double quotes are written as single ones. A double quote would end the text for the
++// firmware's reader, which knows no escape in a value, and take what follows it in the file along. Any other text is
++// written as it was, to the byte.
++static void writeText(JsonSerializer& writer, char const* text) {
++	if (strchr(text, '"') == nullptr) {
++		writer.write(text);
++		return;
++	}
++	for (char const* at = text; *at != 0; at++) {
++		char const one[2] = {*at == '"' ? '\'' : *at, 0};
++		writer.write(one);
++	}
++}
++
+ void JsonSerializer::writeTag(char const* tag, int32_t number, bool box) {
+ 	char buffer[12];
+ 	intToString(number, buffer);
+@@ -66,7 +80,11 @@ void JsonSerializer::writeTag(char const* tag, char const* contents, bool box, b
+ 	write("\": ");
+ 	if (quote)
+ 		write("\"");
+-	write(contents);
++	// DeluQ patch 0147
++	if (quote)
++		writeText(*this, contents);
++	else
++		write(contents);
+ 	if (quote)
+ 		write("\"");
+ 	if (box)
+@@ -144,7 +162,7 @@ void JsonSerializer::writeAttribute(char const* name, char const* value, bool on
+ 	write("\"");
+ 	write(name);
+ 	write("\": \"");
+-	write(value);
++	writeText(*this, value); // DeluQ patch 0147
+ 	write("\"");
+ 	firstItemHasBeenWritten = true;
+ }
+diff --git a/deluge/src/deluge/storage/Serializer.cpp b/deluge/src/deluge/storage/Serializer.cpp
+index 331ffe220b46dfdcd7fddac6cc8b46ad34bd5c29..e5c9458a44df292b9d0009330f6d9b55996e807b 100644
+--- a/deluge/src/deluge/storage/Serializer.cpp
++++ b/deluge/src/deluge/storage/Serializer.cpp
+@@ -126,8 +126,26 @@ void XMLSerializer::writeAttribute(char const* name, char const* value, bool onN
+ 	}
+ 
+ 	write(name);
++	// DeluQ patch 0147: a value with a double quote in it goes between single quotes, which every reader of these files
++	// takes; one with both kinds has its double quotes written as single ones, since the readers know no escape. Any
++	// other value is written as it was, to the byte.
++	bool const hasDouble = strchr(value, '"') != nullptr;
++	if (hasDouble && strchr(value, '\'') == nullptr) {
++		write("='");
++		write(value);
++		write("'");
++		return;
++	}
+ 	write("=\"");
+-	write(value);
++	if (hasDouble) {
++		for (char const* at = value; *at != 0; at++) {
++			char const one[2] = {*at == '"' ? '\'' : *at, 0};
++			write(one);
++		}
++	}
++	else {
++		write(value);
++	}
+ 	write("\"");
+ }
+ 

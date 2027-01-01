@@ -39,7 +39,7 @@
 #   HEADLESS_SEED (the shuffle seed of HeadlessTests' parts, a number from 1 to 2147483647; default a new one for each run,
 #   printed in the summary with the command that repeats the run, and in a failed part's lines; with TOOLCHAIN set
 #   the default is the usual order, not shuffled).
-#   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 480).
+#   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 480, 960 with TOOLCHAIN).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
@@ -150,9 +150,9 @@ exe() {
 
 # The suites run several at once (HeadlessTests in parts), each writing its lines of the summary to a file of its own;
 # show then puts them in the summary, in the same order every time.
-# The longest a run may take, in seconds: twice the longest one under qemu (HeadlessTests-3: 176 to 232 s, 2026-12-25), so a
+# The longest a run may take, in seconds: twice the longest one under qemu (Streaming32K: 240 to 478 s, 2026-12-31), so a
 # slow runner doesn't fail and a test that hangs costs minutes.
-LIMIT=${LIMIT:-480}
+if [ -n "${TOOLCHAIN:-}" ]; then LIMIT=${LIMIT:-960}; else LIMIT=${LIMIT:-480}; fi
 # report <name> <line>: a line for the summary, kept for show.
 report() { printf '%s\n' "$2" >> "$BUILD/result-$1.md"; }
 # run <name> <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or

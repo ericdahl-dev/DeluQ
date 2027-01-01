@@ -213,7 +213,10 @@ public:
 	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
 	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
 	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
-	void replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument, bool keepNoteRowsWithMIDIInput = true);
+	// DeluQ patch 0148: an error, and nothing changed, if there is no memory for each Clip's params. The new Instrument, in no list
+	// then, is the caller's to put back
+	Error replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument,
+	                        bool keepNoteRowsWithMIDIInput = true);
 	void stopAllMIDIAndGateNotesPlaying();
 	void stopAllAuditioning();
 	void deleteOrHibernateOutput(Output* output);
@@ -340,7 +343,8 @@ public:
 	                                                  ParamManager* stealInto = nullptr);
 	ParamManager* getBackedUpParamManagerPreferablyWithClip(ModControllableAudio* modControllable, Clip* clip,
 	                                                        ParamManager* stealInto = nullptr);
-	void backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
+	// DeluQ patch 0144: false if there was no memory to keep them
+	bool backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
 	                        bool shouldStealExpressionParamsToo = false);
 	void moveInstrumentToHibernationList(Instrument* instrument);
 	void deleteOrHibernateOutputIfNoClips(Output* output);

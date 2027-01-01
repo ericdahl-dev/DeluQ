@@ -395,7 +395,9 @@ Error AudioOutput::readFromFile(Deserializer& reader, Song* song, Clip* clip, in
 	}
 
 	if (paramManager.containsAnyMainParamCollections()) {
-		song->backUpParamManager(this, NULL, &paramManager);
+		if (!song->backUpParamManager(this, NULL, &paramManager)) {
+			return Error::INSUFFICIENT_RAM; // DeluQ patch 0144
+		}
 	}
 
 	return Error::NONE;

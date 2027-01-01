@@ -31,4 +31,9 @@ struct Song {
 enum class Kind : uint8_t { work, performance, view };
 Song now(std::function<void(Kind, std::string const& where, std::string const& value)> const& each = nullptr);
 
+/// The song as it is now as the text of a song file, as a save would write it, unsaved work with it: for an export
+/// (export_command_engine.h). A look as now() is: nothing is written to the card, the song isn't marked saved, and its drums
+/// and undo history stay. Empty with no song. On the firmware's thread, as now().
+std::string asAFile();
+
 } // namespace song_changes

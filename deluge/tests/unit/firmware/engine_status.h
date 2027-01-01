@@ -9,6 +9,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 
 namespace engine_status {
 
@@ -20,6 +21,10 @@ constexpr char const* kindName(Kind kind) {
 	constexpr char const* names[] = {"", "SYNTH", "KIT", "MIDI", "CV", "AUDIO"};
 	return names[static_cast<uint8_t>(kind)];
 }
+
+/// The Deluge's view, under any menu: for the HDMI screen's help page. Note view (the keyboard screen) is other: note
+/// repeat knows it (note_repeat::Repeater::inNoteView()).
+enum class RootView : uint8_t { other, song, arranger, clip, automation };
 
 struct Track {
 	/// As the Deluge names it, cut to fit (the kiosk cuts it to its screen, so this keeps what tells two apart); with
@@ -263,13 +268,17 @@ struct Status {
 	int32_t gridCount;
 	int32_t gridScroll; ///< Song::songGridScrollX: the grid column at the Deluge's left edge
 	uint8_t grid[kMaxTracks];
+	/// The first of the two outputs of the sound card that tracks[i] plays on by itself, counted from 1 (3 for outputs 3
+	/// and 4); 0: it is in the mix only, on 1 and 2. All 0 with an interface of two or four outputs, or none
+	/// (track_outputs.h). Not kept in the song: another interface, or the same song loaded again, may give another.
+	uint8_t trackOutput[kMaxTracks];
 	/// Playing the arrangement, or stopped after it (currentPlaybackMode is the arrangement): what mute, solo and off
 	/// mean comes from this, not from the view on the screen.
 	bool arranger;
 	bool anySolo; ///< A track soloed: Arranger, any output; Session, any clip
 	/// A UI is open over the view (the sound editor, a browser, a menu): the OLED shows it, not the view.
 	bool menu;
-	uint8_t spare;
+	RootView rootView;
 	Device device;
 	Master master;
 	KitDrums drums;
@@ -278,6 +287,32 @@ struct Status {
 	Haze haze;
 };
 constexpr uint8_t kNotListed = 0xFF;
+
+/// Who says which outputs a track plays on by itself (Status::trackOutput), for the song's track with this index:
+/// track_outputs::firstOutputOf, set by the engine that plays through a sound card (deluq_instance.cpp). Null, as in a
+/// bounce, which has no card: every track is in the mix only. Set and called only on the firmware's thread.
+inline uint8_t (*trackOutputOf)(int32_t index) = nullptr;
+
+/// The outputs as a player reads them on the interface, "3/4" for 3: the first and the one after it. Empty for 0.
+struct OutputsText {
+	char text[6];
+};
+constexpr OutputsText outputsText(uint8_t first) {
+	OutputsText out{};
+	if (first == 0 || first > 98) {
+		return out;
+	}
+	int at = 0;
+	for (int const number : {int(first), int(first) + 1}) {
+		if (number >= 10) {
+			out.text[at++] = char('0' + number / 10);
+		}
+		out.text[at++] = char('0' + number % 10);
+		out.text[at++] = '/';
+	}
+	out.text[at - 1] = 0;
+	return out;
+}
 
 /// The engine's state now. Only on the firmware's thread.
 void collect(Status& status);

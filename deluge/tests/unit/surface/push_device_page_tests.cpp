@@ -91,6 +91,31 @@ TEST(DevicePagePixels, EachCaseOfTheSongIsTheDesignsPicture) {
 	}
 }
 
+// The key EXPORT on the song's page (docs/ux/push-export-page.md section 1), where there is an exporter: the top of the design's
+// picture 01-way-in-song-page.png, and nothing else of the page moves.
+TEST(DevicePagePixels, TheKeyExportIsTheDesignsAndMovesNothing) {
+	for (cases::SongReference const& reference : cases::songReferences()) {
+		Page page = cases::songPageOf(reference);
+		Picture const without(page);
+		page.exportKey = true;
+		Picture const with(page);
+		if (std::string_view(reference.name) == "comp") {
+			std::vector<uint8_t> const rgb = surface::page_shot::rgbBytes(with.pixels);
+			constexpr size_t kBand = 8 * 960 * 3;
+			LONGLONGS_EQUAL(0xD0D1A459u, surface::page_shot::crc32(&rgb[0], kBand));
+			LONGLONGS_EQUAL(0x145680D8u, surface::page_shot::crc32(&rgb[kBand], kBand));
+			LONGLONGS_EQUAL(0xC76F1F81u, surface::page_shot::crc32(&rgb[2 * kBand], kBand));
+		}
+		int moved = 0;
+		for (int y = 0; y < 160; y++) {
+			for (int x = 0; x < 960; x++) {
+				moved += (y >= 20 || x < 840) && with.at(x, y) != without.at(x, y);
+			}
+		}
+		CHECK_EQUAL_TEXT(0, moved, reference.name);
+	}
+}
+
 // M24 (docs/ux/push-device-page-m24.md), compared the same way (push_device_page_m24_reference.inc).
 TEST(DevicePagePixels, EachCaseOfTheMapOfModelsIsTheDesignsPicture) {
 	CHECK_EQUAL(12u, cases::mapReferences().size());

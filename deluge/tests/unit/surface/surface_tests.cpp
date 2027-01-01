@@ -98,6 +98,49 @@ TEST(SurfacePads, APadHeldWhileTheWindowMovesIsReleasedWhereItWasPressed) {
 	CHECK((panel.verbs == Verbs{Verb::press(Pad{3, 2}), Verb::release(Pad{3, 2})}));
 }
 
+// A pad pressed again whose release never came (Dex b5qj43l1): what it held is let go first, where it was pressed, also when
+// the window has moved since; its release is then of the new place, and nothing is left held.
+TEST(SurfacePads, APadPressedAgainWithNoReleaseLetsGoOfWhatItHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0xB0, 45, 127}, panel); // arrow right: the window to column 8, no scroll
+	core.fromPush({0xB0, 45, 0}, panel);
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0x80, 55, 0}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::press(Pad{3, 2}), Verb::release(Pad{3, 2}), Verb::press(Pad{11, 2}), Verb::release(Pad{11, 2})}));
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK(panel.verbs.empty());
+}
+
+// The Push 2 gone with an encoder turned less than a detent (Dex b5qj43l1): plugged back in, its first detent takes as many
+// steps as from rest.
+TEST(SurfacePads, APush2GoneForgetsAnEncodersHalfDetent) {
+	auto const stepsToADetent = [](Core& core) {
+		PanelPeer panel;
+		int steps = 0;
+		while (panel.verbs.empty() && steps < 100) {
+			core.fromPush({0xB0, 71, 1}, panel);
+			steps++;
+		}
+		return steps;
+	};
+	Core rested;
+	int const whole = stepsToADetent(rested);
+	CHECK_COMPARE(whole, >, 1);
+	CHECK_COMPARE(whole, <, 100);
+	Core core;
+	PanelPeer panel;
+	for (int i = 1; i < whole; i++) {
+		core.fromPush({0xB0, 71, 1}, panel);
+	}
+	CHECK(panel.verbs.empty());
+	core.releaseAll(panel);
+	CHECK_EQUAL(whole, stepsToADetent(core));
+}
+
 namespace {
 /// Bytes as read from the Push 2's port, parsed (midi_in.h) and played on the core.
 struct CoreFromBytes : surface::MidiInSink {
@@ -1652,7 +1695,29 @@ TEST(SurfaceMix, AKeysMuteSaysHowManyColumnsThereWere) {
 	core.fromPush({0xB0, 20, 127}, panel);
 	CHECK((panel.verbs
 	       == Verbs{Verb::command(SwitchTrack{
-	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .columns = 2})}));
+	           .window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute, .seen = {.columns = 2}})}));
+}
+
+// So do a turn of a strip's encoder and its Select, and with them which of the song's outputs the strip showed: the
+// grid's column 1 is the song's output 4 here, so that with as many columns and another track there nothing is done.
+TEST(SurfaceMix, ATurnAndASelectSayWhichTrackTheStripShowed) {
+	Core core;
+	PanelPeer panel;
+	core.selectable(true); // a key selects only once the engine says a track can be
+	core.tracks(twoTracks());
+	core.columns(2);
+	uint8_t const outputs[] = {7, 4};
+	core.grid(outputs, 0);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 72, 3}, panel);
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(TurnParam{.window = 0,
+	                                        .strip = 1,
+	                                        .param = Param::volume,
+	                                        .steps = 3,
+	                                        .seen = {.columns = 2, .track = 4}}),
+	                Verb::command(SelectTrack{.window = 0, .strip = 0, .seen = {.columns = 2, .track = 7}})}));
 }
 
 // Mute or Solo pressed on one song and let go on the next, which came at the loop's end meanwhile, is no tap: it was meant
@@ -1679,6 +1744,28 @@ TEST(SurfaceMix, NoTapAcrossSongs) {
 		LONGS_EQUAL(1, panel.verbs.size());
 		panel.verbs.clear();
 	}
+}
+
+// Another song that takes the playing one's place ends the latch: the next key picks its track, and doesn't mute it.
+TEST(SurfaceMix, ALatchedMuteEndsWithItsSong) {
+	Core core;
+	PanelPeer panel;
+	core.selectable(true);
+	core.tracks(twoTracks());
+	core.fromPush({0xB0, 112, 127}, panel);
+	for (MidiMessage const press : {MidiMessage{0xB0, 49, 127}, {0xB0, 60, 127}, {0xB0, 60, 0}, {0xB0, 49, 0}}) {
+		core.fromPush(press, panel);
+	}
+	core.tick(1, panel);
+	CHECK(core.switchHold().latched);
+	panel.playing++;
+	Shown const after(core.tick(1.1, panel).toPush);
+	CHECK_EQUAL(123, after.ccs[60]); // Mute, lit only while it is held or latched
+	CHECK_FALSE(core.switchHold().what.has_value());
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SelectTrack{.window = 0, .strip = 0})}));
 }
 
 // Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.

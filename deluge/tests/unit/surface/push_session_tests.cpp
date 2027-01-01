@@ -126,9 +126,10 @@ struct Run {
 /// A recorder that does as it is told.
 struct Recorder : take::Control {
 	bool recording = false;
+	std::optional<uint32_t> left;
 	bool start() override { return recording = true; }
 	void stop() override { recording = false; }
-	Status status() override { return {.recording = recording, .stopped = {}, .frames = 0, .dropped = 0, .lastGapAt = 0}; }
+	Status status() override { return {.recording = recording, .stopped = {}, .frames = 0, .dropped = 0, .lastGapAt = 0, .left = left}; }
 	std::string name() override { return "DELUQ-20261224-200000.WAV"; }
 };
 } // namespace
@@ -300,6 +301,75 @@ TEST(PushSession, SetupShowsTheTakeAlsoAfterAReplug) {
 	run.connection = 2;
 	run.steps(0.1);
 	CHECK_EQUAL(take.setupLed(run.now, false), push.buttons[kSetup]);
+}
+
+// What the word DISK LOW waits for while no take runs (docs/ux/disk-low.md section 4).
+TEST(PushSession, DiskLowWaitsForACalmMoment) {
+	Push push;
+	Run run(push);
+	run.steps(3);
+	CHECK_FALSE(run.session.calm()); // the engine is still starting
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	auto const says = [&] {
+		run.engine = &readings;
+		run.step();
+		return run.session.calm();
+	};
+	CHECK(says());
+	readings.dashboard.status.menu = true;
+	CHECK_FALSE(says());
+	readings.dashboard.status.menu = false;
+	CHECK(says());
+	run.popup.kind = popup_text::Kind::popup;
+	CHECK_FALSE(says());
+	run.popup = {};
+	CHECK(says());
+	run.press(0xB0, kSetup, 127);
+	CHECK_FALSE(says());
+	run.press(0xB0, kSetup, 0);
+	CHECK(says());
+	run.press(0x90, 0, 127); // the first track encoder touched
+	CHECK_FALSE(says());
+	run.press(0x90, 0, 0);
+	CHECK(says());
+	for (uint8_t const key : {20, 27, 102, 109}) {
+		run.press(0xB0, key, 127);
+		run.press(0xB0, key, 0);
+		CHECK_FALSE(says());
+		run.steps(1.9);
+		CHECK_FALSE(says());
+		run.steps(0.2);
+		CHECK(says());
+	}
+	run.question.phase = load_question::Phase::asking;
+	run.step();
+	CHECK_FALSE(run.session.calm());
+}
+
+// With Setup held on a low disk the tag says what is left, over the picture there is, and goes with it.
+TEST(PushSession, SetupHeldSaysWhatIsLeftOnALowDisk) {
+	Push push;
+	Run run(push);
+	Recorder recorder;
+	recorder.left = 552;
+	take::Take take(recorder);
+	take.update(run.now, false);
+	run.wav = &take;
+	run.steps(0.1);
+	run.oled(0);
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	run.press(0xB0, kSetup, 127);
+	run.steps(0.1);
+	CHECK_EQUAL(2, run.pictures.size());
+	CHECK_EQUAL(0x8C71, run.pictures[1][0]); // the outline, dim
+	run.press(0xB0, kSetup, 0);
+	run.steps(0.1);
+	CHECK_EQUAL(3, run.pictures.size());
+	CHECK(run.pictures[2] == run.pictures[0]);
 }
 
 // Half a message from a Push 2 that went is not the beginning of the next one's.
@@ -817,6 +887,115 @@ TEST(PushSession, TheSongBrowsersNotSavedLineComesFromTheEngine) {
 	};
 	CHECK_EQUAL(0, lit(run.pictures[before - 1]));
 	CHECK(lit(run.pictures.back()) > 200);
+}
+
+namespace {
+/// What the engine says of the song and its exports (export_command.h), gone with the test.
+struct Exports {
+	export_command::Said said;
+	Exports() { said.can = true; }
+	~Exports() { export_command::say({}); }
+	Exports(Exports const&) = delete;
+	Exports& operator=(Exports const&) = delete;
+	void say() { CHECK(export_command::say(said)); }
+};
+bool hasBanner(std::vector<uint16_t> const& picture, char const* words) {
+	std::vector<uint16_t> banner(surface::push_page::kPixels);
+	take::drawBanner(banner, words);
+	return std::equal(banner.begin() + 44 * 960, banner.begin() + 72 * 960, picture.begin() + 44 * 960);
+}
+constexpr char const* kCutOff = "THE LAST EXPORT WAS CUT OFF AND CLEARED";
+} // namespace
+
+// After a power cut in an export: said once, as long as WAV SAVED, over what there is, and the picture under it comes back.
+TEST(PushSession, AnExportThatWasCutOffIsSaidOnce) {
+	Exports exports;
+	exports.said.job.cleared = true;
+	exports.say();
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	run.steps(0.5);
+	for (auto const& picture : run.pictures) {
+		CHECK_FALSE(hasBanner(picture, kCutOff)); // the engine is still starting
+	}
+	readings.dashboard.status.song = true;
+	run.display = 0; // and no display yet
+	run.engine = &readings;
+	run.steps(4);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	run.display = 1;
+	run.steps(0.1);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+	run.steps(2.7);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+	run.steps(0.4);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	size_t const pictures = run.pictures.size();
+	exports.said.song.clips = 3;
+	exports.say();
+	run.display = 2;
+	run.steps(4);
+	for (size_t i = pictures; i < run.pictures.size(); i++) {
+		CHECK_FALSE(hasBanner(run.pictures[i], kCutOff));
+	}
+}
+
+// Not over a page that needs the whole display: it waits.
+TEST(PushSession, TheCutOffExportIsSaidAfterTheLoadQuestion) {
+	Exports exports;
+	exports.said.job.cleared = true;
+	exports.say();
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	run.question.phase = load_question::Phase::asking;
+	run.engine = &readings;
+	run.steps(5);
+	CHECK_FALSE(hasBanner(run.pictures.back(), kCutOff));
+	run.question = {};
+	run.steps(0.1);
+	CHECK(hasBanner(run.pictures.back(), kCutOff));
+}
+
+// Upper button 8 is lit on the song's page if there is an exporter, and its key is drawn there.
+TEST(PushSession, TheSongsPageHasTheKeyExportWithAnExporter) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings readings;
+	readings.hasDashboard = true;
+	readings.dashboard.statusRead = true;
+	readings.dashboard.status.song = true;
+	run.engine = &readings;
+	run.steps(0.2);
+	run.press(0xB0, 110, 127); // Device: the song, with no hosted engine on the track
+	run.press(0xB0, 110, 0);
+	run.engine = &readings;
+	run.steps(0.2);
+	auto const key = [&] {
+		int lit = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 842; x < 958; x++) {
+				lit += run.pictures.back()[size_t(y) * 960 + size_t(x)] != 0;
+			}
+		}
+		return lit;
+	};
+	CHECK_EQUAL(0, key());
+	CHECK_EQUAL(0, push.buttons[109]);
+	Exports exports;
+	exports.say();
+	run.steps(0.2);
+	CHECK(key() > 268); // its frame, and the word
+	CHECK(push.buttons[109] != 0);
 }
 
 namespace {

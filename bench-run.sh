@@ -26,9 +26,9 @@
 # Checked by board-scripts-test.sh.
 set -e
 cd "$(dirname "$0")"
+. ./board-env.sh
 . ./board-pause.sh
 B=build-cross-bench
-BOARD=arduino@192.168.3.74
 case "${BENCH_MODE:=short}" in
 short) : "${BENCH_TIMEOUT:=1800}" ;;
 full|dx7) : "${BENCH_TIMEOUT:=4800}" ;;

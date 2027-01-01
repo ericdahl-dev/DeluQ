@@ -42,6 +42,10 @@ public:
 
 	SoundDrum() : Drum(DrumType::SOUND) {}
 
+	/// DeluQ patch 0149: a new one in the firmware's memory, or null if there is none for it, or for its place in the engine's list of
+	/// sounds, which throws if it can't grow
+	static SoundDrum* make();
+
 	using Sound::allowNoteTails;
 	using Sound::anyNoteIsOn;
 	using Sound::hasActiveVoices;
