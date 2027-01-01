@@ -22,6 +22,7 @@
 #include "model/global_effectable/global_effectable_for_clip.h"
 #include "model/output.h"
 #include "modulation/envelope.h"
+#include "shared_renders.h" // DeluQ patch 0137: deluge/hosted
 #include "util/container/enum_to_string_map.hpp"
 
 class ModelStackWithTimelineCounter;
@@ -102,6 +103,8 @@ public:
 	int16_t outputRecordingFromIndex{-1}; // int16 so it fits with the bool and mode
 
 	AudioOutputMode mode{AudioOutputMode::player};
+
+	static inline hosted::SharedRenders sharedRenders; // DeluQ patch 0137
 
 	Output* getOutputRecordingFrom() override { return outputRecordingFrom; }
 	void clearRecordingFrom() override { setOutputRecordingFrom(nullptr); }
@@ -188,6 +191,13 @@ protected:
 
 	/// returns true for loopers and samplers without a file
 	bool modeAllowsMonitoring() const;
+	// DeluQ patch 0137 begin
+	/// Whether the track it is set to record is heard through it now
+	bool letsATrackThrough(Song& song) const;
+	/// Adds what that track renders in this block
+	void addTheTrackLetThrough(std::span<StereoSample> output, int32_t* reverbBuffer, int32_t reverbAmount,
+	                           int32_t sideChainHitPending, bool shouldLimitDelayFeedback, bool isClipActive);
+	// DeluQ patch 0137 end
 	/// Which output to record from. Only valid when inputChannel is AudioInputChannel::SPECIFIC_OUTPUT.
 	Output* outputRecordingFrom{nullptr};
 };

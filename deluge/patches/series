@@ -121,10 +121,12 @@
 0134-a-saved-take-outlives-undo-and-the-card.patch
 0135-a-changed-track-is-recorded-on.patch
 0136-an-overdub-undone-gives-back-all.patch
+0137-a-track-keeps-its-speed.patch
 0138-select-goes-on-from-the-lane-shown.patch
 0139-an-unset-hosted-control-is-the-presets.patch
 0140-a-delay-whose-feedback-moves-ends.patch
 0141-a-changed-polarity-is-heard.patch
+0142-a-cable-to-morph-alone-is-heard.patch
 0143-no-second-try-for-an-engines-memory.patch
 0144-a-song-is-loaded-whole-or-not-at-all.patch
 0145-short-of-memory-as-you-play.patch
@@ -136,5 +138,6 @@
 0151-a-clip-taken-out-stops.patch
 0152-a-hold-goes-with-its-clip.patch
 0153-a-takes-rounds-go-with-it.patch
+0155-a-track-starts-without-its-old-tail.patch
 0162-a-new-key-starts-clean.patch
 0165-a-special-controller-goes-with-its-ids.patch

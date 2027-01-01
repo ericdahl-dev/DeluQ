@@ -986,3 +986,169 @@ TEST(SoundRender, AHeldNoteFollowsItsCablesPolarity) {
 	soundEditor.currentModControllable = nullptr;
 	soundEditor.currentParamManager = nullptr;
 }
+
+// --- What a kit's or an audio track's effects still hold, long after what went through them has gone ---
+namespace {
+// A track as a kit is one: its drums, here a loud burst or silence, through the whole track's effects
+class BurstTrack final : public GlobalEffectableForClip {
+public:
+	bool sounding = false; ///< Whether a drum renders
+	int32_t level = 0;     ///< What it renders
+	OutputType type = OutputType::KIT;
+	ParamManagerForTimeline track_params;
+	Output* toOutput() override { return nullptr; }
+
+	BurstTrack() {
+		CHECK(track_params.setupUnpatched() == Error::NONE);
+		GlobalEffectable::initParams(&track_params);
+	}
+	void set(int32_t param, int32_t value) {
+		track_params.getUnpatchedParamSet()->params[param].setCurrentValueBasicForSetup(value);
+	}
+
+	/// The loudest of some blocks
+	int32_t render(int32_t blocks) {
+		int32_t peak = 0;
+		for (int32_t block = 0; block < blocks; block++) {
+			std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+			std::array<StereoSample, kBlock> out{};
+			std::array<int32_t, 2 * kBlock> reverb{};
+			renderOutput(setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(nullptr),
+			             &track_params, out, reverb.data(), 0, 0, false, true, type, nullptr);
+			AudioEngine::audioSampleTimer += kBlock;
+			for (StereoSample const& sample : out) {
+				peak = std::max({peak, std::abs(sample.l), std::abs(sample.r)});
+			}
+		}
+		return peak;
+	}
+
+	/// A loud drum, two seconds of nothing, then a drum that is silent: nothing of the first is heard with it
+	void checkLetsGo() {
+		sounding = true;
+		level = 1 << 24;
+		const int32_t loudest = render(100);
+		CHECK(loudest > 100000);
+		sounding = false;
+		render(2 * kSampleRate / int32_t(kBlock));
+		sounding = true;
+		level = 0;
+		const int32_t left_over = render(4);
+		CHECK_TEXT(left_over < loudest / 10000,
+		           StringFromFormat("%d of %d", int(left_over), int(loudest)).asCharString());
+	}
+
+protected:
+	bool renderGlobalEffectableForClip(ModelStackWithTimelineCounter* /*modelStack*/, std::span<StereoSample> buffer,
+	                                   int32_t* /*bufferToTransferTo*/, int32_t* /*reverbBuffer*/,
+	                                   RenderAdjustments& /*adjustments*/, int32_t /*sideChainHitPending*/,
+	                                   bool /*shouldLimitDelayFeedback*/, bool /*isClipActive*/,
+	                                   int32_t /*amplitudeAtStart*/, int32_t /*amplitudeAtEnd*/) override {
+		if (sounding) {
+			std::ranges::fill(buffer, StereoSample{level, level});
+		}
+		return sounding;
+	}
+};
+} // namespace
+
+TEST(SoundRender, ATracksLowPassDoesNotRingOnWithTheNextDrum) {
+	for (OutputType type : {OutputType::KIT, OutputType::AUDIO}) {
+		for (FilterMode mode : {FilterMode::TRANSISTOR_12DB, FilterMode::TRANSISTOR_24DB,
+		                        FilterMode::TRANSISTOR_24DB_DRIVE, FilterMode::SVF_BAND, FilterMode::SVF_NOTCH}) {
+			BurstTrack track;
+			track.type = type;
+			track.lpfMode = mode;
+			track.set(params::UNPATCHED_LPF_FREQ, -0x20000000);
+			track.set(params::UNPATCHED_LPF_RES, 0x60000000);
+			track.checkLetsGo();
+		}
+	}
+}
+
+TEST(SoundRender, ATracksHighPassDoesNotRingOnWithTheNextDrum) {
+	for (int32_t resonance : {kOff, 0x60000000}) { // Without the antialiased tanh, and with it
+		for (FilterMode mode : {FilterMode::HPLADDER, FilterMode::SVF_BAND, FilterMode::SVF_NOTCH}) {
+			BurstTrack track;
+			track.hpfMode = mode;
+			track.set(params::UNPATCHED_HPF_FREQ, -0x20000000);
+			track.set(params::UNPATCHED_HPF_RES, resonance);
+			track.checkLetsGo();
+		}
+	}
+}
+
+TEST(SoundRender, ATracksDecimationDoesNotHoldTheLastDrumForTheNext) {
+	for (DistortionMode mode : {DistortionMode::LEGACY, DistortionMode::SMOOTH}) {
+		BurstTrack track;
+		track.distortionMode = mode;
+		track.set(params::UNPATCHED_SAMPLE_RATE_REDUCTION, 0x60000000);
+		track.checkLetsGo();
+	}
+}
+
+// A hosted engine has no Voice, and is panned all the same: the kit row's or the track's pan is the sound's own
+TEST(SoundRender, AHostedEngineIsPanned) {
+	setUpFilteredNote();
+	params_.getPatchCableSet()->numPatchCables = 0;
+	synth.hosted_.set(hosted::Kind::DRUM);
+	constexpr int32_t kLeft = std::numeric_limits<int32_t>::min();
+	constexpr int32_t kRight = std::numeric_limits<int32_t>::max();
+	auto levels = [&](int32_t pan) {
+		patched(params::LOCAL_PAN, pan);
+		synth.setupPatchingForAllParamManagers(instruments.song);
+		synth.patcher.performInitialPatching(synth, params_);
+		ModelStackWithThreeMainThings* stack = instruments.stack(stack_memory)
+		                                           ->addTimelineCounter(instruments.synth_clip)
+		                                           ->addOtherTwoThingsButNoNoteRow(&synth, &params_);
+		std::array<int16_t, kNumExpressionDimensions> mpe{};
+		synth.noteOnPostArpeggiator(stack->addSoundFlags(), 57, 57, 100, mpe.data(), 0, 0, 0);
+		std::array<double, 2> sums{};
+		for (int32_t block = 0; block < 100; block++) {
+			std::array<StereoSample, kBlock> output{};
+			std::array<int32_t, kBlock> reverb{};
+			synth.render(stack, output, reverb.data(), 0);
+			AudioEngine::audioSampleTimer += kBlock;
+			for (StereoSample sample : output) {
+				sums[0] += std::abs(static_cast<double>(sample.l));
+				sums[1] += std::abs(static_cast<double>(sample.r));
+			}
+		}
+		synth.killAllVoices();
+		return sums;
+	};
+	const auto center = levels(0);
+	CHECK_TRUE(center[0] > 1e6 && center[1] > 1e6);
+	const auto left = levels(kLeft);
+	CHECK_TRUE(left[0] >= 0.9 * center[0]);
+	CHECK_TRUE(left[1] < 1e-3 * center[1]);
+	const auto right = levels(kRight);
+	CHECK_TRUE(right[0] < 1e-3 * center[0]);
+	CHECK_TRUE(right[1] >= 0.9 * center[1]);
+	synth.hosted_.set(hosted::Kind::NONE);
+}
+
+// Whether a filter runs is decided once for all a sound's voices. Something patched to its morph alone brings it in, as
+// something patched to its cutoff does
+TEST(SoundRender, ACableToAFiltersMorphAloneIsHeard) {
+	for (bool lowPass : {false, true}) {
+		std::array<std::vector<int32_t>, 2> notes;
+		for (bool patchedToMorph : {false, true}) {
+			setUpHighPassedNote(FilterMode::SVF_BAND);
+			synth.lpfMode = FilterMode::SVF_BAND;
+			synth.sources[0].oscType = OscType::SAW;
+			patched(params::LOCAL_LPF_MORPH, kOff);
+			patchAftertouchTo(lowPass ? params::LOCAL_LPF_MORPH : params::LOCAL_HPF_MORPH, 0x3FFFFFFF);
+			notes[patchedToMorph] = renderNote([&](int32_t) {
+				for (auto& voice : synth.voices()) {
+					voice->expressionEventImmediate(synth, patchedToMorph ? std::numeric_limits<int32_t>::max() : 0,
+					                                util::to_underlying(PatchSource::AFTERTOUCH));
+				}
+			});
+		}
+		std::vector<int32_t> difference(notes[0].size());
+		std::ranges::transform(notes[0], notes[1], difference.begin(), std::minus{});
+		CHECK_TRUE(power(notes[0]) > 1e6);
+		CHECK_TRUE(power(difference) > 1e-3 * power(notes[0]));
+	}
+}

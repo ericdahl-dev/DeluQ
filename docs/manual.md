@@ -1583,6 +1583,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
     before. The song keeps the overdub's name when you save it again: put the file back, load the song, and the clip has it.
   - **What the song can't have** is what you did to it after the save: a knob you turned while recording, or a tempo you changed.
     Save once more for those.
+  - **An overdub over several rounds:** what the clip had plays once a round, at its own speed, for as long as you record. (On the Deluge it
+    gets slower with every round, and the overdub has it so.)
+  - **Two audio tracks that let the same track through**, as two empty samplers or loopers set to record it do: you hear it from both, so
+    louder, at its own speed. (On the Deluge it runs twice as fast.)
   - **Undo an overdub** that got to its end, and the clip has back what it had: the recording, where it starts, its automation and its
     name.
   - **Another preset, or another kind of track, while a track is recorded:** the recording goes on with whatever the track plays then. A
@@ -2021,6 +2025,10 @@ the resonance next moved, so a resonant sound was a few dB off in places from it
 **A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
 filter with some resonance now clips when it is driven past full scale, where it crackled.
 
+**A kit or an audio track with a filter, or with DECIMATION,** starts each time without what it last held. While nothing of the
+track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
+track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
@@ -2109,7 +2117,10 @@ board and heard. What works today, in the tests on a PC:
 - **The eight controls are on the Push's encoders**, on the Device page: press **Device** on an FM1-8P track
   ([The Device page](#the-device-page)).
 
-Not there yet: there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+The track's pan, on the Mix page, places it from left to right, as it does any other sound (not yet tried on the board). A pan
+patched to an LFO or locked to a note does nothing for it.
+
+Not there yet: the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 

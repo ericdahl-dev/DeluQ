@@ -110,7 +110,7 @@ index 76af5fa192e14cf5e3756edde5950331fadd9409..a44292c9700880cca5fd77be06c943fb
  	logAction("AudioDriver::routine");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df3ded1505 100644
+index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be20d86d87 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -566,6 +566,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
@@ -205,7 +205,18 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df
  	if (!voices_.empty()) {
  
  		// Very often, we'll just apply panning here at the Sound level rather than the Voice level
-@@ -3046,8 +3083,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2990,6 +3027,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 			reassessRenderSkippingStatus(modelStackWithSoundFlags);
+ 		}
+ 	}
++	if (hosted_) { // DeluQ patch 0019: a hosted engine has no voices, and is panned as their sum is
++		panVoicesTogether = (patchedOn & PAN_ON) != 0 && AudioEngine::renderInStereo
++		                    && shouldDoPanning(patchedValues.get(params::LOCAL_PAN) >> 1, &panL, &panR);
++	}
+ 
+ 	int32_t postFXVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
+ 	int32_t postReverbVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_REVERB_SEND - params::FIRST_GLOBAL];
+@@ -3046,8 +3087,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  	}
  	else if (plan.on.has(EffectStage::MOD_FX)) {
  		ensureStereo();
@@ -216,7 +227,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df
  	}
  	if (plan.inMono.has(EffectStage::EQ)) {
  		processEQ(sound_voices, paramManager, bass, treble);
-@@ -3938,6 +3975,9 @@ void Sound::writeSynthMode(SynthMode value) {
+@@ -3938,6 +3979,9 @@ void Sound::writeSynthMode(SynthMode value) {
  	numPhysical_ +=
  	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
  	synthMode = value;
@@ -226,7 +237,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df
  }
  
  void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
-@@ -4076,7 +4116,7 @@ bool Sound::anyNoteIsOn() {
+@@ -4076,7 +4120,7 @@ bool Sound::anyNoteIsOn() {
  		return (getArp()->hasAnyInputNotesActive());
  	}
  
@@ -235,7 +246,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df
  }
  
  bool Sound::hasFilters() {
-@@ -5259,6 +5299,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
+@@ -5259,6 +5303,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
  	}
  
  	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
@@ -257,7 +268,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..7ca9c95e37e6f1f37b626523499d77df
  
  	if (transpose != 0) {
  		writer.writeAttribute("transpose", transpose);
-@@ -6062,6 +6117,9 @@ void Sound::killAllVoices() {
+@@ -6062,6 +6121,9 @@ void Sound::killAllVoices() {
  		voice->setAsUnassigned(nullptr);
  	}
  	voices_.clear();

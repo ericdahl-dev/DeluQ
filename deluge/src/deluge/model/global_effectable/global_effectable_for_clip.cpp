@@ -103,12 +103,19 @@ GlobalEffectableForClip::GlobalEffectableForClip() {
 	// The delay takes in sound from this render
 	Delay::State delayWorkingState =
 	    createDelayWorkingState(*paramManagerForClip, shouldLimitDelayFeedback, renderedNow);
+	const bool starts = renderedNow && !renderedLastTime; // DeluQ patch 0155
 	renderedLastTime = renderedNow;
 	if (outputType == OutputType::AUDIO) {
 		delayWorkingState.analog_saturation = 5;
 	}
 
 	setupFilterSetConfig(&volumePostFX, paramManagerForClip);
+	// DeluQ patch 0155: the filters and the decimation stand still with nothing to render: what they hold is of
+	// something long gone
+	if (starts) {
+		filterSet.clearSignal();
+		sampleRateReductionOnLastTime = false;
+	}
 
 	int32_t reverbSendAmount = getFinalParameterValueVolume(
 	    reverbAmountAdjust, cableToLinearParamShortcut(

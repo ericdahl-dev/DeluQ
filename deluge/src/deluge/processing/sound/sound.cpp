@@ -3014,11 +3014,15 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 		    && (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE
 		        || lpfMode == FilterMode::LPG // the voice's VCA, and its cell is lit by the envelope
 		        || lpfTurned
-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ));
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_FREQ)
+		        // DeluQ patch 0142: a cable to the morph alone brings the filter in too, as the morph's knob does
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_LPF_MORPH));
 		bool doHPF =
 		    thisHasFilters
 		    && (hpfTurned
-		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ));
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_FREQ)
+		        // DeluQ patch 0142
+		        || paramManager->getPatchCableSet()->doesParamHaveSomethingPatchedToIt(params::LOCAL_HPF_MORPH));
 		// A volume that's automated may be on at another time, so then the voices look for themselves. If it's been
 		// noted then none of what it's from is automated
 		if ((patchedOn & kNoted) != 0 || !anyAutomated(*paramManager->getPatchedParamSetSummary(), kSourceVolumes))
@@ -3059,6 +3063,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 		if (!delayWorkingState.doDelay) {
 			reassessRenderSkippingStatus(modelStackWithSoundFlags);
 		}
+	}
+	if (hosted_) { // DeluQ patch 0019: a hosted engine has no voices, and is panned as their sum is
+		panVoicesTogether = (patchedOn & PAN_ON) != 0 && AudioEngine::renderInStereo
+		                    && shouldDoPanning(patchedValues.get(params::LOCAL_PAN) >> 1, &panL, &panR);
 	}
 
 	int32_t postFXVolume = paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
