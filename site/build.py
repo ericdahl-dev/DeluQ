@@ -228,7 +228,7 @@ def parse_coming(manual_text):
     """The manual's "## Coming" list as [(group, [(title, description), ...]), ...].
 
     Groups are its ### headings; items are its "- **Title:** description" bullets, wrapped lines
-    joined. The title loses its trailing ":" or ","; the description loses its Dex references, and is
+    joined. The title loses its trailing ":" or ",", and a link in it is its words; the description loses its Dex references, and is
     "" when nothing but those followed the title. Raises ValueError when the section is missing, has
     no groups, has a group with no items, or has a bullet outside a group or with no bold lead.
     """
@@ -247,7 +247,7 @@ def parse_coming(manual_text):
             lead = re.match(r"\*\*(.+?)\*\*(.*)$", item, re.S)
             if not lead:
                 raise ValueError(f"Coming item with no bold lead: {item[:60]!r}")
-            title = lead.group(1).strip().rstrip(":,").strip()
+            title = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", lead.group(1)).strip().rstrip(":,").strip()
             desc = strip_dex(lead.group(2)).lstrip(":,").strip()
             if re.fullmatch(r"[.;:,]*", desc):
                 desc = ""
