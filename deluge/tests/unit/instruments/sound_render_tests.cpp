@@ -1127,7 +1127,6 @@ TEST(SoundRender, AHostedEngineIsPanned) {
 	CHECK_TRUE(right[1] >= 0.9 * center[1]);
 	synth.hosted_.set(hosted::Kind::NONE);
 }
-}
 
 // Whether a filter runs is decided once for all a sound's voices. Something patched to its morph alone brings it in, as
 // something patched to its cutoff does
