@@ -46,6 +46,7 @@ void VoiceSample::beenUnassigned(bool wontBeUsedAgain) {
 void VoiceSample::noteOn(SamplePlaybackGuide* guide, uint32_t samplesLate, int32_t priorityRating) {
 
 	doneFirstRenderYet = false;
+	deferredLookahead = false; // DeluQ patch 0166: discard the old pass
 	cache = nullptr;
 
 	pendingSamplesLate = samplesLate; // We store this to deal with later, because in order to deal with this we need to
@@ -409,15 +410,30 @@ LateStartAttemptStatus VoiceSample::attemptLateSampleStart(SamplePlaybackGuide* 
 
 	int32_t clusterIndex = startAtClusterIndex;
 
+	// DeluQ patch 0166: keep a late read pinned until it arrives or the clock passes it in either direction.
+	if (recoveringClip) {
+		for (Cluster* pending : clusters) {
+			if (pending && !pending->loaded
+			    && (clusterIndex - static_cast<int32_t>(pending->clusterIndex)) * voiceSource->playDirection <= 0) {
+				return LateStartAttemptStatus::WAIT;
+			}
+		}
+		deferredLookahead = false;
+	}
+
 	// We load our new Clusters into a secondary array first, to preserve the reason-holding power of whatever is
 	// already in our main one until we unassign them below
 	std::array<Cluster*, kNumClustersLoadedAhead> newClusters{};
 
 	for (int32_t l = 0; l < kNumClustersLoadedAhead; l++) {
 
-		// Grab it.
-		newClusters[l] = sample->clusters.getElement(clusterIndex)
-		                     ->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
+		// DeluQ patch 0166: enqueue the wanted cluster even beyond the prefetch. Defer only the lookahead.
+		auto* entry = sample->clusters.getElement(clusterIndex);
+		if (recoveringClip && l && !entry->cluster) {
+			deferredLookahead = true;
+			break;
+		}
+		newClusters[l] = entry->getCluster(sample, clusterIndex, CLUSTER_ENQUEUE, priorityRating);
 
 		// If failure (would only happen in insanely rare case where there's no free RAM)
 		if (l == 0 && !newClusters[l]) {
@@ -541,6 +557,10 @@ bool VoiceSample::weShouldBeTimeStretchingNow(Sample* sample, SamplePlaybackGuid
 
 		timeStretcher->init(sample, this, guide, (int64_t)playSample << 24, sample->numChannels, phaseIncrement,
 		                    timeStretchRatio, playDirection, priorityRating, 0, loopingType);
+		// DeluQ patch 0166: the fresh clip seek already ignores markers. No hop or transient cache needed yet.
+		if (recoveringClip) {
+			return true;
+		}
 		bool success = reassessReassessmentLocation(
 		    guide, sample,
 		    priorityRating); // Got to - because time stretching affects the SampleLowLevelReader's adherence to markers

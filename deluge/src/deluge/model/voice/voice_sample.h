@@ -97,9 +97,11 @@ public:
 	bool doneFirstRenderYet = false;
 	bool fudging = false;
 	bool writingToCache = false; // Value is only valid if cache assigned
-	// These two share one byte, so VoiceSample stays the same size with ping-pong (another bool would push the members
+	// These flags share one byte, so VoiceSample stays the same size with ping-pong (another bool would push the members
 	// after them along by 4 bytes, and the whole object up to the next 16)
 	bool forAudioClip : 1 = false; // This is a wee bit of a hack - but we need to be able to know this
+	bool recoveringClip : 1 = false; // DeluQ patch 0166: until the first good render after a miss
+	bool deferredLookahead : 1 = false; // DeluQ patch 0166: restart normal streaming next window
 
 private:
 	bool loopIncomingTurned : 1 = false; // The loop crossfade's incoming pass runs the other way (ping-pong)
