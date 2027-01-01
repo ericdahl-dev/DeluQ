@@ -2021,6 +2021,10 @@ the resonance next moved, so a resonant sound was a few dB off in places from it
 **A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
 filter with some resonance now clips when it is driven past full scale, where it crackled.
 
+**A kit or an audio track with a filter, or with DECIMATION,** starts each time without what it last held. While nothing of the
+track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
+track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum

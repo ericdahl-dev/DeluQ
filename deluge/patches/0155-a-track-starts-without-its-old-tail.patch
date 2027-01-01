@@ -1,0 +1,63 @@
+Subject: A kit or an audio track starts to sound again without the tail of what it last played
+Purpose: While nothing of a kit or an audio track sounds, its filters and its decimation stand still. They held what went through them last, and
+  the next drum, however quiet and however much later, came with it: with the resonance up, the ring of the one before. Now they let go of it
+  as the track starts to sound again. Their settings stay
+Why not host-side: the filters and their state are the firmware's own, inside its render of a track
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main does the same, by reading
+Files: none
+Ticket: finding 4 of the review of #378
+Test: InstrumentTests, SoundRender (deluge/tests/unit/instruments/sound_render_tests.cpp): ATracksLowPassDoesNotRingOnWithTheNextDrum,
+  ATracksHighPassDoesNotRingOnWithTheNextDrum, ATracksDecimationDoesNotHoldTheLastDrumForTheNext
+
+diff --git a/deluge/src/deluge/dsp/filter/filter_set.h b/deluge/src/deluge/dsp/filter/filter_set.h
+index 7af95a307f0d3fe70726109d35aac6726ae20801..2f213db04d73daf5cfad0fde0fc8cdc558946bcd 100644
+--- a/deluge/src/deluge/dsp/filter/filter_set.h
++++ b/deluge/src/deluge/dsp/filter/filter_set.h
+@@ -48,6 +48,23 @@ class FilterSet {
+ public:
+ 	FilterSet() { reset(); }
+ 	void reset() { memset(this, 0, sizeof(FilterSet)); }
++	/// DeluQ patch 0155: lets go of what the filters hold of the signal so far, for a caller that has left them standing
++	/// still. Their settings stay. Comes after setConfig()
++	void clearSignal() {
++		const bool lpfIsSVF = lpfMode_ == FilterMode::SVF_BAND || lpfMode_ == FilterMode::SVF_NOTCH;
++		if (LPFOn && lpfIsSVF) {
++			lpfilter.svf.reset();
++		}
++		else if (LPFOn && !isLPGOn()) { // The gate is its voice's
++			lpfilter.ladder.reset();
++		}
++		if (HPFOn && hpfMode_ == FilterMode::HPLADDER) {
++			hpfilter.ladder.settle({}, {}); // Not reset(), which leaves the antialiased tanh its last sample
++		}
++		else if (HPFOn) {
++			hpfilter.svf.reset();
++		}
++	}
+ 
+ 	/// @param lpfWideOpen The LPF is a 12dB or 24dB ladder open so far, and with so little resonance, that all it does
+ 	/// is its gain. Only that is done then, until the ladder has first run
+diff --git a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+index 41b200b0ab24d6392deef1c4fdd855e2ec3fce23..d557f1e1d87a064c4f002c7d337786451d8f11aa 100644
+--- a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
++++ b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+@@ -103,12 +103,19 @@ GlobalEffectableForClip::GlobalEffectableForClip() {
+ 	// The delay takes in sound from this render
+ 	Delay::State delayWorkingState =
+ 	    createDelayWorkingState(*paramManagerForClip, shouldLimitDelayFeedback, renderedNow);
++	const bool starts = renderedNow && !renderedLastTime; // DeluQ patch 0155
+ 	renderedLastTime = renderedNow;
+ 	if (outputType == OutputType::AUDIO) {
+ 		delayWorkingState.analog_saturation = 5;
+ 	}
+ 
+ 	setupFilterSetConfig(&volumePostFX, paramManagerForClip);
++	// DeluQ patch 0155: the filters and the decimation stand still with nothing to render: what they hold is of
++	// something long gone
++	if (starts) {
++		filterSet.clearSignal();
++		sampleRateReductionOnLastTime = false;
++	}
+ 
+ 	int32_t reverbSendAmount = getFinalParameterValueVolume(
+ 	    reverbAmountAdjust, cableToLinearParamShortcut(
