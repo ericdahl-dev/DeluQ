@@ -12,7 +12,7 @@ Test: HeadlessTests, HostedSidechain (deluge/tests/unit/headless/hosted_sidechai
   kick doesn't duck
 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 706a0609e340f0e46bca5ff0f6991b60e89844ab..8921f78f8cdd0123b34c8ad11356a5b9068e05a7 100644
+index 2c0b93a775e225e0f66d05488eb105fcd9c238f4..fcf57e30bd824ddb9d34453ccbb06389a023f993 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -1869,6 +1869,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t

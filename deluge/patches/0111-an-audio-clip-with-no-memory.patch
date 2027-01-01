@@ -31,10 +31,10 @@ index 62becef4d9b5fc784c193b82622f38c21fbdfd1d..023d52f342ad9d7894126e07788e01b4
  			GlobalEffectableForClip::readParamsFromFile(reader, &paramManager, readAutomationUpToPos);
  		}
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 645fb934b89618a9f2c59efe3762c6e0e6c071c0..8cda447d69d8d9492b8481ead3f5293e94fd0ad7 100644
+index 7e04df06f847350cb77e1a6d540728e7227eed13..e9d7dff3d1e1179a1b881cc153b72b8dc9466459 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -1057,7 +1057,10 @@ trimFoundParamManager:
+@@ -1058,7 +1058,10 @@ trimFoundParamManager:
  				Error error = paramManager.cloneParamCollectionsFrom(&otherClip->paramManager, false, true);
  
  				if (error != Error::NONE) {
@@ -47,10 +47,10 @@ index 645fb934b89618a9f2c59efe3762c6e0e6c071c0..8cda447d69d8d9492b8481ead3f5293e
  				}
  			}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index db58ab7832b040ab1cb8eee55f01f8d26c190bfa..64ef722e304ebfd439f8cc82a0fa3ebb59e5c499 100644
+index 01f4c9fc687a238a96d097caaf86f41ba8061784..73b5cb144eb8611d7bb6513916204b7b51907485 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2412,7 +2412,11 @@ loadOutput:
+@@ -2431,7 +2431,11 @@ loadOutput:
  				// things will go wrong later.
  				ParamManagerForTimeline paramManager{};
  
@@ -63,7 +63,7 @@ index db58ab7832b040ab1cb8eee55f01f8d26c190bfa..64ef722e304ebfd439f8cc82a0fa3ebb
  				GlobalEffectable::initParams(&paramManager);
  
  				this->backUpParamManager(modControllable, nullptr, &paramManager);
-@@ -5810,6 +5814,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
+@@ -5811,6 +5815,12 @@ AudioOutput* Song::createNewAudioOutput(Output* replaceOutput) {
  	GlobalEffectableForClip::initParamsForAudioClip(&newParamManager);
  
  	backUpParamManager((ModControllableAudio*)newOutput->toModControllable(), nullptr, &newParamManager, true);

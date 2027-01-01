@@ -239,7 +239,7 @@ index 56e98fefa170e7ec9871bbfead25746d3a1a5d9b..93f8e43729fb212895edabb4be451b36
  						return Error::UNSPECIFIED;
  					}
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index c921988b5fb8f7967225bab9277c45822731225a..3b1690ebe5096d3743b04c34ef63a588ffe34d9b 100644
+index 17f15a4f9911cad709f55e1a2ae56eef86fd3914..622462706e8ebf1a0863b7aae04b0246e8eec5bc 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -184,9 +184,16 @@ Error StorageManager::createXMLFile(char const* filePath, XMLSerializer& writer,

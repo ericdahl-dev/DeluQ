@@ -550,10 +550,10 @@ index 0bbab3c474e1be89bf20d32c3f462d7a2be6f39f..b3f2d5b174fcbf2201bc6065597564ee
  	void removeClipFromSection(AudioClip* clip);
  	void detachAudioClipFromOutput(Song* song, bool shouldRetainLinksToOutput, bool shouldTakeParamManagerWith = false);
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 8cda447d69d8d9492b8481ead3f5293e94fd0ad7..0835b9d7801abcf90240315d2424bb0963ed19cb 100644
+index e9d7dff3d1e1179a1b881cc153b72b8dc9466459..e298e247b17dd9603609cb518607c9e9f745b4dd 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -715,7 +715,7 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -716,7 +716,7 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
  	writer.writeAttribute("isPlaying", activeIfNoSolo);
  	writer.writeAttribute("isSoloing", soloingInSessionMode);
  	writer.writeAttribute("isArmedForRecording", armedForRecording);
@@ -563,7 +563,7 @@ index 8cda447d69d8d9492b8481ead3f5293e94fd0ad7..0835b9d7801abcf90240315d2424bb09
  		writer.writeAttribute("sequenceDirection", sequenceDirectionModeToString(sequenceDirectionMode));
  	}
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index d680900dd2b1940a8d5614e4fd9d86314d708c2e..45b48fe15b164aa8e5b7df5390a606f8d17c93af 100644
+index 69e3ca91cbf3d444c024a648855565af31ed87e6..d9f05faababc63d57b4bd8ae8a65b4508aa7e0ef 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -253,4 +253,5 @@ protected:
@@ -756,7 +756,7 @@ index 8f5eb289e6c24f78b15f4c0dffb174eadc2d40f1..2bf2a4167a0795ae12f2a85ca290f2ea
  	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded
  	Error saveWhatIsWritten();
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 64ef722e304ebfd439f8cc82a0fa3ebb59e5c499..af11842a8c664c0c7359ad23e67c1fb0a6e9a204 100644
+index 73b5cb144eb8611d7bb6513916204b7b51907485..571803a33bc71f1b2ec55abdf6a3571ad217acb1 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -1205,6 +1205,11 @@ void Song::writeToFile() {
@@ -771,7 +771,7 @@ index 64ef722e304ebfd439f8cc82a0fa3ebb59e5c499..af11842a8c664c0c7359ad23e67c1fb0
  	setupClipIndexesForSaving();
  	Serializer& writer = GetSerializer();
  	writer.reset();
-@@ -2654,7 +2659,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
+@@ -2673,7 +2678,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
  			AudioEngine::routineWithClusterLoading();
  		}
  		if (clip->type == ClipType::AUDIO) {
@@ -780,7 +780,7 @@ index 64ef722e304ebfd439f8cc82a0fa3ebb59e5c499..af11842a8c664c0c7359ad23e67c1fb0
  		}
  	}
  }
-@@ -2671,7 +2676,7 @@ void Song::loadCrucialSamplesOnly() {
+@@ -2690,7 +2695,7 @@ void Song::loadCrucialSamplesOnly() {
  
  	for (AudioClip* clip : AudioClips::everywhere(this)) {
  		if (clip->isActiveOnOutput()) {
@@ -806,10 +806,10 @@ index 0daf1bee951ff9cc19efe737f0f069d8c359d244..ca029b817ceb000322ac271d9ecff1d7
  		}
  	}
 diff --git a/deluge/src/deluge/playback/playback_handler.cpp b/deluge/src/deluge/playback/playback_handler.cpp
-index 90a326621671a2e65fa6e65ade315859c5c7c248..e48642df3e5ccd8c7de3fa7cd032ccf1dbd29249 100644
+index 0a746f122d3f56f54363ff5a7676c4e4291b9790..ace48eec1263cf49dae5eb4afc12f076fa623ae6 100644
 --- a/deluge/src/deluge/playback/playback_handler.cpp
 +++ b/deluge/src/deluge/playback/playback_handler.cpp
-@@ -2823,6 +2823,11 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
+@@ -2826,6 +2826,11 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
  
  			clip->originalLength =
  			    ticksLong; // Reset this. After tempoless recording, actual original length is irrelevant
