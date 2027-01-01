@@ -3020,7 +3020,7 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
 
 **Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a track that the DeluQ plugin plays as DeluQ
 does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. **One song has been tried so in Live** (January 1, 2027), which is why you have to ask
-for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
+for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. The plugin isn't released yet, so there is nothing to install. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
 
 With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
 
