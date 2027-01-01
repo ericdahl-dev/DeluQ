@@ -11,7 +11,7 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   TheClipAPadMadeIsGoneWhenThePadIsLetGo. Crashes without the patch
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index f75852ae9c767d91418495ef7d0f393222160546..95c2fa7ac4d86bda5d157d9641d2e99bd731903e 100644
+index 613abf1a446d9e56ac51b5b8cf69cc4e025be680..f3c2ca7dcb4b8b685fcc785bddd9a485e114714e 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -997,9 +997,9 @@ justEndClipPress:

@@ -5,7 +5,6 @@
 // (serial_ports.cpp).
 #include "definitions.h"
 #include "host_flash.h"
-#include "io/debug/print.h"
 #include "unbuilt.h"
 #include <cstddef>
 #include <cstdint>
@@ -16,10 +15,6 @@ extern "C" {
 }
 
 // NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-avoid-c-arrays)
-namespace Debug {
-MIDICable* midiDebugCable = nullptr;
-}
-
 extern "C" {
 // The trigger clock input's interrupt (main.c).
 uint32_t triggerClockRisingEdgeTimes[TRIGGER_CLOCK_INPUT_NUM_TIMES_STORED] = {};

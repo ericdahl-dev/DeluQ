@@ -12,7 +12,7 @@ Test: HeadlessTests, SongReadBeside (deluge/tests/unit/headless/song_read_beside
   ARecordingGoesOnAsRoomIsMade guards what is not to be there
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 1480fc3ff2ac502e08965f0d2303c28b9121abef..ac48186115ff02a459a9aa1d1942e08ebee5397d 100644
+index 76d5c14b6c25422f3ebc3c56a22dc4f90ae2c116..a30a9c808a75c6a2aa8cb141a6f0ae19dfddfa4d 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -393,6 +393,7 @@ static void forgetHeldPads() {

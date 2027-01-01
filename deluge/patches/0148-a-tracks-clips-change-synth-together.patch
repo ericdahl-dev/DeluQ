@@ -90,7 +90,7 @@ index 13e4658ba9f019cd9e1233d41d49ba9571991af1..c3e07303e9a1df8b91952d17cf96a39b
  		if (needToAddInstrumentToSong) {
  			currentSong->addOutput(newInstrument);
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..8b6ae6073878478c3a07ab5af36757a9c8ba6aa3 100644
+index da3e8e6816d802404aec88ac792fc103cc3352c4..7b9ac4ed23420f2e044323d3eb5258ed9639ff33 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType,
@@ -121,7 +121,7 @@ index 93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae..8b6ae6073878478c3a07ab5af36757a9
  
  				if (targetOutput->type == OutputType::KIT) {
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index fa0ecade60c8fdc760e194a6886a63306b30699d..728ff26bf6039dd0cf60864579797eb4656c899a 100644
+index 1cbf01ef85934e8016d98f47437b32da0aed8167..9946e8ca371754945e6d8b2fcef326ca3adfe952 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
 @@ -2727,7 +2727,14 @@ gotAnInstrument:
@@ -185,10 +185,10 @@ index fa0ecade60c8fdc760e194a6886a63306b30699d..728ff26bf6039dd0cf60864579797eb4
  		// Kit-specific stuff
  		if (outputType == OutputType::KIT) {
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 6d4fef8ada0557ee38ea1caa5ce2c32685f6dfcd..3a31c98f38bdf0baf2a486060cb5472768feabc3 100644
+index 63ef66c8baa7953f2eafae426c9126aa84150c05..42f81b5787285e8dbdbf940791c3bdf15e969356 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -1641,6 +1641,39 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
+@@ -1639,6 +1639,39 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
                                         InstrumentRemoval instrumentRemovalInstruction,
                                         InstrumentClip* favourClipForCloningParamManager, bool keepNoteRowsWithMIDIInput,
                                         bool giveMidiAssignmentsToNewInstrument) {
@@ -228,7 +228,7 @@ index 6d4fef8ada0557ee38ea1caa5ce2c32685f6dfcd..3a31c98f38bdf0baf2a486060cb54727
  	// A parameter chosen in the automation editor is the old output's, which another kind of output hasn't or reads as
  	// another: a CV clip has no patched parameters, and a MIDI clip's ids are CCs.
  	if (newInstrument->type != output->type) {
-@@ -2173,6 +2206,27 @@ void InstrumentClip::restoreBackedUpParamManagerMIDI(ModelStackWithModControllab
+@@ -2171,6 +2204,27 @@ void InstrumentClip::restoreBackedUpParamManagerMIDI(ModelStackWithModControllab
  	                          false); // oldLength actually has no consequence anyway
  }
  
@@ -256,7 +256,7 @@ index 6d4fef8ada0557ee38ea1caa5ce2c32685f6dfcd..3a31c98f38bdf0baf2a486060cb54727
  // Can assume there always was an old Instrument to begin with.
  // Does not dispose of the old Instrument - the caller has to do this.
  // You're likely to want to call pickAnActiveClipIfPossible() after this.
-@@ -3911,13 +3965,28 @@ Instrument* InstrumentClip::changeOutputType(ModelStackWithTimelineCounter* mode
+@@ -3909,13 +3963,28 @@ Instrument* InstrumentClip::changeOutputType(ModelStackWithTimelineCounter* mode
  
  	// If replacing whole Instrument
  	if (shouldReplaceWholeInstrument) {
@@ -334,10 +334,10 @@ index a3bbeea269403f72b82e3d001c57d1dae7dfe37f..60851a050c7203b3a03e7a9f15403901
  
  	newInstrument->editedByUser = true;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc2b8edd03 100644
+index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bfaddc09ea 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -73,6 +73,7 @@
+@@ -72,6 +72,7 @@
  #include "processing/stem_export/stem_export.h"
  #include "storage/flash_storage.h"
  #include "storage/storage_manager.h"
@@ -345,7 +345,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc
  #include "util/exceptions.h" // DeluQ patch 0144
  #include "util/lookuptables/lookuptables.h"
  #include "util/try.h"
-@@ -3808,7 +3809,8 @@ allDone:
+@@ -3807,7 +3808,8 @@ allDone:
  // Hibernates or deletes old one.
  // Any audio routine calls that happen during the course of this function won't have access to either the old or new
  // Instrument, because neither will be in the master list when they happen
@@ -355,7 +355,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc
  	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
  		if (thisOutput == newOutput) {
  			display->cancelPopup();
-@@ -3816,6 +3818,58 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
+@@ -3815,6 +3817,58 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
  		}
  	}
  
@@ -414,7 +414,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc
  	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
  	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
  	// sounded, with no later unassignment.
-@@ -3896,11 +3950,23 @@ traverseClips:
+@@ -3895,11 +3949,23 @@ traverseClips:
  
  			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -440,15 +440,15 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc
  		}
  
  		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one
-@@ -3960,6 +4026,7 @@ traverseClips:
+@@ -3959,6 +4025,7 @@ traverseClips:
  
- 	midiFollow.trackFeedbackChanged(); // Tracks renumbered
+ 	trackStateChanged(); // Tracks renumbered
  	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 +	return Error::NONE; // DeluQ patch 0148
  }
  
  // NOTE: for Instruments not currently in any list
-@@ -5591,7 +5658,13 @@ removeWorkingAnimationAndGetOut:
+@@ -5590,7 +5657,13 @@ removeWorkingAnimationAndGetOut:
  		Instrument* newInstrument = results.fileItem->instrument;
  		Browser::emptyFileItems();
  
@@ -463,7 +463,7 @@ index 40e042f4951a4929219586b9243fbe2e7cb4c976..597b6a61a97e9ad50e5340f63eed53bc
  
  		oldInstrument = newInstrument;
  		display->removeLoadingAnimation();
-@@ -5751,7 +5824,12 @@ gotAnInstrument: {}
+@@ -5750,7 +5823,12 @@ gotAnInstrument: {}
  		display->removeWorkingAnimation();
  	}
  

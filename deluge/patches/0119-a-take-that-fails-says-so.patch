@@ -52,10 +52,10 @@ index 023d52f342ad9d7894126e07788e01b4055caafd..1f40617a5c7f9fd9d66da4fc8e7858fb
  	}
  	recorder->autoDeleteWhenDone = true;
 diff --git a/deluge/src/deluge/model/output.cpp b/deluge/src/deluge/model/output.cpp
-index cfea3906d1389509c4c8c099d6c0ddac99e8cc2e..e3f0dec1ca0b0c2f654c0c62bb8375ba518e2039 100644
+index 52762c78e82a32083511db53f4b6627292d52cea..00aac454fc0c4a453dcbd68343eceda3d3f3ab44 100644
 --- a/deluge/src/deluge/model/output.cpp
 +++ b/deluge/src/deluge/model/output.cpp
-@@ -502,11 +502,11 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
+@@ -508,11 +508,11 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {
  	newClip->setPos(modelStackWithTimelineCounter, 0, false);
  	setActiveClip(modelStackWithTimelineCounter);
  
@@ -163,10 +163,10 @@ index 1ceb1362998b20e9efd46f22ea832929afaff768..8f5eb289e6c24f78b15f4c0dffb174ea
  	bool monitorInputLevels = false;
  	uint32_t minThresholdMargin = 0;
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index f4cda98b96d92ca958e28de9322edb8f2b48603b..356298d8d51b06ddc2bb99c265f7cd06382b39f1 100644
+index 2b82a7e8f2a92a82a6b234f70553dca3b9af5f1f..b81aaa74f4a8765f569d5624504f0d164c8cde15 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
-@@ -2299,6 +2299,11 @@ void doRecorderCardRoutines() {
+@@ -2322,6 +2322,11 @@ void doRecorderCardRoutines() {
  		}
  
  		Error error = recorder->cardRoutine();
@@ -178,7 +178,7 @@ index f4cda98b96d92ca958e28de9322edb8f2b48603b..356298d8d51b06ddc2bb99c265f7cd06
  		if (error != Error::NONE) {
  			display->displayError(error);
  		}
-@@ -2389,6 +2394,7 @@ SampleRecorder* getNewRecorder(int32_t numChannels, AudioRecordingFolder folderI
+@@ -2412,6 +2417,7 @@ SampleRecorder* getNewRecorder(int32_t numChannels, AudioRecordingFolder folderI
  	                           outputRecordingFrom, config);
  	if (error != Error::NONE) {
  errorAfterAllocation:

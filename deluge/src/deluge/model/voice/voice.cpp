@@ -245,7 +245,10 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 	}
 
 	// A new note may ring out, even on a voice reused from one that was cut short
-	filterSet.lpg().allowTail();
+	// DeluQ patch 0124: only a gate is told, as another filter has its coefficients where the gate has its flags
+	if (filterSet.isLPGOn()) {
+		filterSet.lpg().allowTail();
+	}
 
 	if (resetEnvelopes) {
 		sourceAmplitudesLastTime.fill(0);
@@ -452,7 +455,17 @@ activenessDetermined:
 			for (int32_t s = 0; s < kNumSources; s++) {
 				deluge::dsp::AnalogUnits& units = unisonParts[u].sources[s].oscAux.analog;
 				const uint32_t oscPhase = unisonParts[u].sources[s].oscPos;
-				const uint32_t warperPhase = unisonParts[u].modulatorPhase[s];
+				uint32_t warperPhase = unisonParts[u].modulatorPhase[s];
+				if (sound.analogWarpTypes[s] == AnalogWarpType::PHASE_DISTORTION
+				    && sound.modulatorRetriggerPhase[s] != 0xFFFFFFFF) {
+					// Its bends go by where the oscillator is, which may be running on
+					const bool startsHere = resetEnvelopes || sound.oscRetriggerPhase[s] != 0xFFFFFFFF;
+					warperPhase = bendsInStep(startsHere ? oscPhase : units.oscillator.phase,
+					                          warpRatioHundredths(sound.analogWarpRatios[s],
+					                                              sound.modulatorTranspose[s], sound.modulatorCents[s]),
+					                          paramFinalValues[params::LOCAL_MODULATOR_0_PITCH_ADJUST + s],
+					                          sound.modulatorRetriggerPhase[s]);
+				}
 				if (resetEnvelopes) {
 					units = {.oscillator = UnitState::starting_at(oscPhase),
 					         .warper = UnitState::starting_at(warperPhase)};
@@ -1526,7 +1539,9 @@ skipAutoRelease: {}
 			// Otherwise, must do a fast-release to avoid a click (and with nothing left to play, a gate has nothing to
 			// ring out)
 			else {
-				filterSet.lpg().cutTail();
+				if (filterSet.isLPGOn()) { // DeluQ patch 0124
+					filterSet.lpg().cutTail();
+				}
 				if (envelopes[0].state < EnvelopeStage::FAST_RELEASE) {
 					envelopes[0].unconditionalRelease(EnvelopeStage::FAST_RELEASE);
 				}
@@ -2855,7 +2870,9 @@ dontUseCache: {}
 }
 
 bool Voice::doFastRelease(uint32_t releaseIncrement) {
-	filterSet.lpg().cutTail();
+	if (filterSet.isLPGOn()) { // DeluQ patch 0124
+		filterSet.lpg().cutTail();
+	}
 	if (doneFirstRender) {
 		envelopes[0].unconditionalRelease(EnvelopeStage::FAST_RELEASE, releaseIncrement);
 		return true;
@@ -2871,7 +2888,9 @@ bool Voice::speedUpRelease(uint32_t minFastReleaseIncrement) {
 	if (!doneFirstRender) {
 		return false;
 	}
-	filterSet.lpg().cutTail();
+	if (filterSet.isLPGOn()) { // DeluQ patch 0124
+		filterSet.lpg().cutTail();
+	}
 
 	auto stage = envelopes[0].state;
 	if (stage == EnvelopeStage::RELEASE) {
@@ -2895,7 +2914,9 @@ bool Voice::speedUpRelease(uint32_t minFastReleaseIncrement) {
 }
 
 bool Voice::doImmediateRelease() {
-	filterSet.lpg().cutTail();
+	if (filterSet.isLPGOn()) { // DeluQ patch 0124
+		filterSet.lpg().cutTail();
+	}
 	if (doneFirstRender) {
 		envelopes[0].unconditionalOff();
 		return true;

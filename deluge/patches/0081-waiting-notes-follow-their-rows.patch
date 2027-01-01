@@ -100,10 +100,10 @@ index c43a239743e3288d4622dc0ec3a52be0ee12b7aa..c3b3f918b9ae3519a5205249a0b5d884
  /// The Clip is going away
  void forgetClip(InstrumentClip const* clip);
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 47f80a2479b6ff9d100912a42412f489c416d089..f0e1a65b9379906658ee70d881a50a5c6e3ef9df 100644
+index 155d51f15f39a519dfed5e585b4390bd13383a4b..2f3ea4bf7d781eff58ef89d3c88b3fcd45dc0b8f 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -3330,7 +3330,7 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+@@ -3328,7 +3328,7 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
  					soundEditor.currentParamManager = &kept->paramManager;
  					view.setSoundEditorParamManager(&kept->paramManager);
  				}

@@ -37,7 +37,7 @@ index a7386a2bf85b7956a6c67146bdcc5944ed33f8c7..52d2dba507ad24d7c8f8f45c1d4c228e
  		else {
  			return instrumentClipView.padAction(x, y, on);
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d..1476ad511be4ca25745eb3124e7e4e04bb97f99e 100644
+index 2c36d48dcaf01746e8dd8edabcd60be51abb7dfd..970f6af62ebf5eea1c163bbfb0d23471f48fefaf 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -23,6 +23,7 @@
@@ -59,10 +59,10 @@ index c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d..1476ad511be4ca25745eb3124e7e4e04
  		}
  
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b44003d145 100644
+index 2077d283cda20d646ebb848d4fd00fea230d9898..feff8c8e56b9b20377de5ec98b0a42ec58d7d173 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
-@@ -2288,6 +2288,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2290,6 +2290,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
  		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
  	}
@@ -70,7 +70,7 @@ index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b4
  
  	if (instrumentClipView.editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
  		// in case we were editing quantize/humanize
-@@ -2303,8 +2304,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2305,8 +2306,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -81,7 +81,7 @@ index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b4
  
  	Drum* drum = nullptr;
  
-@@ -2330,6 +2331,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2332,6 +2333,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  		// If NoteRow doesn't exist here, don't try to create one
  		else {
@@ -93,7 +93,7 @@ index 5614f295808ee066587edebfcb198bf606a1bffa..ea659a00409cef6596b19e26da6284b4
  		}
  	}
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 826256a3882a5cdfd6e88d489a799b5198671f90..972bf4ad1430f039dbc8f914df02f40a0939cf40 100644
+index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f1959b081 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -1041,6 +1041,8 @@ ramError:

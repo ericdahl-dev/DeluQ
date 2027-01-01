@@ -100,10 +100,10 @@ index d47daa5e0c80a4e2470a630d074b3a0a4723884a..a5d11219d1dcbff30539dd372fb9cde6
  	                                   int32_t buttonLatencyForTempolessRecord = 0) = 0;
  	virtual Error beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int32_t buttonPressLatency) = 0;
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index c3402c9ddcca316e385c2ffde8209f5026afc4d5..7856ad1a9b840d2025d884a43b8d4a7ee80a074d 100644
+index c4277c2c945b50d0b71fb70b3df588cb4692d463..4ea439831d06c912dad00e42d972da9c0d6c0868 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -3953,6 +3953,15 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+@@ -3951,6 +3951,15 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
  		}
  	}
  

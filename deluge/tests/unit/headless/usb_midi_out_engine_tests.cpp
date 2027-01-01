@@ -313,6 +313,19 @@ TEST(UsbMidiOutInTheFirmware, ALumiKeysOfAnEarlierDeluQsSettingsIsSetUp) {
 	CHECK_EQUAL(7, saved->ports[MIDI_DIRECTION_INPUT_TO_DELUGE].mpeLowerZoneLastMemberChannel);
 }
 
+// A song of an earlier DeluQ, loaded while a LUMI Keys is plugged in, gives it that DeluQ's ID for a moment. The host
+// puts the real one back, and it is a LUMI Keys again, set up anew.
+TEST(UsbMidiOutInTheFirmware, ALumiKeysIsSetUpAgainAfterAnEarlierDeluQsSong) {
+	UsbMidiWorld w;
+	w.there = {{.address = "hw:4,0,0", .name = "LUMI Keys BLOCK", .usbId = "2af4:0e00"}};
+	w.look();
+	CHECK(gotLumiSetup(w, "LUMI Keys BLOCK"));
+	w.wire("LUMI Keys BLOCK").bytes.clear();
+	CHECK(fromAFile("LUMI Keys BLOCK", 0x2af4, 0x0322) != nullptr);
+	usb_midi_link::service();
+	CHECK(gotLumiSetup(w, "LUMI Keys BLOCK"));
+}
+
 // Another device of a LUMI Keys's name (a song brought from elsewhere names it) isn't sent a LUMI Keys's sysex.
 TEST(UsbMidiOutInTheFirmware, ADeviceOnlyNamedLikeALumiKeysIsNotSetUpAsOne) {
 	UsbMidiWorld w;

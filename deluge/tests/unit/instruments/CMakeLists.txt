@@ -18,6 +18,8 @@ add_executable(InstrumentTests
   song_files.cpp
   song_round_trip_tests.cpp
   sound_render_tests.cpp
+  filter_lengths_tests.cpp
+  specific_midi_device_tests.cpp
   voice_note_off_tests.cpp
   warper_controls_tests.cpp
   warble_load_tests.cpp

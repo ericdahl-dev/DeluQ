@@ -25,7 +25,7 @@ Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_t
   recording with Track Link on it creates that cable in the take alone, as a gold-knob turn does (characterization)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index fde0cf33dd559f8b0c7ac0146d52bd3726b36a7d..b691dd91dd61bf8209bde51d63e8bc6dd2fed5c6 100644
+index 38ec302beabb7bdbff9c9031c8d687d4513c0fde..5d4f35fa545bbd64592460e15b930102c59ced49 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
 @@ -835,6 +835,51 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
