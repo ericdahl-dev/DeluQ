@@ -19,6 +19,7 @@
 #include <bit>
 #include <cmath>
 #include <compare>
+#include <concepts> // DeluQ patch 0167
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -40,6 +41,28 @@ static inline q31_t toPositive(q31_t a) {
 
 [[gnu::always_inline]] constexpr int32_t clz(uint32_t input) {
 	return std::countl_zero(input);
+}
+
+// DeluQ patch 0167: a float or double made into an integer as ARM's vcvt does it, stopping at the integer's ends (and NaN
+// is 0). Elsewhere a plain cast of a value past them gives anything: on an x86 the smallest integer for the largest
+template <std::integral Int, std::floating_point Float>
+[[gnu::always_inline]] constexpr Int saturatingCast(Float value) {
+#if defined(__arm__)
+	return static_cast<Int>(value);
+#else
+	constexpr double kPastTheEnd = static_cast<double>(std::numeric_limits<Int>::max()) + 1.0;
+	double const exact = value;
+	if (exact != exact) {
+		return 0;
+	}
+	if (exact >= kPastTheEnd) {
+		return std::numeric_limits<Int>::max();
+	}
+	if (exact <= static_cast<double>(std::numeric_limits<Int>::min())) {
+		return std::numeric_limits<Int>::min();
+	}
+	return static_cast<Int>(exact);
+#endif
 }
 
 // this is only defined for 32 bit arm

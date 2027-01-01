@@ -1,0 +1,116 @@
+Subject: A floating point value too large for its integer is the largest one on every machine
+Purpose: At four places a value one past the largest integer, or infinite, is made into an integer: the reverb's width turned all the
+  way down, a low-pass ladder's cutoff pulled to 0, and a delay slowed to all but a standstill (two values). ARM stops at the largest
+  integer, so the board and a Deluge sound right; C++ promises nothing, and an x86 gave the smallest integer, or 0: on a PC (the tests,
+  an offline bounce) the ladder came out more than half wrong. saturatingCast() does on every machine what ARM does. On ARM it is the
+  cast that was there
+Why not host-side: the values are made inside the engine's effects
+Upstream: not proposed (for Eric to raise, and little to them: a Deluge is ARM): SynthstromAudible/DelugeFirmware's main has the same
+  casts, by reading
+Files: none
+Ticket: 3d37gt30
+Test: InstrumentTests, FloatRange (deluge/tests/unit/instruments/float_range_tests.cpp), and HeadlessTests,
+  SamplesInTheFirmwaresMemory.ADelaySlowedToAStandstillIsSetUpAsOnARM (deluge/tests/unit/headless/sample_memory_tests.cpp)
+
+diff --git a/deluge/src/deluge/dsp/delay/delay_buffer.cpp b/deluge/src/deluge/dsp/delay/delay_buffer.cpp
+index aa650d31a98bd8614e33f629c315c24940e8852e..c001aa6db22e9cb3673390d83ca0d13db0972dd2 100644
+--- a/deluge/src/deluge/dsp/delay/delay_buffer.cpp
++++ b/deluge/src/deluge/dsp/delay/delay_buffer.cpp
+@@ -19,6 +19,7 @@
+ #include "dsp/stereo_sample.h"
+ #include "mem_functions.h"
+ #include "memory/memory_allocator_interface.h"
++#include "util/fixedpoint.h" // DeluQ patch 0167
+ #include <algorithm>
+ #include <argon.hpp>
+ #include <array>
+@@ -144,7 +145,8 @@ void DelayBuffer::setupForRender(int32_t rate) {
+ 	uint32_t writeSizeAdjustment;
+ 
+ 	actualSpinRate = (uint64_t)((double)((uint64_t)rate << 24) / (double)native_rate_); // 1 is represented as 16777216
+-	divideByRate = (uint32_t)((double)0xFFFFFFFF / (double)(actualSpinRate >> 8));      // 1 is represented as 65536
++	// 1 is represented as 65536. DeluQ patch 0167: infinite for a delay that all but stands still
++	divideByRate = saturatingCast<uint32_t>((double)0xFFFFFFFF / (double)(actualSpinRate >> 8));
+ 
+ 	// If buffer spinning slow
+ 	if (actualSpinRate < kMaxSampleValue) {
+@@ -163,7 +165,9 @@ void DelayBuffer::setupForRender(int32_t rate) {
+ 		// (uint32_t)(speedMultiple >> 2)) >> 11));
+ 
+ 		// Equivalent to one order of magnitude bigger than the above line
+-		writeSizeAdjustment = (uint32_t)((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)));
++		// DeluQ patch 0167: infinite where the line above for divideByRate is
++		writeSizeAdjustment =
++		    saturatingCast<uint32_t>((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)));
+ 	}
+ 
+ 	// If buffer spinning fast
+diff --git a/deluge/src/deluge/dsp/filter/filter.h b/deluge/src/deluge/dsp/filter/filter.h
+index 1011b6bed66b4b4e943aacfdddb12c117db0330b..5f99361a96bf78e0894b82f262c54f83b3158c23 100644
+--- a/deluge/src/deluge/dsp/filter/filter.h
++++ b/deluge/src/deluge/dsp/filter/filter.h
+@@ -131,7 +131,8 @@ public:
+ 
+ 		// this is 1q31*1q16/(1q16+tan(f)/2)
+ 		// tan(f) is q17
+-		divideBy1PlusTannedFrequency = (q31_t)(288230376151711744.0 / (double)(ONE_Q16 + (tannedFrequency >> 1)));
++		divideBy1PlusTannedFrequency =
++		    saturatingCast<q31_t>(288230376151711744.0 / (double)(ONE_Q16 + (tannedFrequency >> 1))); // DeluQ patch 0167
+ 		fc = multiply_32x32_rshift32_rounded(tannedFrequency, divideBy1PlusTannedFrequency) << 4;
+ 	}
+ 	q31_t fc;
+diff --git a/deluge/src/deluge/dsp/reverb/freeverb/freeverb.cpp b/deluge/src/deluge/dsp/reverb/freeverb/freeverb.cpp
+index 8be5516c41230889d237d4f8f1b7661121a361f9..50aa762b6b808259b4d564984496d732875149bf 100644
+--- a/deluge/src/deluge/dsp/reverb/freeverb/freeverb.cpp
++++ b/deluge/src/deluge/dsp/reverb/freeverb/freeverb.cpp
+@@ -213,7 +213,8 @@ void Freeverb::update() {
+ 	// Recalculate internal values after parameter change
+ 
+ 	wet1 = wet * (width / 2 + 0.5f);
+-	wet2 = (((float)1 - width) / 2) / (width / 2 + 0.5f) * std::numeric_limits<int32_t>::max();
++	wet2 = saturatingCast<int32_t>((((float)1 - width) / 2) / (width / 2 + 0.5f)
++	                               * std::numeric_limits<int32_t>::max()); // DeluQ patch 0167: 2^31 at a width of 0
+ 
+ 	gain = fixedgain * std::numeric_limits<int32_t>::max();
+ 
+diff --git a/deluge/src/deluge/util/fixedpoint.h b/deluge/src/deluge/util/fixedpoint.h
+index 3ffc45ecea00e9c7a7f95ad76b67454b987808a0..ac5b82574d12382eee0afa7e4047cf83096ef414 100644
+--- a/deluge/src/deluge/util/fixedpoint.h
++++ b/deluge/src/deluge/util/fixedpoint.h
+@@ -19,6 +19,7 @@
+ #include <bit>
+ #include <cmath>
+ #include <compare>
++#include <concepts> // DeluQ patch 0167
+ #include <cstdint>
+ #include <limits>
+ #include <type_traits>
+@@ -42,6 +43,28 @@ static inline q31_t toPositive(q31_t a) {
+ 	return std::countl_zero(input);
+ }
+ 
++// DeluQ patch 0167: a float or double made into an integer as ARM's vcvt does it, stopping at the integer's ends (and NaN
++// is 0). Elsewhere a plain cast of a value past them gives anything: on an x86 the smallest integer for the largest
++template <std::integral Int, std::floating_point Float>
++[[gnu::always_inline]] constexpr Int saturatingCast(Float value) {
++#if defined(__arm__)
++	return static_cast<Int>(value);
++#else
++	constexpr double kPastTheEnd = static_cast<double>(std::numeric_limits<Int>::max()) + 1.0;
++	double const exact = value;
++	if (exact != exact) {
++		return 0;
++	}
++	if (exact >= kPastTheEnd) {
++		return std::numeric_limits<Int>::max();
++	}
++	if (exact <= static_cast<double>(std::numeric_limits<Int>::min())) {
++		return std::numeric_limits<Int>::min();
++	}
++	return static_cast<Int>(exact);
++#endif
++}
++
+ // this is only defined for 32 bit arm
+ #if defined(__arm__)
+ #include <arm_acle.h>

@@ -213,7 +213,8 @@ void Freeverb::update() {
 	// Recalculate internal values after parameter change
 
 	wet1 = wet * (width / 2 + 0.5f);
-	wet2 = (((float)1 - width) / 2) / (width / 2 + 0.5f) * std::numeric_limits<int32_t>::max();
+	wet2 = saturatingCast<int32_t>((((float)1 - width) / 2) / (width / 2 + 0.5f)
+	                               * std::numeric_limits<int32_t>::max()); // DeluQ patch 0167: 2^31 at a width of 0
 
 	gain = fixedgain * std::numeric_limits<int32_t>::max();
 

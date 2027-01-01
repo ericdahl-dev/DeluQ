@@ -1180,3 +1180,26 @@ TEST(SoundRender, ACableToAFiltersMorphAloneIsHeard) {
 		CHECK_TRUE(power(difference) > 1e-3 * power(notes[0]));
 	}
 }
+
+// Half a cable's full depth pulls a pulse width down to exactly -2^31. An analog square's cycle is then divided by zero
+// (Oscillator::renderOsc(), pulseWidthAbsolute + 2^31), and the board's library and the PC tests' both give the largest
+// number for that, as a Deluge does (host_divide.h). So nothing stops, but the wave stands still: silence, where any
+// width above it is heard. Kept as it is: a cure would be heard in saved songs.
+TEST(SoundRender, AnAnalogSquareWithItsPulseWidthPulledAllTheWayDownIsSilentAndPlaysOn) {
+	auto const loudness_at = [&](int32_t depth) {
+		setUpFilteredNote();
+		synth.sources[0].oscType = OscType::ANALOG_SQUARE;
+		patchAftertouchTo(params::LOCAL_OSC_A_PHASE_WIDTH, depth);
+		std::vector<int32_t> const note = renderNote([&](int32_t) {
+			for (auto& voice : synth.voices()) {
+				voice->expressionEventImmediate(synth, std::numeric_limits<int32_t>::max(),
+				                                util::to_underlying(PatchSource::AFTERTOUCH));
+			}
+		});
+		return power(blocks(note, kHalf, 2 * kHalf));
+	};
+	double const all_the_way = loudness_at(-0x20000000);
+	double const as_good_as = loudness_at(-0x20000000 + 256);
+	CHECK_TRUE(as_good_as > 1e6);
+	CHECK_TRUE(all_the_way < 1e-3 * as_good_as);
+}

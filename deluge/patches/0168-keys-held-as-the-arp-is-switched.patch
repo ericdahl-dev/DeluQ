@@ -1,0 +1,232 @@
+Subject: Keys held as the arpeggiator is switched on or off stop when they are released
+Purpose: Launching another of a track's clips switches the track's arpeggiator with whatever keys are held, and no note is stopped for
+  it, as the sound editor's menus do. Switched on, a held key's own note went on sounding, and its note-off was only the
+  arpeggiator's: a key it had not reached yet, or played in another octave, hung after its release. Switched off, what the arpeggiator
+  was sounding hung, and so did a key handed back in another octave or as a chord, since its note-off was for the key's own note. The
+  arpeggiator now keeps what each held key has sounding and ends it with the key. A key's own note still sounds until its release; a
+  key played again once the arpeggiator is on is the arpeggiator's alone, so that one-shot samples ring on as they did
+Why not host-side: which notes a key has sounding is known only inside Arpeggiator, and the clip is launched by the engine
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same, by reading
+Files: none
+Ticket: 3d37gt30
+Test: InstrumentTests, ArpNoteOffTests (deluge/tests/unit/instruments/arp_note_off_tests.cpp): AKeyHeldAsTheArpIsSwitchedOn...,
+  AKeyHeldAsTheArpIsSwitchedOff..., HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp,
+  ASynthsKeyHeldAsAClipWithItsArpOnIsLaunchedStopsWhenReleased
+
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index 7392daa560e4b99dcc0844736b65cc68d876d20b..d5cbba648150955c414e109e6c5c021c212fca91 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -291,6 +291,12 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 		if ((settings != nullptr) && settings->mode != ArpMode::OFF) {
+ 			// Except take the latest note-on's parameter locks, as the arp-off path below does
+ 			arp_note->locks = deluge::note_locks::pending.ref;
++			// DeluQ patch 0168: and from here on the key is the arp's alone. What it had sounding before the arp was
++			// switched on may be long over, and that of one-shot samples is to ring on
++			arp_note->ownNoteSounds = false;
++			if (arp_note->noteStatus[0] == ArpNoteStatus::PLAYING) {
++				arp_note->noteStatus[0] = ArpNoteStatus::OFF;
++			}
+ 			return; // If we're an arpeggiator, return
+ 		}
+ 	}
+@@ -320,6 +326,7 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 			arp_note->noteCodeOnPostArp[n] = ARP_NOTE_NONE;
+ 			arp_note->noteStatus[n] = ArpNoteStatus::OFF;
+ 		}
++		arp_note->ownNoteSounds = false; // DeluQ patch 0168
+ 		// Update expression values
+ 		for (int32_t m = 0; m < kNumExpressionDimensions; m++) {
+ 			arp_note->mpeValues[m] = mpeValues[m];
+@@ -409,6 +416,41 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 	}
+ }
+ 
++// DeluQ patch 0168 begin
++void ArpReturnInstruction::addNoteOff(int16_t noteCode, uint8_t memberChannel) {
++	for (uint32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
++		if (noteCodeOffPostArp[n] == ARP_NOTE_NONE) {
++			noteCodeOffPostArp[n] = noteCode;
++			outputMIDIChannelOff[n] = memberChannel;
++			return;
++		}
++	}
++	for (uint32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
++		if (glideNoteCodeOffPostArp[n] == ARP_NOTE_NONE) {
++			glideNoteCodeOffPostArp[n] = noteCode;
++			glideOutputMIDIChannelOff[n] = memberChannel;
++			return;
++		}
++	}
++}
++
++// Ends the notes a held key has sounding that the arp didn't play: its own, from before the arp was switched on, and what
++// the arp handed back when it was switched off
++static void addHeldNoteOffs(ArpNote& held, ArpReturnInstruction* instruction) {
++	for (uint32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES && held.noteStatus[n] == ArpNoteStatus::PLAYING
++	                     && held.noteCodeOnPostArp[n] != ARP_NOTE_NONE;
++	     n++) {
++		instruction->addNoteOff(held.noteCodeOnPostArp[n], held.outputMemberChannel[n]);
++		held.noteStatus[n] = ArpNoteStatus::OFF;
++	}
++	if (held.ownNoteSounds) {
++		held.ownNoteSounds = false;
++		instruction->addNoteOff(held.inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)],
++		                        held.ownNoteMemberChannel);
++	}
++}
++// DeluQ patch 0168 end
++
+ void Arpeggiator::noteOff(ArpeggiatorSettings* settings, int32_t noteCodePreArp, ArpReturnInstruction* instruction) {
+ 	int32_t notesKey = notes.search(noteCodePreArp, GREATER_OR_EQUAL);
+ 	if (notesKey < notes.getNumElements()) {
+@@ -420,15 +462,19 @@ void Arpeggiator::noteOff(ArpeggiatorSettings* settings, int32_t noteCodePreArp,
+ 			if (arpOff) {
+ 				instruction->noteCodeOffPostArp[0] = noteCodePreArp;
+ 				instruction->outputMIDIChannelOff[0] = arpNote->outputMemberChannel[0];
+-				arpNote->outputMemberChannel[0] = MIDI_CHANNEL_NONE;
+-				arpNote->noteStatus[0] = ArpNoteStatus::OFF;
+-				for (int32_t n = 1; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
+-					// If no arp, rest of chord notes are for sure disabled
+-					instruction->noteCodeOffPostArp[n] = ARP_NOTE_NONE;
+-					instruction->outputMIDIChannelOff[n] = MIDI_CHANNEL_NONE;
+-					arpNote->outputMemberChannel[n] = MIDI_CHANNEL_NONE;
+-					arpNote->noteStatus[n] = ArpNoteStatus::OFF;
++				// DeluQ patch 0168 begin: if the arp was switched off while the key was held, its note is the one the arp
++				// handed back, which may be octaves away and a chord, and what the arp last sounded may still be on
++				if (arpNote->noteStatus[0] == ArpNoteStatus::PLAYING) {
++					instruction->noteCodeOffPostArp[0] = ARP_NOTE_NONE;
++					addHeldNoteOffs(*arpNote, instruction);
++				}
++				else {
++					arpNote->ownNoteSounds = false; // The note-off above is its
+ 				}
++				addSoundingNotesOffs(instruction);
++				arpNote->outputMemberChannel.fill(MIDI_CHANNEL_NONE);
++				arpNote->noteStatus.fill(ArpNoteStatus::OFF);
++				// DeluQ patch 0168 end
+ 			}
+ 
+ 			// Or if yes arpeggiation
+@@ -441,6 +487,7 @@ void Arpeggiator::noteOff(ArpeggiatorSettings* settings, int32_t noteCodePreArp,
+ 				if (sounding || notes.getNumElements() == 1) {
+ 					switchOffSoundingNotes(instruction);
+ 				}
++				addHeldNoteOffs(*arpNote, instruction); // DeluQ patch 0168: and its note from before the arp was on
+ 				arpNote->resetPostArpArrays();
+ 			}
+ 			notes.deleteAtIndex(notesKey);
+@@ -458,12 +505,15 @@ void Arpeggiator::noteOff(ArpeggiatorSettings* settings, int32_t noteCodePreArp,
+ 						int32_t newNotesKey = notes.search(lastArpAsPlayedNote->noteCode, GREATER_OR_EQUAL);
+ 						if (newNotesKey < notes.getNumElements()) [[likely]] {
+ 							ArpNote* lastArpNote = (ArpNote*)notes.getElementAddress(newNotesKey);
+-							lastArpNote->noteCodeOnPostArp[0] =
+-							    lastArpNote->inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)];
+-							for (int32_t n = 1; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
+-								// Clean rest of chord note slots
+-								lastArpNote->noteCodeOnPostArp[n] = ARP_NOTE_NONE;
+-								lastArpNote->noteStatus[n] = ArpNoteStatus::OFF;
++							// DeluQ patch 0168: a note that sounds keeps the record of what sounds, for its note-offs
++							if (lastArpNote->noteStatus[0] != ArpNoteStatus::PLAYING) {
++								lastArpNote->noteCodeOnPostArp[0] =
++								    lastArpNote->inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)];
++								for (int32_t n = 1; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
++									// Clean rest of chord note slots
++									lastArpNote->noteCodeOnPostArp[n] = ARP_NOTE_NONE;
++									lastArpNote->noteStatus[n] = ArpNoteStatus::OFF;
++								}
+ 							}
+ 							instruction->arpNoteOn = lastArpNote;
+ 						}
+@@ -515,6 +565,13 @@ bool Arpeggiator::takeNoteHeldThroughArpOff(ArpeggiatorSettings* settings, ArpRe
+ 				status = ArpNoteStatus::PLAYING;
+ 			}
+ 		}
++		// DeluQ patch 0168: in place of what the arp was sounding, and of the key's own note from before the arp was on
++		addSoundingNotesOffs(instruction);
++		if (arp_note->ownNoteSounds) {
++			arp_note->ownNoteSounds = false;
++			instruction->addNoteOff(arp_note->inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)],
++			                        arp_note->ownNoteMemberChannel);
++		}
+ 		instruction->arpNoteOn = arp_note;
+ 		instruction->sampleSyncLengthOn = arp_note->sampleSyncLength;
+ 		return true;
+@@ -541,6 +598,21 @@ void ArpeggiatorBase::switchOffSoundingNotes(ArpReturnInstruction* instruction)
+ 	glideOnNextNoteOff = false;
+ }
+ 
++// DeluQ patch 0168 begin
++void ArpeggiatorBase::addSoundingNotesOffs(ArpReturnInstruction* instruction) {
++	ArpReturnInstruction sounding;
++	switchOffSoundingNotes(&sounding);
++	for (uint32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
++		if (sounding.glideNoteCodeOffPostArp[n] != ARP_NOTE_NONE) {
++			instruction->addNoteOff(sounding.glideNoteCodeOffPostArp[n], sounding.glideOutputMIDIChannelOff[n]);
++		}
++		if (sounding.noteCodeOffPostArp[n] != ARP_NOTE_NONE) {
++			instruction->addNoteOff(sounding.noteCodeOffPostArp[n], sounding.outputMIDIChannelOff[n]);
++		}
++	}
++}
++// DeluQ patch 0168 end
++
+ bool ArpeggiatorBase::isClockActive() const {
+ 	return simulate_clock_ || playbackHandler.isEitherClockActive();
+ }
+@@ -1431,6 +1503,20 @@ void Arpeggiator::switchNoteOn(ArpeggiatorSettings* settings, ArpReturnInstructi
+ 			note = 127;
+ 		}
+ 
++		// DeluQ patch 0168 begin: what the key has sounding from while the arp was off. Its own note sounds on until the key
++		// is up; one the arp had handed back, in another octave or a chord, ends now
++		if (arpNote->noteStatus[0] == ArpNoteStatus::PLAYING) {
++			if (arpNote->noteCodeOnPostArp[0]
++			        == arpNote->inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)]
++			    && arpNote->noteCodeOnPostArp[1] == ARP_NOTE_NONE) {
++				arpNote->ownNoteSounds = true;
++				arpNote->ownNoteMemberChannel = arpNote->outputMemberChannel[0];
++			}
++			else {
++				addHeldNoteOffs(*arpNote, instruction);
++			}
++		}
++		// DeluQ patch 0168 end
+ 		arpNote->resetPostArpArrays();
+ 
+ 		// Set the note(s) to be played
+diff --git a/deluge/src/deluge/modulation/arpeggiator.h b/deluge/src/deluge/modulation/arpeggiator.h
+index 4deb08797cd4a76342a5ec8c36a7f89d5ca33630..6350b592b7851f8d379de8f6a93f1035d00f38f7 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.h
++++ b/deluge/src/deluge/modulation/arpeggiator.h
+@@ -182,6 +182,11 @@ struct ArpNote {
+ 	// the notes the arp generates from it later carry them too
+ 	deluge::note_locks::NoteRef locks;
+ 
++	// DeluQ patch 0168: a held key whose own note, from before the arp was switched on, still sounds beside what the arp
++	// plays for it, and the member channel it went to
++	bool ownNoteSounds{false};
++	uint8_t ownNoteMemberChannel{MIDI_CHANNEL_NONE};
++
+ 	// For note-ons
+ 	std::array<ArpNoteStatus, ARP_MAX_INSTRUCTION_NOTES> noteStatus{};
+ 	std::array<uint8_t, ARP_MAX_INSTRUCTION_NOTES> outputMemberChannel{};
+@@ -220,6 +225,9 @@ public:
+ 	std::array<int16_t, ARP_MAX_INSTRUCTION_NOTES> noteCodeOffPostArp;
+ 	std::array<uint8_t, ARP_MAX_INSTRUCTION_NOTES> glideOutputMIDIChannelOff; // For MPE
+ 	std::array<int16_t, ARP_MAX_INSTRUCTION_NOTES> glideNoteCodeOffPostArp;
++
++	/// DeluQ patch 0168: one more note-off, in the first place that's free
++	void addNoteOff(int16_t noteCode, uint8_t memberChannel);
+ };
+ 
+ class ArpeggiatorBase {
+@@ -287,6 +295,8 @@ protected:
+ 	/// Hands every note the arp has sounding to the instruction's note-offs and forgets them: the glide notes waiting
+ 	/// for their offs and, if its gate is open, the active note
+ 	void switchOffSoundingNotes(ArpReturnInstruction* instruction);
++	/// DeluQ patch 0168: the same, beside the note-offs the instruction has already
++	void addSoundingNotesOffs(ArpReturnInstruction* instruction);
+ 	bool getRandomProbabilityResult(uint32_t value);
+ 	int8_t getRandomBipolarProbabilityAmount(uint32_t value);
+ 	int8_t getRandomWeighted2BitsAmount(uint32_t value);

@@ -144,3 +144,5 @@
 0163-an-oscillator-sync-keeps-to-its-buffer.patch
 0165-a-special-controller-goes-with-its-ids.patch
 0166-a-late-clip-joins-again.patch
+0167-numbers-too-large-stop-at-the-end.patch
+0168-keys-held-as-the-arp-is-switched.patch
