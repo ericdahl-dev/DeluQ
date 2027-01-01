@@ -392,7 +392,7 @@ CableTurn missingCableTurnedBy(TurnedBy by) {
 	Clip* other = addClipOfTheSameSynth(clip);
 	int32_t const clipIndex = currentSong->sessionClips.getIndexForClip(clip);
 	int32_t const otherIndex = currentSong->sessionClips.getIndexForClip(other);
-	clip->output->trackLink = true;
+	clip->output->setTrackLink(true);
 	actionLogger.deleteAllLogs();
 	auto read = [&] { return CableInBothClips{cableKnobPos(clip), cableKnobPos(other)}; };
 	expectCable(kNoCable, kNoCable, read(), "before");
@@ -455,7 +455,7 @@ CableInATake missingCableTurnedWhileArrangementRecordingBy(TurnedBy by) {
 	openTheCardsSongInClipView();
 	Clip* clip = getCurrentInstrumentClip();
 	Clip* other = addClipOfTheSameSynth(clip);
-	clip->output->trackLink = true;
+	clip->output->setTrackLink(true);
 	int32_t const takesBefore = currentSong->arrangementOnlyClips.getNumElements();
 
 	Recording recording(RecordingMode::ARRANGEMENT);

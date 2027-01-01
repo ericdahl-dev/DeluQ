@@ -17,32 +17,20 @@ struct WriterBuffer : XMLSerializer {
 // Saves a song as saving one does, with the song's writer writing to memory, as the tests have no card. The writer's
 // own buffer is one cluster, which the firmware writes to the card each time it fills: in memory, a song with every
 // parameter set outgrows it, so the writer borrows one with room for the whole song.
-<<<<<<< harness
 namespace {
 template <class Write>
-std::string written(Write write) {
-=======
-std::string save(Song& song) {
-	return saveWhile(song, nullptr);
-}
-
-std::string saveWhile(Song& song, std::function<void()> routine) {
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
+std::string written(Write write, std::function<void()> routine = nullptr) {
 	std::vector<char> buffer(1 << 20);
 	char* const own_memory = smSerializer.*WriterBuffer::memory();
 	const uint32_t own_size = smSerializer.*WriterBuffer::size();
 	smSerializer.*WriterBuffer::memory() = buffer.data();
 	smSerializer.*WriterBuffer::size() = buffer.size();
 	smSerializer.setMemoryBased();
-<<<<<<< harness
-	write();
-=======
 	firmware_host::card_routine = std::move(routine);
 	smSerializer.*WriterBuffer::routines() = static_cast<bool>(firmware_host::card_routine);
-	song.writeToFile();
+	write();
 	smSerializer.*WriterBuffer::routines() = false;
 	firmware_host::card_routine = nullptr;
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
 	const auto written = static_cast<size_t>(smSerializer.bytesWritten());
 	smSerializer.*WriterBuffer::memory() = own_memory;
 	smSerializer.*WriterBuffer::size() = own_size;
@@ -53,7 +41,11 @@ std::string saveWhile(Song& song, std::function<void()> routine) {
 } // namespace
 
 std::string save(Song& song) {
-	return written([&] { song.writeToFile(); });
+	return saveWhile(song, nullptr);
+}
+
+std::string saveWhile(Song& song, std::function<void()> routine) {
+	return written([&] { song.writeToFile(); }, std::move(routine));
 }
 
 std::string savePreset(Output& output, Clip* clip, Song& song) {

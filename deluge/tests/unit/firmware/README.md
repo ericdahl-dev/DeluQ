@@ -63,7 +63,6 @@ after them.
 
 ## What's built, and what stands in for the rest
 
-<<<<<<< harness
 The bullets below describe the instrument profile, which the other two build on; the table above says what the engine
 and headless profiles add or answer otherwise.
 
@@ -104,29 +103,9 @@ and headless profiles add or answer otherwise.
   deluge_main()'s PIC handshake after the timers are set up: the module's answer waits the moment the request is
   flushed, and `boot()` aborts if it doesn't. `PIC::read()`'s own timeout works too, since the fast timer counts on
   the host clock: start-up's 0x8000 counts give up after 63 ms with nothing to read.
-=======
-- **The firmware's.** `CMakeLists.txt` builds every source under `src/deluge` but start-up (`deluge.cpp`), the
-  firmware's own allocator, the drivers, the encoders' interrupts, the debug port and the audio engine, which the
-  codec drives; and builds FatFs, the firmware's `printf` and the virtual analog oscillators (`src/dsp`). That's the
-  song, clips, instruments, sounds, parameters, playback, MIDI input, the MIDI engine, the UI and what it draws into.
-  The UI's objects (the views, the sound editor, the browsers) are the firmware's, made by their own constructors, so
-  what the firmware reads of them is what it reads on the device. The linker takes from all of it what the tests
-  reach.
-- **Stand-ins, written out.** What those sources refer to and isn't built is in the `unbuilt_*.cpp` files, one for
-  each part of the firmware left out: start-up, the scheduler, the allocator's fast paths, the audio engine, the
-  drivers, the SD card below its file system, and ARM-only signal processing. Each function has the firmware's
-  signature, declared by the firmware's own header, so a change to one stops the build; each variable its type and
-  the value the firmware gives it.
-- **What a stand-in does.** A question about the hardware is answered as the hardware answers with nothing
-  connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio routine has
-  nothing to render, no gate is scheduled and no voice starts, a note waiting for a render to start it in. What's
-  sent to hardware with nothing on the other end goes nowhere: what the display and the serial ports send, and what
-  the CV outputs' DAC and the output pins are given. The timers don't run, so the scheduler's clock and the timers'
-  registers read 0. Anything else fails the test which calls it, naming the function (`unbuilt.h`).
 - **The card routine.** The writer runs the card routine (`routineForSD()`) every 256 bytes it writes, and on the
   device MIDI input arrives there. A test saving a song can run its own there (`firmware_host::card_routine`, which
   `saveWhile()` in `tests/unit/instruments/song_files.h` sets), to send input partway through the write.
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the

@@ -23,13 +23,10 @@
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "instruments.h"
-<<<<<<< harness
+#include "loaded_song.h"
 #include "mocks/memory.h"
 #include "model/clip/clip_instance.h"
-=======
-#include "loaded_song.h"
 #include "model/mod_controllable/mod_controllable_audio.h"
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
 #include "model/settings/runtime_feature_settings.h"
 #include "modulation/midi/midi_param.h"
 #include "modulation/midi/midi_param_collection.h"

@@ -2,7 +2,6 @@
 // Song::readFromFile()), with every parameter of every kind set: each clip's and the song's values, a synth's and a
 // drum's routes, a MIDI clip's CCs, and automation. Everything loads back as it was saved.
 #include "CppUTest/TestHarness.h"
-<<<<<<< harness
 #include "fm18p_hosted.h"
 #include "gui/menu_item/synth_mode.h"
 #include "firmware_host.h"
@@ -10,13 +9,9 @@
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "instruments.h"
+#include "loaded_song.h"
 #include "mocks/memory.h"
 #include "model/action/action_logger.h"
-=======
-#include "firmware_host.h"
-#include "instruments.h"
-#include "loaded_song.h"
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
 #include "model/clip/clip.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/midi/midi_param.h"
@@ -491,7 +486,6 @@ TEST(SongRoundTripTests, AVirtualAnalogSynthWritesNoRouting) {
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("routing=\""));
 }
 
-<<<<<<< harness
 // The stereo widths of the song and of a synth load back as saved, and a song with none, as every song from before
 // there was one, saves none and loads at 0: unchanged sound
 TEST(SongRoundTripTests, TheStereoWidthsLoadBackAsSaved) {
@@ -1286,7 +1280,8 @@ TEST(SongRoundTripTests, AKitDrumsHostedControlIsSavedAndLoadsBack) {
 	delugeDealloc(loaded);
 	CHECK_TRUE(again.find("hostedControl4=\"1:20000000\"") != std::string::npos);
 	CHECK_EQUAL(std::string::npos, again.find("hostedControl1"));
-=======
+}
+
 namespace {
 // Each of a song's outputs' Track Link, in the song's order: "1" for on, "0" for off.
 std::string trackLinks(Song const& song) {
@@ -1335,5 +1330,4 @@ TEST(SongRoundTripTests, EachTracksTrackLinkLoadsBackAsSaved) {
 	const std::string saved = trackLinks(*world.song);
 	Loaded loaded{save(*world.song)};
 	STRCMP_EQUAL(saved.c_str(), trackLinks(*loaded.song).c_str());
->>>>>>> upstream 65351ac67461cd24e3d1851d2dde9fa07f88354d
 }

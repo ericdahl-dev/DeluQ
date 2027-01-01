@@ -211,21 +211,14 @@ public:
 	/// that goes with each: each Clip's, each kit row's and the backed up ones. With only, just that one: a preset
 	/// just read, whose ParamManagers are all backed up
 	void resolveLoadedDistortionModes(ModControllableAudio* only = nullptr);
-<<<<<<< ours
 	/// After reading a file, converts what each sound, kit, audio output and the song itself had from an old one
 	/// (ModControllableAudio::legacyConversions) in the same ParamManagers, and in their preset baselines. With only,
 	/// just that one's
 	void convertLegacyParams(ModControllableAudio* only = nullptr);
-	void replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument, bool keepNoteRowsWithMIDIInput = true);
-=======
-	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
-	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
-	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
 	// DeluQ patch 0148: an error, and nothing changed, if there is no memory for each Clip's params. The new Instrument, in no list
 	// then, is the caller's to put back
 	Error replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument,
 	                        bool keepNoteRowsWithMIDIInput = true);
->>>>>>> theirs
 	void stopAllMIDIAndGateNotesPlaying();
 	void stopAllAuditioning();
 	void deleteOrHibernateOutput(Output* output);

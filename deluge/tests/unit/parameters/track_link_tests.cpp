@@ -3629,7 +3629,7 @@ TEST(TrackLinkTests, UndoingAnEditWhichDeletedARouteRestoresItsPolarity) {
 TEST(TrackLinkTests, UndoingAnEditWhichDeletedAUnipolarRouteToASilentLevelIsHeard) {
 	constexpr int32_t route = routeId(PatchSource::LFO_GLOBAL_2, params::LOCAL_NOISE_VOLUME);
 	LinkedWorld world;
-	world.output.trackLink = false;
+	world.output.setTrackLink(false);
 	CHECK(PatchCable::getDefaultPolarity(PatchSource::LFO_GLOBAL_2) == Polarity::BIPOLAR);
 	world.b.paramManager.getPatchedParamSet()->params[params::LOCAL_NOISE_VOLUME].setCurrentValueBasicForSetup(
 	    std::numeric_limits<int32_t>::min());

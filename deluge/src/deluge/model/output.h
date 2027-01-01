@@ -142,7 +142,6 @@ public:
 	bool inValidState;
 	bool wasCreatedForAutoOverdub;
 	bool armedForRecording;
-<<<<<<< ours
 	/// Whether Track Link is on: the track's knobs and parameter menus edit its shared baselines, which every clip of
 	/// the track follows, rather than the clip value of the clip being edited
 	[[nodiscard]] bool isTrackLinked() const { return trackLink_; }
@@ -156,13 +155,8 @@ public:
 	/// stays the same, so nothing is shown here: the caller shows the new output, which refreshes the knobs and MIDI
 	/// Follow's controllers (View::setActiveModControllableTimelineCounter()).
 	void takeTrackLinkFrom(Output& replaced);
-=======
-	// Output settings are public throughout the existing firmware model.
-	// NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes)
-	bool trackLink{false};
 	/// DeluQ patch 0082: what the track sends to HAZE. A track's own: a preset neither has nor changes it
 	hosted::haze::Send hazeSend;
->>>>>>> theirs
 	// offset_shift also moves every value bound to the baseline, for an undo record whose baseline
 	// could not hold the whole of a rebase's difference.
 	Error setPresetParameter(Song* song, ModControllable* owner, deluge::modulation::params::Kind kind, int32_t id,
