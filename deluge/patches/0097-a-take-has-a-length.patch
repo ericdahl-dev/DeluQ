@@ -17,7 +17,7 @@ Test: HeadlessTests, ArrangementTake (deluge/tests/unit/headless/arrangement_tak
   AKnobTurnedAsRecordingStartsOnAClipThatPlaysBackwards and NoLengthHasNoPositionButTheStart stop the PC's tests without the patch
 
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92..645fb934b89618a9f2c59efe3762c6e0e6c071c0 100644
+index ad209f9d097337a42473c6e5156c83e410c4e77e..7e04df06f847350cb77e1a6d540728e7227eed13 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -202,6 +202,10 @@ int32_t wrapLivePos(int32_t pos, int32_t loopLength, bool reversed) {
@@ -31,7 +31,7 @@ index d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92..645fb934b89618a9f2c59efe3762c6e0
  	int32_t const wrapped = pos % loopLength;
  	return wrapped < 0 ? wrapped + loopLength : wrapped;
  }
-@@ -1246,7 +1250,8 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
+@@ -1247,7 +1251,8 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
  			int32_t newLength = loopLength;
  
  			if (type == ClipType::INSTRUMENT) {
@@ -41,7 +41,7 @@ index d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92..645fb934b89618a9f2c59efe3762c6e0
  				// Yes, call this even if length is staying the same,  because there might be shorter NoteRows.
  				newClip->increaseLengthWithRepeats(modelStack, newLength, IndependentNoteRowLengthIncrease::ROUND_UP,
  				                                   true);
-@@ -1273,6 +1278,11 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
+@@ -1274,6 +1279,11 @@ bool Clip::possiblyCloneForArrangementRecording(ModelStackWithTimelineCounter* m
  			}
  			if (type == ClipType::INSTRUMENT) {
  				newPlayPos += repeatCount * loopLength;
@@ -54,7 +54,7 @@ index d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92..645fb934b89618a9f2c59efe3762c6e0
  			newClip->setPos(modelStack, newPlayPos, true);
  			newClip->resumePlayback(modelStack, false); // Don't sound
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index d33db66a4426a2404790b53585b29953a12fc4a8..d680900dd2b1940a8d5614e4fd9d86314d708c2e 100644
+index 22fb767d6a1da5104c7c05d4c0d15705727e7959..69e3ca91cbf3d444c024a648855565af31ed87e6 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -208,9 +208,9 @@ public:
@@ -67,5 +67,5 @@ index d33db66a4426a2404790b53585b29953a12fc4a8..d680900dd2b1940a8d5614e4fd9d8631
 -	int32_t repeatCount;
 +	int32_t repeatCount = 0; // DeluQ patch 0097
  
- 	uint32_t indexForSaving; // For use only while saving song
+ 	uint32_t indexForSaving{0}; // For use only while saving song
  

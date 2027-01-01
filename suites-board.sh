@@ -4,7 +4,7 @@
 # real-time rights), one summary line per suite, each suite's output in suite-<name>.txt. DELUGE_DOCKER=1 runs each in
 # the deluge-armhf container instead, as before the board had the armhf libraries.
 # Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
-#   there), HEADLESS_AUDIO (default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
+#   there), OLD_FILES (the same for the files old firmware saved), HEADLESS_AUDIO (default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
 # suites.txt (copied with this script) says which suites are pure. Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
@@ -43,7 +43,7 @@ report() {
 pure() {
 	t=$1; shift; limit=600
 	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
-		v=""; [ $t = InstrumentTests ] && v="-v $S/recorded:$RECORDED:ro"
+		v=""; [ $t = InstrumentTests ] && v="-v $S/recorded:$RECORDED:ro -v $S/old_files:$OLD_FILES:ro"
 		$(in_docker $v -- "$@") timeout -s KILL 600 /run/$t > "$S/suite-$t.txt" 2>&1
 	else env HOME=/tmp "$@" timeout -s KILL 600 "$S/$t" > "$S/suite-$t.txt" 2>&1; fi
 }

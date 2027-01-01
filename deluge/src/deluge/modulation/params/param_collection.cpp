@@ -83,7 +83,7 @@ Output* ParamCollection::getLinkedOutput(ModelStackWithThreeMainThings const* mo
 		return nullptr;
 	}
 	auto* output = static_cast<Clip*>(timeline)->output;
-	return (output != nullptr) && output->trackLink ? output : nullptr;
+	return (output != nullptr) && output->isTrackLinked() ? output : nullptr;
 }
 
 Output* ParamCollection::getLinkedOutput(ModelStackWithThreeMainThings const* modelStack,
@@ -93,6 +93,12 @@ Output* ParamCollection::getLinkedOutput(ModelStackWithThreeMainThings const* mo
 	if (output != nullptr && id == deluge::modulation::params::UNPATCHED_STUTTER_RATE
 	    && (kind == Kind::UNPATCHED_SOUND || kind == Kind::UNPATCHED_GLOBAL) && modelStack->modControllable != nullptr
 	    && modelStack->modControllable->isQuantizedStuttering()) {
+		return nullptr;
+	}
+	// DeluQ patch 0020: a hosted control is its clip's own, linked or not. Its baseline may be the unset marker, which is no value to
+	// keep an offset from
+	if (kind == Kind::UNPATCHED_SOUND && id >= deluge::modulation::params::UNPATCHED_HOSTED_1
+	    && id <= deluge::modulation::params::UNPATCHED_HOSTED_8) {
 		return nullptr;
 	}
 	return output;

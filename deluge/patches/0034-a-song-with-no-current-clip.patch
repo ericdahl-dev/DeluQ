@@ -12,7 +12,7 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   ANoteIsPlayedOnTheTracksOfASongWithNone. Crashes without the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 108b6d893a8c8f41cb8f64a902d5e4df3dc5f589..66c3721c6add06f02681320e0a7937776b99ecb2 100644
+index 64b2c9ca996b2d1ecca0aca9e25860ddf2faee3a..bf6ef83c18d22e2e662aa2f4682cc6d77239cbad 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -90,7 +90,8 @@ Clip* getCurrentClip() {

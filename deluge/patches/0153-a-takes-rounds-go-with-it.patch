@@ -68,7 +68,7 @@ index 4f129225ed3d7225558b97935a1925cf20fcf95a..8fe594728ac8e9c1b384d221ce4a667a
  	Action* firstAction[2];
  
 diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
-index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..4c7069b4c7ab49c6e2a195387eaec0bce984271d 100644
+index 8e188d8306f67ccaf6b03d3c95ca78f647a87c16..4b53592e5113bb98674c4712f491747053909c74 100644
 --- a/deluge/src/deluge/model/clip/audio_clip.cpp
 +++ b/deluge/src/deluge/model/clip/audio_clip.cpp
 @@ -329,6 +329,10 @@ void AudioClip::finishLinearRecording(ModelStackWithTimelineCounter* modelStack,
@@ -83,10 +83,10 @@ index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..4c7069b4c7ab49c6e2a195387eaec0bc
  			action->recordAudioClipSampleChange(this);
  		}
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 0bc270b7eac381572fc492af9c1c7c4a01700389..6a9c859e0644fff705c3bda0d55f4860d43414f0 100644
+index ba9d5adc82c1018241d342e1f33f0c4f943bc515..b74cb5fc159691557abdb0ff11aeba52922f78cf 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -936,7 +936,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
+@@ -937,7 +937,11 @@ void Clip::posReachedEnd(ModelStackWithTimelineCounter* modelStack) {
  			// consequence - pointer pointing to it!
  			if (true || type != ClipType::AUDIO) {
  				D_PRINTLN("getting new action");

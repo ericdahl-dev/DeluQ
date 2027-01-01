@@ -95,7 +95,7 @@ index c89e44fd5ea3d821e9a78b068aa14c55a1b3d619..512e9a2548bc92ee8f95db6025f9bd0a
  
  		clip->stopAllNotesPlaying(
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 2bc514d848af6cc6aa5e648ca1c51bd98f92f21a..1ec3b55f0f9e8640c367e66496df05f143f06563 100644
+index a18573170277db12214f2b7c059ecd3215781b27..a58ff319401c5bf8ab6bbb8a56c49a901d0d11f2 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -21,6 +21,7 @@
@@ -153,10 +153,10 @@ index 2bc514d848af6cc6aa5e648ca1c51bd98f92f21a..1ec3b55f0f9e8640c367e66496df05f1
  
  	// Must unsolo the Clip before we delete it, in case its play-pos needs to be grabbed for another Clip
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index e05dffad43eb2bfc1406c4ec98e11b578d174ed9..62da9151147f232962fa66fe9422361eb5419679 100644
+index fcb202dadce6650a3c0f18b1a702dbf4b3cbfdd7..8c7afb16b17e7acce92a43df9ad9f5d0d9b686e8 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -402,6 +402,7 @@ public:
+@@ -405,6 +405,7 @@ public:
  	                       bool clarifyPerColumn = false) const;
  	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
  	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);

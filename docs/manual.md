@@ -589,7 +589,8 @@ each one: the same volume the Deluge's volume gold knob sets, so undo takes a tu
 one turn of an encoder goes from 0 to 50. For a kit it is the kit's own volume, the one its volume gold knob sets with
 affect entire on, not a drum's. With a step held in a clip on the Deluge, that clip's track takes the turn on the step,
 as its gold knob would; the other tracks' volumes are set as usual. MIDI and CV tracks have no volume, so their encoders
-do nothing. Turning one raises no popup: the number in the strip is the value, shown at once. Leave the page (Mix
+do nothing. With
+[Track Link](#encoders) on, as it is for a new track, a turn sets the volume of all the track's clips. Turning one raises no popup: the number in the strip is the value, shown at once. Leave the page (Mix
 again, or a view button) and the encoders go back to their usual jobs ([Encoders](#encoders)). The master, tempo and
 swing encoders work the same on the page.
 Not yet tried on the Push.
@@ -685,8 +686,8 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   touching another encoder starts a new undo step. The exception: **while you record into the arranger** the Deluge
   keeps no undo steps, so a setting turned then stays as you turned it, and Delete and a touch then can't be undone
   either.
-- **A setting belongs to the sound, not to the clip.** A control on MAIN is this clip's own, so two clips of a track
-  can have two values; a setting is the same in every clip of the track. When the track has more than one clip, the
+- **A setting belongs to the sound, not to the clip.** A control on MAIN is this clip's own, with
+  [Track Link](#encoders) on too, so two clips of a track can have two values; a setting is the same in every clip of the track. When the track has more than one clip, the
   top line says which for a second and a half, when you choose a page and at your first turn on it: `THIS CLIP` on
   MAIN, `ALL CLIPS` on SHAPE and TRIM.
 - **A setting can't be automated.** With Record on, SHAPE and TRIM say `NO AUTO` beside the drum's name: a turn is
@@ -944,9 +945,18 @@ On the Mix page track encoders 1 to 8 set the volumes, pans or sends to HAZE of 
 On the Device page, on an FM1-8P, 303, MINI, DRUM, RXL or M24 track, they turn the synth's eight controls ([The Device page](#the-device-page)), and on HAZE's page its eight
 ([HAZE's page](#hazes-page)).
 
-With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
-of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
-(Master button in clip view), under Actions, then Track Link.
+**Track Link** says whose value a knob, a menu or the Mix page sets: with it on, the track's, so every clip of the track
+follows, and a clip that was set differently keeps its difference; with it off, this clip's alone. **It is on for every new track, and for
+the tracks of a song saved before Track Link existed**; it was off. A song saved since keeps what it was saved with, so
+in a song you made on DeluQ before this it is off. Nothing sounds different until you turn something. It is in the clip's
+sound menu (Master button in clip view), under Actions, then Track Link, and is saved with the song.
+
+- What you record, and a turn with a step held, is the clip's own either way. So are the eight controls of the FM1-8P, 303,
+  MINI, DRUM, RXL and M24 on [the Device page](#the-device-page).
+- With it on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip of the
+  track, as one change that undo takes back.
+
+(Tested on a PC; not yet tried on the Push.)
 
 ### The Master knob
 
@@ -1053,6 +1063,21 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
   kit it bends every drum. Note repeat goes on as before while you bend.
 - **Changing view with your finger on the strip** ends the swipe or the bend (a held bend springs back); lift and touch
   again to use the strip in the new view.
+
+### The arranger's loop
+
+The Deluge's ARRANGER LOOP plays a part of the arrangement round and round. Switch it on in COMMUNITY FEATURES (Shift +
+Master pressed); it is off until you do. (Tested on a PC; **not yet tried on the Push or the board.**)
+
+- **The loop has a row of its own,** under the lowest track in the arranger: green where it starts, red where it ends, yellow
+  between. Until you move them it is the whole arrangement.
+- **To move an end,** press its pad, which then blinks, and press the pad it is to go to. Press the blinking one again to leave it.
+  The end can be past the last clip.
+- **The upper-row button of that row** ([the sidebar](#the-sidebar-scene-and-upper-row-buttons)) switches the loop off and on for
+  this song.
+- **Hold a pad inside the loop and press Play** to start at its beginning. Started past its end, the arrangement plays on to the end.
+- It doesn't loop while you record, nor in [a bounce](#bounce-a-song-to-a-wav-file) or an export, which go through to the end.
+- The loop is saved with the song. Clearing the arrangement, or recording a new one from song view, sets it back to the whole.
 
 ### The Push's own colors
 
@@ -2011,7 +2036,15 @@ far at 15 times a second as at once every few seconds.
 down to make up for it. The Deluge's firmware does this by how far the old warble moved on a Deluge. On DeluQ it moved less
 than that, because DeluQ renders in longer pieces: a warble you set by ear on DeluQ before now comes out about 2 times as deep at
 a slow rate and up to 8 times as deep at a fast one. Turn its depth down and save the song again. A song made on a Deluge
-is now closer to how it sounds there. The WARBLE modulation effect is unchanged.
+is now closer to how it sounds there. This is the LFO's shape; the modulation effect of that name is next.
+
+**The modulation effects WARBLE and DIMENSION** are now about as loud as the others. They were up to 5 dB (WARBLE) and 2 dB
+(DIMENSION) louder. A song or preset saved before this is turned up by as much when it is loaded, in the volume of the
+sound, kit, audio track or song that has the effect, so its level stays within about 0.2 dB. Two exceptions:
+
+- **A volume that is already high can't go up enough.** WARBLE with no feedback needs the volume at 37 or under, DIMENSION at 44 or
+  under. From 40 (a new synth's) WARBLE comes out about 1 dB quieter than it was, and from 50 it is 5 dB, DIMENSION 2 dB.
+- **On a whole kit or the whole song,** the reverb of what is in it goes up with the volume: by up to 5 dB with WARBLE, 2 dB with DIMENSION.
 
 **Envelopes 3 and 4 now release** when you let go of a note, as envelopes 1 and 2 do. Before, they stayed at their sustain level
 until the note had faded out. And envelopes 2 to 4 now release with their RELEASE at 50 too: very slowly, where they used to
@@ -2052,6 +2085,10 @@ was a triangle or analog saw, carried over from another mode, played as a pluck 
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
 
+**Choosing another mode for a PHYSICAL synth** takes away the patch cables that the mode brought, and sets its modulators' levels back to a new
+sound's. They stayed before, so an FM or COMPLEX sound made from one began with its modulators all the way up. A song
+you saved like that keeps them.
+
 ## The complex synth's modulators
 
 The Deluge's COMPLEX synth mode, one of the modes in a synth's MASTER menu, gives each oscillator a modulator that works on its
@@ -2069,6 +2106,11 @@ too: there two resonators a few cents apart beat against each other.
 **Complex sounds you saved before this can change:** a modulator of the FM type now goes about a sixth as deep at the
 same level, so a sound that uses one is plainer. Turn its level up to get closer. At 50 it goes about as deep as 20 did,
 so what was deeper than that is out of reach. A sine with SHAPE (feedback) differs a little. The other synth modes are as they were.
+
+**RATIO goes by subharmonics below 0.50:** 1/2, 1/3, 1/4 and so on to 1/12, shown as fractions. They are exact now, here and
+in the PHYSICAL mode, where a RATIO is the nearest hundredth. So a modulator you saved at 0.33, 0.17, 0.14, 0.13, 0.11, 0.09 or
+0.08 plays a little off where it was, by 17 to 71 cents (0.33: 17 up; 0.13: 68 down; 0.08: 71 up), and no longer
+beats against its oscillator. For another number pick a finer digit with the X knob. What moves the pitch is as before.
 
 ## The FM1-8P synth
 

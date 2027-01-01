@@ -11,7 +11,7 @@ Test: InstrumentTests (deluge/tests/unit/instruments/instrument_input_tests.cpp)
   fails without the patch (E170)
 
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 0835b9d7801abcf90240315d2424bb0963ed19cb..0bc270b7eac381572fc492af9c1c7c4a01700389 100644
+index e298e247b17dd9603609cb518607c9e9f745b4dd..ba9d5adc82c1018241d342e1f33f0c4f943bc515 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -27,6 +27,7 @@
@@ -22,7 +22,7 @@ index 0835b9d7801abcf90240315d2424bb0963ed19cb..0bc270b7eac381572fc492af9c1c7c4a
  #include "model/consequence/consequence_clip_begin_linear_record.h"
  #include "model/consequence/consequence_output_existence.h"
  #include "model/output.h"
-@@ -865,6 +866,23 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
+@@ -866,6 +867,23 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
  
  	modelStack->song->deleteBackedUpParamManagersForClip(this);
  
@@ -46,7 +46,7 @@ index 0835b9d7801abcf90240315d2424bb0963ed19cb..0bc270b7eac381572fc492af9c1c7c4a
  	if (output) {
  
  		if (isActiveOnOutput() && playbackHandler.isEitherClockActive()) {
-@@ -883,7 +901,7 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
+@@ -884,7 +902,7 @@ void Clip::prepareForDestruction(ModelStackWithTimelineCounter* modelStack,
  		}
  
  		else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {

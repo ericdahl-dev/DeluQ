@@ -110,10 +110,10 @@ index 76af5fa192e14cf5e3756edde5950331fadd9409..a44292c9700880cca5fd77be06c943fb
  	logAction("AudioDriver::routine");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be20d86d87 100644
+index d267601227e5ecff7c3b4fef8b1237f312a27c79..3e7c2e6a9cd3391fdbf4c4eab9a0a3a677eaff3d 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -566,6 +566,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+@@ -568,6 +568,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
  		reader.exitTag("osc2", true);
  	}
  
@@ -227,7 +227,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be
  	}
  	if (plan.inMono.has(EffectStage::EQ)) {
  		processEQ(sound_voices, paramManager, bass, treble);
-@@ -3938,6 +3979,9 @@ void Sound::writeSynthMode(SynthMode value) {
+@@ -3967,6 +4008,9 @@ void Sound::writeSynthMode(SynthMode value) {
  	numPhysical_ +=
  	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
  	synthMode = value;
@@ -237,7 +237,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be
  }
  
  void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
-@@ -4076,7 +4120,7 @@ bool Sound::anyNoteIsOn() {
+@@ -4105,7 +4149,7 @@ bool Sound::anyNoteIsOn() {
  		return (getArp()->hasAnyInputNotesActive());
  	}
  
@@ -246,7 +246,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be
  }
  
  bool Sound::hasFilters() {
-@@ -5259,6 +5303,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
+@@ -5288,6 +5332,21 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
  	}
  
  	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
@@ -268,7 +268,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be
  
  	if (transpose != 0) {
  		writer.writeAttribute("transpose", transpose);
-@@ -6062,6 +6121,9 @@ void Sound::killAllVoices() {
+@@ -6091,6 +6150,9 @@ void Sound::killAllVoices() {
  		voice->setAsUnassigned(nullptr);
  	}
  	voices_.clear();
@@ -279,7 +279,7 @@ index b8c13a0a841dbc80439743b4bdf5fdb17b701a8a..8845f34b8621ec81f7ec95b874bcc3be
  
  const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {
 diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
-index a4e587e1c27065b13c8b2c436720ad5d5806a361..6eb063f19ad6e98b2d57066f39b919d37ec10cb4 100644
+index b8e9ee3487fa9979bcf281d3f51ddffd15d3fe6a..f8426978ea6e677781dc69f0683752ef2a6346ed 100644
 --- a/deluge/src/deluge/processing/sound/sound.h
 +++ b/deluge/src/deluge/processing/sound/sound.h
 @@ -18,6 +18,7 @@
@@ -290,7 +290,7 @@ index a4e587e1c27065b13c8b2c436720ad5d5806a361..6eb063f19ad6e98b2d57066f39b919d3
  #include "model/clip/deferred_note_ons.h"
  #include "model/mod_controllable/mod_controllable_audio.h"
  #include "model/sample/sample_recorder.h"
-@@ -403,6 +404,14 @@ public:
+@@ -404,6 +405,14 @@ public:
  	/// @brief Does this sound have any active voices?
  	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
  

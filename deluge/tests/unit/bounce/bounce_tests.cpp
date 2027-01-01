@@ -15,6 +15,7 @@
 #include "host_failure.h"
 #include "host_stop.h"
 #include "master_record.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "../headless/song_content.h"
 #include <algorithm>
@@ -484,6 +485,31 @@ TEST(Bounce, AnArrangementIsBouncedToItsEnd) {
 	CHECK_TEXT(readWav(options.out, 0, kOneBarFrames).peak < kSilent,
 	           "the first bar, where the arrangement has nothing, isn't silent: played as the session?");
 	std::remove(options.out.c_str());
+}
+
+// The arranger's loop (upstream's community feature, which the card's settings may have on) is for playing: a bounce goes through to
+// the end, as the firmware's own stem export does. Here the loop is the silent first bar.
+TEST(Bounce, TheArrangersLoopIsNotInTheBounce) {
+	std::ifstream in(sourceDir() + "/BOUNCEARR.XML", std::ios::binary);
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	std::string const layout = "sessionLayout=\"0\"";
+	size_t const at = text.find(layout);
+	CHECK(at != std::string::npos);
+	text.insert(at + layout.size(), " arrangerLoopStart=\"0\" arrangerLoopEnd=\"384\"");
+	std::string const file = tempPath("loop.XML");
+	std::ofstream(file, std::ios::binary) << text;
+	auto options = sawSong("loop.wav");
+	options.songFile = file;
+	CHECK(bounce::run(options).ok); // The first bounce of a run starts the firmware, which reads the card's settings
+	auto const was = runtimeFeatureSettings.get(RuntimeFeatureSettingType::EnableArrangerLoop);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, RuntimeFeatureStateToggle::On);
+	auto const result = bounce::run(options);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, was);
+	std::remove(file.c_str());
+	CHECK_TEXT(result.ok, result.error.c_str());
+	int32_t const secondBar = readWav(options.out, kOneBarFrames).peak;
+	std::remove(options.out.c_str());
+	CHECK_TEXT(secondBar > kSilent, "the loop, a silent bar, played again in place of the second bar");
 }
 
 // A song of samples, bounced: a synth looping a 1.2 kHz sine on the right of a stereo file, and a 3 s audio clip of
