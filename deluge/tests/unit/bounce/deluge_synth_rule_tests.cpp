@@ -1,10 +1,23 @@
-// Which of the Deluge's own sounds go into a set for Live as notes with the DelugeSynth plugin (deluge_synth_rule.h). The rule reads text, so no engine runs here.
+// Which of the Deluge's own sounds go into a set for Live as notes with the DelugeSynth plugin (deluge_synth_rule.h).
 // What each case is held against is in the pull request of 2026-12-31: both engines' renders of one sound a feature.
 // CppUTest makes "new" a macro, which the headers of containers don't stand: they come first.
 #include "deluge_synth_rule.h"
 #include <fstream>
 #include <iterator>
 #include <string>
+
+#ifdef IN_UNIT_TESTS // The bounce has the engine. The text tests run alone too.
+#include "bounce.h"
+#include "bounce_test_card.h"
+#include "model/clip/instrument_clip.h"
+#include "model/song/song.h"
+#include "processing/sound/sound_instrument.h"
+#include "storage/storage_manager.h"
+#include "../headless/song_content.h"
+#include <filesystem>
+
+extern Song* currentSong;
+#endif
 
 #include "CppUTest/TestHarness.h"
 
@@ -37,6 +50,7 @@ std::string const kSaw = R"(<?xml version="1.0" encoding="UTF-8"?>
 </sound>
 )";
 std::string const kArpOff = R"(arpeggiator mode="off" syncLevel="7" arpMode="off" noteMode="up")";
+std::string const kArpOn = R"(arpeggiator mode="up" syncLevel="7" arpMode="arp" noteMode="up")";
 
 std::string whyNot(std::string const& sound, bool ducked = false) {
 	std::string all;
@@ -123,8 +137,17 @@ TEST(DelugeSynthRule, theSmoothDistortionCountsOnlyWhereItDistorts) {
 	IS_NOTES("maxVoices", "clippingAmount=\"6\" maxVoices");
 }
 
-TEST(DelugeSynthRule, anArpeggiatorIsNotesUnlessItPlaysByChance) {
-	std::string const arp = replaced(kSaw, kArpOff, R"(arpeggiator mode="up" syncLevel="7" arpMode="arp" noteMode="up")");
+TEST(DelugeSynthRule, saturationAloneDefaultsToSmooth) {
+	std::string const old = replaced(kSaw, "distortionMode=\"legacy\"", "");
+	STRCMP_EQUAL("", whyNot(replaced(old, "defaultParams ", "defaultParams saturation=\"0x80000000\" ")).c_str());
+	STRCMP_EQUAL("its smooth distortion", whyNot(replaced(old, "defaultParams ", "defaultParams saturation=\"0x20000000\" ")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(old, "maxVoices", "clippingAmount=\"6\" maxVoices")).c_str());
+	IS_NOTES("defaultParams ", "defaultParams saturation=\"0x20000000\" ");
+	IS_AUDIO("its distortion mode", "distortionMode=\"legacy\"", "distortionMode=\"new\"");
+}
+
+TEST(DelugeSynthRule, anArpeggiatorThatPlaysByChanceIsAudio) {
+	std::string const arp = replaced(kSaw, kArpOff, kArpOn);
 	STRCMP_EQUAL("", whyNot(arp).c_str());
 	STRCMP_EQUAL("the order of its arpeggiator's notes", whyNot(replaced(arp, "noteMode=\"up\"", "noteMode=\"random\"")).c_str());
 	STRCMP_EQUAL("notes of its that come by chance", whyNot(replaced(arp, "ratchetProbability=\"0x80000000\"", "ratchetProbability=\"0x00000000\"")).c_str());
@@ -152,6 +175,7 @@ TEST(DelugeSynthRule, aSampledSoundNamesItsFiles) {
 	STRCMP_EQUAL("its sample's crossfade", whyNot(replaced(sampled, "reversed", "loopCrossfadeMs=\"50\" reversed")).c_str());
 	STRCMP_EQUAL("its sample's time stretching", whyNot(replaced(sampled, "timeStretchEnable=\"0\"", "timeStretchEnable=\"1\"")).c_str());
 	STRCMP_EQUAL("samples of its that take turns", whyNot(replaced(sampled, zone, zone + "<roundRobinAlternates />")).c_str());
+	STRCMP_EQUAL("a setting nobody has compared (newPart)", whyNot(replaced(sampled, zone, zone + "<newPart />")).c_str());
 }
 
 TEST(DelugeSynthRule, whatComesFromOutsideOrMovesIsAudio) {
@@ -175,6 +199,75 @@ TEST(DelugeSynthRule, whatNobodyComparedIsAudio) {
 	IS_AUDIO("a setting nobody has compared (newWay)", "<osc2 ", "<osc2 newWay=\"1\" ");
 	IS_AUDIO("a setting that is moved there (newPlace)", "destination=\"pitch\"", "destination=\"newPlace\"");
 	IS_AUDIO("what moves its settings", "source=\"lfo1\"", "source=\"newSource\"");
+}
+
+TEST(DelugeSynthRule, anUnknownChildIsAudioEvenWhenIdle) {
+	for (std::string const tag : {"osc1", "unison", "lfo1", "lfo2", "delay", "arpeggiator", "patchCable", "envelope1", "equalizer"}) {
+		size_t const end = kSaw.find("/>", kSaw.find("<" + tag + " "));
+		std::string const sound = std::string(kSaw).replace(end, 2, "><newPart /></" + tag + ">");
+		STRCMP_EQUAL_TEXT("a setting nobody has compared (newPart)", whyNot(sound).c_str(), tag.c_str());
+	}
+	IS_AUDIO("a setting nobody has compared (newPart)", "<unison", "<sidechain><newPart /></sidechain><unison");
+	IS_AUDIO("a setting nobody has compared (newPart)", "<unison", "<modKnobs><modKnob><newPart /></modKnob></modKnobs><unison");
+	IS_AUDIO("a setting nobody has compared (newPart)", "<patchCables>", "<patchCables newPart=\"1\">");
+	IS_AUDIO("a setting nobody has compared (newPart)", "amount=\"0x3FFFFFE8\" />", "amount=\"0\"><depthControlledBy newPart=\"1\" /></patchCable>");
+}
+
+TEST(DelugeSynthRule, aNameThatOnlyLooksFamiliarIsAudio) {
+	IS_AUDIO("a setting nobody has compared (envelope5)", "<envelope1 ", "<envelope5 ");
+	IS_AUDIO("a setting nobody has compared (lfo5)", "<lfo2 ", "<lfo5 ");
+	IS_AUDIO("a setting nobody has compared (lastLockedNew)", kArpOff, kArpOff + " lastLockedNew=\"0\"");
+	IS_AUDIO("a setting nobody has compared (hostedControl9)", "defaultParams ", "defaultParams hostedControl9=\"0x00000000\" ");
+}
+
+TEST(DelugeSynthRule, anUnknownValueIsAudioEvenWhenIdle) {
+	IS_NOTES("polarity=\"bipolar\"", "polarity=\"unipolar\"");
+	for (std::string const value : {"new", "unipolar2"}) {
+		IS_AUDIO("a patch cable's polarity", "polarity=\"bipolar\" amount=\"0x3FFFFFE8\"", "polarity=\"" + value + "\" amount=\"0x00000000\"");
+	}
+	IS_AUDIO("an LFO's shape", "<lfo2 type=\"triangle\"", "<lfo2 type=\"new\"");
+	IS_AUDIO("a setting nobody has compared (syncType)", "syncType=\"0\"", "syncType=\"99\"");
+	IS_AUDIO("a setting nobody has compared (detune)", "detune=\"8\"", "detune=\"new\"");
+	IS_AUDIO("a setting nobody has compared (pan)", "pan=\"0x00000000\"", "pan=\"new\"");
+	IS_AUDIO("a setting nobody has compared (analog)", "analog=\"0\"", "analog=\"2\"");
+	IS_AUDIO("what moves its settings", "source=\"lfo1\" destination=\"pitch\" polarity=\"bipolar\" amount=\"0x08000000\"", "source=\"new\" destination=\"pitch\" amount=\"0x00000000\"");
+	IS_AUDIO("its arpeggiator's velocity", kArpOff, kArpOff + " mpeVelocity=\"new\"");
+	IS_AUDIO("its arpeggiator's chords", kArpOff, kArpOff + " chordType=\"new\"");
+}
+
+TEST(DelugeSynthRule, theWritersRangesAndKnobAssignmentsAreKnown) {
+	IS_AUDIO("a setting nobody has compared (voicePriority)", "voicePriority=\"1\"", "voicePriority=\"3\"");
+	IS_AUDIO("a setting nobody has compared (num)", "num=\"1\"", "num=\"9\"");
+	IS_AUDIO("a setting nobody has compared (spread)", "spread=\"0\"", "spread=\"51\"");
+	IS_AUDIO("a setting nobody has compared (warbleVersion)", "<lfo2 ", "<lfo2 warbleVersion=\"99\" ");
+	IS_AUDIO("a setting nobody has compared (controlsParam)", "<unison", R"(<modKnobs><modKnob controlsParam="new" /></modKnobs><unison)");
+	IS_AUDIO("a setting nobody has compared (patchAmountFromSource)", "<unison", R"(<modKnobs><modKnob controlsParam="pan" patchAmountFromSource="new" /></modKnobs><unison)");
+}
+
+TEST(DelugeSynthRule, theOtherDx7EngineAndLinearInterpolationAreAudio) {
+	IS_NOTES("type=\"saw\"", "type=\"dx7\" dx7enginemode=\"0\"");
+	IS_AUDIO("its DX7 engine's settings", "type=\"saw\"", "type=\"dx7\" dx7enginemode=\"1\"");
+	IS_AUDIO("its sample's linear interpolation", "type=\"saw\"", "type=\"sample\" linearInterpolation=\"1\" fileName=\"A.WAV\"");
+}
+
+TEST(DelugeSynthRule, onlyThePlainArpeggiatorSettingsPass) {
+	IS_NOTES(kArpOff, kArpOn + R"( stepRepeat="1" chordType="0" mpeVelocity="off")");
+	IS_AUDIO("its arpeggiator's chords", kArpOff, kArpOn + " chordType=\"3\"");
+	IS_AUDIO("its arpeggiator's repeated steps", kArpOff, kArpOn + " stepRepeat=\"3\"");
+	IS_AUDIO("its arpeggiator's velocity", kArpOff, kArpOn + " mpeVelocity=\"y\"");
+	std::string const arp = replaced(kSaw, kArpOff, kArpOn);
+	for (std::string const name : {"rhythm", "sequenceLength"}) {
+		char const* const why = name == "rhythm" ? "its arpeggiator's rhythm" : "its arpeggiator's sequence length";
+		IS_AUDIO(why, kArpOff, kArpOn + " " + name + "=\"0xA0000000\"");
+		STRCMP_EQUAL(why, whyNot(replaced(arp, "defaultParams ", "defaultParams " + name + "=\"0xA0000000\" ")).c_str());
+	}
+}
+
+/// The firmware gives its synths cables from aftertouch and Y, which rest at nothing: the caller refuses the notes that move them.
+TEST(DelugeSynthRule, cablesFromPressureAndYAtRestAreNotes) {
+	IS_NOTES("source=\"lfo1\"", "source=\"aftertouch\"");
+	IS_NOTES("source=\"lfo1\"", "source=\"y\"");
+	IS_AUDIO("what moves its settings", "source=\"lfo1\"", "source=\"x\"");
 }
 
 TEST(DelugeSynthRule, everyReasonIsGivenOnce) {
@@ -202,6 +295,10 @@ TEST(DelugeSynthRule, damagedTextIsAudio) {
 	STRCMP_EQUAL("its sound can't be read", whyNot("").c_str());
 	STRCMP_EQUAL("its sound can't be read", whyNot("<sound><osc1></sound>").c_str());
 	STRCMP_EQUAL("its sound can't be read", whyNot("<sound mode=\"subtractive\" />").c_str());
+	IS_AUDIO("its sound can't be read", "type=\"saw\"", "type=\"new\" type=\"saw\"");
+	IS_AUDIO("its sound can't be read", "type=\"saw\"", "type=\"\"");
+	IS_AUDIO("its sound can't be read", "<patchCables>", "<patchCables /><patchCables>");
+	IS_AUDIO("its sound can't be read", "<unison", "<osc1 type=\"saw\">new</osc1><unison");
 	std::string deep;
 	for (int i = 0; i < 100000; i++) {
 		deep += "<a>";
@@ -220,5 +317,51 @@ TEST(DelugeSynthRule, aSongsSynthIsNotes) {
 		return song.substr(at, end + std::string_view(to).size() - at);
 	};
 	size_t const clips = song.find("<sessionClips>");
-	STRCMP_EQUAL("", whyNot(part("<sound\n", "</sound>", 0) + part("<soundParams", "</soundParams>", clips) + part("<arpeggiator", "/>", clips)).c_str());
+	std::string const sound = part("<sound\n", "</sound>", 0) + part("<soundParams", "</soundParams>", clips) + part("<arpeggiator", "/>", clips);
+	STRCMP_EQUAL("", whyNot(sound).c_str());
 }
+
+namespace {
+std::string const kInstrument = R"(<sound presetName="0" presetFolder="SYNTHS" mode="subtractive" modFXType="none"><osc1 type="saw" /><osc2 type="square" /></sound>)";
+std::string const kLayered = R"(<soundParams>
+	<patchCables><patchCable source="velocity" destination="volume" polarity="bipolar" amountLayered="1:3FFFFFE8" /></patchCables>
+	<layeredUnpatchedParams saturation="1:80000000" />
+	<layeredPatchedParams oscAVolume="1:7FFFFFFF" volumePostFX="1:4CCCCCA8" pan="1:12345678" />
+</soundParams>)";
+} // namespace
+
+TEST(DelugeSynthRule, layeredSettingsNeedThePresetWriter) {
+	char const* const reason = "its layered song settings need the preset writer";
+	STRCMP_EQUAL(reason, whyNot(kInstrument + kLayered).c_str());
+	IS_AUDIO(reason, "amount=\"0x3FFFFFE8\"", "amountLayered=\"1:3FFFFFE8\"");
+	IS_AUDIO(reason, "<envelope1 ", "<layeredPatchedParams pan=\"1:12345678\" /><envelope1 ");
+	IS_AUDIO(reason, "<envelope1 ", "<layeredUnpatchedParams saturation=\"1:80000000\" /><envelope1 ");
+}
+
+#ifdef IN_UNIT_TESTS
+TEST(DelugeSynthRule, thePresetWriterGivesThePluginTheClipsSound) {
+	using sampled_song::SongFile;
+	std::string const clip = R"(<instrumentClip instrumentPresetName="0" instrumentPresetFolder="SYNTHS" isPlaying="1" length="384" section="0">)"
+	                         + kLayered + "<noteRows>" + SongFile::row(60, {{0, 48}}) + "</noteRows></instrumentClip>";
+	char folder[] = "/tmp/synth-rule-XXXXXX";
+	CHECK(mkdtemp(folder) != nullptr);
+	std::string const path(folder);
+	std::ofstream(path + "/SAW.XML") << SongFile().track(kInstrument, clip).text();
+	auto const result = bounce::run({.card = bounceTestCard(), .songFile = path + "/SAW.XML", .out = path + "/SAW.WAV", .bars = 0.25});
+	std::filesystem::remove_all(path);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+	auto* loaded = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	struct Preset : XMLSerializer {
+		std::string text;
+		void write(char const* piece) override { text += piece; }
+	} preset;
+	preset.writeOpeningTagBeginning("sound");
+	static_cast<SoundInstrument*>(loaded->output)->writeDataToFile(preset, loaded, currentSong);
+	preset.writeClosingTag("sound");
+	STRCMP_CONTAINS("<defaultParams", preset.text.c_str());
+	STRCMP_CONTAINS("pan=\"0x12345678\"", preset.text.c_str());
+	STRCMP_CONTAINS("amount=\"0x3FFFFFE8\"", preset.text.c_str());
+	STRCMP_EQUAL("", whyNot(preset.text).c_str());
+}
+#endif

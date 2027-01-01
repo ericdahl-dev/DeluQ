@@ -5,10 +5,13 @@
 // of what sounds the same there, and all that isn't in the list is audio. Each feature was held against DeluQ's own render on 2026-12-31, but
 // that of settings of a kind one stands for the others: the decay of envelope 1 for those of 2 to 4, oscillator 1's for 2's.
 //
-// The rule reads the text of a sound: a preset's <sound>, or a song's <sound> with the clip's <soundParams> and <arpeggiator> after it.
+// Give it the preset writer's <sound> for the clip, with automation, song swing, and notes with pressure or Y of their own refused by
+// the caller: every sound compared had cables from aftertouch and Y, but nobody pressed. X wasn't compared.
+// For older songs it can also read <sound> followed by the clip's <soundParams> and <arpeggiator>.
 // It knows nothing of the engine, takes no lock and can run on any thread. It says nothing about the notes, or about samples too large for a set.
 #pragma once
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
@@ -54,11 +57,13 @@ public:
 	explicit Reader(std::string_view text) : left_(text) {}
 	bool read(std::vector<Element>& all) {
 		while (true) {
-			size_t const at = left_.find('<');
-			if (at == std::string_view::npos) {
+			space();
+			if (left_.empty()) {
 				return true;
 			}
-			left_.remove_prefix(at);
+			if (!left_.starts_with('<')) {
+				return false;
+			}
 			if (left_.starts_with("<?")) {
 				if (!skipPast("?>")) {
 					return false;
@@ -115,10 +120,9 @@ private:
 			left_.remove_prefix(1);
 			space();
 			size_t const end = left_.starts_with('"') ? left_.find('"', 1) : std::string_view::npos;
-			if (end == std::string_view::npos) {
+			if (end == std::string_view::npos || end == 1 || !here.attributes.emplace(name, left_.substr(1, end - 1)).second) {
 				return false;
 			}
-			here.attributes[std::move(name)] = left_.substr(1, end - 1);
 			left_.remove_prefix(end + 1);
 		}
 		std::string value;
@@ -131,9 +135,14 @@ private:
 			left_.remove_prefix(at);
 			if (left_.starts_with("</")) {
 				left_.remove_prefix(2);
-				if (word() != here.name || !skipPast(">")) {
+				if (word() != here.name) {
 					return false;
 				}
+				space();
+				if (!left_.starts_with('>')) {
+					return false;
+				}
+				left_.remove_prefix(1);
 				break;
 			}
 			Element one;
@@ -141,14 +150,22 @@ private:
 				return false;
 			}
 			if (one.inside.empty() && one.attributes.size() == 1 && one.attributes.contains("")) {
-				here.attributes[one.name] = one.attributes.begin()->second;
+				if (!here.attributes.emplace(one.name, one.attributes.begin()->second).second) {
+					return false;
+				}
 			}
 			else {
+				if (!isOneOf(one.name, {"patchCable", "sampleRange", "wavetableRange", "modKnob", "midiKnob"}) && here.child(one.name)) {
+					return false;
+				}
 				here.inside.push_back(std::move(one));
 			}
 		}
 		size_t const from = value.find_first_not_of(kSpace);
-		if (here.inside.empty() && here.attributes.empty() && from != std::string::npos) {
+		if (from != std::string::npos) {
+			if (!here.inside.empty() || !here.attributes.empty()) {
+				return false;
+			}
 			here.attributes[""] = value.substr(from, value.find_last_not_of(kSpace) + 1 - from);
 		}
 		return true;
@@ -165,13 +182,13 @@ public:
 		Element const* params = nullptr;
 		Element const* arpeggiator = nullptr;
 		for (Element const& one : all) {
-			if (one.name == "sound") {
+			if (one.name == "sound" && !sound) {
 				sound = &one;
 			}
-			else if (one.name == "soundParams") {
+			else if (one.name == "soundParams" && !params) {
 				params = &one;
 			}
-			else if (one.name == "arpeggiator") {
+			else if (one.name == "arpeggiator" && !arpeggiator) {
 				arpeggiator = &one;
 			}
 			else {
@@ -189,8 +206,7 @@ public:
 			against("its sound can't be read");
 			return;
 		}
-		parameters(*params);
-		cables(*params, ducked);
+		parameters(*params, ducked);
 		head(*sound, *params);
 		if (!zero((*sound)["sideChainSend"]) && (isMovedBy("compressor") || isMovedBy("sidechain"))) {
 			against("it ducks itself"); // The plugin makes hits in time with the song for that, too
@@ -217,20 +233,92 @@ private:
 			verdict.why.push_back(std::move(what));
 		}
 	}
-	void unknown(std::string const& name) { against("a setting nobody has compared (" + name + ")"); }
-	/// Each attribute of the element is one of these.
-	void only(Element const& element, Words known) {
+	void unknown(std::string const& name) {
+		if (isOneOf(name, {"layeredPatchedParams", "layeredUnpatchedParams", "amountLayered"})) {
+			against("its layered song settings need the preset writer");
+		}
+		else if (name == "roundRobinAlternates") {
+			against("samples of its that take turns");
+		}
+		else {
+			against("a setting nobody has compared (" + name + ")");
+		}
+	}
+	static bool hex(std::string_view value) { return value.find_first_not_of("0123456789ABCDEFabcdef") == std::string_view::npos; }
+	static bool inRange(std::string_view value, int32_t low, int32_t high) {
+		if (value.empty()) {
+			return false;
+		}
+		int32_t n;
+		auto const end = value.data() + value.size();
+		auto const read = std::from_chars(value.data(), end, n);
+		return read.ec == std::errc{} && read.ptr == end && n >= low && n <= high;
+	}
+	static bool number(std::string_view value) {
+		if (value.starts_with("0x")) {
+			return value.size() == 10 && hex(value.substr(2));
+		}
+		return inRange(value, INT32_MIN, INT32_MAX);
+	}
+	static bool setting(std::string_view name, std::string_view value) {
+		if (name == "controlsParam") {
+			return destination(value) || parameter(value) || isOneOf(value, {"none", "bass", "treble", "bassFreq", "trebleFreq", "bitcrushAmount", "arpGate"});
+		}
+		if (name == "patchAmountFromSource" || name == "patchAmountFromSecondSource") {
+			return sourceKnown(value);
+		}
+		if (name == "notePattern" || name.ends_with("Array")) {
+			return hex(value) && (value.size() == 32 || (name == "notePattern" && value.size() == 16));
+		}
+		if (name == "syncType") {
+			return isOneOf(value, {"0", "10", "19", "20"}); // The dotted trial used 20
+		}
+		if (name == "syncLevel") {
+			return inRange(value, 0, 9);
+		}
+		if (name == "num" || name == "numOctaves") {
+			return inRange(value, 1, 8);
+		}
+		if (name == "detune" || name == "spread") {
+			return inRange(value, 0, 50);
+		}
+		if (name == "voicePriority" || name == "warbleVersion") {
+			return inRange(value, 0, 2);
+		}
+		if (name == "maxVoices") {
+			return inRange(value, 1, 16) || value == "127";
+		}
+		if (isOneOf(name, {"toModulator1", "pingPong", "analog", "oscillatorSync", "reversed", "quantized", "reverse", "kitArp", "rangeAdjustable", "relative",
+		                   "isArmedForRecording", "isMutedInArrangement", "isSoloingInArrangement", "trackLink"})) {
+			return isOneOf(value, {"0", "1"});
+		}
+		return number(value);
+	}
+	/// The other attributes have checks of their own or are text.
+	void only(Element const& element, Words settings, Words other = {}, Words children = {}) {
 		for (auto const& [name, value] : element.attributes) {
-			if (!isOneOf(name, known)) {
+			if (!isOneOf(name, other) && !(isOneOf(name, settings) && setting(name, value))) {
 				unknown(name);
+			}
+		}
+		for (Element const& child : element.inside) {
+			if (!isOneOf(child.name, children)) {
+				unknown(child.name);
 			}
 		}
 	}
 	static bool off(std::string_view value) { return value.empty() || value == kOff; }
-	static bool zero(std::string_view value) { return value.empty() || value.find_first_not_of(value.starts_with("0x") ? "0x" : "0") == std::string_view::npos; }
+	static bool zero(std::string_view value) { return isOneOf(value, {"", "0", "0x00000000"}); }
 
 	/// All of the sound's own attributes.
 	void head(Element const& sound, Element const& params) {
+		// Without a mode, saturation alone leaves the reader's default of smooth.
+		std::string_view const mode = sound["distortionMode"];
+		bool const saturation = !off(params["saturation"]);
+		bool const distorts = saturation || !zero(sound["clippingAmount"]) || !off(params["bitCrush"]) || !off(params["sampleRateReduction"]);
+		if ((mode.empty() && saturation) || (mode == "smooth" && distorts)) {
+			against("its smooth distortion");
+		}
 		for (auto const& [name, value] : sound.attributes) {
 			if (name.starts_with("hosted")) {
 				against("it is one of DeluQ's own synths");
@@ -257,20 +345,19 @@ private:
 				allow(value, {"poly", "mono", "legato", "auto", "choke", "0", "1", "2"}, "how its voices are shared");
 			}
 			else if (name == "distortionMode") {
-				// 1.3 has the older distortion alone. While nothing distorts they are one.
-				bool const distorts = !zero(sound["clippingAmount"]) || !off(params["saturation"]) || !off(params["bitCrush"]) || !off(params["sampleRateReduction"]);
-				if (value != "legacy" && distorts) {
-					against("its smooth distortion");
-				}
+				allow(value, {"legacy", "smooth"}, "its distortion mode");
 			}
 			else if (name == "stereoWidth") {
 				if (!zero(value)) {
 					against("its stereo width");
 				}
 			}
-			else if (!isOneOf(name, {"name", "path", "presetName", "presetFolder", "presetSlot", "presetSubSlot", "firmwareVersion", "earliestCompatibleFirmware", "defaultVelocity",
-			                         "isArmedForRecording", "isMutedInArrangement", "isSoloingInArrangement", "activeModFunction", "colour", "usbBus", "trackLink", "inputMidiChannel", "inputMPEZone",
-			                         "voicePriority", "sideChainSend", "transpose", "cents", "clippingAmount", "maxVoices"})) {
+			else if (name == "inputMPEZone") {
+				allow(value, {"lower", "upper"}, "its MPE zone");
+			}
+			else if (!isOneOf(name, {"name", "path", "presetName", "presetFolder", "firmwareVersion", "earliestCompatibleFirmware"})
+			         && !(isOneOf(name, {"presetSlot", "presetSubSlot", "defaultVelocity", "isArmedForRecording", "isMutedInArrangement", "isSoloingInArrangement", "activeModFunction",
+			                            "colour", "usbBus", "trackLink", "inputMidiChannel", "voicePriority", "sideChainSend", "transpose", "cents", "clippingAmount", "maxVoices"}) && setting(name, value))) {
 				unknown(name);
 			}
 		}
@@ -286,10 +373,10 @@ private:
 		if (name == "osc1" || name == "osc2") {
 			oscillator(part);
 		}
-		else if (name.starts_with("lfo") && name.size() == 4) {
+		else if (isOneOf(name, {"lfo1", "lfo2", "lfo3", "lfo4"})) {
 			lfo(part);
 		}
-		else if (name.starts_with("envelope") && name.ends_with("Settings")) {
+		else if (isOneOf(name, {"envelope1Settings", "envelope2Settings", "envelope3Settings", "envelope4Settings"})) {
 			against("the form of its envelopes"); // Written only if it isn't 1.3's
 		}
 		else if (name == "modulator1" || name == "modulator2") {
@@ -304,7 +391,28 @@ private:
 		else if (name == "audioCompressor") {
 			only(part, {"attack", "release", "thresh", "ratio", "compHPF", "compBlend"});
 		}
-		else if (!isOneOf(name, {"defaultParams", "arpeggiator", "sidechain", "compressor", "stutter", "midiKnobs", "modKnobs", "midiOutput", "midiInput"})) {
+		else if (name == "sidechain" || name == "compressor") {
+			only(part, {"attack", "release", "syncLevel", "syncType"});
+		}
+		else if (name == "stutter") {
+			only(part, {"quantized", "reverse", "pingPong"});
+		}
+		else if (name == "midiOutput" || name == "midiInput") {
+			only(part, {"channel", "noteForDrum"});
+		}
+		else if (name == "modKnobs" || name == "midiKnobs") {
+			only(part, {}, {}, {name == "modKnobs" ? "modKnob" : "midiKnob"});
+			for (Element const& knob : part.inside) {
+				if (knob.name == "midiKnob") {
+					only(knob, {"channel", "ccNumber", "relative", "controlsParam", "patchAmountFromSource", "patchAmountFromSecondSource"}, {"mpeZone"});
+					allow(knob["mpeZone"], {"", "lower", "upper"}, "its MPE zone");
+				}
+				else {
+					only(knob, {"controlsParam", "patchAmountFromSource", "patchAmountFromSecondSource"});
+				}
+			}
+		}
+		else if (!isOneOf(name, {"defaultParams", "arpeggiator"})) {
 			unknown(name);
 		}
 	}
@@ -312,13 +420,21 @@ private:
 	void oscillator(Element const& osc) {
 		std::string_view const type = osc["type"];
 		allow(type, {"", "sine", "triangle", "square", "analogSquare", "saw", "analogSaw", "dx7", "sample", "wavetable"}, "its oscillator (" + std::string(type) + ")");
-		only(osc, {"type", "transpose", "cents", "retrigPhase", "oscillatorSync", "dx7patch", "dx7enginemode", "dx7randomdetune", "loopMode", "loopCrossfadeMs", "reversed", "timeStretchEnable",
-		           "timeStretchAmount", "linearInterpolation", "fileName"});
-		if (type == "dx7" && (!zero(osc["dx7randomdetune"]) || !isOneOf(osc["dx7enginemode"], {"", "0", "1"}))) {
-			against("its DX7 engine's settings"); // Not compared
+		if (type == "dx7") {
+			only(osc, {"transpose", "cents", "retrigPhase", "oscillatorSync"}, {"type", "dx7patch", "dx7enginemode", "dx7randomdetune"});
+			std::string_view const patch = osc["dx7patch"];
+			if (!zero(osc["dx7randomdetune"]) || !isOneOf(osc["dx7enginemode"], {"", "0"}) || (!patch.empty() && (patch.size() != 312 || !hex(patch)))) {
+				against("its DX7 engine's settings");
+			}
+			return;
 		}
-		if (type == "sample") {
+		else if (type == "sample") {
+			only(osc, {"transpose", "cents", "retrigPhase", "oscillatorSync", "reversed", "timeStretchAmount"},
+			     {"type", "fileName", "loopMode", "loopCrossfadeMs", "timeStretchEnable", "linearInterpolation"}, {"zone", "sampleRanges"});
 			allow(osc["loopMode"], {"", "0", "1", "2"}, "how its sample repeats");
+			if (!zero(osc["linearInterpolation"])) {
+				against("its sample's linear interpolation");
+			}
 			if (!zero(osc["loopCrossfadeMs"])) {
 				against("its sample's crossfade");
 			}
@@ -326,26 +442,31 @@ private:
 				against("its sample's time stretching");
 			}
 		}
-		if (type == "sample" || type == "wavetable") {
-			file(osc);
-			for (Element const& part : osc.inside) {
-				range(part);
-			}
+		else if (type == "wavetable") {
+			only(osc, {"transpose", "cents", "retrigPhase", "oscillatorSync"}, {"type", "fileName"}, {"wavetableRanges"});
+		}
+		else {
+			only(osc, {"transpose", "cents", "retrigPhase", "oscillatorSync"}, {"type"});
+			return;
+		}
+		file(osc);
+		for (Element const& part : osc.inside) {
+			range(part);
 		}
 	}
 	void range(Element const& part) {
 		if (part.name == "zone") {
 			only(part, {"startSamplePos", "endSamplePos", "startLoopPos", "endLoopPos", "startMilliseconds", "endMilliseconds", "startSeconds", "endSeconds"});
 		}
-		else if (isOneOf(part.name, {"sampleRanges", "wavetableRanges", "sampleRange", "wavetableRange"})) {
-			only(part, {"rangeTopNote", "transpose", "cents", "fileName"});
-			file(part);
+		else if (part.name == "sampleRanges" || part.name == "wavetableRanges") {
+			only(part, {}, {}, {part.name == "sampleRanges" ? "sampleRange" : "wavetableRange"});
 			for (Element const& one : part.inside) {
-				range(one);
+				only(one, {"rangeTopNote", "transpose", "cents"}, {"fileName"}, {"zone"});
+				file(one);
+				for (Element const& child : one.inside) {
+					range(child);
+				}
 			}
-		}
-		else {
-			against("samples of its that take turns");
 		}
 	}
 	void file(Element const& of) {
@@ -356,140 +477,172 @@ private:
 	}
 
 	void lfo(Element const& part) {
-		only(part, {"type", "syncLevel", "syncType", "warbleVersion"});
-		if (!isMovedBy(part.name)) {
-			return; // It moves nothing
-		}
+		only(part, {"syncLevel", "syncType", "warbleVersion"}, {"type"});
 		std::string_view const type = part["type"];
 		if (isOneOf(type, {"sah", "rwalk", "warbler"})) {
-			against("an LFO that moves by chance");
+			if (isMovedBy(part.name)) {
+				against("an LFO that moves by chance");
+			}
 		}
 		else {
 			allow(type, {"triangle", "sine", "square", "saw"}, "an LFO's shape");
 		}
 		// The voices' own LFOs start with the note. The other two are elsewhere in their sweep there.
-		if (isOneOf(part.name, {"lfo1", "lfo3"}) && !zero(part["syncLevel"])) {
+		if (isMovedBy(part.name) && isOneOf(part.name, {"lfo1", "lfo3"}) && !zero(part["syncLevel"])) {
 			against("an LFO in time with the song");
 		}
 	}
 
-	void parameters(Element const& params) {
+	void parameters(Element const& params, bool ducked) {
 		for (auto const& [name, value] : params.attributes) {
-			known(name, value);
+			if (!parameter(name)
+			    && !(zero(value) && isOneOf(name, {"hostedControl1", "hostedControl2", "hostedControl3", "hostedControl4", "hostedControl5", "hostedControl6", "hostedControl7", "hostedControl8"}))) {
+				unknown(name);
+			}
+			still(name, value);
 		}
 		for (Element const& part : params.inside) {
-			if (part.name.starts_with("envelope") && part.name.size() == 9) {
-				only(part, {"attack", "decay", "sustain", "release"});
+			if (isOneOf(part.name, {"envelope1", "envelope2", "envelope3", "envelope4"})) {
+				only(part, {}, {"attack", "decay", "sustain", "release"});
 			}
 			else if (part.name == "equalizer") {
-				only(part, {"bass", "treble", "bassFrequency", "trebleFrequency"});
+				only(part, {}, {"bass", "treble", "bassFrequency", "trebleFrequency"});
 			}
-			else if (part.name != "patchCables") {
+			else if (part.name == "patchCables") {
+				cables(part, ducked);
+				continue;
+			}
+			else {
 				unknown(part.name);
+				continue;
 			}
 			for (auto const& [name, value] : part.attributes) {
-				still(value);
+				still(name, value);
 			}
 		}
 		if (!off(params["sampleRateReduction"])) {
 			against("its lowered sample rate");
 		}
+		plainSteps(params);
 	}
-	void known(std::string const& name, std::string_view value) {
-		if (!isOneOf(name, {"portamento", "compressorShape", "oscAVolume", "oscAPulseWidth", "oscAWavetablePosition", "oscBVolume", "oscBPulseWidth", "oscBWavetablePosition", "noiseVolume",
-		                    "volume", "pan", "lpfFrequency", "lpfResonance", "lpfMorph", "hpfFrequency", "hpfResonance", "hpfMorph", "waveFold", "lfo1Rate", "lfo2Rate", "lfo3Rate", "lfo4Rate",
-		                    "modulator1Amount", "modulator1Feedback", "modulator2Amount", "modulator2Feedback", "modulator1PulseWidth", "modulator2PulseWidth", "carrier1Feedback", "carrier2Feedback",
-		                    "pitchAdjust", "oscAPitchAdjust", "oscBPitchAdjust", "mod1PitchAdjust", "mod2PitchAdjust", "modFXRate", "modFXDepth", "modFXOffset", "modFXFeedback", "delayRate",
-		                    "delayFeedback", "reverbAmount", "stutterRate", "sampleRateReduction", "bitCrush", "compressorThreshold", "saturation", "arpeggiatorRate", "arpeggiatorGate",
-		                    "noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability", "ratchetAmount",
-		                    "sequenceLength", "chordPolyphony", "rhythm", "spreadVelocity", "spreadGate", "spreadOctave"})
-		    && !(name.starts_with("hostedControl") && zero(value))) {
-			unknown(name);
-		}
-		still(value);
+	static bool parameter(std::string_view name) {
+		return isOneOf(name, {"portamento", "compressorShape", "oscAVolume", "oscAPulseWidth", "oscAWavetablePosition", "oscBVolume", "oscBPulseWidth", "oscBWavetablePosition", "noiseVolume",
+		                      "volume", "pan", "lpfFrequency", "lpfResonance", "lpfMorph", "hpfFrequency", "hpfResonance", "hpfMorph", "waveFold", "lfo1Rate", "lfo2Rate", "lfo3Rate", "lfo4Rate",
+		                      "modulator1Amount", "modulator1Feedback", "modulator2Amount", "modulator2Feedback", "modulator1PulseWidth", "modulator2PulseWidth", "carrier1Feedback", "carrier2Feedback",
+		                      "pitchAdjust", "oscAPitchAdjust", "oscBPitchAdjust", "mod1PitchAdjust", "mod2PitchAdjust", "modFXRate", "modFXDepth", "modFXOffset", "modFXFeedback", "delayRate",
+		                      "delayFeedback", "reverbAmount", "stutterRate", "sampleRateReduction", "bitCrush", "compressorThreshold", "saturation", "arpeggiatorRate", "arpeggiatorGate",
+		                      "noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability", "ratchetAmount",
+		                      "sequenceLength", "chordPolyphony", "rhythm", "spreadVelocity", "spreadGate", "spreadOctave"});
 	}
 	/// A song has what a parameter does in the clip after its value.
-	void still(std::string_view value) {
+	void still(std::string const& name, std::string_view value) {
 		if (value.starts_with("0x") && value.size() > 10) {
 			against("a setting of its that moves in the clip");
 		}
+		else if (!number(value)) {
+			unknown(name);
+		}
 	}
 
-	void cables(Element const& params, bool ducked) {
-		Element const* const all = params.child("patchCables");
-		for (Element const& cable : all != nullptr ? all->inside : std::vector<Element>()) {
-			this->cable(cable, ducked);
-		}
+	static bool destination(std::string_view to) {
+		return isOneOf(to, {"reverbAmount", "volumePostFX", "volumePostReverbSend", "volume", "pan", "pitch", "oscAVolume", "oscBVolume", "noiseVolume", "oscAPhaseWidth", "oscBPhaseWidth",
+		                    "oscAWavetablePosition", "oscBWavetablePosition", "oscAPitch", "oscBPitch", "modulator1Volume", "modulator2Volume", "modulator1Pitch", "modulator2Pitch", "modulator1Feedback",
+		                    "modulator2Feedback", "carrier1Feedback", "carrier2Feedback", "lpfFrequency", "lpfResonance", "lpfMorph", "hpfFrequency", "hpfResonance", "hpfMorph", "waveFold", "delayRate",
+		                    "delayFeedback", "modFXRate", "modFXDepth", "arpRate", "lfo1Rate", "lfo2Rate", "lfo3Rate", "lfo4Rate", "env1Attack", "env2Attack", "env3Attack", "env4Attack", "env1Decay",
+		                    "env2Decay", "env3Decay", "env4Decay", "env1Sustain", "env2Sustain", "env3Sustain", "env4Sustain", "env1Release", "env2Release", "env3Release", "env4Release"});
 	}
-	void cable(Element const& cable, bool ducked) {
-		if (cable.name != "patchCable") {
-			unknown(cable.name);
-			return;
-		}
-		only(cable, {"source", "destination", "polarity", "amount", "rangeAdjustable"});
-		still(cable["amount"]);
-		Element const* const depth = cable.child("depthControlledBy");
-		if (zero(cable["amount"]) && depth == nullptr) {
-			return;
-		}
-		std::string_view const source = cable["source"];
-		if (source == "random") {
-			against("a setting of its that is another by chance with each note");
-		}
-		else if (source == "compressor" || source == "sidechain") {
-			if (ducked) {
-				against("other tracks duck it");
+	static bool sourceKnown(std::string_view source) {
+		return isOneOf(source, {"velocity", "note", "envelope1", "envelope2", "envelope3", "envelope4", "lfo1", "lfo2", "lfo3", "lfo4", "random", "compressor", "sidechain", "aftertouch", "y"});
+	}
+	void cables(Element const& all, bool ducked) {
+		only(all, {}, {}, {"patchCable"});
+		for (Element const& one : all.inside) {
+			if (one.name == "patchCable") {
+				cable(one, ducked, all.name == "depthControlledBy");
 			}
 		}
-		else {
-			allow(source, {"velocity", "note", "envelope1", "envelope2", "envelope3", "envelope4", "lfo1", "lfo2", "lfo3", "lfo4", "aftertouch", "x", "y"}, "what moves its settings");
+	}
+	void cable(Element const& cable, bool ducked, bool controlsDepth) {
+		if (controlsDepth) {
+			only(cable, {}, {"source", "polarity", "amount"});
 		}
-		sources_.emplace_back(source);
+		else {
+			only(cable, {"rangeAdjustable"}, {"source", "destination", "polarity", "amount"}, {"depthControlledBy"});
+		}
+		allow(cable["polarity"], {"", "bipolar", "unipolar"}, "a patch cable's polarity");
+		if (cable.attributes.contains("amountLayered")) {
+			return; // Already refused by only().
+		}
+		still("amount", cable["amount"]);
+		Element const* const depth = cable.child("depthControlledBy");
+		bool const moves = !zero(cable["amount"]) || depth;
+		std::string_view const source = cable["source"];
+		if (!sourceKnown(source)) {
+			against("what moves its settings");
+		}
+		else if (moves && source == "random") {
+			against("a setting of its that is another by chance with each note");
+		}
+		else if (moves && ducked && (source == "compressor" || source == "sidechain")) {
+			against("other tracks duck it");
+		}
 		std::string_view const to = cable["destination"];
-		moved_.emplace_back(to);
-		if (to == "reverbAmount") {
+		if (moves) {
+			sources_.emplace_back(source);
+			moved_.emplace_back(to);
+		}
+		if (moves && to == "reverbAmount") {
 			against("its reverb send moves"); // Live's send stands still
 		}
-		allow(to, {"", "reverbAmount", "volumePostFX", "volumePostReverbSend", "volume", "pan", "pitch", "oscAVolume", "oscBVolume", "noiseVolume", "oscAPhaseWidth", "oscBPhaseWidth",
-		           "oscAWavetablePosition", "oscBWavetablePosition", "oscAPitch", "oscBPitch", "modulator1Volume", "modulator2Volume", "modulator1Pitch", "modulator2Pitch", "modulator1Feedback",
-		           "modulator2Feedback", "carrier1Feedback", "carrier2Feedback", "lpfFrequency", "lpfResonance", "lpfMorph", "hpfFrequency", "hpfResonance", "hpfMorph", "waveFold", "delayRate",
-		           "delayFeedback", "modFXRate", "modFXDepth", "arpRate", "lfo1Rate", "lfo2Rate", "lfo3Rate", "lfo4Rate", "env1Attack", "env2Attack", "env3Attack", "env4Attack", "env1Decay",
-		           "env2Decay", "env3Decay", "env4Decay", "env1Sustain", "env2Sustain", "env3Sustain", "env4Sustain", "env1Release", "env2Release", "env3Release", "env4Release"},
-		      "a setting that is moved there (" + std::string(to) + ")");
-		for (Element const& one : depth != nullptr ? depth->inside : std::vector<Element>()) {
-			this->cable(one, ducked);
+		if (!controlsDepth && !destination(to)) {
+			against("a setting that is moved there (" + std::string(to) + ")");
+		}
+		if (depth && !controlsDepth) {
+			cables(*depth, ducked);
 		}
 	}
 
+	void plainSteps(Element const& part) {
+		if (!off(part["rhythm"])) {
+			against("its arpeggiator's rhythm");
+		}
+		if (!off(part["sequenceLength"])) {
+			against("its arpeggiator's sequence length");
+		}
+	}
 	void arpeggio(Element const& arp, Element const& params) {
+		only(arp, {"syncLevel", "syncType", "numOctaves", "kitArp", "gate", "rate", "noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability",
+		           "chordProbability", "ratchetProbability", "ratchetAmount", "sequenceLength", "chordPolyphony", "rhythm", "spreadVelocity", "spreadGate", "spreadOctave",
+		           "lastLockedNoteProb", "lastLockedBassProb", "lastLockedSwapProb", "lastLockedGlideProb", "lastLockedReverseProb", "lastLockedChordProb", "lastLockedRatchetProb",
+		           "lastLockedVelocitySpread", "lastLockedGateSpread", "lastLockedOctaveSpread", "notePattern",
+		           "lockedNoteProbArray", "lockedBassProbArray", "lockedSwapProbArray", "lockedGlideProbArray", "lockedReverseProbArray", "lockedChordProbArray", "lockedRatchetProbArray",
+		           "lockedVelocitySpreadArray", "lockedGateSpreadArray", "lockedOctaveSpreadArray"},
+		     {"mode", "arpMode", "chordType", "noteMode", "octaveMode", "mpeVelocity", "stepRepeat", "randomizerLock"});
+		plainSteps(arp);
+		allow(arp["stepRepeat"], {"", "1"}, "its arpeggiator's repeated steps");
+		allow(arp["chordType"], {"", "0"}, "its arpeggiator's chords");
+		allow(arp["mpeVelocity"], {"", "off"}, "its arpeggiator's velocity");
+		allow(arp["randomizerLock"], {"", "0"}, "its arpeggiator plays by chance");
+		allow(arp["mode"], {"", "off", "arp", "up", "down", "both"}, "its arpeggiator's mode");
+		allow(arp["arpMode"], {"", "off", "arp"}, "its arpeggiator's mode");
+		allow(arp["noteMode"], {"", "up", "down", "upDown", "asPlayed", "pattern"}, "the order of its arpeggiator's notes");
+		allow(arp["octaveMode"], {"", "up", "down", "upDown", "alt"}, "the order of its arpeggiator's octaves");
 		// Songs from before 1.1 have the mode alone, as "up" and the like.
 		std::string_view const mode = arp["arpMode"].empty() ? arp["mode"] : arp["arpMode"];
 		if (mode == "off" || mode.empty()) {
 			chance(params, {"noteProbability", "reverseProbability"});
+			chance(arp, {"noteProbability", "reverseProbability"});
 			return;
 		}
-		for (auto const& [name, value] : arp.attributes) {
-			bool const locked = name.starts_with("lastLocked") || (name.starts_with("locke") && name.ends_with("Array")); // Read with randomizerLock alone
-			if (!locked
-			    && !isOneOf(name, {"mode", "arpMode", "syncLevel", "syncType", "numOctaves", "chordType", "noteMode", "octaveMode", "mpeVelocity", "stepRepeat", "randomizerLock", "kitArp", "notePattern",
-			                       "gate", "rate", "noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability",
-			                       "ratchetAmount", "sequenceLength", "chordPolyphony", "rhythm", "spreadVelocity", "spreadGate", "spreadOctave"})) {
-				unknown(name);
-			}
-		}
-		allow(mode, {"arp", "up", "down", "both"}, "its arpeggiator's mode");
-		allow(arp["noteMode"], {"", "up", "down", "upDown", "asPlayed", "pattern"}, "the order of its arpeggiator's notes");
-		allow(arp["octaveMode"], {"", "up", "down", "upDown", "alt"}, "the order of its arpeggiator's octaves");
 		if (arp["noteMode"] == "pattern" && arp["notePattern"].empty()) {
 			against("its arpeggiator's pattern, made anew each time it is loaded");
 		}
 		if (zero(arp["syncLevel"])) {
 			against("its arpeggiator, which isn't in time with the song"); // Its steps drift apart
 		}
-		if (!zero(arp["randomizerLock"])) {
-			against("its arpeggiator plays by chance");
-		}
-		chance(params, {"noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability", "spreadVelocity", "spreadGate", "spreadOctave"});
+		Words const chances = {"noteProbability", "bassProbability", "swapProbability", "glideProbability", "reverseProbability", "chordProbability", "ratchetProbability", "spreadVelocity", "spreadGate", "spreadOctave"};
+		chance(params, chances);
+		chance(arp, chances);
 	}
 	void chance(Element const& params, Words names) {
 		for (std::string_view const name : names) {
