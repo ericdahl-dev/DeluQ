@@ -387,14 +387,14 @@ TEST(ArpNoteOffTests, AKeyPlayedAgainOnceTheArpIsOnIsTheArpsAlone) {
 	LONGS_EQUAL(ARP_NOTE_NONE, instruction.glideNoteCodeOffPostArp[0]);
 }
 
-// Keys, steps, renders and the arp's settings in any order: with every key up, nothing sounds
-TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
+namespace {
+// Keys, steps, renders and the arp's modes in any order, and the arp on and off if it `switches`: with every key up,
+// nothing sounds
+void playAtRandom(bool switches) {
 	std::mt19937 random(1);
-	int32_t switched = 0;
-	for (int32_t round = 0; round < 2000; round++) {
+	int32_t changed = 0; // How often with keys held
+	for (int32_t round = 0; round < 1000; round++) {
 		SwitchedWhileHeld track;
-		// Half of the rounds stay on, and change between the arp's modes only
-		bool const switches = (round % 2) == 0;
 		track.settings.mode = switches ? ArpMode::OFF : ArpMode::ARP;
 		std::set<int32_t> held;
 		for (int32_t event = 0; event < 40; event++) {
@@ -416,7 +416,7 @@ TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
 			case 3:
 				if (switches) {
 					track.settings.mode = track.settings.mode == ArpMode::OFF ? ArpMode::ARP : ArpMode::OFF;
-					switched += static_cast<int32_t>(!held.empty());
+					changed += static_cast<int32_t>(!held.empty());
 				}
 				break;
 			case 4:
@@ -424,6 +424,7 @@ TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
 				track.settings.octaveMode = static_cast<ArpOctaveMode>(random() % 5);
 				track.settings.numOctaves = 1 + random() % 3;
 				track.settings.flagForceArpRestart = (random() % 2) != 0;
+				changed += static_cast<int32_t>(!switches && !held.empty());
 				break;
 			case 5:
 				track.renderTrack();
@@ -438,7 +439,16 @@ TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
 		track.renderTrack();
 		track.checkSilent();
 	}
-	CHECK_TRUE(switched > 1000);
+	CHECK_TRUE(changed > 1000);
+}
+} // namespace
+
+TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
+	playAtRandom(true);
+}
+
+TEST(ArpNoteOffTests, WhateverModesTheArpChangesToNothingSoundsOnceEveryKeyIsUp) {
+	playAtRandom(false);
 }
 
 // The same on a synth, by what does it: a key held while another of its clips, with its arp on, takes the track over
