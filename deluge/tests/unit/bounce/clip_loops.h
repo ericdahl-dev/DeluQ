@@ -26,12 +26,14 @@
 #include "track_wav.h"
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace bounce {
 
 class ExportFolder;
+struct ClipNotes;
 
 /// What became of a clip of the song view.
 struct ClipLoop {
@@ -54,6 +56,8 @@ struct ClipLoop {
 	std::vector<std::string> notes; ///< What the loop doesn't have as the clip plays it, or why there is no file
 	std::string missing;   ///< Why it sounded and has no file; empty if all is well
 	bool clipped = false;  ///< It is louder than its file can hold, somewhere
+	/// The clip as notes for the DeluQ plugin, or why it can't be (track_notes.h). Null: not looked at, as in an export that is all audio.
+	std::shared_ptr<ClipNotes const> asNotes;
 };
 
 struct TrackOfClips {
@@ -78,6 +82,7 @@ struct SectionOfClips {
 };
 
 struct ClipLoops {
+	bool withNotes = false; ///< Asked for: each clip is looked at for its notes
 	std::string song;
 	double tempo = 0; ///< Quarter notes a minute
 	int beatsInABar = 4;

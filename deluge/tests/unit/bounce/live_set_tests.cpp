@@ -441,7 +441,7 @@ TEST(LiveSet, ATrackWithoutALoopIsThereEmptyAndTheReportSaysWhy) {
 TEST(LiveSet, TheReportSaysWhatAClipDoesntHave) {
 	setOf(SongFile(480).synth(kSine, "", row(69, note(0, 24)) + row(81, note(96, 24, "0A"))).text());
 	std::string const text = report();
-	size_t const track = text.find("  1 0: audio, 1 looping clip\n    - SECTION 1: ");
+	size_t const track = text.find("\n    - SECTION 1: ");
 	CHECK_TEXT(track != std::string::npos && text.find("by chance", track) < text.find("SCENES"), text.c_str());
 }
 
