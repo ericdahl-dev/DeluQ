@@ -1127,3 +1127,29 @@ TEST(SoundRender, AHostedEngineIsPanned) {
 	CHECK_TRUE(right[1] >= 0.9 * center[1]);
 	synth.hosted_.set(hosted::Kind::NONE);
 }
+}
+
+// Whether a filter runs is decided once for all a sound's voices. Something patched to its morph alone brings it in, as
+// something patched to its cutoff does
+TEST(SoundRender, ACableToAFiltersMorphAloneIsHeard) {
+	for (bool lowPass : {false, true}) {
+		std::array<std::vector<int32_t>, 2> notes;
+		for (bool patchedToMorph : {false, true}) {
+			setUpHighPassedNote(FilterMode::SVF_BAND);
+			synth.lpfMode = FilterMode::SVF_BAND;
+			synth.sources[0].oscType = OscType::SAW;
+			patched(params::LOCAL_LPF_MORPH, kOff);
+			patchAftertouchTo(lowPass ? params::LOCAL_LPF_MORPH : params::LOCAL_HPF_MORPH, 0x3FFFFFFF);
+			notes[patchedToMorph] = renderNote([&](int32_t) {
+				for (auto& voice : synth.voices()) {
+					voice->expressionEventImmediate(synth, patchedToMorph ? std::numeric_limits<int32_t>::max() : 0,
+					                                util::to_underlying(PatchSource::AFTERTOUCH));
+				}
+			});
+		}
+		std::vector<int32_t> difference(notes[0].size());
+		std::ranges::transform(notes[0], notes[1], difference.begin(), std::minus{});
+		CHECK_TRUE(power(notes[0]) > 1e6);
+		CHECK_TRUE(power(difference) > 1e-3 * power(notes[0]));
+	}
+}
