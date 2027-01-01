@@ -2988,8 +2988,8 @@ This makes the folder that `--tracks` makes, with all that is in it, and more:
 - **`MYSONG.als`** and **`REPORT.TXT`:** [a set for Ableton Live](#a-set-for-ableton-live) that has the loops in place.
 
 **What a loop is.** The clip as it sounds once it has gone round before: the echoes and the release of its last notes are in its start. It has
-what a track's file has: the track's effects, not reverb, HAZE or the song's effects. It loops without a click: its last 5 ms fade into what the clip played just before
-its start. A free-running oscillator held across the end changes its phase there.
+what a track's file has: the track's effects, not reverb, HAZE or the song's effects. The last 5 ms fade into what the clip played just before
+the loop starts. A click already in the song when a sample restarts stays in the loop. A free-running oscillator held across the end changes its phase there.
 
 **How long.** As long as the clip, at the song's saved tempo. Longer, in whole rounds, if it takes more until everything in it comes round together, 64 bars at most: rows with lengths of their own, there and
 back, notes that play every so many rounds, samples that take turns (round robin), swing, an LFO in time with the song, and what ducks it. A clip shorter than a beat is in its file
@@ -3044,7 +3044,8 @@ With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT
 - **A looping clip where they cross,** with the clip's own name if it has one, and as long as the clip to the beat. Audio is warped. Clips of different lengths in a scene
   go on looping against each other.
 - **A second clip of a track in one section** is in a scene of its own after it, `SECTION 1 CLIP 2`. Launched there it takes the first one's
-  place, and the section's other clips play on.
+  place, and the section's other clips play on. If the kick changes and the bass plays on, the bass keeps the first scene's ducking.
+  It can't follow the new kick. `REPORT.TXT` names the scene and the tracks.
 - **Tempo and time signature** are the song's. If a section has a time signature of its own, each scene sets one. Live's tempo goes from 20 to 999 BPM: a song outside that gets the
   nearest, and the report says so.
 - **Levels:** every fader is at 0 dB and every pan in the middle, as volume and pan are in the audio already, and in the plugin's sound.
@@ -3053,9 +3054,11 @@ With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT
   down, the reverb's faint noise comes up with it.
 - **`REPORT.TXT`** says for each track what became of it, clip by clip where something is missing or isn't as on DeluQ, and what the set leaves
   out.
-- **Before you pass a set on,** look at the report's last part. It lists the files from the card that are in the audio, samples and wavetables, and the tracks that play them. Those in
-  the folders that the Deluge records to are named apart. DeluQ can't know whose the others are. The Deluge's own samples, and most sample packs, may not be passed on as
-  they are, and a drum in a file of its own comes close to that.
+- **Before you pass a set on,** look at the report's last part. It lists the samples and wavetables the song names, by column, track and drum.
+  Each is marked `played`, `not played` or `missing or can't be played`. A file counts as played if the engine selected it while rendering a loop
+  or a full-length track that was kept. A sample for a silent drum or a note outside the range you played can be on the card and still be marked
+  `not played`. Recordings are listed separately by folder. Check the terms before sharing factory samples or samples from a pack. A drum in
+  a file of its own can be close to the original sample.
 
 **Not in the set:** the song's own effects and master, and the arrangement. The tracks' full-length files, with `REVERB.WAV` and
 `HAZE.WAV`, are beside the set: all begin together, so you can drag them into Live's Arrangement. Those are all audio.

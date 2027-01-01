@@ -21,6 +21,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
+#include <string>
 #include <vector>
 
 class Output;
@@ -36,9 +38,14 @@ public:
 		Output const* output = nullptr;
 		SoundDrum const* drum = nullptr;
 	};
+	/// Files selected by voices in one render. Only the frames kept for a WAV count.
+	struct Samples {
+		std::vector<char const*> files;
+		void addTo(std::set<std::string, std::less<>>& played) const;
+	};
 	/// The next frames of one of them, at a file's level (32 bits): the sources in the order given, then the reverb and HAZE. It is called for every one
 	/// in turn with the same count, and with silence for one that made nothing.
-	using Sink = std::function<void(size_t which, StereoSample const* frames, size_t count)>;
+	using Sink = std::function<void(size_t which, StereoSample const* frames, size_t count, Samples const& samples)>;
 
 	TrackTap(std::vector<Source> const& sources, Sink sink);
 	~TrackTap();
