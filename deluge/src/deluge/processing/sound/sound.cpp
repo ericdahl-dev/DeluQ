@@ -3263,6 +3263,9 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 			// Special state to make it grab the actual value the first time it's rendered
 			postReverbVolumeLastTime = -1;
 
+			// DeluQ patch 0170: a drum's compressor stood still. It goes on from where it would be, had it been rendered
+			compressor.rest(static_cast<float>(modFXTimeOff));
+
 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
 		}
 

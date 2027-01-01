@@ -46,6 +46,9 @@ public:
 		onLastTime = false;
 	}
 
+	/// DeluQ patch 0170: what rendering silence for that long would do, for a caller that leaves it standing still in a silence
+	void rest(float numSamples);
+
 	/// Render the compressor in-place using the provided buffer.
 	///
 	/// Assumes the input is 24-bit peak-to-peak (-2^23 to 2^23), and keeps the output in that range.
