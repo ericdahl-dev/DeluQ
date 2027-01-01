@@ -3263,6 +3263,9 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 			// Special state to make it grab the actual value the first time it's rendered
 			postReverbVolumeLastTime = -1;
 
+			// DeluQ patch 0169: the decimation stood still, holding a sample of something long gone. It starts afresh
+			sampleRateReductionOnLastTime = false;
+
 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
 		}
 

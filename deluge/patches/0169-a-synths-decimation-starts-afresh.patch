@@ -1,0 +1,25 @@
+Subject: A synth's decimation starts a note after silence without the sample that it held
+Purpose: A synth, or a kit's drum, isn't rendered while it is silent. Its decimation stood still with the last sample that it had held, from the
+  middle of a note long gone, and the next note began with that one, until the decimation took its next. Now it starts afresh as the synth
+  does, and takes its first sample from the note itself. The same for both kinds of decimation, as patch 0155 does it for whole tracks
+Why not host-side: the decimation and its state are the firmware's own, inside its render of a sound
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main does the same, by reading
+Files: none
+Ticket: jj8dd3jc
+Test: InstrumentTests, DecimationTail (deluge/tests/unit/instruments/decimation_tail_tests.cpp): ASynthStartsWithoutIt,
+  AHostedSynthStartsWithoutIt, AKitsDrumStartsWithoutIt, ASynthStartsWithoutTheOldKindOfIt
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..0192dffab39b2d449c27b172b22af836779fc1bd 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3263,6 +3263,9 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
+ 			// Special state to make it grab the actual value the first time it's rendered
+ 			postReverbVolumeLastTime = -1;
+ 
++			// DeluQ patch 0169: the decimation stood still, holding a sample of something long gone. It starts afresh
++			sampleRateReductionOnLastTime = false;
++
+ 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
+ 		}
+ 
