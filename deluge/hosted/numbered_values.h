@@ -238,6 +238,10 @@ inline constexpr Value kDrum[] = {
     {14016, "Vibrato depth", "Tone", Unit::POT, 0, 127, -1, -1, 3},
     {14017, "Level", "Together", Unit::POT, 0, 127, -1, -1, 15},
     {14018, "Click", "Together", Unit::POT, 0, 127, -1, -1, 9},
+    {14019, "Noise slope", "Noise", Unit::POT, 0, 127, -1, -1, 13},
+    {14020, "EQ frequency", "EQ", Unit::POT, 0, 127, -1, -1, 10},
+    {14021, "EQ gain", "EQ", Unit::POT, 0, 127, 64, -1, 11},
+    {14022, "Noise width", "Noise", Unit::POT, 0, 127, -1, -1, 12},
 };
 
 // The knobs 2, 3, 6 and 7 are something else in each type of drum; the engine says what (controlInfo()).

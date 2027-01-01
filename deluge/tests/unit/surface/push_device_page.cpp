@@ -569,6 +569,7 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 		page.color = color::text; // The song's params are in no track's color
 		page.notice = songNoticeOf(input, hand);
 		page.pageShown = hand.songPage;
+		page.exportKey = hand.exportKey;
 		page.pageKeys.push_back({.name = "COMP", .changed = std::ranges::any_of(input.song.controls, [](Control const& c) {
 			                         return c.state != State::unset;
 		                         })});
@@ -723,6 +724,10 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 	if (page.songKey) { // In the BPM's place on every state of the page, so it never moves
 		s.fill(6 * kColumnWidth, 0, kColumnWidth, 20, color::black);
 		push_page::drawKey(s, 6, "SONG", page.song);
+	}
+	if (page.exportKey) {
+		s.fill(7 * kColumnWidth, 0, kColumnWidth, 20, color::black);
+		push_page::drawKey(s, 7, "EXPORT", false);
 	}
 	push_page::drawOver(s, page.dock, page.popup, oled);
 }

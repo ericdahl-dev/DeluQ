@@ -20,7 +20,7 @@ Test: HeadlessTests, SongWaitPresses (deluge/tests/unit/headless/song_wait_press
   tests crash and one waits without end; the other four pass with and without it
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 9412e98a0d360127273625cc70476311da60b729..7854b299d28c4e81b038bdf6a16417a348c6d687 100644
+index 47be861067d1c6c5d6d7ff61d81563f0cd3dc83b..6f05ac4361e7b1a548447d2d30ccfdf7571eccda 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -220,7 +220,8 @@ ActionResult LoadSongUI::buttonAction(deluge::hid::Button b, bool on, bool inCar
@@ -166,7 +166,7 @@ index e98f90b336499a2cb1651a89ecc1360c181cfd4f..a21cd8518190825e0ff796926e098e36
  #ifdef BUTTON_SEQUENCE_DIRECTION_X
  	else if (x == BUTTON_SEQUENCE_DIRECTION_X && y == BUTTON_SEQUENCE_DIRECTION_Y) {
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 89e498d82f8456ac2bc9ca080e161d5e42abeafc..70fe0ea3a2ccc230082d3729b84ff068278e5079 100644
+index db56cb185fb172bb476bd8303fb224ba3ea7b77f..0daf1bee951ff9cc19efe737f0f069d8c359d244 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
 @@ -2172,7 +2172,8 @@ bool Session::endPlayback() {

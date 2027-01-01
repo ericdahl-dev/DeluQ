@@ -102,7 +102,7 @@ TEST(DrumHosted, theRecordGoesToAFilesTextAndBack) {
 	static_cast<hosted::Drum*>(slot.get())->loadPreset(6);
 	char text[hosted::Slot::kMaxRecordText];
 	const size_t length = slot.recordText(text);
-	LONGS_EQUAL(2 * (hosted::Drum::kRecordBytes - 1), length); // without CLICK, as before there was one
+	LONGS_EQUAL(2 * (5 + hosted::Drum::kClick), length); // without CLICK, as before there was one
 	STRNCMP_EQUAL("4452554d01", text, 10);
 
 	hosted::Slot other;
@@ -134,7 +134,7 @@ TEST(DrumHosted, clickIsSavedAndAnOlderFileHasNone) {
 	const auto plain = play(slot, 60, 127);
 	CHECK(slot.setSetting(1, 1, 90));
 	char text[hosted::Slot::kMaxRecordText];
-	LONGS_EQUAL(2 * hosted::Drum::kRecordBytes, slot.recordText(text));
+	LONGS_EQUAL(2 * (5 + hosted::Drum::kClick + 1), slot.recordText(text));
 	STRNCMP_EQUAL("4452554d02", text, 10);
 	hosted::Slot other;
 	other.set(hosted::Kind::DRUM);
@@ -147,6 +147,49 @@ TEST(DrumHosted, clickIsSavedAndAnOlderFileHasNone) {
 	fresh.set(hosted::Kind::DRUM);
 	CHECK(fresh.loadRecordText(old));
 	CHECK(play(fresh, 60, 127) == plain);
+}
+
+// N SLOPE, the EQ peak and N WIDTH: saved in the third version of the record, not in the files from before them, and the
+// same samples on x86 and armhf, left and right (the hash is of these samples alone: a new number is a changed sound).
+TEST(DrumHosted, slopePeakAndWidthAreSavedAndEveryBuildMakesTheSameSamples) {
+	uint64_t hash = 1469598103934665603ULL;
+	for (int32_t preset : {1, 3, 4, 7, 17}) {
+		hosted::Slot slot;
+		slot.set(hosted::Kind::DRUM);
+		static_cast<hosted::Drum*>(slot.get())->loadPreset(preset);
+		char old[hosted::Slot::kMaxRecordText];
+		CHECK(slot.recordText(old) != 0);
+		const auto plain = play(slot, 60, 127);
+		CHECK(slot.setSetting(1, 2, 90));
+		CHECK(slot.setSetting(1, 3, 100));
+		CHECK(slot.setSetting(1, 4, 80));
+		CHECK(slot.setSetting(1, 5, 100));
+		char text[hosted::Slot::kMaxRecordText];
+		LONGS_EQUAL(2 * hosted::Drum::kRecordBytes, slot.recordText(text));
+		STRNCMP_EQUAL("4452554d03", text, 10);
+		hosted::Slot other;
+		other.set(hosted::Kind::DRUM);
+		CHECK(other.loadRecordText(text));
+		const auto shaped = play(other, 60, 127);
+		CHECK(shaped != plain);
+		bool wide = false;
+		for (size_t i = 0; i < shaped.size(); i++) {
+			wide = wide || (i % 2 == 1 && shaped[i] != shaped[i - 1]);
+			CHECK_EQUAL(plain[i & ~size_t{1}], plain[i]); // the plain one is mono
+			hash = (hash ^ static_cast<uint32_t>(shaped[i])) * 1099511628211ULL;
+		}
+		CHECK(wide);
+		hosted::Slot fresh;
+		fresh.set(hosted::Kind::DRUM);
+		CHECK(fresh.loadRecordText(text));
+		CHECK(fresh.loadRecordText(old)); // over a shaped one: nothing of it is left
+		CHECK(play(fresh, 60, 127) == plain);
+	}
+	if (hash != 0xc0f8aaa3d619f758ULL) {
+		char text[80];
+		snprintf(text, sizeof text, "the shaped presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
+		FAIL(text);
+	}
 }
 
 // The eight live controls through the slot, as a Sound applies them each render: unset plays the record
@@ -184,7 +227,8 @@ Place placeOf(int32_t param) {
 	constexpr int32_t kOn[2][8] = {
 	    {hosted::Drum::kWave, hosted::Drum::kToneAttack, hosted::Drum::kVibratoRate, hosted::Drum::kVibratoDepth,
 	     hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack, hosted::Drum::kClap},
-	    {hosted::Drum::kFine, hosted::Drum::kClick, -1, -1, -1, -1, -1, hosted::Drum::kVolume}};
+	    {hosted::Drum::kFine, hosted::Drum::kClick, hosted::Drum::kEqFreq, hosted::Drum::kEqGain, hosted::Drum::kNoiseWidth,
+	     hosted::Drum::kNoiseSlope, -1, hosted::Drum::kVolume}};
 	for (int32_t page = 0; page < 2; page++) {
 		for (int32_t place = 0; place < 8; place++) {
 			if (kOn[page][place] == param) {
@@ -206,7 +250,7 @@ TEST(DrumHosted, theSettingsAreTwoPagesShapeAndTrim) {
 	STRCMP_EQUAL("TRIM", slot.settingPageName(1));
 	STRCMP_EQUAL("", slot.settingPageName(2));
 	const char* names[2][8] = {{"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-	                           {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
+	                           {"FINE", "CLICK", "EQ FREQ", "EQ GAIN", "N WIDTH", "N SLOPE", "", "LEVEL"}};
 	for (int32_t page = 0; page < 2; page++) {
 		for (int32_t place = 0; place < 8; place++) {
 			const hosted::SettingInfo about = slot.settingInfo(page, place);
@@ -219,12 +263,13 @@ TEST(DrumHosted, theSettingsAreTwoPagesShapeAndTrim) {
 	CHECK(slot.settingInfo(0, 7).stepped); // the clap
 	LONGS_EQUAL(64, slot.settingInfo(0, 4).center); // the filter's type: band
 	LONGS_EQUAL(64, slot.settingInfo(1, 0).center); // no detuning
+	LONGS_EQUAL(64, slot.settingInfo(1, 3).center); // no peak
 	LONGS_EQUAL(-1, slot.settingInfo(0, 1).center);
 	// past the pages and the places: nothing, and nothing set
 	STRCMP_EQUAL("", slot.settingInfo(2, 0).name);
 	STRCMP_EQUAL("", slot.settingInfo(0, 8).name);
 	STRCMP_EQUAL("", slot.settingInfo(-1, 0).name);
-	CHECK_FALSE(slot.setSetting(1, 3, 5));
+	CHECK_FALSE(slot.setSetting(1, 6, 5));
 	CHECK_FALSE(slot.setSetting(2, 0, 1));
 }
 
@@ -338,7 +383,22 @@ TEST(DrumHosted, theSettingsTexts) {
 	STRCMP_EQUAL("1 %", settingText(slot, 1, 1, 1).c_str());
 	STRCMP_EQUAL("63 %", settingText(slot, 1, 1, 80).c_str());
 	STRCMP_EQUAL("100 %", settingText(slot, 1, 1, 127).c_str());
-	STRCMP_EQUAL("", settingText(slot, 1, 3, 5).c_str());
+	STRCMP_EQUAL("41 Hz", settingText(slot, 1, 2, 0).c_str()); // as N FILTER has it
+	STRCMP_EQUAL("16.7 kHz", settingText(slot, 1, 2, 127).c_str());
+	STRCMP_EQUAL("-15 dB", settingText(slot, 1, 3, 0).c_str());
+	STRCMP_EQUAL("-15 dB", settingText(slot, 1, 3, 1).c_str());
+	STRCMP_EQUAL("+9.8 dB", settingText(slot, 1, 3, 105).c_str());
+	STRCMP_EQUAL("+10 dB", settingText(slot, 1, 3, 106).c_str());
+	STRCMP_EQUAL("-0.2 dB", settingText(slot, 1, 3, 63).c_str());
+	STRCMP_EQUAL("0 dB", settingText(slot, 1, 3, 64).c_str());
+	STRCMP_EQUAL("+15 dB", settingText(slot, 1, 3, 127).c_str());
+	STRCMP_EQUAL("MONO", settingText(slot, 1, 4, 0).c_str());
+	STRCMP_EQUAL("1 %", settingText(slot, 1, 4, 1).c_str());
+	STRCMP_EQUAL("100 %", settingText(slot, 1, 4, 127).c_str());
+	STRCMP_EQUAL("CURVE", settingText(slot, 1, 5, 0).c_str());
+	STRCMP_EQUAL("50 %", settingText(slot, 1, 5, 64).c_str());
+	STRCMP_EQUAL("LINE", settingText(slot, 1, 5, 127).c_str());
+	STRCMP_EQUAL("", settingText(slot, 1, 6, 5).c_str());
 }
 
 // A setting, or a control, that changes nothing at the next hit says why: the first reason that holds
@@ -353,8 +413,11 @@ TEST(DrumHosted, anIdleSettingOrControlSaysWhy) {
 	};
 	// a KICK: tone and noise, no vibrato
 	for (int32_t param = hosted::Drum::kWave; param < hosted::Drum::kParamCount; param++) {
-		STRCMP_EQUAL(param == hosted::Drum::kVibratoRate ? "NO DEPTH" : "-", idle(param).c_str());
+		STRCMP_EQUAL(param == hosted::Drum::kVibratoRate ? "NO DEPTH" : (param == hosted::Drum::kEqFreq ? "NO GAIN" : "-"),
+		             idle(param).c_str());
 	}
+	engine.setParam(hosted::Drum::kEqGain, 80);
+	STRCMP_EQUAL("-", idle(hosted::Drum::kEqFreq).c_str());
 	engine.setParam(hosted::Drum::kVibratoDepth, 1);
 	STRCMP_EQUAL("-", idle(hosted::Drum::kVibratoRate).c_str());
 	for (int32_t control = 0; control < 8; control++) {
@@ -370,7 +433,7 @@ TEST(DrumHosted, anIdleSettingOrControlSaysWhy) {
 		STRCMP_EQUAL("MIX NOISE", idle(param).c_str());
 	}
 	for (int32_t param : {hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack,
-	                      hosted::Drum::kClap, hosted::Drum::kVolume}) {
+	                      hosted::Drum::kClap, hosted::Drum::kVolume, hosted::Drum::kNoiseSlope, hosted::Drum::kNoiseWidth}) {
 		STRCMP_EQUAL("-", idle(param).c_str());
 	}
 	for (int32_t control = 0; control < 4; control++) {
@@ -379,7 +442,7 @@ TEST(DrumHosted, anIdleSettingOrControlSaysWhy) {
 	STRCMP_EQUAL("", slot.controlIdleWhy(4));
 	engine.setParam(hosted::Drum::kMix, 0); // all tone
 	for (int32_t param : {hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack,
-	                      hosted::Drum::kClap}) {
+	                      hosted::Drum::kClap, hosted::Drum::kNoiseSlope, hosted::Drum::kNoiseWidth}) {
 		STRCMP_EQUAL("MIX TONE", idle(param).c_str());
 	}
 	STRCMP_EQUAL("-", idle(hosted::Drum::kWave).c_str());

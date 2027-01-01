@@ -52,7 +52,7 @@ index 23fae9ee0e35cfe5a4ca273234016ed8a6d83b53..1266b0bd2f0893c178626cd170240722
  	if (newInstrument->type == OutputType::MIDI_OUT) {
  		MIDIInstrument* midiInstrument = (MIDIInstrument*)newInstrument;
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 90098a06968be9fd95282de0a44d174852ec8099..0ff8260337ab3ee7dcc2fe66e1988a343dcd2014 100644
+index 9e0575d8246245ecab78cd503ad6c730fab77377..cb48257003562bc7aa511b006b15d977ce05b03d 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -49,6 +49,7 @@
@@ -71,7 +71,7 @@ index 90098a06968be9fd95282de0a44d174852ec8099..0ff8260337ab3ee7dcc2fe66e1988a34
  	performingLoad = true;
  	FileItem* currentFileItem = getCurrentFileItem();
  
-@@ -610,6 +612,15 @@ swapDone:
+@@ -613,6 +615,15 @@ swapDone:
  		}
  	}
  

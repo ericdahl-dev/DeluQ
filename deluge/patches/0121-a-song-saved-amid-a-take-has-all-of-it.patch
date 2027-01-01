@@ -756,10 +756,10 @@ index 8f5eb289e6c24f78b15f4c0dffb174eadc2d40f1..2bf2a4167a0795ae12f2a85ca290f2ea
  	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded
  	Error saveWhatIsWritten();
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 85bb8342690420100bd8257638a7d82f8597f53a..62fb4a7025411976a7187b39c746f365c953965a 100644
+index 64ef722e304ebfd439f8cc82a0fa3ebb59e5c499..af11842a8c664c0c7359ad23e67c1fb0a6e9a204 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -1206,6 +1206,11 @@ void Song::writeToFile() {
+@@ -1205,6 +1205,11 @@ void Song::writeToFile() {
  	// with.
  	Output::SongWrite writing(this);
  
@@ -771,7 +771,7 @@ index 85bb8342690420100bd8257638a7d82f8597f53a..62fb4a7025411976a7187b39c746f365
  	setupClipIndexesForSaving();
  	Serializer& writer = GetSerializer();
  	writer.reset();
-@@ -2655,7 +2660,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
+@@ -2654,7 +2659,7 @@ void Song::loadAllSamples(bool mayActuallyReadFiles) {
  			AudioEngine::routineWithClusterLoading();
  		}
  		if (clip->type == ClipType::AUDIO) {
@@ -780,7 +780,7 @@ index 85bb8342690420100bd8257638a7d82f8597f53a..62fb4a7025411976a7187b39c746f365
  		}
  	}
  }
-@@ -2672,7 +2677,7 @@ void Song::loadCrucialSamplesOnly() {
+@@ -2671,7 +2676,7 @@ void Song::loadCrucialSamplesOnly() {
  
  	for (AudioClip* clip : AudioClips::everywhere(this)) {
  		if (clip->isActiveOnOutput()) {
@@ -790,7 +790,7 @@ index 85bb8342690420100bd8257638a7d82f8597f53a..62fb4a7025411976a7187b39c746f365
  	}
  }
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 70fe0ea3a2ccc230082d3729b84ff068278e5079..b69ea79624a12ec4b0d14baf0a673a05e2fac6c6 100644
+index 0daf1bee951ff9cc19efe737f0f069d8c359d244..ca029b817ceb000322ac271d9ecff1d788229712 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
 @@ -2164,6 +2164,11 @@ bool Session::endPlayback() {
@@ -806,10 +806,10 @@ index 70fe0ea3a2ccc230082d3729b84ff068278e5079..b69ea79624a12ec4b0d14baf0a673a05
  		}
  	}
 diff --git a/deluge/src/deluge/playback/playback_handler.cpp b/deluge/src/deluge/playback/playback_handler.cpp
-index 9bb00d7bbfa4e315674f722d4228aea30419d1f5..f2c008a90905c84e0acfab6a244d00664155be05 100644
+index 90a326621671a2e65fa6e65ade315859c5c7c248..e48642df3e5ccd8c7de3fa7cd032ccf1dbd29249 100644
 --- a/deluge/src/deluge/playback/playback_handler.cpp
 +++ b/deluge/src/deluge/playback/playback_handler.cpp
-@@ -2822,6 +2822,11 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
+@@ -2823,6 +2823,11 @@ void PlaybackHandler::finishTempolessRecording(bool shouldStartPlaybackAgain, in
  
  			clip->originalLength =
  			    ticksLong; // Reset this. After tempoless recording, actual original length is irrelevant

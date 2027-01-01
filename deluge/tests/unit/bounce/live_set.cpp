@@ -129,13 +129,22 @@ LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups) {
 	};
 	auto const put = [&](LiveTrack& track, ClipLoop const& clip) {
 		uint64_t const sound = clip.frames * (clip.stereo ? 6 : 3);
-		track.slots[sceneOf.at({clip.section, clip.inSection})].loop =
-		    AudioLoop{clip.name.empty() ? placeName(clip) : clip.name, clip.file, 44 + sound + sound % 2, clip.frames, clip.beats};
+		LiveSlot& slot = track.slots[sceneOf.at({clip.section, clip.inSection})];
+		std::string const name = clip.name.empty() ? placeName(clip) : clip.name;
+		if (track.plugin) {
+			slot.notes = NoteLoop{name, clip.asNotes->beats, clip.asNotes->notes};
+		}
+		else {
+			slot.loop = AudioLoop{name, clip.file, 44 + sound + sound % 2, clip.frames, clip.beats};
+		}
 	};
 	// drum: its number in the kit; 0: all of the track.
 	auto const add = [&](TrackOfClips const& from, std::string const& name, int drum) -> LiveTrack& {
 		LiveTrack track{name, liveColor(from.color), std::vector<LiveSlot>(set.scenes.size())};
 		track.column = from.column;
+		if (AsNotes const decided = asNotes(loops, from); decided) {
+			track.plugin = LivePlugin{decided.sound->state, decided.sound->knobs};
+		}
 		for (ClipLoop const& clip : loops.clips) {
 			if (clip.column == from.column && clip.drum == drum && !clip.file.empty()) {
 				put(track, clip);
@@ -194,7 +203,7 @@ LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups) {
 
 namespace {
 size_t clipsOn(LiveTrack const& track) {
-	return size_t(std::count_if(track.slots.begin(), track.slots.end(), [](LiveSlot const& slot) { return slot.loop.has_value(); }));
+	return size_t(std::count_if(track.slots.begin(), track.slots.end(), [](LiveSlot const& slot) { return slot.loop || slot.notes; }));
 }
 /// What the loops don't have, each thing once, and where: "SECTION 1, SECTION 2".
 std::string whatIsntThere(std::vector<ClipLoop const*> const& loops) {
@@ -214,6 +223,17 @@ std::string whatIsntThere(std::vector<ClipLoop const*> const& loops) {
 	std::string text;
 	for (auto const& [what, where] : all) {
 		text += "    - " + where + ": " + what + "\n";
+	}
+	return text;
+}
+/// Those of a track's clips that aren't in the set, and why.
+std::string noLoops(std::vector<ClipLoop const*> const& all) {
+	std::string text;
+	for (ClipLoop const* clip : all) {
+		if (clip->file.empty() && !isSilentDrum(*clip)) {
+			text += "    - no clip for " + placeName(*clip) + (clip->drum > 0 ? " " + clip->drumName : "") + ": "
+			        + (clip->missing.empty() ? "it makes no sound" : "MISSING, " + clip->missing) + "\n";
+		}
 	}
 	return text;
 }
@@ -254,8 +274,17 @@ std::string trackReport(ClipLoops const& loops, LiveSet const& set, TrackOfClips
 	if (isKit) {
 		text += std::string("a kit, as ") + (group ? "a group of " : "") + counted(its.size(), "audio track") + ", " + counted(clips, "looping clip") + "\n";
 	}
+	else if (clips > 0 && its.front()->plugin) {
+		text += "notes for the DeluQ plugin (" + asNotes(loops, of).sound->synth + "), " + counted(clips, "looping clip") + "\n";
+		return text + noLoops(all);
+	}
 	else if (clips > 0) {
 		text += "audio, " + counted(clips, "looping clip") + "\n";
+		if (loops.withNotes) {
+			for (std::string const& why : asNotes(loops, of).why) {
+				text += "    - audio, since " + why + "\n";
+			}
+		}
 	}
 	else {
 		text += all.empty() ? "an empty track: it has no clip in the song view\n" : "an empty track\n";
@@ -274,13 +303,7 @@ std::string trackReport(ClipLoops const& loops, LiveSet const& set, TrackOfClips
 	if (of.drumsElsewhere > 0) {
 		text += "    - no track for " + counted(size_t(of.drumsElsewhere), "drum") + " that " + (of.drumsElsewhere == 1 ? "plays" : "play") + " another instrument over MIDI or a gate\n";
 	}
-	for (ClipLoop const* clip : all) {
-		if (clip->file.empty() && !isSilentDrum(*clip)) {
-			text += "    - no clip for " + placeName(*clip) + (clip->drum > 0 ? " " + clip->drumName : "") + ": "
-			        + (clip->missing.empty() ? "it makes no sound" : "MISSING, " + clip->missing) + "\n";
-		}
-	}
-	return text + whatIsntThere(sounding);
+	return text + noLoops(all) + whatIsntThere(sounding);
 }
 std::string returnsReport(ClipLoops const& loops, LiveSet const& set) {
 	std::vector<ClipLoop const*> there;
@@ -347,6 +370,10 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 	for (std::string const& note : set.notes) {
 		text += note + "\n";
 	}
+	if (std::any_of(set.tracks.begin(), set.tracks.end(), [](LiveTrack const& track) { return track.plugin.has_value(); })) {
+		text += "Tracks with notes need the DeluQ plugin, 0.1.82 or later, as VST3 on the computer. Without it they are silent: their audio is in Clips too, and an export\n"
+		        "without --notes has it in the set. The plugin adds no reverb: that is in REVERB AND HAZE, as for the other tracks.\n";
+	}
 
 	text += "\nTRACKS\n";
 	for (TrackOfClips const& track : byColumn(loops.tracks)) {
@@ -356,7 +383,7 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 
 	text += "\nSCENES\n";
 	for (size_t i = 0; i < set.scenes.size(); i++) {
-		size_t const clips = size_t(std::count_if(set.tracks.begin(), set.tracks.end(), [&](LiveTrack const& track) { return track.slots[i].loop.has_value(); }));
+		size_t const clips = size_t(std::count_if(set.tracks.begin(), set.tracks.end(), [&](LiveTrack const& track) { return track.slots[i].loop || track.slots[i].notes; }));
 		text += "  " + set.scenes[i].name + ": " + counted(clips, "clip") + (set.scenesSetTheirSignature() ? ", " + signatureAsText(set.scenes[i].signature) : "");
 		text += set.scenes[i].name.find(" CLIP ") != std::string::npos
 		            ? ", in place of the same track's in the scene of the section; the section's other clips play on\n"

@@ -1,6 +1,7 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
 #include "clip_rounds.h"
+#include "export_files.h"
 #include "export_folder.h"
 #include "export_progress.h"
 #include "live_set.h"
@@ -108,7 +109,7 @@ bool copyHashing(std::string const& from, int out, std::string const& to, uint64
 // success.
 bool snapshot(std::string const& card, std::string const& tempDir, std::string& path, std::string& why) {
 	std::vector<char> name(tempDir.begin(), tempDir.end());
-	for (char const c : std::string("/deluq-bounce-card-XXXXXX")) {
+	for (char const c : "/" + std::string(export_files::kCopy) + "XXXXXX") {
 		name.push_back(c);
 	}
 	name.push_back('\0');
@@ -425,7 +426,7 @@ std::string renderTracks(ExportFolder& folder, bool arrangement, int32_t ticks, 
 }
 
 // The clips of the song view as loops (clip_loops.h). What went wrong for all of them, or "".
-std::string renderLoops(ExportFolder& folder, std::string const& songPath, Result& result) {
+std::string renderLoops(ExportFolder& folder, std::string const& songPath, bool withNotes, Result& result) {
 	readsStuck = false;
 	Player const player{
 	    .loadSong = [&](std::string& why) { return loadSong(songPath, why); },
@@ -444,7 +445,8 @@ std::string renderLoops(ExportFolder& folder, std::string const& songPath, Resul
 	    },
 	    .ahead = [] { return uint64_t(AudioEngine::getNumSamplesLeftToOutputFromPreviousRender()); }};
 	std::string const file = songPath.substr(songPath.find_last_of('/') + 1);
-	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), result.loops.emplace());
+	result.loops.emplace().withNotes = withNotes;
+	std::string const error = renderClipLoops(folder, player, file.substr(0, file.find_last_of('.')), *result.loops);
 	host_audio_offline::take(0, nullptr);
 	return error;
 }
@@ -486,7 +488,7 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 	std::string lacks;
 	if (options.clips) {
 		// Once the WAVs are there, a disk that is full doesn't cost them: the lists and the set are what isn't there.
-		std::string const error = renderLoops(folder, songPath, result);
+		std::string const error = renderLoops(folder, songPath, options.withNotes, result);
 		if (!error.empty() && !folder.failed()) {
 			result.error = error;
 			return;

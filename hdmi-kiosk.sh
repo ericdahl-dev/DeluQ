@@ -43,7 +43,7 @@
 #                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
 #                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
 #                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-18) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-20) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
@@ -58,6 +58,8 @@ build() {
 	card=true
 	case "$*" in *deluq*)
 		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq.stripped build-cross-main/unit/headless/deluq"
+		# deluq-bounce: the exporter that EXPORT on the Push runs, beside deluq, which finds it there (6fqh5r4o)
+		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq-bounce.stripped build-cross-main/unit/bounce/deluq-bounce"
 		card="sh scripts/card-image.sh deluge/build-cross-main/card.img"
 		[ -z "$DELUQ_CARD_EXTRA" ] || card="$card ~/deluq-card-extra '$DELUQ_START_SONG'"
 		;;
@@ -77,7 +79,7 @@ copy() {
 	else
 		# The ~ in the paths is the board's home: the board's shell expands it.
 		# shellcheck disable=SC2088
-		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
+		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\|deluq-bounce\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 			-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" $CARD_TOOLS |
 			ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new || { rm -rf ~/deluq-kiosk/.new; exit 1; }; }"
 	fi
@@ -175,7 +177,7 @@ extra_card() {
 # board_room: stops unless the board has room for the new files beside the old ones (they are unpacked in
 # ~/deluq-kiosk/.new, then moved over the old), with 100 MiB to spare.
 board_room() {
-	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped \
+	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped deluge/build-cross-main/deluq-bounce.stripped \
 		deluge/build-cross-main/card.img | wc -c) / 1024) + 102400))
 	free=$(ssh $BOARD 'df -Pk ~ | awk "NR == 2 { print \$4 }"')
 	[ "${free:-0}" -ge $need ] || {
@@ -198,10 +200,10 @@ install)
 	;;
 kiosk-only)
 	extra_card
-	build HdmiKiosk deluq
+	build HdmiKiosk deluq deluq-bounce
 	board_tools
 	board_room
-	copy deluq.stripped card.img
+	copy deluq.stripped deluq-bounce.stripped card.img
 	# The board does the rest, and once the engine is stopped by itself: hdmi-kiosk-board.sh, change_over.
 	ssh $BOARD "DELUQ_KEEP_SETTINGS=${DELUQ_KEEP_SETTINGS:-1} DELUQ_COPY_SPEED=$speed sh ~/deluq-kiosk/.new/hdmi-kiosk-board.sh kiosk-only now" < /dev/null || {
 		echo "The deploy didn't finish. If the connection was lost the board goes on by itself: ssh $BOARD cat deluq-kiosk/deploy.log" >&2
@@ -218,9 +220,9 @@ remove)
 	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
 	# this very command line.
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
-	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
+	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, deluq-bounce, card.img"
 	echo "and the Deluge's saved settings, settings.flash, and the Push 2's colors, push-palette.txt, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh board-tuning.sh share-board.sh board-setup.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh board-tuning.sh share-board.sh board-setup.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev deluq-bounce deluq-bounce.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'

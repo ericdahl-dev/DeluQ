@@ -83,10 +83,10 @@ index 53ea5a7e102d69d1d729c471c4b65aca1bf8e7c1..a162248187bee49dc977df52667008be
  	bool monitorInputLevels = false;
  	uint32_t minThresholdMargin = 0;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index cfcd3e955545f5820318ddb176080a4d3a7be390..1f05d580a42c1d72237ed9d1d73781da682fa089 100644
+index fe9db53d16b1073a82c0d302261dbb484cef8f1b..2e82178e81bad2cda2f246802b345bbbf05f2793 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2849,6 +2849,11 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2848,6 +2848,11 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  		if (recorder->mode == AudioInputChannel::MIX) {
  			recorder->feedAudio(outputBuffer, true);
  		}
@@ -99,10 +99,10 @@ index cfcd3e955545f5820318ddb176080a4d3a7be390..1f05d580a42c1d72237ed9d1d73781da
  	AudioEngine::logAction("done recorders");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 8c3b05e3f342921cf551c880684c6c7952f93261..669e7a7a0c232b317da8d7d3eb8e6d0888b9577d 100644
+index 3aac43c354066f908883abf68efb6c64494e2248..9f5f491f59c9bdc49854c1971812c05afd963677 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -3163,7 +3163,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -3174,7 +3174,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  
  	if (record) {
  		// we need to double it because for reasons I don't understand audio clips max volume is half the sample volume

@@ -1,5 +1,5 @@
-// The export's folder as a set for Ableton Live (Dex umls1ybs): the song view as Live's Session view, with the clips' loops
-// (clip_loops.h) as audio clips.
+// The export's folder as a set for Ableton Live (Dex umls1ybs): the song view as Live's Session view, with the clips as notes for the DeluQ plugin
+// where it plays them as DeluQ does (track_notes.h; Dex 97qr2sfg), and else as audio, their loops (clip_loops.h).
 //
 //   <SONG>.als             the set
 //   Ableton Project Info/  empty: with it Live takes the folder for a project, and finds the files wherever the folder is moved
@@ -14,6 +14,8 @@
 // from the same LiveSet, so it says what the set has.
 #pragma once
 #include "clip_loops.h"
+#include "track_notes.h"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -31,10 +33,22 @@ struct AudioLoop {
 	uint64_t frames = 0; ///< At 44.1 kHz
 	double beats = 0;    ///< What all of it lasts, in quarter notes
 };
-/// Where a track and a scene cross. (Notes, later, are another kind of content.)
+/// A MIDI clip that loops.
+struct NoteLoop {
+	std::string name;
+	double beats = 0;
+	std::vector<PlayedNote> notes;
+};
+/// Where a track and a scene cross: a loop of either kind, or none.
 struct LiveSlot {
 	std::optional<AudioLoop> loop;
 	bool stops = true; ///< Without a loop: launching the scene stops the track
+	std::optional<NoteLoop> notes;
+};
+/// The DeluQ plugin on a track.
+struct LivePlugin {
+	std::string state;
+	std::array<float, 8> knobs{}; ///< Where its eight stand with that state
 };
 struct LiveTrack {
 	std::string name;
@@ -44,6 +58,7 @@ struct LiveTrack {
 	bool inGroup = false;
 	bool muted = false;
 	int column = 0;              ///< The song's track that it is, or is of; 0: the returns
+	std::optional<LivePlugin> plugin; ///< Its clips are notes for this. Else they are audio
 };
 struct Signature {
 	int beats = 4;

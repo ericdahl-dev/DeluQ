@@ -9,14 +9,19 @@
 // a straight-line fit of its cost per block.
 // Note-on (--mode note-on): what a chord's start costs, for each N in --voices and block in --block, with voices
 // sounding from the render after their note's (upstream's way) and from the note's own (engine patch 0018).
+// Switch (--mode switch, with --scenario raw): what the first renders after a change of filter in held notes cost, for
+// each change (filterSwitches()), each N in --voices and block in --block.
 //
-//   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all] [--limits asis|lifted|both]
-//              [--mode realtime|offline|note-on]
+//   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all|filters] [--limits asis|lifted|both]
+//              [--mode realtime|offline|note-on|switch]
 //              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
 //              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
 //              [--voices 8,16,32,64] [--block 32,128] [--cpu N] [--pacer-cpu N]
 //              [--allow-ordinary]
 //              [--csv FILE] [--env FILE] [--estimate]
+//
+// --scenario filters: raw, and it with each filter by itself (lp12, lp24, lp24-res, lpdrive, lpdrive-res, svf, hp, hp-res),
+// which may also be named singly; all leaves them out.
 //
 // Each scenario and limits runs in a process of its own (this program again, with --child), so no scenario's synths
 // are in the song while another's are measured. The firmware's thread runs pinned to --cpu (default the last CPU),
@@ -85,6 +90,7 @@ struct Options {
 	std::vector<Limits> limits = {Limits::AsIs, Limits::Lifted};
 	Mode mode = Mode::Realtime;
 	bool noteOn = false; ///< --mode note-on
+	bool switching = false; ///< --mode switch
 	RampOptions ramp;
 	RampTiming timing;
 	std::vector<int> voices = {8, 16, 32, 64};
@@ -99,6 +105,14 @@ struct Options {
 };
 
 double estimate(Options const& o) {
+	if (o.switching) {
+		constexpr double kEach = 1.0; // 60 changes of some 1100 frames each, and the notes' start
+		return kStartSeconds + kEach * (double)(filterSwitches().size() * o.voices.size() * o.blocks.size());
+	}
+	if (o.noteOn) {
+		constexpr double kEach = 30; // The chords themselves take a few seconds
+		return kEach * (double)(o.scenarios.size() * o.limits.size());
+	}
 	if (o.mode == Mode::Offline) {
 		return (double)o.scenarios.size()
 		       * estimateOfflineSeconds((int)o.voices.size(), (int)o.blocks.size(), o.timing.settleSeconds,
@@ -153,6 +167,29 @@ void noteOnTable(Bench& bench, Options const& o) {
 	}
 }
 
+// A row for each change of filter and block: the renders after it, and the held ones, in microseconds.
+void switchTable(Bench& bench, Options const& o) {
+	std::printf("| change | resonance | voices | block | budget us | 1st us (p99, worst) | 2nd us | held us |\n"
+	            "|---|---|---|---|---|---|---|---|\n");
+	for (FilterSwitch const& change : filterSwitches()) {
+		for (int const n : o.voices) {
+			for (size_t const block : o.blocks) {
+				if (host_stop::requested()) {
+					return;
+				}
+				auto const cost = bench.switchCost(change, n, block);
+				if (!cost.note.empty() || cost.running < n) {
+					std::printf("<!-- %s: %s, %d of %d changed -->\n", change.name, cost.note.c_str(), cost.running, n);
+				}
+				std::printf("| %s | %d | %d | %zu | %.1f | %.1f (%.1f, %.1f) | %.1f | %.1f |\n", change.name,
+				            (int)change.resonance, n, block, cost.budgetUs, cost.firstUs, cost.firstP99Us,
+				            cost.firstWorstUs, cost.secondUs, cost.steadyUs);
+				std::fflush(stdout);
+			}
+		}
+	}
+}
+
 // One scenario and limits (realtime) or one scenario (offline, note-on), in this process.
 int runChild(Options const& o) {
 	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
@@ -181,6 +218,10 @@ int runChild(Options const& o) {
 	Scenario const scenario = o.scenarios[0];
 	if (o.noteOn) {
 		noteOnTable(bench, o);
+		return 0;
+	}
+	if (o.switching) {
+		switchTable(bench, o);
 		return 0;
 	}
 	if (o.mode == Mode::Offline) {
@@ -295,7 +336,10 @@ int main(int argc, char** argv) {
 		size_t const before = (size_t)i;
 		if (arg == "--scenario") {
 			std::string const list = value();
-			if (list != "all") {
+			if (list == "filters") {
+				o.scenarios = filterScenarios();
+			}
+			else if (list != "all") {
 				o.scenarios.clear();
 				for (auto const& name : split(list)) {
 					auto s = scenarioNamed(name);
@@ -332,10 +376,11 @@ int main(int argc, char** argv) {
 		}
 		else if (arg == "--mode") {
 			std::string const m = value();
-			if (m != "realtime" && m != "offline" && m != "note-on") {
-				usage("--mode is realtime, offline or note-on");
+			if (m != "realtime" && m != "offline" && m != "note-on" && m != "switch") {
+				usage("--mode is realtime, offline, note-on or switch");
 			}
 			o.noteOn = m == "note-on";
+			o.switching = m == "switch";
 			o.mode = m == "realtime" ? Mode::Realtime : Mode::Offline;
 		}
 		else if (arg == "--from") {
@@ -407,8 +452,8 @@ int main(int argc, char** argv) {
 		usage("--from and --step must be positive, and an open ramp (--to 0) needs a --time-cap");
 	}
 	for (size_t b : o.blocks) {
-		if (b < 4 || b > 128) {
-			usage("--block sizes are 4 to 128 frames");
+		if (b < 1 || b > 128) {
+			usage("--block sizes are 1 to 128 frames");
 		}
 	}
 	if (o.mode == Mode::Offline) {

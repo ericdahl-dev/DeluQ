@@ -133,6 +133,7 @@ inline Hand handOf(Core const& core) {
 	hand.firstDrum = core.firstDrum();
 	hand.song = core.songShown();
 	hand.songPage = core.songPage();
+	hand.exportKey = core.exportKey();
 	hand.map = core.mapShown();
 	hand.haze = core.hazeShown();
 	hand.hazeDrums = core.hazeDrums();

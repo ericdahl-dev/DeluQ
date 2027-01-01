@@ -48,6 +48,23 @@ class FilterSet {
 public:
 	FilterSet() { reset(); }
 	void reset() { memset(this, 0, sizeof(FilterSet)); }
+	/// DeluQ patch 0155: lets go of what the filters hold of the signal so far, for a caller that has left them standing
+	/// still. Their settings stay. Comes after setConfig()
+	void clearSignal() {
+		const bool lpfIsSVF = lpfMode_ == FilterMode::SVF_BAND || lpfMode_ == FilterMode::SVF_NOTCH;
+		if (LPFOn && lpfIsSVF) {
+			lpfilter.svf.reset();
+		}
+		else if (LPFOn && !isLPGOn()) { // The gate is its voice's
+			lpfilter.ladder.reset();
+		}
+		if (HPFOn && hpfMode_ == FilterMode::HPLADDER) {
+			hpfilter.ladder.settle({}, {}); // Not reset(), which leaves the antialiased tanh its last sample
+		}
+		else if (HPFOn) {
+			hpfilter.svf.reset();
+		}
+	}
 
 	/// @param lpfWideOpen The LPF is a 12dB or 24dB ladder open so far, and with so little resonance, that all it does
 	/// is its gain. Only that is done then, until the ladder has first run

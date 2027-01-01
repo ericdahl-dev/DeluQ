@@ -49,7 +49,7 @@ index 80cbdaac2e594188393fc7f29089ae3769a5387b..9c6add009fbfa828af32969f98469633
  };
  } // namespace deluge::gui::menu_item
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index f40d7d33fd00e0c36cabb093f38f0569bbee34e4..93c1b4b53f73b3bfbe0c3bdd1fcad1cf474a0dae 100644
+index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103cc3352c4 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
 @@ -1780,8 +1780,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {

@@ -26,7 +26,7 @@ Test: HeadlessTests, DamagedSong (deluge/tests/unit/headless/damaged_song_tests.
   (song_swap_tests.cpp): AFailedLoadClearsOnlyThePrunedClipsLaunchMacro, now with little memory
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 7854b299d28c4e81b038bdf6a16417a348c6d687..5ae4a9cb71b0e6607f50be68a33c40998a191f32 100644
+index 6f05ac4361e7b1a548447d2d30ccfdf7571eccda..30c6a4691a6908f4298499e1c94e10b42d434f62 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 @@ -53,6 +53,7 @@
@@ -159,10 +159,10 @@ index 7854b299d28c4e81b038bdf6a16417a348c6d687..5ae4a9cb71b0e6607f50be68a33c4099
  
  	// Search existing RAM for all samples, to lay a claim to any which will be needed for this new Song.
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 9cc4d3e07d67d80f491c25642dc2c6201fdc997e..51435815bf8ff21c11992c2973486b298fee3122 100644
+index 1ec3b55f0f9e8640c367e66496df05f143f06563..a37cbcd43181d8a94afb2e86c7434beef37df6bf 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2682,7 +2682,8 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2681,7 +2681,8 @@ void Song::deleteSoundsWhichWontSound() {
  		Clip* clip = *it;
  
  		AudioEngine::routineWithClusterLoading();

@@ -14,10 +14,10 @@ Test: HeadlessTests, UnsetSongValues (deluge/tests/unit/headless/unset_song_valu
   AnOldFirmwaresSong, AReverbDuckedByHandWithNoTimes and ClipsWithNoLength
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index e825aa9e69ed799bfe5d5150ce56695173f72b17..3459804ed010cb4321b374882cdac4350a9777e2 100644
+index af11842a8c664c0c7359ad23e67c1fb0a6e9a204..fe9db53d16b1073a82c0d302261dbb484cef8f1b 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -202,6 +202,8 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
+@@ -201,6 +201,8 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
  	anyClipsSoloing = false;
  	anyOutputsSoloingInArrangement = false;
  
@@ -26,7 +26,7 @@ index e825aa9e69ed799bfe5d5150ce56695173f72b17..3459804ed010cb4321b374882cdac435
  	firstOutput = nullptr;
  	firstHibernatingInstrument = nullptr;
  	hibernatingMIDIInstrument = nullptr;
-@@ -221,6 +223,9 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
+@@ -220,6 +222,9 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
  	reverbSidechainVolume = getParamFromUserValue(params::STATIC_SIDECHAIN_VOLUME, -1);
  	reverbSidechainShape = -601295438;
  	reverbSidechainSync = SYNC_LEVEL_8TH;
@@ -36,7 +36,7 @@ index e825aa9e69ed799bfe5d5150ce56695173f72b17..3459804ed010cb4321b374882cdac435
  	model = deluge::dsp::Reverb::Model::MUTABLE;
  
  	// setup base compressor gain to match 1.0
-@@ -2609,6 +2614,8 @@ readClip:
+@@ -2613,6 +2618,8 @@ readClip:
  			else {
  				newClip = new (memory) AudioClip();
  			}

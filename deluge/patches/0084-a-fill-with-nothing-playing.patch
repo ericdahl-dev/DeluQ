@@ -15,7 +15,7 @@ Test: HeadlessTests, FillClip (deluge/tests/unit/headless/fill_clip_tests.cpp), 
   LoadWaitFill (deluge/tests/unit/headless/load_wait_fill_tests.cpp), whose solo test does
 
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index be68ed512cf205af72448d81d477d2ddc9e8a266..89e498d82f8456ac2bc9ca080e161d5e42abeafc 100644
+index cdb063b05ddea12d9e42ec585bde9d04041a6544..db56cb185fb172bb476bd8303fb224ba3ea7b77f 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
 @@ -327,6 +327,8 @@ void Session::doLaunch(bool isFillLaunch) {

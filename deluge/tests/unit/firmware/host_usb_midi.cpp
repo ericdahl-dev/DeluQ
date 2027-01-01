@@ -2,6 +2,7 @@
 #include "io/midi/cable_types/usb_hosted.h"
 #include "io/midi/device_specific/midi_device_launch_control_xl.h"
 #include "io/midi/device_specific/midi_device_lumi_keys.h"
+#include "io/midi/device_specific/specific_midi_device.h"
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
 
@@ -183,6 +184,7 @@ void keepIds() {
 		}
 		device->vendorId = given[slot].vendorId;
 		device->productId = given[slot].productId;
+		createSpecificMidiDevice(*device); // The engine let go of its code for a special controller with the IDs
 		device->freshly_connected = true;
 	}
 }

@@ -156,6 +156,49 @@ TEST(VoiceBenchSmoke, FilteredSynthVoicesRunBothFilters) {
 	CHECK_EQUAL(8, row.hpfOn);
 }
 
+// Each of the filters' own scenarios runs that filter and no other, and is there by its name.
+TEST(VoiceBenchSmoke, EachFilterRunsByItself) {
+	std::vector<std::string> names;
+	for (Scenario const scenario : filterScenarios()) {
+		std::string const name = nameOf(scenario);
+		names.push_back(name);
+		CHECK_TEXT(scenarioNamed(name) == scenario, name.c_str());
+		Row const row = smokeRow(scenario);
+		CHECK_EQUAL_TEXT(name.starts_with("lp") || name == "svf" ? 8 : 0, row.lpfOn, name.c_str());
+		CHECK_EQUAL_TEXT(name.starts_with("hp") ? 8 : 0, row.hpfOn, name.c_str());
+	}
+	CHECK(names
+	      == (std::vector<std::string>{"raw", "lp12", "lp24", "lp24-res", "lpdrive", "lpdrive-res", "svf", "hp",
+	                                   "hp-res"}));
+}
+
+// Every change of filter reaches every held voice, in the first render after it.
+TEST(VoiceBenchSmoke, AChangeOfFilterIsTimedInHeldNotes) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	CHECK(filterSwitches().size() >= 10);
+	for (FilterSwitch const& change : filterSwitches()) {
+		for (size_t const block : {1, 16, 128}) {
+			auto const cost = bench().switchCost(change, 4, block, 2);
+			CHECK_TEXT(cost.note.empty(), cost.note.c_str());
+			CHECK_EQUAL_TEXT(4, cost.running, change.name);
+			CHECK(cost.firstUs > 0);
+			CHECK(cost.steadyUs > 0);
+			DOUBLES_EQUAL(1e6 * block / 44100, cost.budgetUs, 0.01);
+		}
+	}
+}
+
+// A render may be as short as a frame, as one that a tick cuts off is.
+TEST(VoiceBenchSmoke, OfflineTimesARenderOfOneFrame) {
+	StepOptions o = smoke(Scenario::Lp24);
+	o.mode = Mode::Offline;
+	o.block = 1;
+	o.measureSeconds = 0.01;
+	Row const row = bench().run(o);
+	DOUBLES_EQUAL(1e6 / 44100, row.budgetUs, 0.01);
+	CHECK_EQUAL(441, row.calls);
+}
+
 TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
 	Row const row = smokeRow(Scenario::Fm);
 	CHECK_EQUAL(0, row.lpfOn);

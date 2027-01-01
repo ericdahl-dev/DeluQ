@@ -198,7 +198,7 @@ Page ExportPage::ready() const {
 			page.words.push_back(notice("IT MAY NOT FIT. IF NOT, NOTHING IS KEPT", color::amber));
 		}
 		else if (notice_ != Notice::none) {
-			page.words.push_back(notice(notice_ == Notice::canceled ? "CANCELED. NOTHING WAS KEPT" : "THE LAST EXPORT WAS CUT OFF AND CLEARED", color::text));
+			page.words.push_back(notice(notice_ == Notice::canceled ? "CANCELED. NOTHING WAS KEPT" : kCutOff, color::text));
 		}
 	}
 	return page;

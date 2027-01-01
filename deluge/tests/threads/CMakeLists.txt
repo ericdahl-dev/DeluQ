@@ -53,12 +53,14 @@ add_executable(ThreadTests
   # The settings' flash: the firmware's thread changes it, a thread of its own saves it (shared with HeadlessTests).
   ${unit}/firmware/host_flash.cpp ${unit}/firmware/host_flash_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
-  ${unit}/firmware/master_record.cpp
+  ${unit}/firmware/master_record.cpp ${unit}/firmware/free_room.cpp
+  # The export job, for the Push session's reckoning of an export's room (export_job::need).
+  ${unit}/firmware/export_job.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
   ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp
   # The Codec ring and its cards: the player's thread, the counts read by others, and the sound card on a stand-in for
   # ALSA (the ring's own tests shared with HeadlessTests).
-  ${unit}/firmware/codec_ring.cpp ${unit}/firmware/host_audio_alsa.cpp ${unit}/firmware/codec_ring_tests.cpp
+  ${unit}/firmware/codec_ring.cpp ${unit}/firmware/ring_memory.cpp ${unit}/firmware/host_audio_alsa.cpp ${unit}/firmware/codec_ring_tests.cpp
   ${unit}/firmware/null_card.cpp ${unit}/firmware/null_card_tests.cpp monotonic_host_clock.cpp fake_alsa.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless

@@ -15,6 +15,7 @@
 #           thread is moved only once every thread of the engine's service is seen to be off core 3 (CPUAffinity= in that
 #           service), and goes back to every core if that no longer holds. Looked at every 10 s: a thread that comes late,
 #           as at boot, or anew, as when the driver is loaded again, is found then. Each change is said, for the journal.
+#           An export's process (deluq-bounce, which the engine starts on core 3) is passed over: it isn't the engine.
 #   wifi-off  the thread on every core again.
 #   beside  the services that carry the network and the logs (BESIDE_UNITS: tailscaled, ssh, the journal, wpa_supplicant,
 #           smbd) put on core 3 with all their threads, once, and only while the engine is kept off that core. What they
@@ -57,10 +58,23 @@ cores() {
 	done
 }
 cores_of() { sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "$ROOT/proc/$1/status" 2> /dev/null; }
-# engine_off_wifi_core: true if the engine's service runs, and none of its threads may go on the Wi-Fi's core.
+# exporter <pid> <pids>: true for the export's own process (export_job.cpp), which the engine starts on the Wi-Fi's core: one
+# of that name, or the shell it begins as, started by a process of the service (pids).
+exporter() {
+	case $(cat "$ROOT/proc/$1/comm" 2> /dev/null) in deluq-bounce | sh) ;; *) return 1 ;; esac
+	parent=$(sed -n 's/^PPid:[[:space:]]*//p' "$ROOT/proc/$1/status" 2> /dev/null)
+	for other in $2; do
+		[ "$other" != "$parent" ] || return 0
+	done
+	return 1
+}
+# engine_off_wifi_core: true if the engine's service runs, and none of its threads may go on the Wi-Fi's core. An export's
+# process may: it is not the engine.
 engine_off_wifi_core() {
 	seen=1
-	for p in $(cat "$ROOT/sys/fs/cgroup/system.slice/deluq-engine.service/cgroup.procs" 2> /dev/null); do
+	pids=$(cat "$ROOT/sys/fs/cgroup/system.slice/deluq-engine.service/cgroup.procs" 2> /dev/null)
+	for p in $pids; do
+		! exporter "$p" "$pids" || continue
 		for mask in $(sed -n 's/^Cpus_allowed:[[:space:]]*//p' "$ROOT/proc/$p"/task/*/status 2> /dev/null); do
 			[ $((0x$mask >> WIFI_CORE & 1)) = 0 ] || return 1
 			seen=0

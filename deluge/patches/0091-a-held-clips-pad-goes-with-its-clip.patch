@@ -14,10 +14,10 @@ Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tes
 
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 51435815bf8ff21c11992c2973486b298fee3122..5deb9bbad32479ef2b2f1dc2c33f25f1acfb09e0 100644
+index a37cbcd43181d8a94afb2e86c7434beef37df6bf..db58ab7832b040ab1cb8eee55f01f8d26c190bfa 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -6007,6 +6007,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
+@@ -6006,6 +6006,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove
  		leaveCurrentClip(); // DeluQ patch 0087
  	}
  

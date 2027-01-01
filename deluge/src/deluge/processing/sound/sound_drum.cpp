@@ -21,6 +21,7 @@
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
 #include "mem_functions.h"
+#include "memory/general_memory_allocator.h" // DeluQ patch 0149
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/drum/choke_group.h"
@@ -29,8 +30,23 @@
 #include "model/voice/voice.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
+#include "util/exceptions.h" // DeluQ patch 0149
 #include "util/misc.h"
 #include <new>
+
+// DeluQ patch 0149
+SoundDrum* SoundDrum::make() {
+	void* const memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
+	if (memory == nullptr) {
+		return nullptr;
+	}
+	try {
+		return new (memory) SoundDrum();
+	} catch (deluge::exception) {
+		delugeDealloc(memory);
+		return nullptr;
+	}
+}
 
 bool SoundDrum::readTagFromFile(Deserializer& reader, char const* tagName) {
 	if (!strcmp(tagName, "path")) {

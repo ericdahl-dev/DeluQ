@@ -1,0 +1,29 @@
+Subject: The high-pass SVF keeps its highs when a cable takes its morph past the knob's end
+Purpose: The high-pass slot turns the morph round, so a cable that takes it past the end of its knob makes the filter's high part
+  negative. Upstream's quicker SVF (ffd08bb5) chooses what to mix by what is audible, and took anything below 0 for nothing: the
+  highs went, where they used to come back upside down. Now how far a part is from 0 counts. It costs nothing a sample.
+Why not host-side: it is inside the engine's filters
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware at UPSTREAM's commit, by reading
+Files: none
+Ticket: qu4eiy24
+Test: InstrumentTests, FilterLengths (deluge/tests/unit/instruments/filter_lengths_tests.cpp): AMorphPastItsKnobsEndKeepsItsPart
+
+diff --git a/deluge/src/deluge/dsp/filter/svf.h b/deluge/src/deluge/dsp/filter/svf.h
+index 59767472a7eaf37a5f3ed72bd7cb9bf973f3d443..5c0444cd7a3fc2f42911003868de7bbc242ead45 100644
+--- a/deluge/src/deluge/dsp/filter/svf.h
++++ b/deluge/src/deluge/dsp/filter/svf.h
+@@ -52,10 +52,12 @@ public:
+ 	enum class Output { LOW, HIGH, LOW_AND_HIGH, LOW_AND_BAND, HIGH_AND_BAND };
+ 	[[nodiscard]] Output output() const {
+ 		constexpr q31_t kInaudible = 1 << 11; // -120dB
+-		if (c_band >= kInaudible) {
++		// DeluQ patch 0132: a part is there upside down when a cable takes the morph past its knob's end
++		auto audible = [](q31_t part) { return part >= kInaudible || part <= -kInaudible; };
++		if (audible(c_band)) {
+ 			return c_high == 0 ? Output::LOW_AND_BAND : Output::HIGH_AND_BAND;
+ 		}
+-		return c_high < kInaudible ? Output::LOW : c_low < kInaudible ? Output::HIGH : Output::LOW_AND_HIGH;
++		return !audible(c_high) ? Output::LOW : !audible(c_low) ? Output::HIGH : Output::LOW_AND_HIGH;
+ 	}
+ 
+ private:

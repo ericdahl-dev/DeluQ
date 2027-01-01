@@ -1,0 +1,495 @@
+Subject: A track's clips change their synth or kit together, or not at all
+Purpose: Another preset for a track of several clips gave the first clip the preset's parameters and each other clip a copy, made as
+  that clip's turn came, with the audio routine locked. With no memory for one the firmware froze half way (E050). Now
+  Song::replaceInstrument() makes them all, and room for the old ones to be kept, before any clip is touched, and says if it can't;
+  InstrumentClip::changeInstrument() does so for a clip that changes alone. The parameters of a clip that goes to MIDI are among them
+  (E052). The callers put the new instrument back (into the
+  hibernation list, or away), leave the track as it was and say "Insufficient RAM"
+Why not host-side: the firmware's own way from one instrument to another
+Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading ("TODO: deal with errors!")
+Files: none
+Ticket: avdzlsq3
+Test: InstrumentTests (deluge/tests/unit/instruments/instrument_input_tests.cpp): ASharedSynthIsReplacedInEveryClipOrInNone and
+  AClipGoesToAnotherClipsSynthOrStays, which fail without the patch (E050), ASynthsClipsGoToMidiOrStay, likewise (E052), and
+  ASharedSynthIsReplacedInTheSessionAndTheArrangementAlike. HeadlessTests, DrumPresetBack
+  (deluge/tests/unit/headless/drum_preset_back_tests.cpp): WithMemoryShortATracksClipsKeepOneSynth
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 13e4658ba9f019cd9e1233d41d49ba9571991af1..c3e07303e9a1df8b91952d17cf96a39be924b1e7 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -739,7 +739,13 @@ gotAnInstrument:
+ 	if (oldInstrumentShouldBeReplaced && needToAddInstrumentToSong) {
+ 
+ 		// We know the Instrument hasn't been added to the Song, and this call will do it
+-		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
++		// DeluQ patch 0148: with no memory to go back, the one previewed stays
++		if (Error const error = currentSong->replaceInstrument(instrumentToReplace, initialInstrument);
++		    error != Error::NONE) {
++			currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
++			display->displayError(error);
++			return;
++		}
+ 
+ 		replacedWholeInstrument = true;
+ 	}
+@@ -760,7 +766,14 @@ gotAnInstrument:
+ 
+ 		Error error = instrumentClipToLoadFor->changeInstrument(modelStack, initialInstrument, nullptr,
+ 		                                                        InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED);
+-		// TODO: deal with errors!
++		// DeluQ patch 0148
++		if (error != Error::NONE) {
++			if (needToAddInstrumentToSong) {
++				currentSong->deleteOrAddToHibernationListOutput(initialInstrument);
++			}
++			display->displayError(error);
++			return;
++		}
+ 
+ 		if (needToAddInstrumentToSong) {
+ 			currentSong->addOutput(initialInstrument);
+@@ -1092,11 +1105,27 @@ giveUsedError:
+ 		}
+ 	}
+ 
++	// DeluQ patch 0148: with no memory for it there is the one there was
++	uint8_t const itsDefaultVelocity = newInstrument->defaultVelocity;
++	auto const refused = [&](Error why) {
++		newInstrument->defaultVelocity = itsDefaultVelocity;
++		if (loadedFromFile) {
++			currentSong->deleteOutput(newInstrument);
++		}
++		else if (needToAddInstrumentToSong) {
++			currentSong->deleteOrAddToHibernationListOutput(newInstrument);
++		}
++		return why;
++	};
++
+ 	// If swapping whole Instrument...
+ 	if (shouldReplaceWholeInstrument) {
+ 
+ 		// We know the Instrument hasn't been added to the Song, and this call will do it
+-		currentSong->replaceInstrument(instrumentToReplace, newInstrument);
++		// DeluQ patch 0148
++		if (error = currentSong->replaceInstrument(instrumentToReplace, newInstrument); error != Error::NONE) {
++			return refused(error);
++		}
+ 
+ 		replacedWholeInstrument = true;
+ 	}
+@@ -1111,7 +1140,9 @@ giveUsedError:
+ 
+ 		Error error = instrumentClipToLoadFor->changeInstrument(
+ 		    modelStack, newInstrument, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+-		// TODO: deal with errors!
++		if (error != Error::NONE) { // DeluQ patch 0148
++			return refused(error);
++		}
+ 
+ 		if (needToAddInstrumentToSong) {
+ 			currentSong->addOutput(newInstrument);
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index da3e8e6816d802404aec88ac792fc103cc3352c4..7b9ac4ed23420f2e044323d3eb5258ed9639ff33 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType,
+ 		    setupModelStackWithSong(modelStackMemory, currentSong)->addTimelineCounter(clip);
+ 		Error error = clip->changeInstrument(modelStack, newInstrument, nullptr, InstrumentRemoval::NONE);
+ 		if (error != Error::NONE) {
+-			display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
++			// DeluQ patch 0148: the clip has the track it had, and the new one is in no list
++			if (!*instrumentAlreadyInSong) {
++				currentSong->deleteOrAddToHibernationListOutput(newInstrument);
++			}
++			return error;
+ 		}
+ 
+ 		if (newInstrument->type == OutputType::KIT) {
+@@ -4024,7 +4028,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
+ 				Error error = newInstrumentClip->changeInstrument(modelStack, (Instrument*)targetOutput, nullptr,
+ 				                                                  InstrumentRemoval::NONE);
+ 				if (error != Error::NONE) {
+-					display->displayPopup(l10n::get(l10n::String::STRING_FOR_SWITCHING_TO_TRACK_FAILED));
++					// DeluQ patch 0148: there is no copy then. It would stay on the track it was copied from
++					currentSong->sessionClips.deleteAtIndex(0);
++					newClip->~Clip();
++					delugeDealloc(newClip);
++					display->displayError(error);
++					return nullptr;
+ 				}
+ 
+ 				if (targetOutput->type == OutputType::KIT) {
+diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
+index 1cbf01ef85934e8016d98f47437b32da0aed8167..9946e8ca371754945e6d8b2fcef326ca3adfe952 100644
+--- a/deluge/src/deluge/gui/views/view.cpp
++++ b/deluge/src/deluge/gui/views/view.cpp
+@@ -2727,7 +2727,14 @@ gotAnInstrument:
+ 
+ 			Error error = clip->changeInstrument(modelStack, newInstrument, nullptr,
+ 			                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+-			// TODO: deal with errors
++			// DeluQ patch 0148
++			if (error != Error::NONE) {
++				if (!instrumentAlreadyInSong) {
++					modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
++				}
++				display->displayError(error);
++				return;
++			}
+ 
+ 			if (!instrumentAlreadyInSong) {
+ 				modelStack->song->addOutput(newInstrument);
+@@ -2803,11 +2810,14 @@ getOut:
+ 
+ 		shouldReplaceWholeInstrument = (oldInstrumentCanBeReplaced && !instrumentAlreadyInSong);
+ 
++		Error error; // DeluQ patch 0148
++		uint8_t const itsDefaultVelocity = newInstrument->defaultVelocity;
++
+ 		// If swapping whole Instrument...
+ 		if (shouldReplaceWholeInstrument) {
+ 
+ 			// We know the Instrument hasn't been added to the Song, and this call will do it
+-			modelStack->song->replaceInstrument(oldInstrument, newInstrument);
++			error = modelStack->song->replaceInstrument(oldInstrument, newInstrument); // DeluQ patch 0148
+ 		}
+ 
+ 		// Otherwise, just changeInstrument() for this one Clip
+@@ -2819,14 +2829,23 @@ getOut:
+ 			// If we're here, we know the Clip is not playing in the arranger (and doesn't even have an instance in
+ 			// there)
+ 
+-			Error error = clip->changeInstrument(modelStack, newInstrument, nullptr,
+-			                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+-			// TODO: deal with errors!
++			error = clip->changeInstrument(modelStack, newInstrument, nullptr, // DeluQ patch 0148
++			                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+ 
+-			if (!instrumentAlreadyInSong) {
++			if (!instrumentAlreadyInSong && error == Error::NONE) { // DeluQ patch 0148
+ 				modelStack->song->addOutput(newInstrument);
+ 			}
+ 		}
++		// DeluQ patch 0148: with no memory for it the clip keeps the one it has
++		if (error != Error::NONE) {
++			newInstrument->defaultVelocity = itsDefaultVelocity;
++			if (!instrumentAlreadyInSong) {
++				modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
++			}
++			display->removeLoadingAnimation();
++			display->displayError(error);
++			goto getOut;
++		}
+ 
+ 		// Kit-specific stuff
+ 		if (outputType == OutputType::KIT) {
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 63ef66c8baa7953f2eafae426c9126aa84150c05..42f81b5787285e8dbdbf940791c3bdf15e969356 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -1639,6 +1639,39 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
+                                        InstrumentRemoval instrumentRemovalInstruction,
+                                        InstrumentClip* favourClipForCloningParamManager, bool keepNoteRowsWithMIDIInput,
+                                        bool giveMidiAssignmentsToNewInstrument) {
++	// DeluQ patch 0148 begin: what a Clip changed alone will need, before anything is touched. Without it froze half way (E050), with
++	// the audio routine locked. Song::replaceInstrument() has seen to it for all its Clips
++	ParamManagerForTimeline copied;
++	if (!modelStack->song->outputClipInstanceListIsCurrentlyInvalid) {
++		Song* const song = modelStack->song;
++		int32_t const toBackUp = numParamManagersToBackUp();
++		if (toBackUp != 0 && !song->backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
++			return Error::INSUFFICIENT_RAM;
++		}
++		if ((newInstrument->type == OutputType::SYNTH || newInstrument->type == OutputType::KIT)
++		    && (newParamManager == nullptr || !newParamManager->containsAnyMainParamCollections())
++		    && song->getBackedUpParamManagerPreferablyWithClip(
++		           static_cast<ModControllableAudio*>(newInstrument->toModControllable()), this)
++		           == nullptr) {
++			if (Clip* const otherClip = song->getClipWithOutput(newInstrument, false, this); otherClip != nullptr) {
++				if (Error const error = copied.cloneParamCollectionsFrom(&otherClip->paramManager, false, true);
++				    error != Error::NONE) {
++					return error;
++				}
++				newParamManager = &copied;
++			}
++		}
++		if (newParamManager == nullptr) {
++			if (Error const error = makeParamsForMIDI(newInstrument, copied); error != Error::NONE) {
++				return error;
++			}
++			if (copied.containsAnyMainParamCollections()) {
++				newParamManager = &copied;
++			}
++		}
++	}
++	// DeluQ patch 0148 end
++
+ 	// A parameter chosen in the automation editor is the old output's, which another kind of output hasn't or reads as
+ 	// another: a CV clip has no patched parameters, and a MIDI clip's ids are CCs.
+ 	if (newInstrument->type != output->type) {
+@@ -2171,6 +2204,27 @@ void InstrumentClip::restoreBackedUpParamManagerMIDI(ModelStackWithModControllab
+ 	                          false); // oldLength actually has no consequence anyway
+ }
+ 
++// DeluQ patch 0148: how many ParamManagers detachFromOutput() may back up with the Song
++int32_t InstrumentClip::numParamManagersToBackUp() {
++	switch (output->type) {
++	case OutputType::SYNTH:
++		return 1;
++	case OutputType::KIT:
++		return 1 + noteRows.getNumElements();
++	default:
++		return 0;
++	}
++}
++
++// DeluQ patch 0148: the params that setNonAudioInstrument() would make, once there is no way back
++Error InstrumentClip::makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into) {
++	if (newOutput->type != OutputType::MIDI_OUT || backedUpParamManagerMIDI.containsAnyMainParamCollections()
++	    || (output->type == OutputType::MIDI_OUT && paramManager.containsAnyMainParamCollections())) {
++		return Error::NONE; // It has its own, or none are needed
++	}
++	return into.setupMIDI();
++}
++
+ // Can assume there always was an old Instrument to begin with.
+ // Does not dispose of the old Instrument - the caller has to do this.
+ // You're likely to want to call pickAnActiveClipIfPossible() after this.
+@@ -3909,13 +3963,28 @@ Instrument* InstrumentClip::changeOutputType(ModelStackWithTimelineCounter* mode
+ 
+ 	// If replacing whole Instrument
+ 	if (shouldReplaceWholeInstrument) {
+-		modelStack->song->replaceInstrument((Instrument*)output, newInstrument);
++		// DeluQ patch 0148: with no memory for it the clip keeps the one it has
++		if (Error const error = modelStack->song->replaceInstrument((Instrument*)output, newInstrument);
++		    error != Error::NONE) {
++			modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
++			display->removeWorkingAnimation();
++			display->displayError(error);
++			return nullptr;
++		}
+ 	}
+ 
+ 	else {
+ 		Error error = changeInstrument(modelStack, newInstrument, nullptr,
+ 		                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+-		// TODO: deal with errors
++		// DeluQ patch 0148
++		if (error != Error::NONE) {
++			if (!instrumentAlreadyInSong) {
++				modelStack->song->deleteOrAddToHibernationListOutput(newInstrument);
++			}
++			display->removeWorkingAnimation();
++			display->displayError(error);
++			return nullptr;
++		}
+ 
+ 		if (!instrumentAlreadyInSong) {
+ 			modelStack->song->addOutput(newInstrument);
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.h b/deluge/src/deluge/model/clip/instrument_clip.h
+index 4c6b6025fe329b1656a3d9fc00cc9ab4bef0f744..0b61c9c4afb7112b705bd0d7a90039bdccd79595 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.h
++++ b/deluge/src/deluge/model/clip/instrument_clip.h
+@@ -169,6 +169,8 @@ public:
+ 	                       ParamManagerForTimeline* paramManager, InstrumentRemoval instrumentRemovalInstruction,
+ 	                       InstrumentClip* favourClipForCloningParamManager = nullptr,
+ 	                       bool keepNoteRowsWithMIDIInput = true, bool giveMidiAssignmentsToNewInstrument = false);
++	[[nodiscard]] int32_t numParamManagersToBackUp(); // DeluQ patch 0148
++	Error makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into); // DeluQ patch 0148
+ 	void detachFromOutput(ModelStackWithTimelineCounter* modelStack, bool shouldRememberDrumName,
+ 	                      bool shouldDeleteEmptyNoteRowsAtEndOfList = false, bool shouldRetainLinksToSounds = false,
+ 	                      bool keepNoteRowsWithMIDIInput = true, bool shouldGrabMidiCommands = false,
+diff --git a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
+index a3bbeea269403f72b82e3d001c57d1dae7dfe37f..60851a050c7203b3a03e7a9f154039012347b2cf 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
+@@ -239,17 +239,23 @@ gotError:
+ 		//  This is how we feed a ParamManager into the replaceInstrument() function
+ 		currentSong->backUpParamManager((ModControllableAudio*)newInstrument->toModControllable(), nullptr,
+ 		                                &newParamManager, true);
+-		currentSong->replaceInstrument(getCurrentInstrument(), newInstrument, false);
++		error = currentSong->replaceInstrument(getCurrentInstrument(), newInstrument, false); // DeluQ patch 0148
+ 	}
+ 
+ 	// Or if just adding new Instrument
+ 	else {
+ 		// There'll be no samples cos it's new and blank
+-		// TODO: deal with errors
+-		Error error = clip->changeInstrument(modelStack, newInstrument, &newParamManager,
+-		                                     InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, false);
++		error = clip->changeInstrument(modelStack, newInstrument, &newParamManager, // DeluQ patch 0148
++		                               InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, false);
+ 
+-		currentSong->addOutput(newInstrument);
++		if (error == Error::NONE) { // DeluQ patch 0148
++			currentSong->addOutput(newInstrument);
++		}
++	}
++	// DeluQ patch 0148: with no memory for it the clip keeps the one it has
++	if (error != Error::NONE) {
++		currentSong->deleteOutput(newInstrument);
++		goto gotError;
+ 	}
+ 
+ 	newInstrument->editedByUser = true;
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bfaddc09ea 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -72,6 +72,7 @@
+ #include "processing/stem_export/stem_export.h"
+ #include "storage/flash_storage.h"
+ #include "storage/storage_manager.h"
++#include "util/containers.h" // DeluQ patch 0148
+ #include "util/exceptions.h" // DeluQ patch 0144
+ #include "util/lookuptables/lookuptables.h"
+ #include "util/try.h"
+@@ -3807,7 +3808,8 @@ allDone:
+ // Hibernates or deletes old one.
+ // Any audio routine calls that happen during the course of this function won't have access to either the old or new
+ // Instrument, because neither will be in the master list when they happen
+-void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
++// DeluQ patch 0148: an error if there is no memory for it, and nothing has changed then
++Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool keepNoteRowsWithMIDIInput) {
+ 	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
+ 		if (thisOutput == newOutput) {
+ 			display->cancelPopup();
+@@ -3815,6 +3817,58 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
+ 		}
+ 	}
+ 
++	// DeluQ patch 0148 begin: all that the Clips will need, before any is touched. One without froze half way (E050), with the
++	// audio routine locked
++	deluge::vector<Clip*> clipsToMove;
++	deluge::vector<ParamManagerForTimeline> newParams; // One for each of them, left empty where it will find its own
++	try {
++		for (int32_t c = 0; c < sessionClips.getNumElements(); c++) {
++			if (Clip* const clip = sessionClips.getClipAtIndex(c); clip->output == oldOutput) {
++				clipsToMove.push_back(clip);
++			}
++		}
++		for (int32_t c = 0; c < oldOutput->clipInstances.getNumElements(); c++) {
++			Clip* const clip = oldOutput->clipInstances.getElement(c)->clip;
++			if (clip != nullptr && clip->isArrangementOnlyClip()) {
++				clipsToMove.push_back(clip);
++			}
++		}
++		newParams = deluge::vector<ParamManagerForTimeline>(clipsToMove.size());
++	} catch (deluge::exception) {
++		return Error::INSUFFICIENT_RAM;
++	}
++	int32_t toBackUp = 0;
++	for (Clip* const clip : clipsToMove) {
++		toBackUp += static_cast<InstrumentClip*>(clip)->numParamManagersToBackUp();
++	}
++	if (toBackUp != 0 && !backedUpParamManagers.ensureEnoughSpaceAllocated(toBackUp)) {
++		return Error::INSUFFICIENT_RAM;
++	}
++	if (!clipsToMove.empty() && (newOutput->type == OutputType::SYNTH || newOutput->type == OutputType::KIT)) {
++		auto* const modControllable = static_cast<ModControllableAudio*>(newOutput->toModControllable());
++		// The first Clip takes this one; each other its own, if there is one, or a copy
++		ParamManager* const first = getBackedUpParamManagerPreferablyWithClip(modControllable, clipsToMove[0]);
++		if (first == nullptr) {
++			return Error::UNSPECIFIED; // Whoever makes the Instrument backs its params up
++		}
++		for (size_t i = 1; i < clipsToMove.size(); i++) {
++			ParamManager* const itsOwn = getBackedUpParamManagerForExactClip(modControllable, clipsToMove[i]);
++			if (itsOwn != nullptr && itsOwn != first) {
++				continue;
++			}
++			if (Error const error = newParams[i].cloneParamCollectionsFrom(first, false, true); error != Error::NONE) {
++				return error;
++			}
++		}
++	}
++	for (size_t i = 0; i < clipsToMove.size(); i++) {
++		if (Error const error = static_cast<InstrumentClip*>(clipsToMove[i])->makeParamsForMIDI(newOutput, newParams[i]);
++		    error != Error::NONE) {
++			return error;
++		}
++	}
++	// DeluQ patch 0148 end
++
+ 	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
+ 	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
+ 	// sounded, with no later unassignment.
+@@ -3895,11 +3949,23 @@ traverseClips:
+ 
+ 			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
+ 
++			// DeluQ patch 0148: with the params made for it above, if it needed any
++			ParamManagerForTimeline* itsParams = nullptr;
++			for (size_t i = 0; i < clipsToMove.size(); i++) {
++				if (clipsToMove[i] == clip && newParams[i].containsAnyMainParamCollections()) {
++					itsParams = &newParams[i];
++					break;
++				}
++			}
+ 			Error error = instrumentClip->changeInstrument(
+-			    modelStackWithTimelineCounter, newOutput, nullptr, InstrumentRemoval::NONE,
++			    modelStackWithTimelineCounter, newOutput, itsParams, InstrumentRemoval::NONE,
+ 			    (InstrumentClip*)favourClipForCloningParamManager, keepNoteRowsWithMIDIInput,
+ 			    true); // Will call audio routine
+-			           // TODO: deal with errors!
++			// DeluQ patch 0148: only params that it can't get are an error, and all have been seen to above. There is no way
++			// back from here, with some Clips moved
++			if (error != Error::NONE) {
++				FREEZE_WITH_ERROR("E039");
++			}
+ 		}
+ 
+ 		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one
+@@ -3959,6 +4025,7 @@ traverseClips:
+ 
+ 	trackStateChanged(); // Tracks renumbered
+ 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
++	return Error::NONE; // DeluQ patch 0148
+ }
+ 
+ // NOTE: for Instruments not currently in any list
+@@ -5590,7 +5657,13 @@ removeWorkingAnimationAndGetOut:
+ 		Instrument* newInstrument = results.fileItem->instrument;
+ 		Browser::emptyFileItems();
+ 
+-		currentSong->replaceInstrument(oldInstrument, newInstrument);
++		// DeluQ patch 0148: with no memory for it the track keeps the one it has
++		if (Error const error = currentSong->replaceInstrument(oldInstrument, newInstrument); error != Error::NONE) {
++			currentSong->deleteOrAddToHibernationListOutput(newInstrument);
++			display->removeLoadingAnimation();
++			display->displayError(error);
++			return output;
++		}
+ 
+ 		oldInstrument = newInstrument;
+ 		display->removeLoadingAnimation();
+@@ -5750,7 +5823,12 @@ gotAnInstrument: {}
+ 		display->removeWorkingAnimation();
+ 	}
+ 
+-	replaceInstrument(oldInstrument, newInstrument);
++	// DeluQ patch 0148: with no memory for it the track keeps the one it has
++	if (Error const error = replaceInstrument(oldInstrument, newInstrument); error != Error::NONE) {
++		deleteOrAddToHibernationListOutput(newInstrument);
++		display->displayError(error);
++		return nullptr;
++	}
+ 	if (display->have7SEG()) {
+ 		view.displayOutputName(newInstrument);
+ 	}
+diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
+index 456365f5a1078d7fc58036b7a260f09ecbc9c7c7..66d602aae701dac00b9803931e0decf924f939df 100644
+--- a/deluge/src/deluge/model/song/song.h
++++ b/deluge/src/deluge/model/song/song.h
+@@ -213,7 +213,10 @@ public:
+ 	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
+ 	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
+ 	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
+-	void replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument, bool keepNoteRowsWithMIDIInput = true);
++	// DeluQ patch 0148: an error, and nothing changed, if there is no memory for each Clip's params. The new Instrument, in no list
++	// then, is the caller's to put back
++	Error replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument,
++	                        bool keepNoteRowsWithMIDIInput = true);
+ 	void stopAllMIDIAndGateNotesPlaying();
+ 	void stopAllAuditioning();
+ 	void deleteOrHibernateOutput(Output* output);

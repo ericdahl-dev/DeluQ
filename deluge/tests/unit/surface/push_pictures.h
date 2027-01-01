@@ -10,6 +10,7 @@
 #include "push2_frame.h"
 #include "push_device_input.h"
 #include "push_device_page.h"
+#include "push_export_page.h"
 #include "push_haze_page.h"
 #include "push_load_question.h"
 #include "push_mix_page.h"
@@ -43,6 +44,7 @@ public:
 		bool newDisplay = false; ///< A display that shows nothing yet: it gets the picture as it is
 		bool newOled = false;    ///< The firmware has shown a new OLED image since the last step
 		take::Take const* take = nullptr;
+		bool setupHeld = false; ///< For the take's tag: with a low disk it says what is left
 		/// Round the OLED: the keys below the display that are bright, and what Master does (its shown aside: that is
 		/// whether there is a song)
 		std::array<bool, push_page::kColumns> keys{};
@@ -50,8 +52,11 @@ public:
 		SwitchHold hold; ///< Mute or Solo held, on any page
 		/// The load question, or its saving or loading: the whole display is its, in place of the OLED and the pages
 		std::optional<load_view::Page> load;
+		std::optional<export_page::Page> exporting; ///< The export page, over every page but the start screen and the load question
 		/// The start screen (start_screen.h), over everything but the take's: the build it names, or none
 		std::optional<std::string> start;
+		/// A banner over any page, as the take's and in its place while the take has none; empty for none
+		std::string banner;
 		std::string unsaved; ///< Round the OLED, the song browser's NOT SAVED line; empty for none
 	};
 	/// What is round the OLED changes at most this often, in seconds; its picture as often as it comes.
@@ -68,6 +73,7 @@ private:
 	double viewAt_ = 0;     ///< When it last changed
 	SwitchHold hold_;       ///< At the last step
 	std::optional<load_view::Page> load_; ///< At the last step
+	std::optional<export_page::Page> exporting_; ///< At the last step
 	std::optional<std::string> start_;    ///< At the last step
 	bool mix_ = false;  ///< What the last step showed
 	bool device_ = false;
@@ -75,7 +81,7 @@ private:
 	device::Input deviceInput_{}; ///< The Device page's, as the engine last said
 	ReductionHold reduction_;     ///< The song's compressor's, for that page
 	MasterBox box_; ///< What Master says on those pages
-	std::string overlay_; ///< All that the take's tag and banner show, empty for neither
+	std::string overlay_; ///< All that the take's tag and either banner show, empty for none
 	std::vector<uint16_t> drawing_;
 	std::vector<uint16_t> shown_; ///< The last picture given out
 	bool given_ = false;          ///< Whether there has been one

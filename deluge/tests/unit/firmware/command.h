@@ -13,13 +13,31 @@ namespace command_path {
 /// What a knob turns.
 enum class Param : uint8_t { volume, pan, haze }; ///< haze: what the track sends to HAZE
 
+/// What the player saw of the strip a command names, as the engine's status last told the surface. A command waits
+/// behind the card's routine, and by the time it runs a strip can be another track's: a load deletes the tracks that
+/// don't sound, a take or Browse adds one, a clip goes active on a track that had none. Each command that names a strip
+/// carries this, and the one check of the Mix commands (mix_command_engine.cpp, moved()) drops a command whose strip is no
+/// longer the track that was seen. Not said (a test, a surface that was told nothing yet): the strip is taken as it is.
+struct Seen {
+	/// How many columns the Session grid had (engine_status::Status::gridCount)
+	int columns = kNotSaid;
+	/// Which of the song's outputs the strip showed, counted from the first (engine_status::Status::grid's entry): with
+	/// one track gone and one added the columns are as many, and this differs
+	int track = kNotSaid;
+	static constexpr int kNotSaid = -1;
+	bool operator==(Seen const&) const = default;
+};
+
 /// A knob turned on the Mix page (docs/ux/push-mix-page.md section 12): the track in its strip, found when the command
-/// runs from the song as it is then.
+/// runs from the song as it is then, and turned only if it is the one the player saw there.
 struct TurnParam {
-	int window;  ///< The Push's window over the Session grid the strips stood for: 0 or 8 columns right (surface_core.h)
-	int strip;   ///< 0 to 7: track encoder 1 to 8
-	Param param;
-	int steps;   ///< Push 2 steps, + clockwise
+	// Each with its start: the first of Command's kinds is what an empty place of the path's queue holds, which is
+	// initialized as the program is built (command_path.h, constinit)
+	int window = 0; ///< The Push's window over the Session grid the strips stood for: 0 or 8 columns right (surface_core.h)
+	int strip = 0;  ///< 0 to 7: track encoder 1 to 8
+	Param param = Param::volume;
+	int steps = 0;  ///< Push 2 steps, + clockwise
+	Seen seen{}; ///< With the strip another track's by now, nothing is turned
 	bool operator==(TurnParam const&) const = default;
 };
 
@@ -38,6 +56,7 @@ struct Bend {
 struct SelectTrack {
 	int window; ///< As TurnParam's
 	int strip;  ///< 0 to 7: the button under the display
+	Seen seen{}; ///< With the strip another track's by now, none is selected
 	bool operator==(SelectTrack const&) const = default;
 };
 
@@ -48,11 +67,10 @@ struct SwitchTrack {
 	int window; ///< As TurnParam's
 	int strip;  ///< 0 to 7: the button under the display; or kSelected
 	What what;
-	/// How many columns the Session grid had as the player saw the strips (engine_status::Status::gridCount), or kNotSaid. With
-	/// another number by the time the command runs, a strip may be another track's, and nothing is switched: a load deletes
-	/// the tracks that don't sound of the song that plays on
-	int columns = kNotSaid;
-	static constexpr int kNotSaid = -1;
+	/// What the player saw of the strip, or not said. With the strip another track's by the time the command runs, nothing
+	/// is switched: a load deletes the tracks that don't sound of the song that plays on. Says nothing for kSelected
+	Seen seen{};
+	static constexpr int kNotSaid = Seen::kNotSaid;
 	/// The track worked on, the current clip's, wherever it is in the grid (window then says nothing)
 	static constexpr int kSelected = -1;
 	bool operator==(SwitchTrack const&) const = default;
@@ -236,10 +254,20 @@ struct TurnMaster {
 	bool operator==(TurnMaster const&) const = default;
 };
 
+/// The export page (docs/ux/push-export-page.md; export_command_engine.h): opened, the choice of its full-length files turned,
+/// an export started, canceled, and the page closed. A start says what its key said: with stopsTheSong the song is stopped as Play
+/// stops it and then exported; without, nothing starts if the song plays by the time the command runs.
+struct ExportPage {
+	enum class What : uint8_t { open, choose, start, cancel, close } what;
+	uint8_t tracks;    ///< choose and start: export_command::Tracks' number
+	bool stopsTheSong; ///< start
+	bool operator==(ExportPage const&) const = default;
+};
+
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
                  Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum, TurnSong, ResetSong,
-                 TurnHaze, ResetHaze, ChooseHaze, FreezeHaze, TurnShare, ResetShare>;
+                 TurnHaze, ResetHaze, ChooseHaze, FreezeHaze, TurnShare, ResetShare, ExportPage>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -320,6 +348,10 @@ constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 }
 constexpr Rule ruleOf(AnswerLoad const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+/// Told, for the page that waits for it to hear that nothing started, and for a cancel. What follows a start waits, as it stops the song.
+constexpr Rule ruleOf(ExportPage const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = true, .holdsWhatFollows = true};
 }
 constexpr Rule ruleOf(DeleteClip const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
@@ -404,6 +436,9 @@ constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(AnswerLoad& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ExportPage& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(DeleteClip& /*command*/) {

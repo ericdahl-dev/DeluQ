@@ -21,7 +21,7 @@ Test: HeadlessTests, MixCommand (deluge/tests/unit/headless/mix_command_tests.cp
   patch: the synth is marked and the kit isn't)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index b691dd91dd61bf8209bde51d63e8bc6dd2fed5c6..fa0ecade60c8fdc760e194a6886a63306b30699d 100644
+index 5d4f35fa545bbd64592460e15b930102c59ced49..1cbf01ef85934e8016d98f47437b32da0aed8167 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
 @@ -876,7 +876,10 @@ void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam
