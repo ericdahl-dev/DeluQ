@@ -184,6 +184,8 @@ public:
 	int32_t bassOnlyL;
 	int32_t withoutTrebleR;
 	int32_t bassOnlyR;
+	/// DeluQ patch 0171: lets go of what the EQ holds of the signal so far, for a caller that has left it standing still
+	void clearEQ() { withoutTrebleL = bassOnlyL = withoutTrebleR = bassOnlyR = 0; }
 
 	// Delay
 	Delay delay;

@@ -40,6 +40,7 @@ add_executable(InstrumentTests
   # The engine-late counters' store, as another thread reads it.
   ../firmware/engine_late_tests.cpp
   odd_meter_grid_tests.cpp
+  eq_tail_tests.cpp
   # Each output's level in the song's mix (engine patch 0007).
   output_meters_tests.cpp)
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
