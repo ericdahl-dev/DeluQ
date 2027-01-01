@@ -22,8 +22,11 @@
 #include "gui/views/instrument_clip_view.h"
 #include "model/note/note_row_vector.h"
 #include "modulation/arpeggiator.h"
+#include "util/containers.h" // DeluQ patch 0174
 
 class Song;
+class Kit;      // DeluQ patch 0174
+class DrumName; // DeluQ patch 0174
 
 class NoteRow;
 class InstrumentClip;
@@ -51,6 +54,26 @@ enum class AccidentalHandling;
 }
 
 enum class VerticalNudgeType { ROW, OCTAVE };
+
+/// DeluQ patch 0174: what a Clip needs to have a row for each drum of another Kit, made before anything is changed. Going on without
+/// froze (E101), lost a row's tie to its drum's name or left a drum with no row
+struct RowsForKit {
+	struct ForDrum {
+		Drum* drum = nullptr;
+		ParamManagerForTimeline paramManager;
+	};
+	deluge::vector<ForDrum> drums; ///< Those whose rows won't find params of their own
+	NoteRowVector::Room room;
+	DrumName* names = nullptr; ///< For those of the Clip's rows that don't know their old drum's name yet, in the rows' order
+
+	RowsForKit() = default;
+	RowsForKit(RowsForKit const&) = delete;
+	RowsForKit& operator=(RowsForKit const&) = delete;
+	~RowsForKit();
+	void giveNamesTo(NoteRowVector& rows);
+	/// The params made for this drum's row, if they were needed and are still here
+	ParamManagerForTimeline* paramsFor(Drum* drum);
+};
 
 class InstrumentClip final : public Clip {
 public:
@@ -168,7 +191,11 @@ public:
 	Error changeInstrument(ModelStackWithTimelineCounter* modelStack, Instrument* newInstrument,
 	                       ParamManagerForTimeline* paramManager, InstrumentRemoval instrumentRemovalInstruction,
 	                       InstrumentClip* favourClipForCloningParamManager = nullptr,
-	                       bool keepNoteRowsWithMIDIInput = true, bool giveMidiAssignmentsToNewInstrument = false);
+	                       bool keepNoteRowsWithMIDIInput = true, bool giveMidiAssignmentsToNewInstrument = false,
+	                       RowsForKit* rowsForKit = nullptr); // DeluQ patch 0174
+	/// DeluQ patch 0174: makes what this Clip will need to change to that Kit. first is for a Clip of a track that changes as a whole:
+	/// what the track's first Clip has been given, which the others' rows copy; it is given none itself
+	Error makeRowsForKit(Kit* kit, Song* song, InstrumentClip* firstClip, RowsForKit* first, RowsForKit& into);
 	[[nodiscard]] int32_t numParamManagersToBackUp(); // DeluQ patch 0148
 	Error makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into); // DeluQ patch 0148
 	void detachFromOutput(ModelStackWithTimelineCounter* modelStack, bool shouldRememberDrumName,
@@ -176,7 +203,8 @@ public:
 	                      bool keepNoteRowsWithMIDIInput = true, bool shouldGrabMidiCommands = false,
 	                      bool shouldBackUpExpressionParamsToo = true) override;
 	void assignDrumsToNoteRows(ModelStackWithTimelineCounter* modelStack, bool shouldGiveMIDICommandsToDrums = false,
-	                           int32_t numNoteRowsPreviouslyDeletedFromBottom = 0);
+	                           int32_t numNoteRowsPreviouslyDeletedFromBottom = 0,
+	                           RowsForKit* rowsForKit = nullptr); // DeluQ patch 0174
 	void unassignAllNoteRowsFromDrums(ModelStackWithTimelineCounter* modelStack, bool shouldRememberDrumNames,
 	                                  bool shouldRetainLinksToSounds, bool shouldGrabMidiCommands,
 	                                  bool shouldBackUpExpressionParamsToo);

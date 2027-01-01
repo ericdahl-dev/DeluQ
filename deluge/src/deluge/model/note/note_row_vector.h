@@ -23,6 +23,24 @@ class NoteRow;
 
 class NoteRowVector final : public OrderedResizeableArray {
 public:
+	/// DeluQ patch 0173: memory for a number of rows, for an array to move into when it gets them: made before anything is changed, as
+	/// there may be none
+	class Room {
+	public:
+		Room() = default;
+		~Room();
+		Room(Room const&) = delete;
+		Room& operator=(Room const&) = delete;
+		[[nodiscard]] bool make(int32_t numRows); ///< Whether there was memory for it
+
+	private:
+		friend class NoteRowVector;
+		void* memory_ = nullptr;
+		int32_t size_ = 0;
+	};
+	/// DeluQ patch 0173: up to the room's number of rows, inserting one can't fail from here on. The room is the array's then
+	void moveInto(Room& room);
+
 	NoteRowVector();
 	~NoteRowVector();
 
