@@ -14,6 +14,7 @@
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "model/clip/clip.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "model/time_signature.h"
 #include "scheduler_api.h"
@@ -113,11 +114,15 @@ bool within(TimelineView* view, int32_t from, int32_t to, int direction) {
 	return to != from && to >= 0 && (direction < 0 || to < int32_t(view->getMaxLength()));
 }
 
-/// The Arranger's furthest position (ArrangerView::horizontalScrollOneSquare()): one column past the end.
+/// The Arranger's furthest position (ArrangerView::horizontalScrollOneSquare()): one column past the end, or past its loop's if that
+/// is on and ends later.
 int32_t arrangerFurthest() {
 	int32_t const zoom = currentSong->xZoom[NAVIGATION_ARRANGEMENT];
-	int32_t const furthest = std::clamp<int32_t>(int32_t(arrangerView.getMaxLength()) - 1 + zoom, 0,
-	                                             kMaxSequenceLength - zoom * kDisplayWidth);
+	int32_t end = int32_t(arrangerView.getMaxLength());
+	if (runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::EnableArrangerLoop)) {
+		end = std::max(end, currentSong->arrangerLoop.end);
+	}
+	int32_t const furthest = std::clamp<int32_t>(end - 1 + zoom, 0, kMaxSequenceLength - zoom * kDisplayWidth);
 	return furthest / zoom * zoom;
 }
 

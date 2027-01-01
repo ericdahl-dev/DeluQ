@@ -513,6 +513,35 @@ TEST(CommandPath, InTheArrangerMuteAndSoloAreTheTracks) {
 	}
 }
 
+// With the arranger's loop (upstream's community feature) on, its lane has a row of the view's own, the one that the command
+// borrows too: the track is muted all the same, and the loop stays on.
+TEST(CommandPath, InTheArrangerMuteIsTheTracksWhereverTheLoopsLaneIs) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Output* const track = clipOf(0)->output;
+	PlaybackMode* const mode = currentPlaybackMode;
+	int32_t const scroll = currentSong->arrangementYScroll;
+	auto const was = runtimeFeatureSettings.get(RuntimeFeatureSettingType::EnableArrangerLoop);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, RuntimeFeatureStateToggle::On);
+	currentPlaybackMode = &arrangement;
+	bool muted = true, unmuted = true;
+	for (int32_t const lane : {0, 1, 7}) {
+		currentSong->arrangementYScroll = -1 - lane;
+		switchNow(0, What::mute);
+		muted = muted && track->mutedInArrangementMode;
+		switchNow(0, What::mute);
+		unmuted = unmuted && !track->mutedInArrangementMode;
+	}
+	currentPlaybackMode = mode;
+	currentSong->arrangementYScroll = scroll;
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, was);
+	CHECK_TRUE(muted);
+	CHECK_TRUE(unmuted);
+	CHECK_TRUE(currentSong->arrangerLoop.on);
+}
+
 // From the Push: Mute held and the first key below the display, pressed and let go in one go.
 TEST(CommandPath, MuteHeldAndATracksKeyMutesItFromThePush) {
 	if (!ready) {
