@@ -3240,6 +3240,7 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 
 		// If rendering was actually stopped for any length of time...
 		if (modFXTimeOff) {
+			clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
 
 			// Do LFO
 			globalLFO1.tick(AudioEngine::audioSampleTimer - timeStartedSkippingRenderingLFO,
@@ -3262,8 +3263,6 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 			}
 			// Special state to make it grab the actual value the first time it's rendered
 			postReverbVolumeLastTime = -1;
-
-			clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
 
 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
 		}

@@ -34,15 +34,14 @@ index c88e4e373e4b950f35f6d04730e047596a7d908b..07497e81f4557401228962cb43e73d30
  	// Delay
  	Delay delay;
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..b0884c4ec44cced9879fa24e9902d844191ce90d 100644
+index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..e7bd2440180ac9d065f0a19013bd633616ffdb16 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -3263,6 +3263,8 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
- 			// Special state to make it grab the actual value the first time it's rendered
- 			postReverbVolumeLastTime = -1;
+@@ -3240,6 +3240,7 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
  
+ 		// If rendering was actually stopped for any length of time...
+ 		if (modFXTimeOff) {
 +			clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
-+
- 			// clearModFXMemory(); // No need anymore, now we wait for this to basically empty before starting skipping
- 		}
  
+ 			// Do LFO
+ 			globalLFO1.tick(AudioEngine::audioSampleTimer - timeStartedSkippingRenderingLFO,
