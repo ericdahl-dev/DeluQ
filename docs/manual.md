@@ -2032,9 +2032,8 @@ filter with some resonance now clips when it is driven past full scale, where it
 track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
 track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
 
-**A synth, or a kit's drum, with DECIMATION of its own** starts each note after a silence afresh as well. Before, it began with a moment of the
-last note that had sounded, and took its first sample of the new one a little later or sooner each time. Turned up far, the start of a note is
-cleaner and always the same. Notes that overlap sound as they did.
+**A synth, or a kit's drum, with DECIMATION of its own** starts a note after a silence without a click left from the end of the last one. You hear it
+where notes are cut off short and the decimation is turned up far. The notes themselves sound as they did.
 
 ## The physical synth's exciters
 
