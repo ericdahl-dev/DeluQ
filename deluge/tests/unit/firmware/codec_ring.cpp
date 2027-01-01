@@ -8,6 +8,7 @@
 #include "host_realtime.h"
 #include "host_time.h"
 #include "master_record.h"
+#include "ring_memory.h"
 #include "definitions.h"
 extern "C" {
 #include "drivers/ssi/ssi.h" // C, as the firmware includes it
@@ -31,14 +32,11 @@ constexpr uint32_t kPeriod = host_audio::Period::kFrames;   // what the "DMA" ta
 static_assert(host_audio::Period::kChannels == master_record::kCardChannels);
 static_assert(host_audio::RingPosition::kRing == SSI_TX_BUFFER_NUM_SAMPLES);
 
-// The TX ring is aligned to its own size. The engine profile (RenderSpike) doesn't run AudioEngine::init(), so the
-// engine's ring position stays 0, and the audio routine finds as many samples to render as the ring's address is into
-// its own size: none when aligned. At 64 it rendered or not by where the linker put the ring: adding the host time
-// module moved it, and an audio routine reached while RenderSpike sets up its instruments rendered and wrote through
-// the null position.
-constexpr size_t kTxRingBytes = SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels * sizeof(int32_t);
-alignas(kTxRingBytes) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
-alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
+// The rings themselves are the rings' memory (ring_memory.h), which the offline codec renders into too: the TX ring
+// aligned to its own size, the RX ring silent.
+static_assert(host_audio::ring_memory::kOutChannels == kOutChannels && host_audio::ring_memory::kInChannels == kInChannels);
+constexpr auto& txRing = host_audio::ring_memory::tx;
+constexpr auto& rxRing = host_audio::ring_memory::rx;
 host_audio::RingPosition txPosition; // the DMA's position in the TX ring, as the player moves it and the engine sees it
 std::atomic<uint32_t> rxFrame{0};    // and in the RX ring, in frames
 std::atomic<uint64_t (*)()> clockSet{nullptr}; // host_audio::setClock()
@@ -354,16 +352,5 @@ void* getTxBufferCurrentPlace() {
 void* getRxBufferCurrentPlace() {
 	return &rxRing[rxFrame.load(std::memory_order_acquire) * kInChannels];
 }
-int32_t* getTxBufferStart() {
-	return txRing;
-}
-int32_t* getTxBufferEnd() {
-	return txRing + std::size(txRing);
-}
-int32_t* getRxBufferStart() {
-	return rxRing;
-}
-int32_t* getRxBufferEnd() {
-	return rxRing + std::size(rxRing);
-}
+// Where the rings begin and end: ring_memory.cpp.
 }
