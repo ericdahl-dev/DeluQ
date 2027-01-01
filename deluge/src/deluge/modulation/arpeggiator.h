@@ -182,6 +182,11 @@ struct ArpNote {
 	// the notes the arp generates from it later carry them too
 	deluge::note_locks::NoteRef locks;
 
+	// DeluQ patch 0168: a held key whose own note, from before the arp was switched on, still sounds beside what the arp
+	// plays for it, and the member channel it went to
+	bool ownNoteSounds{false};
+	uint8_t ownNoteMemberChannel{MIDI_CHANNEL_NONE};
+
 	// For note-ons
 	std::array<ArpNoteStatus, ARP_MAX_INSTRUCTION_NOTES> noteStatus{};
 	std::array<uint8_t, ARP_MAX_INSTRUCTION_NOTES> outputMemberChannel{};
@@ -220,6 +225,9 @@ public:
 	std::array<int16_t, ARP_MAX_INSTRUCTION_NOTES> noteCodeOffPostArp;
 	std::array<uint8_t, ARP_MAX_INSTRUCTION_NOTES> glideOutputMIDIChannelOff; // For MPE
 	std::array<int16_t, ARP_MAX_INSTRUCTION_NOTES> glideNoteCodeOffPostArp;
+
+	/// DeluQ patch 0168: one more note-off, in the first place that's free
+	void addNoteOff(int16_t noteCode, uint8_t memberChannel);
 };
 
 class ArpeggiatorBase {
@@ -287,6 +295,8 @@ protected:
 	/// Hands every note the arp has sounding to the instruction's note-offs and forgets them: the glide notes waiting
 	/// for their offs and, if its gate is open, the active note
 	void switchOffSoundingNotes(ArpReturnInstruction* instruction);
+	/// DeluQ patch 0168: the same, beside the note-offs the instruction has already
+	void addSoundingNotesOffs(ArpReturnInstruction* instruction);
 	bool getRandomProbabilityResult(uint32_t value);
 	int8_t getRandomBipolarProbabilityAmount(uint32_t value);
 	int8_t getRandomWeighted2BitsAmount(uint32_t value);

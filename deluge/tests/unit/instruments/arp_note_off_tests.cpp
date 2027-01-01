@@ -3,10 +3,13 @@
 #include "CppUTest/TestHarness.h"
 #include "instruments.h"
 #include "mocks/memory.h"
+#include "model/voice/voice.h"
 #include "modulation/arpeggiator.h"
+#include "processing/engines/audio_engine.h"
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <random>
 #include <set>
 
 TEST_GROUP(ArpNoteOffTests){};
@@ -247,4 +250,225 @@ TEST(ArpNoteOffTests, WithBassStepsNothingSoundsOnceEveryKeyIsUp) {
 		played.sounding.notes.clear();
 	}
 	LONGS_EQUAL(0, roundsLeftSounding);
+}
+
+// The arp switched on or off with keys held, and no note stopped for it: launching another of a track's clips does that
+// to the keys held on it (Output::setActiveClip()), where the sound editor's menus stop every note first.
+namespace {
+// What the instructions leave sounding, heard by a Sound (a note-off ends every voice of its note) and by a MIDI
+// receiver that counts (a note-off ends one of its note's note-ons)
+class SwitchedWhileHeld : public Played {
+public:
+	Arpeggiator arp;
+	std::multiset<int32_t> counted;
+	uint32_t position{0};
+
+	SwitchedWhileHeld() { settings.mode = ArpMode::OFF; }
+
+	void hear(ArpReturnInstruction const& instruction, bool hears_note_on = true) {
+		auto const stop = [&](int16_t note) {
+			sounding.notes.erase(note);
+			if (auto const one = counted.find(note); one != counted.end()) {
+				counted.erase(one);
+			}
+		};
+		for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES && instruction.glideNoteCodeOffPostArp[n] != ARP_NOTE_NONE;
+		     n++) {
+			stop(instruction.glideNoteCodeOffPostArp[n]);
+		}
+		for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES && instruction.noteCodeOffPostArp[n] != ARP_NOTE_NONE; n++) {
+			stop(instruction.noteCodeOffPostArp[n]);
+		}
+		if (instruction.arpNoteOn == nullptr || !hears_note_on) {
+			return;
+		}
+		for (int32_t n = 0;
+		     n < ARP_MAX_INSTRUCTION_NOTES && instruction.arpNoteOn->noteCodeOnPostArp[n] != ARP_NOTE_NONE; n++) {
+			sounding.notes.insert(instruction.arpNoteOn->noteCodeOnPostArp[n]);
+			counted.insert(instruction.arpNoteOn->noteCodeOnPostArp[n]);
+			instruction.arpNoteOn->noteStatus[n] = ArpNoteStatus::PLAYING; // As every caller of the arp does
+		}
+	}
+	void press(int32_t key) {
+		arp.setSimulateClock(true);
+		ArpReturnInstruction instruction;
+		arp.noteOn(&settings, key, 100, &instruction, MIDI_CHANNEL_NONE, kNoMPE.data());
+		hear(instruction);
+	}
+	void release(int32_t key) {
+		ArpReturnInstruction instruction;
+		arp.noteOff(&settings, key, &instruction);
+		hear(instruction, false); // Only a CV track plays the note that this may hand back
+	}
+	void step() {
+		ArpReturnInstruction instruction;
+		arp.doTickForward(&settings, &instruction, position, false);
+		position += settings.getTicksPerPeriod();
+		hear(instruction);
+	}
+	// As a track does: with the arp off it isn't rendered
+	void renderTrack() {
+		if (settings.mode != ArpMode::OFF) {
+			ArpReturnInstruction instruction;
+			arp.render(&settings, &instruction, 128, 0x80000000, 0);
+			hear(instruction);
+		}
+	}
+	void checkSilent() {
+		CHECK_TEXT(sounding.notes.empty(), "a voice is left sounding with every key up");
+		CHECK_TEXT(counted.empty(), "a MIDI receiver is left with a note on with every key up");
+	}
+};
+} // namespace
+
+TEST(ArpNoteOffTests, AKeyHeldAsTheArpIsSwitchedOnStopsWhenReleased) {
+	SwitchedWhileHeld track;
+	track.press(kC);
+	track.press(kE);
+	track.settings.mode = ArpMode::ARP;
+
+	track.release(kE); // Before the arp has played it
+	CHECK((track.sounding.notes == std::set<int32_t>{kC}));
+	track.step();
+	track.release(kC);
+	track.renderTrack();
+	track.checkSilent();
+}
+
+// From the top octave down, the arp plays the key an octave up first: its own note isn't what the arp switches off
+TEST(ArpNoteOffTests, AKeyHeldAsTheArpIsSwitchedOnStopsWhenReleasedFromAnotherOctave) {
+	SwitchedWhileHeld track;
+	track.settings.numOctaves = 2;
+	track.settings.octaveMode = ArpOctaveMode::DOWN;
+	track.settings.noteMode = ArpNoteMode::DOWN;
+	track.press(kC);
+	track.settings.mode = ArpMode::ARP;
+	track.step();
+	CHECK(track.sounding.notes.contains(kC + 12));
+
+	track.release(kC);
+	track.renderTrack();
+	track.checkSilent();
+}
+
+// And the other way: what the arp was sounding, an octave up, as it was switched off
+TEST(ArpNoteOffTests, AKeyHeldAsTheArpIsSwitchedOffStopsWhenReleasedFromAnotherOctave) {
+	for (bool stepped : {false, true}) {
+		SwitchedWhileHeld track;
+		track.settings.numOctaves = 2;
+		track.settings.mode = ArpMode::ARP;
+		track.press(kC);
+		track.step();
+		track.step();
+		CHECK(track.sounding.notes.contains(kC + 12));
+
+		track.settings.mode = ArpMode::OFF;
+		if (stepped) {
+			track.step(); // Hands the key back as a plain note
+		}
+		track.release(kC);
+		track.checkSilent();
+	}
+}
+
+// A sequenced note on a key that is down already has the arp as it finds it: no note-off it didn't have. (A sound of
+// one-shot samples leaves its keys in the arp's list long after they ended, and its tails must ring on.)
+TEST(ArpNoteOffTests, AKeyPlayedAgainOnceTheArpIsOnIsTheArpsAlone) {
+	SwitchedWhileHeld track;
+	track.press(kC);
+	track.press(kE);
+	track.settings.mode = ArpMode::ARP;
+	track.press(kE);
+
+	ArpReturnInstruction instruction;
+	track.arp.noteOff(&track.settings, kE, &instruction);
+
+	LONGS_EQUAL(ARP_NOTE_NONE, instruction.noteCodeOffPostArp[0]);
+	LONGS_EQUAL(ARP_NOTE_NONE, instruction.glideNoteCodeOffPostArp[0]);
+}
+
+// Keys, steps, renders and the arp's settings in any order: with every key up, nothing sounds
+TEST(ArpNoteOffTests, HoweverTheArpIsSwitchedNothingSoundsOnceEveryKeyIsUp) {
+	std::mt19937 random(1);
+	int32_t switched = 0;
+	for (int32_t round = 0; round < 2000; round++) {
+		SwitchedWhileHeld track;
+		// Half of the rounds stay on, and change between the arp's modes only
+		bool const switches = (round % 2) == 0;
+		track.settings.mode = switches ? ArpMode::OFF : ArpMode::ARP;
+		std::set<int32_t> held;
+		for (int32_t event = 0; event < 40; event++) {
+			int32_t const key = 48 + static_cast<int32_t>(random() % 24);
+			switch (random() % 8) {
+			case 0:
+			case 1:
+				if (held.size() < 6 && held.insert(key).second) {
+					track.press(key);
+				}
+				break;
+			case 2:
+				if (!held.empty()) {
+					int32_t const released = *std::next(held.begin(), static_cast<int32_t>(random() % held.size()));
+					held.erase(released);
+					track.release(released);
+				}
+				break;
+			case 3:
+				if (switches) {
+					track.settings.mode = track.settings.mode == ArpMode::OFF ? ArpMode::ARP : ArpMode::OFF;
+					switched += static_cast<int32_t>(!held.empty());
+				}
+				break;
+			case 4:
+				track.settings.noteMode = static_cast<ArpNoteMode>(random() % 9);
+				track.settings.octaveMode = static_cast<ArpOctaveMode>(random() % 5);
+				track.settings.numOctaves = 1 + random() % 3;
+				track.settings.flagForceArpRestart = (random() % 2) != 0;
+				break;
+			case 5:
+				track.renderTrack();
+				break;
+			default:
+				track.step();
+			}
+		}
+		for (int32_t key : held) {
+			track.release(key);
+		}
+		track.renderTrack();
+		track.checkSilent();
+	}
+	CHECK_TRUE(switched > 1000);
+}
+
+// The same on a synth, by what does it: a key held while another of its clips, with its arp on, takes the track over
+TEST(ArpNoteOffTests, ASynthsKeyHeldAsAClipWithItsArpOnIsLaunchedStopsWhenReleased) {
+	Instruments world;
+	SoundInstrument& synth = *world.synth;
+	InstrumentClip* launched = world.addSynthClip();
+	launched->arpSettings.mode = ArpMode::ARP;
+	synth.setupPatchingForAllParamManagers(world.song);
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto const play = [&](InstrumentClip* clip, bool on) {
+		ModelStackWithThreeMainThings* stack = world.stack(memory)->addTimelineCounter(clip)->addOtherTwoThingsButNoNoteRow(
+		    &synth, &clip->paramManager);
+		synth.sendNote(stack, on, kE, kNoMPE.data(), MIDI_CHANNEL_NONE, 100, 0, 0, 0);
+	};
+	play(world.synth_clip, true);
+	// The voice waits for the audio engine, which isn't in these tests: started here, as it would
+	synth.noteOnPostArpeggiator(world.stack(memory)
+	                                ->addTimelineCounter(world.synth_clip)
+	                                ->addOtherTwoThingsButNoNoteRow(&synth, &world.synth_clip->paramManager)
+	                                ->addSoundFlags(),
+	                            kE, kE, 100, kNoMPE.data(), 0, 0, 0);
+	CHECK_TRUE(synth.hasActiveVoices());
+
+	world.activate(launched);
+	play(launched, false);
+
+	for (auto const& voice : synth.voices()) {
+		CHECK_TRUE(voice->envelopes[0].state >= EnvelopeStage::RELEASE);
+	}
+	synth.killAllVoices();
+	AudioEngine::VoicePool::get().clear(); // Its storage is made with its first voice, and kept
 }

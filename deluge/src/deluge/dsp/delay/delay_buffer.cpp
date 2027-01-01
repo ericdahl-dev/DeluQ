@@ -19,6 +19,7 @@
 #include "dsp/stereo_sample.h"
 #include "mem_functions.h"
 #include "memory/memory_allocator_interface.h"
+#include "util/fixedpoint.h" // DeluQ patch 0167
 #include <algorithm>
 #include <argon.hpp>
 #include <array>
@@ -144,7 +145,8 @@ void DelayBuffer::setupForRender(int32_t rate) {
 	uint32_t writeSizeAdjustment;
 
 	actualSpinRate = (uint64_t)((double)((uint64_t)rate << 24) / (double)native_rate_); // 1 is represented as 16777216
-	divideByRate = (uint32_t)((double)0xFFFFFFFF / (double)(actualSpinRate >> 8));      // 1 is represented as 65536
+	// 1 is represented as 65536. DeluQ patch 0167: infinite for a delay that all but stands still
+	divideByRate = saturatingCast<uint32_t>((double)0xFFFFFFFF / (double)(actualSpinRate >> 8));
 
 	// If buffer spinning slow
 	if (actualSpinRate < kMaxSampleValue) {
@@ -163,7 +165,9 @@ void DelayBuffer::setupForRender(int32_t rate) {
 		// (uint32_t)(speedMultiple >> 2)) >> 11));
 
 		// Equivalent to one order of magnitude bigger than the above line
-		writeSizeAdjustment = (uint32_t)((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)));
+		// DeluQ patch 0167: infinite where the line above for divideByRate is
+		writeSizeAdjustment =
+		    saturatingCast<uint32_t>((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)));
 	}
 
 	// If buffer spinning fast
