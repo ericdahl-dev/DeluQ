@@ -675,12 +675,12 @@ off, with the drum's name. With Affect entire on (Shift + Device) the page is th
 Push or the board; the pictures are checked pixel for pixel against the design's on a PC. **An RXL sound has four
 pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is said here of SHAPE and TRIM holds for them.
 
-- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** seven: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
   the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
 - **A setting is turned like a control**, about 0.9 of a turn from end to end, WAVE and CLAP one position every 12
-  steps, FLT TYPE and FINE resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
+  steps, FLT TYPE, FINE and EQ GAIN resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
   touching another encoder starts a new undo step. The exception: **while you record into the arranger** the Deluge
   keeps no undo steps, so a setting turned then stays as you turned it, and Delete and a touch then can't be undone
   either.
@@ -700,7 +700,7 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   values themselves are kept in the song.
 - **A setting that does nothing right now** is dim and says why in its bar's place: `MIX NOISE` (the tone's
   settings with MIX at all noise), `MIX TONE` (the noise's with MIX at all tone), `NO DEPTH` (VIB RATE with VIB DPTH
-  off). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
+  off), `NO GAIN` (EQ FREQ with EQ GAIN at 0 dB). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
 - **The top line** has the pages, then `DRUM` and the drum's name, where the other synths have the track's number
   and the three health readouts. A readout shows only when it isn't quiet (an underrun, the output clipping, or the
   load), at the right of the name. With Shift held on a kit's drum it says `DEVICE: KIT`: Shift + Device gives the
@@ -2285,7 +2285,7 @@ song below load and play in the tests on a PC. The DRUM clip on the project's we
 
 A DRUM's hit did nothing there before; now it works as a sampled kick's does, and so do the other hosted sounds.
 
-**Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+**Fifteen settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
 
@@ -2301,7 +2301,14 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
 | TRIM | CLICK | a click in front of a kick: a burst of 5 ms at the hit, 1 to 6 kHz, louder and brighter as you turn it up. The same at any MIX and DRIVE | off, 1 to 100 % |
+| TRIM | EQ FREQ | where the EQ's peak is | 41 Hz to 16.7 kHz |
+| TRIM | EQ GAIN | how far the peak goes up, or down for a dip, over the whole sound, after DRIVE and CLICK. About an octave and a half wide. At 0 dB there is none | -15 to +15 dB |
+| TRIM | N WIDTH | the noise in stereo: from the same on both sides to a left and a right of their own, each as loud as before. The tone and CLICK stay in the middle. Summed to mono, a noise at 100 % is 3 dB quieter | MONO, 1 to 100 % |
+| TRIM | N SLOPE | the shape of the noise's decay: from the usual curve, quick at first and with a long tail, to a straight line that is at nothing after twice N DECAY's time. Little changes in loudness | CURVE, 1 to 99 %, LINE |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
+
+EQ FREQ, EQ GAIN, N WIDTH and N SLOPE are new, and do nothing until you turn them: every preset and every song saved before them
+sounds as it did. A sound that uses one of them can't be read by a DeluQ from before 2026-12-31, which plays a KICK in its place.
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
 guess, by arithmetic.

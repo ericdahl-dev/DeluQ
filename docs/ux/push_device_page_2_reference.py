@@ -6,8 +6,8 @@
 
 For each case of the first two builds of push_device_page_2.py (the lower keys are the tracks, or the kit's drums): the page shown, its eight columns
 (what the engine would say, positions as Deluge param values; an empty place has no name) and a CRC-32 of every 8 rows
-of its picture, as RGB bytes. Run it again after changing the design's renderer. The third build's cases (TRIM
-with the way to save a drum) aren't drawn yet.
+of its picture, as RGB bytes. Run it again after changing the design's renderer. The third build's cases (saving a
+drum) aren't drawn yet.
 """
 import zlib
 from pathlib import Path

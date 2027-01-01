@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace hosted {
 namespace {
@@ -17,8 +19,8 @@ constexpr float kRate = 44100.0f;
 // arithmetic, not by ear.
 constexpr float kOutputScale = 33554432.0f;
 constexpr uint8_t kMagic[4] = {'D', 'R', 'U', 'M'};
-constexpr uint8_t kRecordVersion = 1;      // without CLICK
-constexpr uint8_t kRecordVersionClick = 2; // with it, after the others
+// Where each version of the record ends: before CLICK, before SLOPE, and with all of them
+constexpr int32_t kVersionParams[3] = {Drum::kClick, Drum::kNoiseSlope, Drum::kParamCount};
 constexpr int32_t kClickFrames = 216;      // 4.9 ms, whole chunks
 constexpr float kClickLow = 1200.0f;       // Hz, where it falls to
 constexpr float kNote0Hz = 8.1757989f;
@@ -31,11 +33,12 @@ constexpr const char* kControlNames[Engine::kControls] = {"PITCH",    "DROP",   
 constexpr int32_t kSettingParams[2][Engine::kSettingsAPage] = {
     {Drum::kWave, Drum::kToneAttack, Drum::kVibratoRate, Drum::kVibratoDepth, Drum::kFilterType, Drum::kFilterQ,
      Drum::kNoiseAttack, Drum::kClap},
-    {Drum::kFine, Drum::kClick, -1, -1, -1, -1, -1, Drum::kVolume},
+    {Drum::kFine, Drum::kClick, Drum::kEqFreq, Drum::kEqGain, Drum::kNoiseWidth, Drum::kNoiseSlope, -1, Drum::kVolume},
 };
 // from kWave on, in the params' order
-constexpr const char* kSettingNames[11] = {"WAVE",    "FINE",     "T ATTACK", "FLT TYPE", "FLT RES",
-                                           "N ATTACK", "CLAP",     "VIB RATE", "VIB DPTH", "LEVEL", "CLICK"};
+constexpr const char* kSettingNames[15] = {"WAVE",     "FINE",     "T ATTACK", "FLT TYPE", "FLT RES",
+                                           "N ATTACK", "CLAP",     "VIB RATE", "VIB DPTH", "LEVEL",
+                                           "CLICK",    "N SLOPE",  "EQ FREQ",  "EQ GAIN",  "N WIDTH"};
 int32_t settingParam(int32_t page, int32_t slot) {
 	return (page >= 0 && page < 2 && slot >= 0 && slot < Engine::kSettingsAPage) ? kSettingParams[page][slot] : -1;
 }
@@ -44,7 +47,7 @@ bool isControl(int32_t control) {
 }
 
 constexpr uint8_t kMax[Drum::kParamCount] = {127, 127, 127, 127, 127, 127, 127, 127, 3,
-                                             127, 127, 127, 127, 127, 4,   127, 127, 127, 127};
+                                             127, 127, 127, 127, 127, 4,   127, 127, 127, 127, 127, 127, 127, 127};
 
 // 2^x from multiplies and adds alone, so every build gives the same bits: the nearest whole power by its exponent,
 // the rest (within half an octave) by seven terms of the series, good to 1 part in 10^6.
@@ -139,6 +142,18 @@ inline float toneOf(uint8_t wave, float ph, float dt) {
 float timeOf(int32_t pot, float base, float octaves) {
 	return base * pow2(static_cast<float>(pot) * (octaves / 127.0f));
 }
+
+// The noise filter's frequency and the EQ's: from note 28, 104 semitones over the pot
+float noteHz(int32_t pot) {
+	const float hz = kNote0Hz * pow2((28.0f + static_cast<float>(pot) * (104.0f / 127.0f)) * (1.0f / 12.0f));
+	return hz > 0.45f * kRate ? 0.45f * kRate : hz;
+}
+
+// tan(pi f / rate): the sine over the cosine of half that turn
+float tanOf(float hz) {
+	const float half = hz * (0.5f / kRate);
+	return sinTurn(half) / sinTurn(half + 0.25f);
+}
 } // namespace
 
 int32_t Drum::paramMax(int32_t id) {
@@ -146,43 +161,43 @@ int32_t Drum::paramMax(int32_t id) {
 }
 
 // pitch drop drop-time tone-decay noise-filter noise-decay mix drive | wave fine tone-attack filter-type Q
-// noise-attack clap vibrato-rate vibrato-depth volume click
+// noise-attack clap vibrato-rate vibrato-depth volume click | noise-slope eq-freq eq-gain noise-width
 const Drum::Preset Drum::kPreset[Drum::kPresets] = {
     // the clip's eight: a sine falling 30 semitones onto 49 Hz, with a click of noise
-    {"KICK", {31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96, 0}},
+    {"KICK", {31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96, 0, 0, 64, 64, 0}},
     // a triangle at 185 Hz under band-to-high noise
-    {"SNARE", {54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69, 0}},
+    {"SNARE", {54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69, 0, 0, 64, 64, 0}},
     // highpassed noise, short
-    {"CLOSED HAT", {114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35, 0}},
+    {"CLOSED HAT", {114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35, 0, 0, 64, 64, 0}},
     // the same, longer, with a 2 ms attack
-    {"OPEN HAT", {114, 0, 62, 28, 110, 73, 127, 13, 3, 94, 0, 127, 39, 32, 0, 0, 0, 33, 0}},
+    {"OPEN HAT", {114, 0, 62, 28, 110, 73, 127, 13, 3, 94, 0, 127, 39, 32, 0, 0, 0, 33, 0, 0, 64, 64, 0}},
     // bandpassed noise in four bursts and a tail
-    {"CLAP", {55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48, 0}},
+    {"CLAP", {55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48, 0, 0, 64, 64, 0}},
     // a sine falling onto 98 Hz
-    {"TOM", {43, 18, 72, 68, 65, 31, 28, 25, 0, 64, 0, 38, 24, 0, 0, 0, 0, 67, 0}},
+    {"TOM", {43, 18, 72, 68, 65, 31, 28, 25, 0, 64, 0, 38, 24, 0, 0, 0, 0, 67, 0, 0, 64, 64, 0}},
     // a saw falling 52 semitones
-    {"ZAP", {45, 104, 65, 66, 101, 28, 8, 51, 2, 64, 0, 127, 19, 0, 0, 0, 0, 40, 0}},
+    {"ZAP", {45, 104, 65, 66, 101, 28, 8, 51, 2, 64, 0, 127, 19, 0, 0, 0, 0, 40, 0, 0, 64, 64, 0}},
     // a square shaken at 823 Hz: partials no string has
-    {"METAL", {74, 0, 62, 70, 107, 56, 28, 25, 3, 63, 0, 64, 85, 0, 0, 112, 95, 33, 0}},
+    {"METAL", {74, 0, 62, 70, 107, 56, 28, 25, 3, 63, 0, 64, 85, 0, 0, 112, 95, 33, 0, 0, 64, 64, 0}},
     // and eight of the same family: lower and longer, hardly a click
-    {"DEEP KICK", {28, 48, 70, 86, 76, 12, 15, 13, 0, 53, 0, 32, 14, 0, 0, 0, 0, 96, 0}},
+    {"DEEP KICK", {28, 48, 70, 86, 76, 12, 15, 13, 0, 53, 0, 32, 14, 0, 0, 0, 0, 96, 0, 0, 64, 64, 0}},
     // a fast fall, noise and drive
-    {"HARD KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86, 0}},
+    {"HARD KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86, 0, 0, 64, 64, 0}},
     // higher and shorter
-    {"TIGHT SNARE", {57, 14, 38, 52, 101, 54, 79, 44, 1, 64, 0, 108, 19, 0, 0, 0, 0, 67, 0}},
+    {"TIGHT SNARE", {57, 14, 38, 52, 101, 54, 79, 44, 1, 64, 0, 108, 19, 0, 0, 0, 0, 67, 0, 0, 64, 64, 0}},
     // a short square and a tick of noise
-    {"RIM", {80, 0, 62, 31, 91, 24, 44, 38, 3, 36, 0, 64, 56, 0, 0, 0, 0, 48, 0}},
-    {"LOW TOM", {38, 16, 75, 74, 60, 31, 25, 25, 0, 51, 0, 38, 24, 0, 0, 0, 0, 72, 0}},
+    {"RIM", {80, 0, 62, 31, 91, 24, 44, 38, 3, 36, 0, 64, 56, 0, 0, 0, 0, 48, 0, 0, 64, 64, 0}},
+    {"LOW TOM", {38, 16, 75, 74, 60, 31, 25, 25, 0, 51, 0, 38, 24, 0, 0, 0, 0, 72, 0, 0, 64, 64, 0}},
     // noise that swells for 12 ms
-    {"SHAKER", {55, 48, 62, 28, 107, 50, 127, 6, 0, 109, 0, 114, 24, 73, 0, 0, 0, 29, 0}},
+    {"SHAKER", {55, 48, 62, 28, 107, 50, 127, 6, 0, 109, 0, 114, 24, 73, 0, 0, 0, 29, 0, 0, 64, 64, 0}},
     // a square at 540 Hz shaken at half that
-    {"COWBELL", {73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0}},
+    {"COWBELL", {73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0, 0, 64, 64, 0}},
     // a sine an octave down in 4 ms
-    {"BLIP", {81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0}},
+    {"BLIP", {81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0, 0, 64, 64, 0}},
     // HARD KICK with a click in front
-    {"CLICK KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86, 100}},
+    {"CLICK KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86, 100, 0, 64, 64, 0}},
     // a driven triangle that drops 62 semitones onto A3 (220 Hz) in a few ms, the snap, and bright noise after it
-    {"SNAP SNARE", {57, 124, 44, 30, 92, 52, 78, 92, 1, 64, 0, 104, 12, 0, 0, 0, 0, 39, 30}},
+    {"SNAP SNARE", {57, 124, 44, 30, 92, 52, 78, 92, 1, 64, 0, 104, 12, 0, 0, 0, 0, 39, 30, 0, 64, 64, 0}},
 };
 
 bool Drum::loadPreset(int32_t index) {
@@ -254,7 +269,11 @@ const char* Drum::idleWhy(int32_t id) const {
 	case kFilterQ:
 	case kNoiseAttack:
 	case kClap:
+	case kNoiseSlope:
+	case kNoiseWidth:
 		return play_[kMix] == 0 ? "MIX TONE" : nullptr;
+	case kEqFreq:
+		return play_[kEqGain] == 64 ? "NO GAIN" : nullptr;
 	default:
 		return nullptr;
 	}
@@ -279,7 +298,7 @@ SettingInfo Drum::settingInfo(int32_t page, int32_t slot) const {
 		return {"", 0, -1, false};
 	}
 	const bool stepped = id == kWave || id == kClap;
-	return {kSettingNames[id - kWave], kMax[id] + 1, (id == kFine || id == kFilterType) ? 64 : -1, stepped};
+	return {kSettingNames[id - kWave], kMax[id] + 1, (id == kFine || id == kFilterType || id == kEqGain) ? 64 : -1, stepped};
 }
 
 int32_t Drum::setting(int32_t page, int32_t slot) const {
@@ -383,6 +402,32 @@ void Drum::settingText(int32_t page, int32_t slot, int32_t value, std::span<char
 			text::print(text, "%ld %%", std::max(1L, (pot * 100L + 63) / 127));
 		}
 		break;
+	case kNoiseSlope:
+	case kNoiseWidth:
+		if (pot == 0 || (pot == 127 && id == kNoiseSlope)) {
+			text::print(text, id == kNoiseWidth ? "MONO" : (pot == 0 ? "CURVE" : "LINE"));
+		}
+		else {
+			text::print(text, "%ld %%", std::max(1L, (pot * 100L + 63) / 127));
+		}
+		break;
+	case kEqFreq: // as the noise filter's
+		text::hz(text, static_cast<long>((curve::milliHzOfCents(2800 + static_cast<int32_t>(pot) * 10400 / 127) + 500) / 1000));
+		break;
+	case kEqGain: { // tenths of a dB up to 10, 63 steps each way; 0 is one below the lowest and plays as it
+		const long steps = std::max(-63L, pot - 64);
+		const long tenths = (std::labs(steps) * 150 + 31) / 63;
+		if (steps == 0) {
+			text::print(text, "0 dB");
+		}
+		else if (tenths < 100) {
+			text::print(text, steps < 0 ? "-%ld.%ld dB" : "+%ld.%ld dB", tenths / 10, tenths % 10);
+		}
+		else { // a tenth more is wider than a column
+			text::print(text, steps < 0 ? "-%ld dB" : "+%ld dB", (tenths + 5) / 10);
+		}
+		break;
+	}
 	default:
 		text::print(text, "%ld", pot);
 		break;
@@ -447,6 +492,23 @@ Drum::Drum() {
 	loadPreset(0);
 }
 
+// The noise's decay with a slope: (e^(-k t) - e^-k) / (1 - e^-k), t from 0 to 1 at its end. A large k is the plain
+// exponential, k = 0 a straight line. It lasts as long as makes the area under it that of the exponential, so a turn
+// moves the loudness by no more than 1.3 dB: the straight one is over after twice the decay's time. A frame multiplies
+// the envelope by a factor a little nearer to 1 than the exponential's and takes off a constant.
+void Drum::setSlope(float seconds, int32_t pot) {
+	const float s = static_cast<float>(pot) * (1.0f / 127.0f);
+	const float k = 3.0f * (1.0f - s) / s;
+	const float ek = pow2(-1.442695f * k);
+	// the area, and k / (e^k - 1); for a small k by their series, as the differences would lose all their digits
+	const float area = k < 1.0f ? 0.5f - k * (0.083333333f - k * k * 0.0013888889f) : 1.0f / k - ek / (1.0f - ek);
+	const float rest = k < 1.0f ? 1.0f - k * area : k * ek / (1.0f - ek);
+	const float frame = area / (seconds * kRate); // a frame's part of the whole
+	const float q = k * frame;
+	noiseDown_ = pow2(-1.442695f * q);
+	noiseFall_ = frame * rest * (1.0f - q * (0.5f - q * 0.16666667f));
+}
+
 // A hit: everything the params decide is worked out here, once, and the voice starts over.
 void Drum::noteOn(int32_t note, int32_t velocity) {
 	if (note < 0 || note > 127 || velocity < 1 || velocity > 127) {
@@ -483,10 +545,7 @@ void Drum::noteOn(int32_t note, int32_t velocity) {
 	vibDepth_ = static_cast<float>(p[kVibratoDepth]) * (0.1f / 12.0f);
 
 	// the noise
-	float hz = kNote0Hz * pow2((28.0f + static_cast<float>(p[kNoiseFilter]) * (104.0f / 127.0f)) * (1.0f / 12.0f));
-	hz = hz > 0.45f * kRate ? 0.45f * kRate : hz;
-	const float half = hz * (0.5f / kRate); // tan(pi f / rate) is the sine over the cosine of half that turn
-	const float g = sinTurn(half) / sinTurn(half + 0.25f);
+	const float g = tanOf(noteHz(p[kNoiseFilter]));
 	k_ = 1.0f / (0.5f * pow2(static_cast<float>(p[kFilterQ]) * (4.5f / 127.0f)));
 	a1_ = 1.0f / (1.0f + g * (g + k_));
 	a2_ = g * a1_;
@@ -502,6 +561,20 @@ void Drum::noteOn(int32_t note, int32_t velocity) {
 	noiseEnv_ = noiseRising_ ? 0.0f : 1.0f;
 	noiseUp_ = noiseRising_ ? 1.0f / (timeOf(p[kNoiseAttack], 0.0005f, 8.0f) * kRate) : 1.0f;
 	noiseDown_ = decayOf(timeOf(p[kNoiseDecay], 0.002f, 10.5f));
+	noiseFall_ = 0.0f;
+	const bool noise = p[kMix] != 0;
+	const bool slope = noise && p[kNoiseSlope] != 0;
+	if (slope) {
+		setSlope(timeOf(p[kNoiseDecay], 0.002f, 10.5f), p[kNoiseSlope]);
+	}
+	wide_ = noise && p[kNoiseWidth] != 0;
+	if (wide_) { // left is the first noise and the second, right the first less the second
+		const float eighth = static_cast<float>(p[kNoiseWidth]) * (0.125f / 127.0f);
+		middle_ = sinTurn(0.25f + eighth);
+		side_ = sinTurn(eighth);
+		side1_ = 0.0f;
+		side2_ = 0.0f;
+	}
 	burstDown_ = decayOf(kBurstTime);
 	bursts_ = p[kClap];
 	untilBurst_ = kBurstGap;
@@ -516,6 +589,18 @@ void Drum::noteOn(int32_t note, int32_t velocity) {
 	// both
 	driveIn_ = pow2(static_cast<float>(p[kDrive]) * (4.5f / 127.0f) * little);
 	gain_ = static_cast<float>(p[kVolume]) * (1.0f / 96.0f) * v * std::sqrt(v) / soft(driveIn_) * kOutputScale;
+	eq_ = p[kEqGain] != 64;
+	if (eq_) { // a bell with a Q of 1; `up` is the root of its gain
+		const float up = pow2(static_cast<float>(std::max(-63, p[kEqGain] - 64)) * (15.0f / 63.0f / 12.041200f));
+		const float eqG = tanOf(noteHz(p[kEqFreq]));
+		const float k = 1.0f / up;
+		eq1_ = 1.0f / (1.0f + eqG * (eqG + k));
+		eq2_ = eqG * eq1_;
+		eq3_ = eqG * eq2_;
+		eqBand_ = k * (up * up - 1.0f);
+		std::memset(eqState_, 0, sizeof eqState_);
+	}
+	more_ = slope || wide_ || eq_;
 	clickLevel_ *= soft(driveIn_); // what a full tone comes to before the make-up, so the click is as loud at any drive
 	on_ = true;
 }
@@ -545,12 +630,33 @@ void Drum::chunk() {
 	incStep_ = (next - inc_) * (1.0f / kChunk);
 }
 
+// Whether the peak still sounds of its own after the drum: a low one rings for some hundredths of a second
+bool Drum::eqRings() const {
+	float most = 0.0f;
+	for (const auto& state : eqState_) {
+		most = std::max({most, std::fabs(state[0]), std::fabs(state[1])});
+	}
+	return most > kSilent;
+}
+
+// A frame of the peak: the signal, and its band by the gain
+inline float Drum::eq(float x, float* state) {
+	const float v3 = x - state[1];
+	const float v1 = eq1_ * state[0] + eq2_ * v3;
+	const float v2 = state[1] + eq2_ * state[0] + eq3_ * v3;
+	state[0] = 2.0f * v1 - state[0];
+	state[1] = 2.0f * v2 - state[1];
+	return x + eqBand_ * v1;
+}
+
 // Up to `frames` frames within one chunk; returns how many it rendered, fewer when the voice ended. A loop for each
-// kind of sound, so that a hat does no tone's work and a kick's loop has no noise filter in it.
-template <bool Tone, bool Noise, bool Vibrato, bool Click>
+// kind of sound, so that a hat does no tone's work and a kick's loop has no noise filter in it. More is a slope, a width
+// or an EQ peak: a sound with none of them runs the loops without.
+template <bool Tone, bool Noise, bool Vibrato, bool Click, bool More>
 size_t Drum::run(int32_t* stereo, size_t frames) {
 	for (size_t i = 0; i < frames; i++) {
 		float x = 0.0f;
+		float other = 0.0f; // what the left has more than the middle, and the right less
 		if (Tone) {
 			float dt = inc_;
 			if (Vibrato) { // every frame: the fall, and the shake on top of it, in octaves
@@ -575,6 +681,9 @@ size_t Drum::run(int32_t* stereo, size_t frames) {
 			}
 			else {
 				toneEnv_ *= toneDown_;
+				if (More) { // or a driven tone would keep the EQ sounding, and the voice with it
+					toneEnv_ = toneEnv_ < kSilent ? 0.0f : toneEnv_;
+				}
 			}
 			x = toneLevel_ * tone * toneEnv_;
 		}
@@ -604,23 +713,49 @@ size_t Drum::run(int32_t* stereo, size_t frames) {
 			}
 			else {
 				noiseEnv_ *= noiseDown_;
+				if (More) {
+					noiseEnv_ -= noiseFall_;
+					noiseEnv_ = noiseEnv_ < kSilent ? 0.0f : noiseEnv_; // it would go on below nothing
+				}
 			}
-			x += noiseLevel_ * noise * noiseEnv_;
+			if (More && wide_) {
+				sideSeed_ = sideSeed_ * 1664525u + 1013904223u;
+				const float white2 = static_cast<float>(static_cast<int32_t>(sideSeed_)) * (1.0f / 2147483648.0f);
+				const float w3 = white2 - side2_;
+				const float w1 = a1_ * side1_ + a2_ * w3;
+				const float w2 = side2_ + a2_ * side1_ + a3_ * w3;
+				side1_ = 2.0f * w1 - side1_;
+				side2_ = 2.0f * w2 - side2_;
+				const float level = noiseLevel_ * noiseEnv_;
+				other = level * side_ * (low_ * w2 + band_ * w1 + high_ * (white2 - k_ * w1 - w2));
+				x += level * middle_ * noise;
+			}
+			else {
+				x += noiseLevel_ * noise * noiseEnv_;
+			}
 		}
-		float y = soft(x * driveIn_);
+		const bool wide = More && Noise && wide_;
+		float y = soft((wide ? x + other : x) * driveIn_);
+		float right = wide ? soft((x - other) * driveIn_) : 0.0f;
 		if (Click) { // past the limit, which in a driven kick is full and would swallow it
 			const float left = static_cast<float>(clickLeft_) * (1.0f / kClickFrames); // 1 at the hit, 0 at its end
-			y += clickLevel_ * left * left * sinTurn(clickPhase_);
+			const float click = clickLevel_ * left * left * sinTurn(clickPhase_);
+			y += click;
+			right += click;
 			clickPhase_ += (kClickLow + (clickHigh_ - kClickLow) * left * left) * (1.0f / kRate);
 			clickPhase_ -= clickPhase_ >= 1.0f ? 1.0f : 0.0f;
 			clickLeft_--;
 		}
+		if (More && eq_) {
+			y = eq(y, eqState_[0]);
+			right = wide ? eq(right, eqState_[1]) : 0.0f;
+		}
 		const auto sample = static_cast<int32_t>(y * gain_);
 		stereo[2 * i] += sample;
-		stereo[2 * i + 1] += sample;
+		stereo[2 * i + 1] += wide ? static_cast<int32_t>(right * gain_) : sample;
 		const bool toneOver = !Tone || (toneEnv_ < kSilent && !toneRising_);
 		const bool noiseOver = !Noise || (noiseEnv_ < kSilent && !noiseRising_ && bursts_ == 0);
-		if (toneOver && noiseOver && (!Click || clickLeft_ == 0)) {
+		if (toneOver && noiseOver && (!Click || clickLeft_ == 0) && !(More && eq_ && eqRings())) {
 			on_ = false;
 			return i + 1;
 		}
@@ -629,17 +764,17 @@ size_t Drum::run(int32_t* stereo, size_t frames) {
 }
 
 // The loop for this hit's parts
-template <bool Click>
+template <bool Click, bool More>
 size_t Drum::runParts(int32_t* stereo, size_t frames) {
 	const bool tone = toneLevel_ > 0.0f;
 	const bool noise = noiseLevel_ > 0.0f;
 	if (tone && noise) {
-		return vibrato_ ? run<true, true, true, Click>(stereo, frames) : run<true, true, false, Click>(stereo, frames);
+		return vibrato_ ? run<true, true, true, Click, More>(stereo, frames) : run<true, true, false, Click, More>(stereo, frames);
 	}
 	if (tone) {
-		return vibrato_ ? run<true, false, true, Click>(stereo, frames) : run<true, false, false, Click>(stereo, frames);
+		return vibrato_ ? run<true, false, true, Click, More>(stereo, frames) : run<true, false, false, Click, More>(stereo, frames);
 	}
-	return run<false, true, false, Click>(stereo, frames);
+	return run<false, true, false, Click, More>(stereo, frames);
 }
 
 void Drum::renderAdd(int32_t* stereo, size_t frames) {
@@ -651,30 +786,40 @@ void Drum::renderAdd(int32_t* stereo, size_t frames) {
 		const size_t want = std::min(frames - at, static_cast<size_t>(untilChunk_));
 		int32_t* to = stereo + 2 * at;
 		// a click ends with a chunk, so a run never goes past its end
-		const size_t done = clickLeft_ > 0 ? runParts<true>(to, want) : runParts<false>(to, want);
+		const size_t done = clickLeft_ > 0 ? (more_ ? runParts<true, true>(to, want) : runParts<true, false>(to, want))
+		                                   : (more_ ? runParts<false, true>(to, want) : runParts<false, false>(to, want));
 		untilChunk_ -= static_cast<int32_t>(done);
 		at += done;
 	}
 }
 
 size_t Drum::save(std::span<uint8_t> record) const {
-	const bool click = record_[kClick] != 0;
-	const size_t bytes = click ? kRecordBytes : kRecordBytes - 1;
-	if (record.size() < bytes) {
+	// How many params hold all that isn't plain. EQ FREQ counts even without a gain, when it isn't heard: a value that was
+	// set comes back after saving (../README.md, "Numbers for a host").
+	int32_t used = kParamCount;
+	while (used > kVersionParams[0] && record_[used - 1] == plainValue(used - 1)) {
+		used--;
+	}
+	int32_t version = 1;
+	while (kVersionParams[version - 1] < used) {
+		version++;
+	}
+	const auto params = static_cast<size_t>(kVersionParams[version - 1]);
+	if (record.size() < 5 + params) {
 		return 0;
 	}
 	std::memcpy(record.data(), kMagic, 4);
-	record[4] = click ? kRecordVersionClick : kRecordVersion;
-	std::memcpy(record.data() + 5, record_, bytes - 5);
-	return bytes;
+	record[4] = static_cast<uint8_t>(version);
+	std::memcpy(record.data() + 5, record_, params);
+	return 5 + params;
 }
 
 bool Drum::load(std::span<const uint8_t> record) {
-	if (record.size() < 5 || std::memcmp(record.data(), kMagic, 4) != 0
-	    || (record[4] != kRecordVersion && record[4] != kRecordVersionClick)) {
+	if (record.size() < 5 || std::memcmp(record.data(), kMagic, 4) != 0 || record[4] < 1
+	    || record[4] > std::size(kVersionParams)) {
 		return false;
 	}
-	const int32_t params = record[4] == kRecordVersion ? kParamCount - 1 : kParamCount; // the first had no CLICK
+	const int32_t params = kVersionParams[record[4] - 1];
 	if (record.size() != 5 + static_cast<size_t>(params)) {
 		return false;
 	}
@@ -685,7 +830,7 @@ bool Drum::load(std::span<const uint8_t> record) {
 	}
 	allSoundOff();
 	for (int32_t id = 0; id < kParamCount; id++) {
-		setRecord(id, id < params ? record[5 + static_cast<size_t>(id)] : 0);
+		setRecord(id, id < params ? record[5 + static_cast<size_t>(id)] : plainValue(id));
 	}
 	return true;
 }

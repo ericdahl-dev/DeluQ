@@ -22,7 +22,7 @@ small functions, and changes nothing in the engines. DeluQ itself doesn't use it
 | Numbers | For |
 |---|---|
 | 10001 to 10008 | The eight knobs. The rest up to 10999 is for what else all synths come to share |
-| 11000, 12000, 13000, 14000, 15000, 16000, each to 999 on | FM1-8P (59 values), 303 (12), MINI (29), DRUM (19), RXL (26), M24 (16) |
+| 11000, 12000, 13000, 14000, 15000, 16000, each to 999 on | FM1-8P (59 values), 303 (12), MINI (29), DRUM (23), RXL (26), M24 (16) |
 | 17000 to 39999 | Synths to come, 1000 each |
 | 40000 to 49999 | What a Sound has around its synth: filters, envelopes, modulation, effects |
 | 50000 to 59999 | The Deluge's own synths. The DeluQ plugin doesn't offer them |
