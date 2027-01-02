@@ -17,7 +17,7 @@ Ticket: bjfrpl2d
 Test: HeadlessTests, ClusterForget (deluge/tests/unit/headless/cluster_forget_tests.cpp)
 
 diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
-index 93f8e43729fb212895edabb4be451b36bdf422a2..0cfab674eb247073027b35471aac07f12dff8f93 100644
+index abc3bad2c6132b60ce60d082c27a2017ceee25fe..10cec116d3b7150d6e93777c3476ab919f6bc513 100644
 --- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
 +++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
 @@ -1450,6 +1450,17 @@ void AudioFileManager::forgetClusterRead(Cluster const* cluster) {
@@ -51,7 +51,7 @@ index 93f8e43729fb212895edabb4be451b36bdf422a2..0cfab674eb247073027b35471aac07f1
  	bool unloadable = cluster.unloadable || cluster.sample->unloadable;
  
  	// Converting the data (finishLoadingCluster()) runs the audio routine, which can add and drop reasons on this
-@@ -1603,10 +1620,11 @@ void AudioFileManager::removeReasonFromCluster(Cluster& cluster, char const* err
+@@ -1619,10 +1636,11 @@ void AudioFileManager::removeReasonFromCluster(Cluster& cluster, char const* err
  			// Tell its Cluster to forget it exists
  			cluster.sample->clusters.getElement(cluster.clusterIndex)->cluster = NULL;
  
