@@ -215,8 +215,8 @@ _Avoid_: status page, stats screen.
 
 **Engine status**
 The engine's state as another thread reads it without touching the song (`engine_status`,
-`unit/firmware/engine_status.h`): collected ten times a second by a task on the firmware's scheduler, published under a
-sequence lock. A first, small slice of what the snapshot will hold.
+`unit/firmware/engine_status.h`): collected ten times a second by a task on the firmware's scheduler, published through
+a latest-value slot. A first, small slice of what the snapshot will hold.
 _Avoid_: snapshot (that's the surface API's, below), song info.
 
 **Kiosk-only session**
@@ -333,12 +333,18 @@ The sound card's underruns and recent peak as another thread reads them while th
 atomics; a reader takes the peak, which then starts again from silence.
 _Avoid_: VU meter, stats (that's `host_audio::Stats`, the figures since the start, which any thread may read too).
 
+**Latest-value slot**
+The last value one thread put, for any thread of the same process to read whole (`latest::Slot`,
+`unit/firmware/latest_slot.h`): two copies of atomic words written in turn, so neither side waits for the other. The
+engine status, the popup text, the engine-late counters, the load question and the card clock are read through one.
+_Avoid_: sequence lock (that's the HDMI mirror's, between processes), mailbox (a value taken once).
+
 **Engine-late counters**
 What says the engine itself ran late, beside the sound card's underruns, which count only the player late
 (`engine_late::Counts`, `unit/firmware/engine_late.h`; docs/audits/hardware-timing.md, M1): the engine's own late count
 and headroom (`AudioEngine::renderHeadroom`), its highest direness, its culls by path (engine patch 0009) and the
-player's late periods. The firmware's thread collects them after each audio routine call and publishes them under a
-sequence lock; deluq's status line and stop report and the voice benchmark read them.
+player's late periods. The firmware's thread collects them after each audio routine call and publishes them through
+a latest-value slot; deluq's status line and stop report and the voice benchmark read them.
 _Avoid_: xruns, glitch count (say which count).
 
 **Late period**

@@ -3,6 +3,7 @@
 #include "drum_command_engine.h"
 #include "haze_command_engine.h"
 #include "hosted_command_engine.h"
+#include "latest_slot.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/ui/ui.h"
 #include "gui/views/arranger_view.h"
@@ -20,13 +21,9 @@
 #include "playback/playback_handler.h"
 #include "song_compressor_engine.h"
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
 #include <cstdio>
 #include <cstring>
-#include <tuple>
-#include <type_traits>
+#include <optional>
 
 namespace engine_status {
 namespace {
@@ -35,14 +32,8 @@ constexpr uint8_t kPriority = 99;
 constexpr double kInterval = 0.1;
 // Its longest interval (below) is 1 s: past that the scheduler runs it even ahead of the audio routine.
 
-// The published state, under a sequence lock as the HDMI mirror's is (surface/hdmi_shared.h): odd while being written,
-// 0 before anything is. In words, each a relaxed atomic, so a read that meets a write is no data race, only thrown
-// away.
-static_assert(std::is_trivially_copyable_v<Status> && sizeof(Status) % sizeof(uint32_t) == 0);
-using Words = std::array<uint32_t, sizeof(Status) / sizeof(uint32_t)>;
-std::atomic<uint32_t> sequence{0};
-std::array<std::atomic<uint32_t>, std::tuple_size_v<Words>> published{};
-Status collected{}; ///< The task's own, so the lock is odd only for a copy
+latest::Slot<Status> published;
+Status collected{}; ///< The task's own
 TaskID task = -1;
 
 Kind kindOf(OutputType type) {
@@ -80,14 +71,7 @@ void describe(Output const& output, Track& track) {
 
 void publish() {
 	collect(collected);
-	Words const words = std::bit_cast<Words>(collected);
-	uint32_t const at = sequence.load(std::memory_order_relaxed);
-	sequence.store(at + 1, std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_release);
-	for (size_t i = 0; i < words.size(); i++) {
-		published[i].store(words[i], std::memory_order_relaxed);
-	}
-	sequence.store(at + 2, std::memory_order_release);
+	published.put(collected);
 }
 } // namespace
 
@@ -204,7 +188,7 @@ void uninstall() {
 		removeTask(task);
 		task = -1;
 	}
-	sequence.store(0, std::memory_order_release);
+	published.clear();
 }
 
 void publishNow() {
@@ -214,25 +198,11 @@ void publishNow() {
 }
 
 bool read(Status& status) {
-	for (int tries = 0; tries < 4; tries++) {
-		uint32_t const before = sequence.load(std::memory_order_acquire);
-		if (before == 0) {
-			return false;
-		}
-		if (before & 1) {
-			continue;
-		}
-		Words words;
-		for (size_t i = 0; i < words.size(); i++) {
-			words[i] = published[i].load(std::memory_order_relaxed);
-		}
-		std::atomic_thread_fence(std::memory_order_acquire);
-		if (sequence.load(std::memory_order_relaxed) == before) {
-			std::memcpy(&status, words.data(), sizeof status);
-			return true;
-		}
+	std::optional<Status> const last = published.read();
+	if (last) {
+		status = *last;
 	}
-	return false;
+	return last.has_value();
 }
 
 } // namespace engine_status
