@@ -71,10 +71,10 @@ index eaf80b673d6564141adf3ff4569ed2ce92f882ed..4a9c7271891f43e05e41cccfcc7c6210
  		void* toDealloc = dynamic_cast<void*>(newDrum);
  		newDrum->~Drum();
 diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
-index a8035cedbd4045aa0cd38183e67dcf18e2c94d4a..9b7e57cff3885f6ba699080fa5b95c5ee8a4be8e 100644
+index 4c7f92680017b910a5b050eeee8d37e6bff95f35..0b7caabada39f4478014e0502bfdb2c382955288 100644
 --- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
 +++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
-@@ -1356,9 +1356,8 @@ doReadPatchedParam:
+@@ -1398,9 +1398,8 @@ doReadPatchedParam:
  						}
  					} catch (deluge::exception e) {
  						if (e == deluge::exception::BAD_ALLOC) {
@@ -103,7 +103,7 @@ index b13423255cc951c2d9bd5c0d934e56bc5d497980..0973ee6fac0bdd2b17b439e69d0103f7
  
  finishedNormalStuff:
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3 100644
+index dfbfa0248b3ab26a76512a73cdd5618c66caa624..1aee7c6a8a57e42c4d95e5441ca52945804faa5a 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -72,6 +72,7 @@
@@ -114,7 +114,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  #include "util/lookuptables/lookuptables.h"
  #include "util/try.h"
  #include <array>
-@@ -2214,7 +2215,12 @@ unknownTag:
+@@ -2233,7 +2234,12 @@ unknownTag:
  							return Error::INSUFFICIENT_RAM;
  						}
  						reader.match('{');
@@ -128,7 +128,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  						defaultDirPath = "SYNTHS";
  
  setDirPathFirst:
-@@ -2227,9 +2233,15 @@ gotError:
+@@ -2246,9 +2252,15 @@ gotError:
  						}
  
  loadOutput:
@@ -147,7 +147,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  
  						if (error != Error::NONE) {
  							goto gotError;
-@@ -2429,7 +2441,10 @@ loadOutput:
+@@ -2448,7 +2460,10 @@ loadOutput:
  				}
  				GlobalEffectable::initParams(&paramManager);
  
@@ -159,7 +159,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  			}
  		}
  
-@@ -2621,7 +2636,12 @@ readClip:
+@@ -2640,7 +2655,12 @@ readClip:
  			// DeluQ patch 0123: as long as a new song's, for a file that gives it no length
  			newClip->loopLength = increaseMagnitude(kDefaultClipLength, insideWorldTickMagnitude);
  
@@ -173,7 +173,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  			if (error != Error::NONE) {
  				newClip->~Clip();
  				delugeDealloc(memory);
-@@ -4426,11 +4446,12 @@ returnFirstForModControllableEvenIfNotRightClip:
+@@ -4429,11 +4449,12 @@ returnFirstForModControllableEvenIfNotRightClip:
  // Steals stuff.
  // shouldStealExpressionParamsToo should only be true to save expression params from being destructed (e.g. if the
  // Clip is being destructed).
@@ -188,7 +188,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  	}
  
  	modControllable->bindPresetValues(paramManager);
-@@ -4467,6 +4488,7 @@ doStealing:
+@@ -4470,6 +4491,7 @@ doStealing:
  
  			// Destroy paramManager
  			paramManager->destructAndForgetParamCollections();
@@ -196,7 +196,7 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  		}
  
  		// Or if that went fine...
-@@ -4478,6 +4500,7 @@ doStealing:
+@@ -4481,6 +4503,7 @@ doStealing:
  			goto doStealing;
  		}
  	}
@@ -205,10 +205,10 @@ index dfa79b8ba7c05471babd9180eb7e57f88c1e9010..02d8f8c2eed449926d473c7b1cf2edc3
  
  void Song::deleteBackedUpParamManagersForClip(Clip* clip) {
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index 62da9151147f232962fa66fe9422361eb5419679..456365f5a1078d7fc58036b7a260f09ecbc9c7c7 100644
+index 8c7afb16b17e7acce92a43df9ad9f5d0d9b686e8..eda3e394fefddd2337644b25564ab96b77c35b30 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -340,7 +340,8 @@ public:
+@@ -343,7 +343,8 @@ public:
  	                                                  ParamManager* stealInto = nullptr);
  	ParamManager* getBackedUpParamManagerPreferablyWithClip(ModControllableAudio* modControllable, Clip* clip,
  	                                                        ParamManager* stealInto = nullptr);
@@ -219,10 +219,10 @@ index 62da9151147f232962fa66fe9422361eb5419679..456365f5a1078d7fc58036b7a260f09e
  	void moveInstrumentToHibernationList(Instrument* instrument);
  	void deleteOrHibernateOutputIfNoClips(Output* output);
 diff --git a/deluge/src/deluge/processing/audio_output.cpp b/deluge/src/deluge/processing/audio_output.cpp
-index 489399cf5a59cd87462828e04f0da2bd2d4f2b59..02118cfe686ec4ee368b53fc648de95c4639866f 100644
+index 3fd709b71486d67b4216bd580e3bb941cbd19f41..8bc1681065d74bdbca3ab3c23d9705c0d9163872 100644
 --- a/deluge/src/deluge/processing/audio_output.cpp
 +++ b/deluge/src/deluge/processing/audio_output.cpp
-@@ -395,7 +395,9 @@ Error AudioOutput::readFromFile(Deserializer& reader, Song* song, Clip* clip, in
+@@ -436,7 +436,9 @@ Error AudioOutput::readFromFile(Deserializer& reader, Song* song, Clip* clip, in
  	}
  
  	if (paramManager.containsAnyMainParamCollections()) {
@@ -234,10 +234,10 @@ index 489399cf5a59cd87462828e04f0da2bd2d4f2b59..02118cfe686ec4ee368b53fc648de95c
  
  	return Error::NONE;
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 9f5f491f59c9bdc49854c1971812c05afd963677..9e3a33404cf8bc5c18b593cca395ebc6ef2c1bfa 100644
+index 9e55e8af1763aa202b87ca9c8c9b94c502c1988b..e9639aa22f7da44a29cdf5e6ff361a31be189be5 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -4228,8 +4228,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
+@@ -4265,8 +4265,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
  		possiblySetupDefaultExpressionPatching(&paramManager);
  
  		// And, we file it with the Song
@@ -320,7 +320,7 @@ index 99255247a986f7ff2462e3918672312f6c3c04c2..6e4fcd3b39eed6651a0c2e2342366e5c
  			}
  
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index 3b1690ebe5096d3743b04c34ef63a588ffe34d9b..7b655da05c58fa629f569833c52891f521cfc55c 100644
+index 622462706e8ebf1a0863b7aae04b0246e8eec5bc..6e1cf6ffdf2b5c85806f4e7fbb4d8fb6fba67f1e 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -427,8 +427,12 @@ Error StorageManager::loadInstrumentFromFile(Song* song, InstrumentClip* clip, O

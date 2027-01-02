@@ -12,10 +12,10 @@ Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tes
   AClipHeldInTheRowsBelowIsStillHeldAsARecordingIsUndone and SaveDeletesTheClipHeldThoughItHasMovedUp
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 8b6ae6073878478c3a07ab5af36757a9c8ba6aa3..9edcfaac8392caf08d0e5020101942ebef1f1cde 100644
+index 97017c8c065b1360be0de2eb8fd30ba594082083..66879e1c0fc7b10f37614dcdfa7b06bff1aefae8 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -3302,6 +3302,27 @@ Clip* SessionView::getClipForLayout() {
+@@ -3303,6 +3303,27 @@ Clip* SessionView::getClipForLayout() {
  	}
  }
  
@@ -43,7 +43,7 @@ index 8b6ae6073878478c3a07ab5af36757a9c8ba6aa3..9edcfaac8392caf08d0e5020101942eb
  bool SessionView::gridPressIsStillTap() {
  	return performActionOnPadRelease && isShortPress(selectedClipTimePressed);
  }
-@@ -3343,7 +3364,8 @@ int32_t SessionView::getClipIndexForLayout() {
+@@ -3344,7 +3365,8 @@ int32_t SessionView::getClipIndexForLayout() {
  	}
  	case SessionLayoutType::SessionLayoutTypeRows:
  	default: {
@@ -82,10 +82,10 @@ index 23c10f175e7489fb4f9cd036211324bbe30c6fd7..e889bb5bd3c66c61a7dc32fe22af45ac
  		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
  		    && sessionView.getClipForLayout() != held) {
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 597b6a61a97e9ad50e5340f63eed53bc2b8edd03..2bf78cdb112c78c2e4560343cbfc2b9f41a419cc 100644
+index e866ad8242644bf8cf0b2eb241341d1ab6e197a8..02f7c93a22d97a9bf6cc91eedab2d3c264ef24f2 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -6132,6 +6132,8 @@ void Song::leaveCurrentClip() {
+@@ -6133,6 +6133,8 @@ void Song::leaveCurrentClip() {
  
  void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically) {
  
@@ -94,7 +94,7 @@ index 597b6a61a97e9ad50e5340f63eed53bc2b8edd03..2bf78cdb112c78c2e4560343cbfc2b9f
  	// If this is the current Clip for the ClipView...
  	if (currentClip == clip) {
  		leaveCurrentClip(); // DeluQ patch 0087
-@@ -6244,6 +6246,8 @@ lookAtNextOne:
+@@ -6245,6 +6247,8 @@ lookAtNextOne:
  		songViewYScroll--;
  	}
  
@@ -103,7 +103,7 @@ index 597b6a61a97e9ad50e5340f63eed53bc2b8edd03..2bf78cdb112c78c2e4560343cbfc2b9f
  	AudioEngine::mustUpdateReverbParamsBeforeNextRender =
  	    true; // Necessary? Maybe the Instrument would get deleted from the master list?
  }
-@@ -6389,10 +6393,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+@@ -6390,10 +6394,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
  
  		if (newClip && newClip != clip) {
  			newClip->overdubNature = newOverdubNature;

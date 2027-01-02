@@ -11,10 +11,10 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   TheClipAPadMadeIsGoneWhenThePadIsLetGo. Crashes without the patch
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 613abf1a446d9e56ac51b5b8cf69cc4e025be680..f3c2ca7dcb4b8b685fcc785bddd9a485e114714e 100644
+index fe4927bfd68925c50fbafa67ae86acbce94ddcd2..2802c38f2bcbd1fde83201250d93624cba4b711d 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -997,9 +997,9 @@ justEndClipPress:
+@@ -998,9 +998,9 @@ justEndClipPress:
  						// check if we just created a clip and whether we changed the clip type before releasing the
  						// press
  						if (createClip) {

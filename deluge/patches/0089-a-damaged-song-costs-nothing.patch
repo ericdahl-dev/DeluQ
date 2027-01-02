@@ -159,10 +159,10 @@ index 6f05ac4361e7b1a548447d2d30ccfdf7571eccda..30c6a4691a6908f4298499e1c94e10b4
  
  	// Search existing RAM for all samples, to lay a claim to any which will be needed for this new Song.
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 1ec3b55f0f9e8640c367e66496df05f143f06563..a37cbcd43181d8a94afb2e86c7434beef37df6bf 100644
+index a58ff319401c5bf8ab6bbb8a56c49a901d0d11f2..14b364449258eb0bb60bbd8ffac3933a195af5e6 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2681,7 +2681,8 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2700,7 +2700,8 @@ void Song::deleteSoundsWhichWontSound() {
  		Clip* clip = *it;
  
  		AudioEngine::routineWithClusterLoading();
@@ -173,10 +173,10 @@ index 1ec3b55f0f9e8640c367e66496df05f143f06563..a37cbcd43181d8a94afb2e86c7434bee
  			clip->output->deleteAnyInstancesOfClip(clip);
  			it.deleteClip(InstrumentRemoval::NONE);
 diff --git a/deluge/src/deluge/playback/mode/arrangement.cpp b/deluge/src/deluge/playback/mode/arrangement.cpp
-index 3980eb84492fa069f07c7bf589709eb0d68a4c00..164763071577cb0a5373766f997b63b072a4149e 100644
+index 7321c004835b6b52adb2e6d15776df763dca3014..21fcc4e60ee01559290a119388cfffeab2d273a8 100644
 --- a/deluge/src/deluge/playback/mode/arrangement.cpp
 +++ b/deluge/src/deluge/playback/mode/arrangement.cpp
-@@ -330,6 +330,12 @@ justDoArp:
+@@ -377,6 +377,12 @@ justDoArp:
  		return;
  	}
  

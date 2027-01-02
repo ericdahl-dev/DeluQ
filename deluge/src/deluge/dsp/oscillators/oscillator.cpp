@@ -112,6 +112,8 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
 			resetterPhaseIncrement = phaseIncrement;
 
 			if (type == OscType::ANALOG_SQUARE) {
+				// DeluQ patch 0164: -2^31 has no positive counterpart, and the two divisions below were by 0 there: silence
+				pulseWidthAbsolute = std::min<uint32_t>(pulseWidthAbsolute, 2147483647u);
 
 				int64_t resetterPhaseToDivide = (uint64_t)resetterPhase << 30;
 

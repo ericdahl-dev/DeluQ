@@ -51,7 +51,7 @@ index c706615c1b6b98fbe1a94bd43c8af7dddcd5e8a1..4cf1b62a4e0709af7649916e63dd0f88
  
  	display->removeWorkingAnimation();
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index c055019c141f8a0cfaa7c18b3006c83c07a96a61..fd74fe3bd31ea3302da95de4936098dbfe1efb66 100644
+index 6f18e386870560c6549ee56faea0a79b261113c0..c091e9d603d22e36c2c31800708a6ad5a73b024b 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -32,6 +32,7 @@

@@ -11,7 +11,7 @@ Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held
   NothingIsUndoneOnceItsTrackIsDeleted. Fails without the patch
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 84577c29bbe91d4185a49637b53a3dcbca4e28a3..14fdb7b36b36f836ceeb9c549deceb94013fbf4d 100644
+index a5c4cb8c18485c65b95df9300b97da0482fde45f..bfd3ed4661f40a66917080799fbf2c77bf23eb9c 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
 @@ -470,6 +470,9 @@ void ArrangerView::deleteOutput() {

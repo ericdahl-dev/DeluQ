@@ -19,10 +19,10 @@ Test: HeadlessTests, OutputMetersInTheSong (deluge/tests/unit/headless/output_me
   printed. InstrumentTests, OutputMeters: the meters themselves.
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index befb8d37850ca67f70b7639373e3d117bcc1ad38..4e9a54a9ebee0fe9b366c865d3b8ca4786588e7b 100644
+index 61e224269443b381a182a064ad1ad9417796bed5..9863d1ae5a5398d368db7d6cb052729aa348b6d3 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2712,6 +2712,10 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2731,6 +2731,10 @@ void Song::deleteSoundsWhichWontSound() {
  	deleteAllBackedUpParamManagersWithClips();
  }
  
@@ -33,7 +33,7 @@ index befb8d37850ca67f70b7639373e3d117bcc1ad38..4e9a54a9ebee0fe9b366c865d3b8ca47
  void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuffer, int32_t sideChainHitPending) {
  
  	// int32_t volumePostFX = getParamNeutralValue(params::GLOBAL_VOLUME_POST_FX);
-@@ -2727,15 +2731,29 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2746,15 +2750,29 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
  
  	AudioEngine::logAction("Start output render");
@@ -63,7 +63,7 @@ index befb8d37850ca67f70b7639373e3d117bcc1ad38..4e9a54a9ebee0fe9b366c865d3b8ca47
  		if (output->shouldRenderInSong()) {
  			// A track routed to multitrack USB renders into its bus instead of the main mix - or, for a single
  			// channel, into a buffer that's then folded to mono into it. Never while multitrack's off
-@@ -2747,6 +2765,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2766,6 +2784,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  					destination = deluge::usb_audio::trackDestination(usbRouting, outputBuffer.size());
  				}
  			}
@@ -76,7 +76,7 @@ index befb8d37850ca67f70b7639373e3d117bcc1ad38..4e9a54a9ebee0fe9b366c865d3b8ca47
  			// Holds off every interrupt except USB audio's, which can't wait for a render
  			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
  			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
-@@ -2754,6 +2778,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2773,6 +2797,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
  				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
  			}
@@ -88,10 +88,10 @@ index befb8d37850ca67f70b7639373e3d117bcc1ad38..4e9a54a9ebee0fe9b366c865d3b8ca47
  #if DO_AUDIO_LOG
  		char buf[64];
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index d6074ff5167dfe8684dd122ca0976cb6023315ce..41a8e8e9957af0492ced8875cab7590de0f69656 100644
+index 5885032be05de5b40b38db31cdb2f2fe5d1f037f..31b9138f0f9ae73c46dddb2e35e3e31941b7aabe 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -551,3 +551,15 @@ extern Song* preLoadedSong;
+@@ -554,3 +554,15 @@ extern Song* preLoadedSong;
  // preLoadedSong is published while it is still being built (code that runs during loading looks at it), so a swap to it
  // must also wait for this, which the loader sets once the Song is complete. Cleared by doSongSwap().
  extern bool preLoadedSongIsComplete;

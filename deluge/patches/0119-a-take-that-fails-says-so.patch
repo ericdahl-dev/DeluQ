@@ -52,7 +52,7 @@ index 023d52f342ad9d7894126e07788e01b4055caafd..1f40617a5c7f9fd9d66da4fc8e7858fb
  	}
  	recorder->autoDeleteWhenDone = true;
 diff --git a/deluge/src/deluge/model/output.cpp b/deluge/src/deluge/model/output.cpp
-index 52762c78e82a32083511db53f4b6627292d52cea..00aac454fc0c4a453dcbd68343eceda3d3f3ab44 100644
+index 6cd65ace34911f9781c5bca3bb37674967f03bd8..5877793845090685c33493a10764cfe764bf0738 100644
 --- a/deluge/src/deluge/model/output.cpp
 +++ b/deluge/src/deluge/model/output.cpp
 @@ -508,11 +508,11 @@ Error Output::possiblyBeginArrangementRecording(Song* song, int32_t newPos) {

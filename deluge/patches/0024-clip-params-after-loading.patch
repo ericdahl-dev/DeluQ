@@ -33,7 +33,7 @@ index 5ed7b92d7aa20eefece0c1e4a3714746d2e9c6ab..99d4fd7e46e587381147bec12999c2e6
  	return Error::NONE;
  }
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index b0c423536a2651aa745ed06d7287e0be672b4f83..555fe5f0053eb83a821a4e0e026b83214349c96d 100644
+index 7ec8b6cb460741d873c3d8ee6211abcab87a27ed..d450579b6f8cac9e315d09bf0b9078fb77731d8d 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -30,6 +30,7 @@
@@ -44,7 +44,7 @@ index b0c423536a2651aa745ed06d7287e0be672b4f83..555fe5f0053eb83a821a4e0e026b8321
  #include "model/song/song.h"
  #include "playback/mode/playback_mode.h"
  #include "playback/playback_handler.h"
-@@ -1059,6 +1060,41 @@ trimFoundParamManager:
+@@ -1060,6 +1061,41 @@ trimFoundParamManager:
  	return Error::NONE;
  }
  
@@ -87,7 +87,7 @@ index b0c423536a2651aa745ed06d7287e0be672b4f83..555fe5f0053eb83a821a4e0e026b8321
                   bool clearSequenceAndMPE) {
  	// the following code iterates through all param collections and clears automation and MPE separately
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index d47daa5e0c80a4e2470a630d074b3a0a4723884a..a5d11219d1dcbff30539dd372fb9cde67b5a4c5e 100644
+index 9b6e57f88a9ef26e0aa11657fdcf0bc15a83aeef..259a4fb4b322a55bcbffd442abe7e472cf476a96 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -108,6 +108,8 @@ public:
