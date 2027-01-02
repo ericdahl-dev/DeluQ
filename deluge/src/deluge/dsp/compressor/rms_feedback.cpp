@@ -48,6 +48,18 @@ void RMSFeedbackCompressor::updateER(float numSamples, q31_t finalVolume) {
 	// using the envelope is convenient since it means makeup gain and compression amount change at the same rate
 	er = runEnvelope(lastER, er, numSamples);
 }
+/// The reduction goes on letting go at the release's rate, and the gain follows it
+void RMSFeedbackCompressor::rest(float numSamples) { // DeluQ patch 0170
+	if (state == 0) {
+		return;
+	}
+	auto gain = [this](float reduced) { return std::min(std::exp(baseGain_ + er - reduced * fraction), 31.f); };
+	const float before = gain(state);
+	state = runEnvelope(state, 0, numSamples);
+	const float louder = gain(state) / before;
+	currentVolumeL = saturatingCast<q31_t>(static_cast<float>(currentVolumeL) * louder);
+	currentVolumeR = saturatingCast<q31_t>(static_cast<float>(currentVolumeR) * louder);
+}
 /// This renders at a 'neutral' volume, so that at threshold zero the volume in unchanged
 void RMSFeedbackCompressor::renderVolNeutral(std::span<StereoSample> buffer, q31_t finalVolume) {
 	// this is a bit gross - the compressor can inherently apply volume changes, but in the case of the per clip

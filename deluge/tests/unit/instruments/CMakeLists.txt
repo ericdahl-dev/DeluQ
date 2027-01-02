@@ -13,6 +13,7 @@ add_executable(InstrumentTests
   dx7_vibrato_tests.cpp
   decimation_tail_tests.cpp
   menu_hierarchy_tests.cpp
+  compressor_tail_tests.cpp
   midi_follow_tests.cpp
   mod_fx_level_tests.cpp
   instrument_input_tests.cpp

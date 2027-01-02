@@ -1,0 +1,62 @@
+Subject: A drum's compressor goes on letting go while the drum is silent
+Purpose: A kit's drum with a compressor of its own is rendered for one release time after its last voice, and then no more. There its compressor
+  stood still, with a third of its reduction left, and a soft hit long after a loud one was still turned down for it. Now the
+  rest counts: as the drum starts again the reduction is what it would be had it been rendered in silence all along. A synth's track, a
+  kit and an audio track clear theirs already, and sound as they did
+Why not host-side: the compressor and its state are the firmware's own, inside its render of a sound
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main does the same, by reading
+Files: none
+Ticket: jj8dd3jc
+Test: InstrumentTests, CompressorTail (deluge/tests/unit/instruments/compressor_tail_tests.cpp): AKitsDrumStartsWithoutIt,
+  ARestIsAsGoodAsSilence
+
+diff --git a/deluge/src/deluge/dsp/compressor/rms_feedback.cpp b/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
+index 8262c893296b8516b67c6ff0b683c78c0266ef23..65d38defab0e16615d6883afff40609b833e97e6 100644
+--- a/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
++++ b/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
+@@ -48,6 +48,18 @@ void RMSFeedbackCompressor::updateER(float numSamples, q31_t finalVolume) {
+ 	// using the envelope is convenient since it means makeup gain and compression amount change at the same rate
+ 	er = runEnvelope(lastER, er, numSamples);
+ }
++/// The reduction goes on letting go at the release's rate, and the gain follows it
++void RMSFeedbackCompressor::rest(float numSamples) { // DeluQ patch 0170
++	if (state == 0) {
++		return;
++	}
++	auto gain = [this](float reduced) { return std::min(std::exp(baseGain_ + er - reduced * fraction), 31.f); };
++	const float before = gain(state);
++	state = runEnvelope(state, 0, numSamples);
++	const float louder = gain(state) / before;
++	currentVolumeL = saturatingCast<q31_t>(static_cast<float>(currentVolumeL) * louder);
++	currentVolumeR = saturatingCast<q31_t>(static_cast<float>(currentVolumeR) * louder);
++}
+ /// This renders at a 'neutral' volume, so that at threshold zero the volume in unchanged
+ void RMSFeedbackCompressor::renderVolNeutral(std::span<StereoSample> buffer, q31_t finalVolume) {
+ 	// this is a bit gross - the compressor can inherently apply volume changes, but in the case of the per clip
+diff --git a/deluge/src/deluge/dsp/compressor/rms_feedback.h b/deluge/src/deluge/dsp/compressor/rms_feedback.h
+index 86a27eb5165fb84ffc48443a31faf887f31e02bb..d21628975b0085025322764a1f80869c72a59d96 100644
+--- a/deluge/src/deluge/dsp/compressor/rms_feedback.h
++++ b/deluge/src/deluge/dsp/compressor/rms_feedback.h
+@@ -46,6 +46,9 @@ public:
+ 		onLastTime = false;
+ 	}
+ 
++	/// DeluQ patch 0170: what rendering silence for that long would do, for a caller that leaves it standing still in a silence
++	void rest(float numSamples);
++
+ 	/// Render the compressor in-place using the provided buffer.
+ 	///
+ 	/// Assumes the input is 24-bit peak-to-peak (-2^23 to 2^23), and keeps the output in that range.
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..85c76f00b466a381f55fb21e405f958f20a50d1f 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3249,6 +3249,8 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
+ 
+ 			// Do Mod FX
+ 			modfx.tickLFO(modFXTimeOff, paramFinalValues[params::GLOBAL_MOD_FX_RATE - params::FIRST_GLOBAL]);
++			// DeluQ patch 0170: a drum's compressor stood still. It goes on from where it would be, had it been rendered
++			compressor.rest(static_cast<float>(modFXTimeOff));
+ 
+ 			// Do arp
+ 			getArpBackInTimeAfterSkippingRendering(arpSettings);

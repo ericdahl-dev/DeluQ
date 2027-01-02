@@ -2084,6 +2084,9 @@ open it took off a little there.
 from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
 the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.
 
+**A kit's drum with a compressor of its own** recovers in a rest. Before, the compressor stopped letting go about a third of the way from the end, and
+a soft hit long after a loud one was still turned down for it.
+
 **A high-pass filter with its resonance above about 26** no longer clicks at the start of each note. And a ladder
 filter with some resonance now clips when it is driven past full scale, where it crackled.
 
