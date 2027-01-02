@@ -10,11 +10,16 @@
 #include "gui/menu_item/file_selector.h"
 #include "gui/ui/browser/sample_browser.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/ui/menus.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "hid/button.h"
+#include "gui/menu_item/patched_param/integer.h"
+#include "gui/views/view.h"
 #include "hid/display/display.h"
+#include "io/midi/midi_device.h"
+#include "io/midi/midi_device_manager.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
 #include "model/instrument/kit.h"
@@ -22,6 +27,7 @@
 #include "model/note/note_row.h"
 #include "model/sample/sample.h"
 #include "modulation/params/param_set.h"
+#include "modulation/patch/patch_cable_set.h"
 #include "popup_text.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
@@ -34,9 +40,14 @@
 
 using namespace sampled_song;
 
+// menus.cpp's, which menus.h doesn't declare.
+extern deluge::gui::menu_item::patched_param::Integer volumeMenu;
+
 namespace {
 namespace params = deluge::modulation::params;
 constexpr char const* kFolder = "SAMPLES/ZZKITDIR";
+constexpr char const* kVelocityCable =
+    "<patchCables>\n<patchCable source=\"velocity\" destination=\"volume\" amount=\"0x3FFFFFE8\" />\n</patchCables>\n";
 constexpr char const* kLongName = "CYMBAL WITH A LONG NAME";
 
 /// A drum with a cutoff of its own, as in a kit's file, or without params, as most in a song: its rows have them.
@@ -45,7 +56,7 @@ std::string drum(std::string const& name, std::string const& osc = "type=\"sine\
 	       + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 " + osc
 	       + "\n<osc2 type=\"sine\" />\n"
 	       + (withParams ? "<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
-	                       "lpfFrequency=\"0x20000000\">\n</defaultParams>\n"
+	                       "lpfFrequency=\"0x20000000\">\n" + std::string(kVelocityCable) + "</defaultParams>\n"
 	                     : "")
 	       + "</sound>\n";
 }
@@ -62,7 +73,7 @@ std::string clipOf(std::string const& kit, int drums, std::string const& cutoff)
 	for (int i = 0; i < drums; i++) {
 		rows += "<noteRow drumIndex=\"" + std::to_string(i) + "\"" + (i < 3 ? " noteData=\"0x00000000000000306414\"" : "")
 		        + ">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" lpfFrequency=\""
-		        + cutoff + "\">\n</soundParams>\n</noteRow>\n";
+		        + cutoff + "\">\n" + kVelocityCable + "</soundParams>\n</noteRow>\n";
 	}
 	return "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"" + kit
 	       + "\" instrumentPresetFolder=\"KITS\" isPlaying=\"0\" isSoloing=\"0\" length=\"192\" section=\"0\" affectEntire=\"0\">\n"
@@ -113,13 +124,26 @@ std::vector<SoundDrum*> drumsOf(Output* kit) {
 int32_t cutoff(NoteRow* row) {
 	return row->paramManager.getPatchedParamSet()->getClipValue(params::LOCAL_LPF_FREQ);
 }
-/// The clip has one row for each of its kit's drums, with parameters, and this many of its rows have notes.
+/// A row's place in memory, which the sound menu or the gold knobs work on, is that of a row of this clip.
+bool isARowOf(InstrumentClip* of, ParamManager const* paramManager) {
+	for (int i = 0; i < of->noteRows.getNumElements(); i++) {
+		if (&of->noteRows.getElement(i)->paramManager == paramManager) {
+			return true;
+		}
+	}
+	return false;
+}
+/// The clip has one row for each of its kit's drums, with parameters whose cables are patched, and this many have notes.
 void wholeClip(InstrumentClip* of, int withNotes, char const* when) {
 	int notes = 0;
 	for (int i = 0; i < of->noteRows.getNumElements(); i++) {
 		NoteRow* const row = of->noteRows.getElement(i);
 		CHECK_TEXT(row->drum != nullptr && row->paramManager.containsAnyMainParamCollections(), when);
 		notes += row->hasNoNotes() ? 0 : 1;
+		// Without the table of what is patched where, velocity has no say in how loud the drum is
+		PatchCableSet* const cables = row->paramManager.getPatchCableSet();
+		CHECK_TEXT(cables->numPatchCables > 0, when);
+		CHECK_TEXT(cables->getDestinationForParam(params::LOCAL_VOLUME) != nullptr, when);
 	}
 	LONGS_EQUAL_TEXT(withNotes, notes, when);
 	for (SoundDrum* const each : drumsOf(of->output)) {
@@ -198,8 +222,11 @@ TEST_GROUP(KitMemoryShort) {
 		sampleBrowser.lastFilePathLoaded.set((std::string(kFolder) + "/HAT VEL40.WAV").c_str());
 		InstrumentClip* const of = clip(1);
 		static_cast<Kit*>(of->output)->selectedDrum = of->noteRows.getElement(0)->drum;
-		CHECK(soundEditor.setup(of, &deluge::gui::menu_item::file0SelectorMenu, 0, SoundEditor::KitTarget::DRUM));
+		of->affectEntire = false;
+		view.setActiveModControllableTimelineCounter(of);
+		CHECK(soundEditor.setup(of, nullptr, 0, SoundEditor::KitTarget::DRUM));
 		CHECK(openUI(&soundEditor));
+		soundEditor.enterSubmenu(&deluge::gui::menu_item::file0SelectorMenu); // As from the oscillator's menu
 		POINTERS_EQUAL(&sampleBrowser, getCurrentUI());
 		sampleBrowser.currentDir.set(kFolder); // For a sampled drum it opens where that drum's sample is
 		clearPopup();
@@ -289,6 +316,9 @@ TEST_GROUP(KitMemoryShort) {
 		}
 	}
 
+	static int32_t volume(NoteRow* row) {
+		return row->paramManager.getPatchedParamSet()->getClipValue(params::GLOBAL_VOLUME_POST_FX);
+	}
 	static void tap(deluge::hid::Button button) {
 		getCurrentUI()->buttonAction(button, true, false);
 		getCurrentUI()->buttonAction(button, false, false);
@@ -314,6 +344,39 @@ TEST(KitMemoryShort, AFolderMadeIntoAKitFromASampledDrum) {
 	               + "\">\n<zone startSamplePos=\"0\" endSamplePos=\"2000\" />\n</osc1>");
 }
 
+// The player goes back to the menu that the browser was opened from, and turns the drum's volume there, and a gold knob. Both are the
+// drum's whose row is in the clip, though the rows have moved in memory to make room for the new ones.
+TEST(KitMemoryShort, TheMenuAndTheKnobsKeepTheirDrumAsAFolderIsMadeIntoAKit) {
+	if (!card) {
+		return;
+	}
+	folder();
+	put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("FIRST")), clipOf("ZZK0", 1, "0x30000000")));
+	load(1);
+	browse();
+	filled_memory::NoiseInWhatIsFreed const noise;
+	CHECK(sampleBrowser.importFolderAsKit());
+	POINTERS_EQUAL(&soundEditor, getCurrentUI());
+	wholeKitOfTheFolder("imported");
+	NoteRow* const row = clip(1)->noteRows.getElement(0);
+	POINTERS_EQUAL(&row->paramManager, soundEditor.currentParamManager);
+	POINTERS_EQUAL(&row->paramManager, view.activeModControllableModelStack.paramManager);
+	POINTERS_EQUAL(row, view.activeModControllableModelStack.getNoteRowAllowNull());
+	host_main::run(0.1);
+	int32_t const before = volume(row);
+	soundEditor.enterSubmenu(&volumeMenu);
+	getCurrentUI()->selectEncoderAction(-5);
+	int32_t const turned = volume(row);
+	CHECK(turned < before);
+	tap(deluge::hid::button::BACK);
+	int32_t const filter = cutoff(row);
+	for (int i = 0; i < 2; i++) { // both knobs, whichever has the filter
+		getCurrentUI()->modEncoderAction(i, -10);
+	}
+	host_main::run(0.1);
+	CHECK(volume(row) != turned || cutoff(row) != filter);
+}
+
 // The browser's next kit, for a track of two clips. Whether it was taken or refused, both clips have the same, whole, and after
 // Back the song is as it was.
 TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
@@ -328,6 +391,7 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 	                     "</defaultParams>\n<soundSources>\n" + next + "</soundSources>\n</kit>\n");
 	load(1);
 	static_cast<Instrument*>(clip(1)->output)->editedByUser = true;
+	filled_memory::NoiseInWhatIsFreed const noise;
 	std::string before;
 	int refusals = 0;
 	auto const triedWith = [&](uint32_t given) {
@@ -336,6 +400,10 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 		CHECK_TEXT(openUI(&loadInstrumentPresetUI), when.c_str());
 		Output* const opened = clip(1)->output;
 		clearPopup();
+		// The gold knobs on a drum
+		clip(1)->affectEntire = false;
+		static_cast<Kit*>(opened)->selectedDrum = clip(1)->noteRows.getElement(1)->drum;
+		view.setActiveModControllableTimelineCounter(clip(1));
 		uint32_t requests = 0;
 		{
 			filled_memory::RefusedAfter const refused(given);
@@ -410,10 +478,22 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 		InstrumentClip* const moved = clip(2);
 		Output* const from = moved->output;
 		auto* const to = static_cast<Instrument*>(clip(3)->output);
+		moved->affectEntire = false;
+		static_cast<Kit*>(from)->selectedDrum = moved->noteRows.getElement(1)->drum;
+		view.setActiveModControllableTimelineCounter(moved);
+		CHECK_TEXT(isARowOf(moved, view.activeModControllableModelStack.paramManager), when.c_str());
+		// A keyboard's pitch bend range comes along with a drum that is played from it
+		MIDIDeviceManager::dinMIDIPorts.inputChannels[2].bendRange = 7;
+		for (SoundDrum* const each : drumsOf(to)) {
+			each->midiInput.cable = &MIDIDeviceManager::dinMIDIPorts;
+			each->midiInput.channelOrZone = 2;
+			each->midiInput.noteOrCC = 60;
+		}
 		alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory;
 		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(moved);
 		Error error;
 		{
+			filled_memory::NoiseInWhatIsFreed const noise;
 			filled_memory::RefusedAfter const refused(given);
 			error = moved->changeInstrument(stack, to, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
 			asked = filled_memory::RefusedAfter::requests();
@@ -427,6 +507,8 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 			continue;
 		}
 		POINTERS_EQUAL_TEXT(to, moved->output, when.c_str());
+		// What the gold knobs work on is still one of its rows, before the view is told of the new kit
+		CHECK_TEXT(isARowOf(moved, view.activeModControllableModelStack.paramManager), when.c_str());
 		wholeClip(moved, 2, when.c_str());
 		for (int row = 0; row < 4; row++) {
 			LONGS_EQUAL_TEXT(0x30000000, cutoff(moved->noteRows.getElement(row)), when.c_str());
@@ -434,5 +516,57 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 		load(2);
 	}
 	printf("another kit for one clip: %d pieces, refused %d times\n", int(asked), refusals);
+	CHECK(refusals > 3);
+}
+
+// A synth's clip whose track becomes a kit: its notes' rows, and those on the screen, get the drums.
+TEST(KitMemoryShort, ASynthsClipGoesToAKitOrStays) {
+	if (!card) {
+		return;
+	}
+	std::string text = songOf(kitInSong("ZZK1", songsDrum("SNARE") + songsDrum(kLongName) + songsDrum("KICK") + songsDrum("HAT")),
+	                          clipOf("ZZK1", 4, "0x30000000"));
+	put("SONGS/ZZKMS.XML", text);
+	load(0);
+	std::string const before = saved();
+	int refusals = 0;
+	int32_t rows = -1;
+	int32_t scroll = 0;
+	uint32_t asked = 1;
+	filled_memory::NoiseInWhatIsFreed const noise;
+	auto const triedWith = [&](uint32_t given) {
+		std::string const when = std::to_string(given) + " pieces given";
+		InstrumentClip* const moved = clip(0);
+		Output* const from = moved->output;
+		auto* const to = static_cast<Instrument*>(clip(1)->output);
+		alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory;
+		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(moved);
+		Error error;
+		{
+			filled_memory::RefusedAfter const refused(given);
+			error = moved->changeInstrument(stack, to, nullptr, InstrumentRemoval::DELETE_OR_HIBERNATE_IF_UNUSED, nullptr, true);
+			asked = filled_memory::RefusedAfter::requests();
+		}
+		if (error != Error::NONE) {
+			refusals++;
+			POINTERS_EQUAL_TEXT(from, moved->output, when.c_str());
+			same(before, saved(), when.c_str());
+			return;
+		}
+		wholeClip(moved, 0, when.c_str());
+		if (rows == -1) {
+			rows = moved->noteRows.getNumElements();
+			scroll = moved->yScroll;
+		}
+		LONGS_EQUAL_TEXT(rows, moved->noteRows.getNumElements(), when.c_str());
+		LONGS_EQUAL_TEXT(scroll, moved->yScroll, when.c_str());
+		load(0);
+	};
+	triedWith(UINT32_MAX);
+	uint32_t const all = asked;
+	for (uint32_t given = 0; given <= all; given++) {
+		triedWith(given);
+	}
+	printf("a kit for a synth's clip: %d pieces, refused %d times\n", int(all), refusals);
 	CHECK(refusals > 3);
 }
