@@ -3891,6 +3891,26 @@ Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
 		}
 	}
 	// DeluQ patch 0148 end
+	// DeluQ patch 0174 begin: and for its rows, in a Kit
+	deluge::vector<RowsForKit> newRows; // One for each of them
+	PatchingReservation patching;       // And for the patching of all
+	if (newOutput->type == OutputType::KIT) {
+		try {
+			newRows = deluge::vector<RowsForKit>(clipsToMove.size());
+		} catch (deluge::exception) {
+			return Error::INSUFFICIENT_RAM;
+		}
+		for (size_t i = 0; i < clipsToMove.size(); i++) {
+			if (Error const error = static_cast<InstrumentClip*>(clipsToMove[i])
+			                            ->makeRowsForKit(static_cast<Kit*>(newOutput), this,
+			                                             static_cast<InstrumentClip*>(clipsToMove[0]),
+			                                             i == 0 ? nullptr : &newRows[0], newRows[i], patching);
+			    error != Error::NONE) {
+				return error;
+			}
+		}
+	}
+	// DeluQ patch 0174 end
 
 	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
 	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
@@ -3974,16 +3994,18 @@ traverseClips:
 
 			// DeluQ patch 0148: with the params made for it above, if it needed any
 			ParamManagerForTimeline* itsParams = nullptr;
+			RowsForKit* itsRows = nullptr; // DeluQ patch 0174
 			for (size_t i = 0; i < clipsToMove.size(); i++) {
-				if (clipsToMove[i] == clip && newParams[i].containsAnyMainParamCollections()) {
-					itsParams = &newParams[i];
+				if (clipsToMove[i] == clip) { // DeluQ patch 0174
+					itsParams = newParams[i].containsAnyMainParamCollections() ? &newParams[i] : nullptr;
+					itsRows = newRows.empty() ? nullptr : &newRows[i];
 					break;
 				}
 			}
 			Error error = instrumentClip->changeInstrument(
 			    modelStackWithTimelineCounter, newOutput, itsParams, InstrumentRemoval::NONE,
 			    (InstrumentClip*)favourClipForCloningParamManager, keepNoteRowsWithMIDIInput,
-			    true); // Will call audio routine
+			    true, itsRows); // Will call audio routine. DeluQ patch 0174: with its rows
 			// DeluQ patch 0148: only params that it can't get are an error, and all have been seen to above. There is no way
 			// back from here, with some Clips moved
 			if (error != Error::NONE) {

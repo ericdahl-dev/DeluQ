@@ -19,6 +19,8 @@
 #include "model/clip/deferred_note_ons.h" // DeluQ patch 0081
 #include "model/note/note_row.h"
 #include "processing/engines/audio_engine.h"
+#include "memory/general_memory_allocator.h" // DeluQ patch 0173
+#include <cstring>
 #include <new>
 
 NoteRowVector::NoteRowVector() : OrderedResizeableArray(sizeof(NoteRow), 16, 0, 16, 7) {
@@ -51,6 +53,36 @@ void NoteRowVector::deleteNoteRowAtIndex(int32_t startIndex, int32_t numToDelete
 	deleteAtIndex(startIndex, numToDelete);
 	DeferredNoteOns::rowsMoved(*this); // DeluQ patch 0081
 }
+
+// DeluQ patch 0173 begin
+bool NoteRowVector::Room::make(int32_t numRows) {
+	size_ = numRows * static_cast<int32_t>(sizeof(NoteRow));
+	memory_ = GeneralMemoryAllocator::get().allocMaxSpeed(size_);
+	return memory_ != nullptr;
+}
+
+NoteRowVector::Room::~Room() {
+	if (memory_ != nullptr) {
+		delugeDealloc(memory_);
+	}
+}
+
+void NoteRowVector::moveInto(Room& room) {
+	int32_t const num = numElements;
+	if (room.memory_ == nullptr || num * static_cast<int32_t>(elementSize) > room.size_) {
+		return;
+	}
+	for (int32_t i = 0; i < num; i++) {
+		// As the array itself moves them
+		memcpy(static_cast<char*>(room.memory_) + (i * elementSize), getElementAddress(i), elementSize);
+	}
+	empty();
+	setMemory(room.memory_, room.size_);
+	room.memory_ = nullptr;
+	numElements = num;
+	DeferredNoteOns::rowsMoved(*this);
+}
+// DeluQ patch 0173 end
 
 // DeluQ patch 0081: as rows are added and deleted, so when they change places
 void NoteRowVector::swapElements(int32_t i1, int32_t i2) {

@@ -36,6 +36,7 @@
 #include "model/clip/note_regrouper.h"
 #include "model/consequence/consequence_note_row_mute.h"
 #include "model/drum/drum_name.h"
+#include "util/exceptions.h" // DeluQ patch 0174
 #include "model/instrument/cv_instrument.h"
 #include "model/instrument/midi_instrument.h"
 #include "model/iterance/iterance.h"
@@ -1597,6 +1598,38 @@ Error InstrumentClip::setInstrument(Instrument* newInstrument, Song* song, Param
 	                                       // changeInstrumentPreset() after all Drums matched up
 }
 
+// DeluQ patch 0173 begin
+void InstrumentClip::moveRowsInto(NoteRowVector::Room& room) {
+	ModelStackWithThreeMainThings& knobs = view.activeModControllableModelStack;
+	int32_t knobsRow = -1;
+	int32_t knobsParams = -1;
+	int32_t menuParams = -1;
+	for (int32_t i = 0; i < noteRows.getNumElements(); i++) {
+		NoteRow* row = noteRows.getElement(i);
+		if (knobs.getNoteRowAllowNull() == row) {
+			knobsRow = i;
+		}
+		if (knobs.paramManager == &row->paramManager) {
+			knobsParams = i;
+		}
+		if (soundEditor.currentParamManager == &row->paramManager) {
+			menuParams = i;
+		}
+	}
+	noteRows.moveInto(room);
+	if (knobsRow != -1) {
+		knobs.setNoteRow(noteRows.getElement(knobsRow), knobs.noteRowId);
+	}
+	if (knobsParams != -1) {
+		knobs.paramManager = &noteRows.getElement(knobsParams)->paramManager;
+	}
+	if (menuParams != -1) {
+		soundEditor.currentParamManager = &noteRows.getElement(menuParams)->paramManager;
+		view.setSoundEditorParamManager(soundEditor.currentParamManager);
+	}
+}
+// DeluQ patch 0173 end
+
 void InstrumentClip::prepareToEnterKitMode(Song* song) {
 	// Make sure all rows on screen have a NoteRow. Any RAM problems and we'll just quit
 	for (int32_t yDisplay = 0; yDisplay < kDisplayHeight; yDisplay++) {
@@ -1632,13 +1665,136 @@ void InstrumentClip::prepareToEnterKitMode(Song* song) {
 	}
 }
 
+// DeluQ patch 0174 begin
+ParamManagerForTimeline* RowsForKit::paramsFor(Drum* drum) {
+	for (ForDrum& each : drums) {
+		if (each.drum == drum && each.paramManager.containsAnyMainParamCollections()) {
+			return &each.paramManager;
+		}
+	}
+	return nullptr;
+}
+
+RowsForKit::~RowsForKit() {
+	while (names != nullptr) {
+		DrumName* name = names;
+		names = name->next;
+		name->~DrumName();
+		delugeDealloc(name);
+	}
+}
+
+void RowsForKit::giveNamesTo(NoteRowVector& rows) {
+	for (int32_t i = 0; i < rows.getNumElements() && names != nullptr; i++) {
+		NoteRow* row = rows.getElement(i);
+		if (row->hasDrumNameToRemember()) {
+			DrumName* name = names;
+			names = name->next;
+			name->next = nullptr;
+			row->rememberDrumName(name);
+		}
+	}
+}
+
+/// The params made for a drum's new row, unless there are some backed up for the drum still: those come first, in NoteRow::setDrum().
+static ParamManagerForTimeline* paramsMadeFor(Drum* drum, Song* song, InstrumentClip* clip, RowsForKit* made) {
+	if (made == nullptr || drum->type != DrumType::SOUND
+	    || song->getBackedUpParamManagerPreferablyWithClip(static_cast<SoundDrum*>(drum), clip) != nullptr) {
+		return nullptr;
+	}
+	return made->paramsFor(drum);
+}
+
+/// Whether there was memory for the patching of a row that gets these params: without it NoteRow::setDrum() leaves their cables idle.
+static bool reservePatchingOf(ParamManager& params, PatchingReservation& patching) {
+	PatchCableSet* cables = params.getPatchCableSetAllowJibberish();
+	return cables == nullptr || patching.add(cables);
+}
+
+Error InstrumentClip::makeRowsForKit(Kit* kit, Song* song, InstrumentClip* firstClip, RowsForKit* first,
+                                     RowsForKit& into, PatchingReservation& patching) {
+	// A row for each of the Kit's drums, beside those that there are and those made for an empty part of the screen
+	int32_t numDrums = 0;
+	for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
+		numDrums++;
+	}
+	if (!into.room.make(noteRows.getNumElements() + numDrums + kDisplayHeight)
+	    || (output->type != OutputType::KIT
+	        && !into.roomForScreen.make(noteRows.getNumElements() + kDisplayHeight))) {
+		return Error::INSUFFICIENT_RAM;
+	}
+
+	// Where NoteRow::setDrum() would copy another row's params, or make new ones
+	try {
+		into.drums = deluge::vector<RowsForKit::ForDrum>(numDrums);
+	} catch (deluge::exception) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	auto* made = into.drums.data();
+	for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
+		if (drum->type != DrumType::SOUND) {
+			continue;
+		}
+		auto* soundDrum = static_cast<SoundDrum*>(drum);
+		// Any of those backed up for the drum may be a row's
+		for (int32_t i = 0; first == nullptr && i < song->backedUpParamManagers.getNumElements(); i++) {
+			auto* backup = static_cast<BackedUpParamManager*>(song->backedUpParamManagers.getElementAddress(i));
+			if (backup->modControllable == soundDrum && !reservePatchingOf(backup->paramManager, patching)) {
+				return Error::INSUFFICIENT_RAM;
+			}
+		}
+		ParamManager* from = song->getBackedUpParamManagerPreferablyWithClip(soundDrum, firstClip);
+		if (from != nullptr && first == nullptr) {
+			continue; // It takes those
+		}
+		if (from == nullptr) {
+			from = first != nullptr ? first->paramsFor(drum) : song->findParamManagerForDrum(kit, drum);
+		}
+		made->drum = drum;
+		if (from != nullptr) {
+			if (Error const error = made->paramManager.cloneParamCollectionsFrom(from, false, true);
+			    error != Error::NONE) {
+				return error;
+			}
+		}
+		else {
+			if (Error const error = made->paramManager.setupWithPatching(); error != Error::NONE) {
+				return error;
+			}
+			Sound::initParams(&made->paramManager);
+			display->displayPopup("E073"); // As NoteRow::setDrum()
+		}
+		if (!reservePatchingOf(made->paramManager, patching)) {
+			return Error::INSUFFICIENT_RAM;
+		}
+		made++;
+	}
+
+	// The old drums' names, by which the rows find their new ones
+	DrumName** nextName = &into.names;
+	for (int32_t i = 0; i < noteRows.getNumElements(); i++) {
+		NoteRow* row = noteRows.getElement(i);
+		if (row->hasDrumNameToRemember()) {
+			*nextName = NoteRow::makeDrumName(*row->drum);
+			if (*nextName == nullptr) {
+				return Error::INSUFFICIENT_RAM;
+			}
+			nextName = &(*nextName)->next;
+		}
+	}
+	return Error::NONE;
+}
+// DeluQ patch 0174 end
+
 // Returns error code in theory - but in reality we're screwed if we get to that stage.
 // newParamManager is optional - normally it's not supplied, and will be searched for
 Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack, Instrument* newInstrument,
                                        ParamManagerForTimeline* newParamManager,
                                        InstrumentRemoval instrumentRemovalInstruction,
                                        InstrumentClip* favourClipForCloningParamManager, bool keepNoteRowsWithMIDIInput,
-                                       bool giveMidiAssignmentsToNewInstrument) {
+                                       bool giveMidiAssignmentsToNewInstrument, RowsForKit* rowsForKit) {
+	RowsForKit itsOwnRows;        // DeluQ patch 0174
+	PatchingReservation patching; // DeluQ patch 0174: each new row's patching is set up as it gets its drum
 	// DeluQ patch 0148 begin: what a Clip changed alone will need, before anything is touched. Without it froze half way (E050), with
 	// the audio routine locked. Song::replaceInstrument() has seen to it for all its Clips
 	ParamManagerForTimeline copied;
@@ -1669,8 +1825,21 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 				newParamManager = &copied;
 			}
 		}
+		// DeluQ patch 0174
+		if (newInstrument->type == OutputType::KIT) {
+			if (Error const error = makeRowsForKit(static_cast<Kit*>(newInstrument), song, this, nullptr, itsOwnRows,
+			                                       patching);
+			    error != Error::NONE) {
+				return error;
+			}
+			rowsForKit = &itsOwnRows;
+		}
 	}
 	// DeluQ patch 0148 end
+	// DeluQ patch 0174: all that can fail from here on is a row's pitch bend range, for a drum learned to a keyboard
+	if (rowsForKit != nullptr) {
+		rowsForKit->giveNamesTo(noteRows);
+	}
 
 	// A parameter chosen in the automation editor is the old output's, which another kind of output hasn't or reads as
 	// another: a CV clip has no patched parameters, and a MIDI clip's ids are CCs.
@@ -1683,6 +1852,10 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 
 		// ... from non-Kit
 		if (output->type != OutputType::KIT) {
+
+			if (rowsForKit != nullptr) { // DeluQ patch 0174
+				moveRowsInto(rowsForKit->roomForScreen);
+			}
 
 			// Makes sure all NoteRows onscreen are populated, and deletes any empty NoteRows not onscreen.
 			prepareToEnterKitMode(modelStack->song);
@@ -1765,6 +1938,9 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 
 		Kit* kit = (Kit*)newInstrument;
 		kit->resetDrumTempValues();
+		if (rowsForKit != nullptr) { // DeluQ patch 0174
+			moveRowsInto(rowsForKit->room);
+		}
 
 		// For each NoteRow, see if one of the new Drums has the right name for it
 		for (int32_t i = 0; i < noteRows.getNumElements(); i++) {
@@ -1781,8 +1957,13 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 
 					ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(i, thisNoteRow);
 
-					thisNoteRow->setDrum(thisDrum, kit, modelStackWithNoteRow,
-					                     favourClipForCloningParamManager); // Sets up patching
+					// DeluQ patch 0174: made beforehand, where it would be copied from that Clip, or from another
+					ParamManagerForTimeline* itsParams =
+					    favourClipForCloningParamManager != nullptr && rowsForKit != nullptr
+					        ? rowsForKit->paramsFor(thisDrum)
+					        : paramsMadeFor(thisDrum, modelStack->song, this, rowsForKit);
+					thisNoteRow->setDrum(thisDrum, kit, modelStackWithNoteRow, favourClipForCloningParamManager,
+					                     itsParams); // Sets up patching
 					if (giveMidiAssignmentsToNewInstrument) {
 						thisNoteRow->giveMidiCommandsToDrum();
 					}
@@ -1800,8 +1981,9 @@ Error InstrumentClip::changeInstrument(ModelStackWithTimelineCounter* modelStack
 
 		assignDrumsToNoteRows(
 		    modelStack, true,
-		    numNoteRowsDeletedFromBottom); // If any unassigned Drums, give them to any NoteRows without a Drum - or
+		    numNoteRowsDeletedFromBottom,  // If any unassigned Drums, give them to any NoteRows without a Drum - or
 		                                   // create them a new NoteRow. Sets up patching
+		    rowsForKit);                   // DeluQ patch 0174
 
 		// If changing from a kit to a kit, we may have ended up with 0 NoteRows. We do need to keep at least 1
 		if (!noteRows.getNumElements()) {
@@ -1982,7 +2164,8 @@ bool InstrumentClip::possiblyDeleteEmptyNoteRow(NoteRow* noteRow, bool onlyIfNoD
 // Before calling this, you must ensure that each Drum's temp value represents whether it has a NoteRow assigned
 void InstrumentClip::assignDrumsToNoteRows(ModelStackWithTimelineCounter* modelStack,
                                            bool shouldGiveMIDICommandsToDrums,
-                                           int32_t numNoteRowsPreviouslyDeletedFromBottom) {
+                                           int32_t numNoteRowsPreviouslyDeletedFromBottom,
+                                           RowsForKit* rowsForKit) { // DeluQ patch 0174
 
 	Kit* kit = (Kit*)output;
 
@@ -2039,7 +2222,8 @@ insertSomeAtBottom:
 			int32_t noteRowId = getNoteRowId(newNoteRow, numNoteRowsInsertedAtBottom);
 			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, newNoteRow);
 
-			newNoteRow->setDrum(thisDrum, kit, modelStackWithNoteRow);
+			newNoteRow->setDrum(thisDrum, kit, modelStackWithNoteRow, nullptr,
+			                    paramsMadeFor(thisDrum, modelStack->song, this, rowsForKit)); // DeluQ patch 0174
 			numNoteRowsInsertedAtBottom++;
 		}
 		yScroll += numNoteRowsInsertedAtBottom;
@@ -2076,7 +2260,9 @@ noUnassignedDrumsLeft:
 			int32_t noteRowId = getNoteRowId(thisNoteRow, i);
 			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, thisNoteRow);
 
-			thisNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow);
+			thisNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
+			                    // DeluQ patch 0174
+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
 			nextPotentiallyUnassignedDrum = nextPotentiallyUnassignedDrum->next;
 
 			if (shouldGiveMIDICommandsToDrums) {
@@ -2112,7 +2298,9 @@ noUnassignedDrumsLeft:
 			int32_t noteRowId = getNoteRowId(newNoteRow, i);
 			ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, newNoteRow);
 
-			newNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow);
+			newNoteRow->setDrum(nextPotentiallyUnassignedDrum, kit, modelStackWithNoteRow, nullptr,
+			                    // DeluQ patch 0174
+			                    paramsMadeFor(nextPotentiallyUnassignedDrum, modelStack->song, this, rowsForKit));
 		}
 	}
 }

@@ -221,7 +221,9 @@ public:
 	bool endRecordingNote(int32_t noteOffPos, ModelStackWithNoteRow* modelStack, Action* action, int32_t velocity);
 	void makeRoomToRecordAt(int32_t pos, int32_t effectiveLength, bool startsAtItsEnd);
 	int8_t getColourOffset(InstrumentClip* clip);
-	void rememberDrumName();
+	void rememberDrumName(DrumName* made = nullptr); // DeluQ patch 0174: made beforehand, as there may be no memory for it
+	[[nodiscard]] bool hasDrumNameToRemember() const; // DeluQ patch 0174: one that it doesn't know yet
+	static DrumName* makeDrumName(Drum const& drum);  // DeluQ patch 0174: nullptr if there was no memory for it
 	void shiftHorizontally(int32_t amount, ModelStackWithNoteRow* modelStack, bool shiftAutomation,
 	                       bool shiftSequenceAndMPE);
 	void clear(Action* action, ModelStackWithNoteRow* modelStack, bool clearAutomation, bool clearSequenceAndMPE);
