@@ -201,7 +201,7 @@ HEADLESS_2="DamagedInTheMiddle SampleStreaming NoteRepeatInTheFirmware PopupDisp
 HEADLESS_PARTS="1 2 3 4"
 # The groups whose tests hold something to some milliseconds, or a second, by the clock. They run last, with nothing beside
 # them: GitHub's runners have 4 CPUs, which the suites all at once fill for their first minute or so, and then an ordinary thread
-# was held off for 20 ms and the disk took 40 ms for a flush, against 1 ms and 0.3 ms later on (2027-01-02, both platforms).
+# was held off for 20 ms and the disk took 40 ms for a flush, against 4 and 0.4 ms from the fourth minute on (2027-01-02).
 # Until then such a test failed in 8 of some 320 jobs in four days, in code that the change didn't touch.
 HEADLESS_ALONE=4
 HEADLESS_4="HeadlessTime LoadWait SurfaceRunner SurfaceRunnerMidi SurfaceRunnerReplug HeadlessCleanStop FirmwareFreeze OwnCardReads"
