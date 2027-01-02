@@ -184,8 +184,9 @@ run() {
 	} >> "$BUILD/result-$name.md"
 }
 # mine <run>: whether this run of the script does it: everything, or with HALF set, what that half does. The second half is
-# all that the first isn't, so a new suite is in one of them. Each has some of what needs a CPU most under qemu.
-HALF_1="HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Card32K Takes32K"
+# all that the first isn't, so a new suite is in one of them. BounceTests is the longest under qemu, and all CPU: 699 s
+# beside Streaming32K on a slow runner (2027-01-02), so none of the other long ones are with it.
+HALF_1="HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Card32K Streaming32K Takes32K"
 mine() {
 	case "${HALF:-all} $HALF_1 " in
 	all*) return 0 ;;
