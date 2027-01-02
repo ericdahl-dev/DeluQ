@@ -45,7 +45,11 @@ public:
 	bool busy();
 	void pause();
 	void resume();
-	void checkTimeout();
+	/// True if the firmware turns out to be waiting for the read under way: it looked before, and has asked the reader for
+	/// nothing since but looks again, as its two loops that wait for a cluster do (audio_file_manager.cpp); its "load clusters" task kicks after
+	/// each look. Said once a read. What it waits for with busy() (host_card.cpp's transfer()) isn't meant: the audio routine
+	/// runs then.
+	bool checkTimeout();
 	void recover();
 
 	/// For tests, from any thread: called on the reader's thread each time it has found nothing to read and is about to
@@ -66,6 +70,10 @@ private:
 	SdAsyncDoneFn done_ = nullptr;
 	int pauseCount_ = 0;
 	State state_ = State::kIdle; ///< The firmware thread's own
+	// The firmware thread's own too, for checkTimeout(): its last call was one and left the same read under way; and whether that
+	// read has been said to be waited for.
+	bool lookedBefore_ = false;
+	bool saidWaitedFor_ = false;
 
 	// Between the firmware's thread and the reader's: who has the read and its result.
 	enum class HandOver : uint32_t {

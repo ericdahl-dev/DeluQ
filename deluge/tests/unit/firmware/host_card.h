@@ -1,9 +1,11 @@
 // The card image's sectors (host_card.cpp): what the disk is sure to have of them, for the share sync; and, for tests, a card
 // that is slow, or never answers, and a record of what was written and flushed.
 #pragma once
+#include "read_times.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 namespace host_card {
 /// The firmware's thread: whether its writes from now on aren't flushed by themselves (card_write_order.h), for a file
@@ -14,6 +16,10 @@ void holdFlushes(bool hold);
 bool flush();
 /// The same from any other thread, which waits for the disk itself.
 bool flushHere();
+/// Whether the card reader's reads (sample clusters) are timed from now on: read_times.h. Off until asked for.
+void timeReads(bool on);
+/// Their figures since the last time; none if they aren't timed.
+std::optional<ReadTimes::Figures> takeReadTimes();
 
 /// While one is set, the firmware's own reads, writes and flushes (not the sample clusters' reads) call this first, on the
 /// thread that does them, and none takes the short way past that thread that a read of what is in memory has. Null: as ever.

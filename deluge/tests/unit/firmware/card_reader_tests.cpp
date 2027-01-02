@@ -3,6 +3,7 @@
 // the next read to do, and what's done with each. Built into HeadlessTests and into ThreadTests (TSan).
 #include "CppUTest/TestHarness.h"
 #include "card_reader.h"
+#include "read_times.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -364,4 +365,92 @@ TEST(CardReader, DestroyedItDoesntStartAReadItWasHanded) {
 	held.unlock();
 	destroying.join();
 	CHECK_EQUAL(0, reads.load());
+}
+
+// The firmware waits for a read by looking again and again, and nothing between (AudioFileManager::forgetClusterRead(),
+// loadEnqueuedClusterNow()): that read is waited for, and said to be once, however long it takes.
+TEST(CardReader, AReadLookedForAgainAndAgainIsWaitedForOnce) {
+	card.hold();
+	here.wanted = {{1, 1}, {2, 1}};
+	reader->kick();
+	CHECK_FALSE(reader->checkTimeout()); // it may only be looking in
+	CHECK(reader->checkTimeout());
+	CHECK_FALSE(reader->checkTimeout());
+	CHECK_FALSE(reader->checkTimeout());
+	card.letGo();
+	pollUntilDone(2);
+
+	// The next that is waited for counts again.
+	card.hold();
+	here.wanted = {{3, 1}};
+	reader->kick();
+	CHECK_FALSE(reader->checkTimeout());
+	CHECK(reader->checkTimeout());
+}
+
+// Its "load clusters" task looks once and then kicks, each time it runs: however often that is, it waits for nothing.
+// Nor is there anything to wait for with no read under way.
+TEST(CardReader, AReadTheLoadingTaskLooksInOnIsNotWaitedFor) {
+	CHECK_FALSE(reader->checkTimeout());
+	CHECK_FALSE(reader->checkTimeout());
+	card.hold();
+	here.wanted = {{1, 1}};
+	reader->kick();
+	for (int i = 0; i < 5; i++) {
+		CHECK_FALSE(reader->checkTimeout());
+		reader->kick();
+	}
+}
+
+// How long the reads took (read_times.h), worked by hand: 80, 100, 101, 3000 and 60000 us are 63281 us.
+TEST(CardReader, TheReadTimesAreCountedUntilTheyAreTaken) {
+	host_card::ReadTimes times;
+	CHECK_FALSE(times.take().has_value()); // off unless asked for
+	times.setOn(true);
+	for (uint32_t const us : {80u, 100u, 101u, 3000u, 60000u}) {
+		times.took(us);
+	}
+	times.waitedFor();
+	auto const taken = times.take();
+	CHECK(taken.has_value());
+	CHECK_EQUAL(5u, taken->count);
+	CHECK_EQUAL(63281u, taken->totalUs);
+	CHECK_EQUAL(60000u, taken->longestUs);
+	CHECK_EQUAL(1u, taken->waitedFor);
+	// Up to 0.1 ms, 0.25, 0.5, 1, 2, 5, 10, 50, and over.
+	std::array<uint32_t, 9> const spread{2, 1, 0, 0, 0, 1, 0, 0, 1};
+	CHECK(spread == taken->spread);
+
+	CHECK_EQUAL(0u, times.take()->count); // they start again
+	CHECK_EQUAL(0u, times.take()->longestUs);
+	times.setOn(false);
+	CHECK_FALSE(times.take().has_value());
+}
+
+// Taken on one thread while the card reader counts on its own, none is lost or counted twice.
+TEST(CardReader, TheReadTimesAreTakenWhileTheReaderCounts) {
+	constexpr uint32_t kReads = 20000;
+	host_card::ReadTimes times;
+	times.setOn(true);
+	std::atomic<bool> ended{false};
+	std::thread counting([&] {
+		for (uint32_t i = 0; i < kReads; i++) {
+			times.took(300);
+		}
+		ended = true;
+	});
+	uint32_t count = 0;
+	uint32_t spread = 0;
+	uint32_t total = 0;
+	for (bool last = false; !last;) {
+		last = ended;
+		auto const taken = times.take();
+		count += taken->count;
+		spread += taken->spread[2];
+		total += taken->totalUs;
+	}
+	counting.join();
+	CHECK_EQUAL(kReads, count);
+	CHECK_EQUAL(kReads, spread);
+	CHECK_EQUAL(kReads * 300, total);
 }

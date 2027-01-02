@@ -7,6 +7,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "headless_env.h"
+#include "host_card.h"
 #include "host_flash.h"
 #include "host_realtime.h"
 #include "host_stop.h"
@@ -233,6 +234,7 @@ Config Config::fromEnvironment() {
 	if (char const* frames = std::getenv("DELUQ_CARD_FRAMES"); frames != nullptr && frames[0] != '\0') {
 		config.cardFrames = host_audio::cardFramesFrom(frames, config.cardFramesRefused);
 	}
+	config.timeCardReads = envFlag("DELUQ_CARD_READS");
 	config.padLatencyHits = unsigned(std::max(envSeconds("DELUQ_PAD_LATENCY", 0), 0.0));
 	if (char const* csv = std::getenv("DELUQ_PAD_LATENCY_CSV"); csv != nullptr) {
 		config.padLatencyCsv = csv;
@@ -286,6 +288,7 @@ Instance::Instance(Config config)
 		host_flash::flash().open(
 		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
 	}
+	host_card::timeReads(config_.timeCardReads); // before the boot, so the first line has the song's loading too
 	bootOnce();
 	soundedAtOnce_ = std::exchange(Voice::soundsAtOnce, config_.notesSoundAtOnce);
 	if (!config_.notesSoundAtOnce) {
@@ -599,6 +602,7 @@ void Instance::housekeeping(When when) {
 		                .wrongRate = cardPlaying ? wrongRate_ : "",
 		                .cardFrames = host_audio::cardFrames(),
 		                .cardWatch = host_audio::takeCardWatch(),
+		                .cardReads = host_card::takeReadTimes(),
 		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		sayFirstLate();
@@ -907,6 +911,27 @@ std::string statusLine(Figures const& figures) {
 		    host_audio::CardWatch::kVeryLongUs * 1e-3);
 		if (watch.leastHeld != host_audio::CardWatch::Figures::kUnknown) {
 			add(line, ", at least %d frames left", (int)watch.leastHeld);
+		}
+	}
+	if (figures.cardReads) {
+		using host_card::ReadTimes;
+		ReadTimes::Figures const& reads = *figures.cardReads;
+		if (reads.count == 0) {
+			line += "; no card reads";
+		}
+		else {
+			add(line, "; %u card reads, mean %.2f ms, longest %.2f ms", (unsigned)reads.count,
+			    reads.totalUs * 1e-3 / reads.count, reads.longestUs * 1e-3);
+			separator = " (";
+			for (size_t i = 0; i < reads.spread.size(); i++) {
+				if (reads.spread[i] != 0) {
+					bool const over = i == ReadTimes::kUpToUs.size();
+					add(line, "%s%u %s %g%s", separator, (unsigned)reads.spread[i], over ? "over" : "up to",
+					    ReadTimes::kUpToUs[over ? i - 1 : i] * 1e-3, *separator == ' ' ? " ms" : "");
+					separator = ", ";
+				}
+			}
+			add(line, "), %u waited for", (unsigned)reads.waitedFor);
 		}
 	}
 	separator = "; the longest a command held the engine's thread:";
