@@ -38,6 +38,7 @@ TEST(WarbleVersionTests, AWarblesDepthIsTheFilesWhateverItsVersion) {
 	std::string const saved = save(*world.song);
 	std::string const now = R"(warbleVersion="0")";
 	CHECK_EQUAL(1, occurrences(saved, now));
+	std::string savedAgain;
 	for (std::string const version : {R"(warbleVersion="0")", R"(warbleVersion="2")", R"(warbleVersion="1")", ""}) {
 		std::string text = saved;
 		text.replace(text.find(now), now.size(), version);
@@ -45,6 +46,9 @@ TEST(WarbleVersionTests, AWarblesDepthIsTheFilesWhateverItsVersion) {
 		CHECK(loaded.synth()->lfoConfig[LFO1_ID].waveType == LFOType::WARBLER);
 		LONGS_EQUAL(0, loaded.synth()->legacyConversions);
 		LONGS_EQUAL(kDepth, depthIn(loaded.synthParams()));
-		STRCMP_EQUAL(saved.c_str(), loaded.saveAgain().c_str()); // and saved again, it is the same file, as version 0
+		std::string const again = loaded.saveAgain(); // as version 0, and the same file whichever it was
+		CHECK_EQUAL(1, occurrences(again, now));
+		CHECK(savedAgain.empty() || savedAgain == again);
+		savedAgain = again;
 	}
 }

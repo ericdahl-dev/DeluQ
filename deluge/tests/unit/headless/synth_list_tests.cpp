@@ -6,6 +6,7 @@
 #include "command_path_engine.h"
 #include "gui/context_menu/select_synth_type.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "headless_song.h"
 #include "hid/led/pad_leds.h"
@@ -257,7 +258,7 @@ TEST(SynthList, WithAKitRowHeldTheSynthIsThatRowsDrum) {
 		auto* const drum = static_cast<SoundDrum*>(drumOf(1));
 		LONGS_EQUAL(int(SynthMode::VIRTUAL_ANALOG), int(drum->synthMode));
 		LONGS_EQUAL(userVolume(26), volumeOf(clip()->noteRows.getElement(1)->paramManager));
-		POINTERS_EQUAL(drum, getCurrentKit()->selectedDrum);
+		POINTERS_EQUAL(drumOf(1), getCurrentKit()->selectedDrum);
 		nothingIsHeld();
 		changeRootUI(&sessionView);
 	}
