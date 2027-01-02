@@ -9,7 +9,11 @@ add_executable(InstrumentTests
   automation_editor.cpp
   automation_region_tests.cpp
   automation_view_tests.cpp
+  dx7_patch_limits_tests.cpp
+  dx7_vibrato_tests.cpp
+  decimation_tail_tests.cpp
   menu_hierarchy_tests.cpp
+  compressor_tail_tests.cpp
   midi_follow_tests.cpp
   mod_fx_level_tests.cpp
   instrument_input_tests.cpp
@@ -19,13 +23,17 @@ add_executable(InstrumentTests
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+  sidechain_ramp_tests.cpp
   sound_render_tests.cpp
   filter_lengths_tests.cpp
   float_range_tests.cpp
   specific_midi_device_tests.cpp
   voice_note_off_tests.cpp
   warper_controls_tests.cpp
+  new_synth_type_tests.cpp
   warble_load_tests.cpp
+  # A song saved while warbles had version 2.
+  warble_version_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The real host clock's arithmetic: counter counts to ticks without a division, and which counter it reads.
@@ -42,6 +50,7 @@ add_executable(InstrumentTests
   # The engine-late counters' store, as another thread reads it.
   ../firmware/engine_late_tests.cpp
   odd_meter_grid_tests.cpp
+  eq_tail_tests.cpp
   # Each output's level in the song's mix (engine patch 0007).
   output_meters_tests.cpp)
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)

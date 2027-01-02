@@ -77,7 +77,8 @@ if (DELUGE_HOST_MAIN_LOOP)
   # known_start.cpp: a voice start that the machine held up isn't what one costs.
   # filled_memory.cpp: the blocks the firmware is given, filled with a byte of the test's choice, or refused.
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections "LINKER:--wrap=_ZN11AudioEngine12voiceStartedEj"
-    "LINKER:--wrap=_ZN12MemoryRegion5allocEjbPv" "LINKER:--wrap=_ZN22GeneralMemoryAllocator5allocEjbbPv")
+    "LINKER:--wrap=_ZN12MemoryRegion5allocEjbPv" "LINKER:--wrap=_ZN12MemoryRegion7deallocEPv"
+    "LINKER:--wrap=_ZN22GeneralMemoryAllocator5allocEjbbPv")
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # export_command_tests.cpp: one export with the exporter itself (../bounce), which is built first.
   add_dependencies(HeadlessTests deluq-bounce)

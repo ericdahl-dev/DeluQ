@@ -59,10 +59,10 @@ index 2c36d48dcaf01746e8dd8edabcd60be51abb7dfd..970f6af62ebf5eea1c163bbfb0d23471
  		}
  
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index 2077d283cda20d646ebb848d4fd00fea230d9898..feff8c8e56b9b20377de5ec98b0a42ec58d7d173 100644
+index 5041dea014420c11f4ed128af3eca18e91f430fe..62c48352a998605a7ae6e0f9b48caa3fe9238a69 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
-@@ -2290,6 +2290,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2293,6 +2293,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
  		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
  	}
@@ -70,7 +70,7 @@ index 2077d283cda20d646ebb848d4fd00fea230d9898..feff8c8e56b9b20377de5ec98b0a42ec
  
  	if (instrumentClipView.editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
  		// in case we were editing quantize/humanize
-@@ -2305,8 +2306,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2308,8 +2309,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -81,7 +81,7 @@ index 2077d283cda20d646ebb848d4fd00fea230d9898..feff8c8e56b9b20377de5ec98b0a42ec
  
  	Drum* drum = nullptr;
  
-@@ -2332,6 +2333,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+@@ -2335,6 +2336,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
  
  		// If NoteRow doesn't exist here, don't try to create one
  		else {
@@ -93,10 +93,10 @@ index 2077d283cda20d646ebb848d4fd00fea230d9898..feff8c8e56b9b20377de5ec98b0a42ec
  		}
  	}
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f1959b081 100644
+index c9232f1e27fdc5c5bdf031cef3483977ba5c3eb5..dd70863968391179dfc93365200e111c4cf43448 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -1041,6 +1041,8 @@ ramError:
+@@ -1113,6 +1113,8 @@ ramError:
  		uiNeedsRendering(this, 0, 1 << yDisplayOfNewNoteRow);
  
  		lastAuditionedYDisplay = yDisplayOfNewNoteRow;
@@ -105,7 +105,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  	}
  
  	else {
-@@ -1075,7 +1077,15 @@ ramError:
+@@ -1147,7 +1149,15 @@ ramError:
  		}
  
  		loadInstrumentPresetUI.setupLoadSynthToKit(kit, getCurrentInstrumentClip(), drum, noteRow, noteRowIndex);
@@ -121,7 +121,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  	}
  
  	else {
-@@ -5235,6 +5245,19 @@ void InstrumentClipView::sendAuditionNote(bool on, uint8_t yDisplay, uint8_t vel
+@@ -5307,6 +5317,19 @@ void InstrumentClipView::sendAuditionNote(bool on, uint8_t yDisplay, uint8_t vel
  	deluge::note_locks::PendingScope locks(currentSong->noteLocks, heldNote.lockSet, heldNote.live);
  
  	if (instrument->type == OutputType::KIT) {
@@ -141,7 +141,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  		ModelStackWithTimelineCounter* modelStackWithTimelineCounter =
  		    modelStack->addTimelineCounter(getCurrentInstrumentClip());
  		ModelStackWithNoteRow* modelStackWithNoteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(
-@@ -5266,6 +5289,7 @@ void InstrumentClipView::sendAuditionNote(bool on, uint8_t yDisplay, uint8_t vel
+@@ -5338,6 +5361,7 @@ void InstrumentClipView::sendAuditionNote(bool on, uint8_t yDisplay, uint8_t vel
  						FREEZE_WITH_ERROR("E325"); // Trying to catch an E313 that Vinz got
  					}
  					((Kit*)instrument)->beginAuditioningforDrum(modelStackWithNoteRow, drum, velocity, zeroMPEValues);
@@ -149,7 +149,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  				}
  				else {
  					((Kit*)instrument)->endAuditioningForDrum(modelStackWithNoteRow, drum);
-@@ -5582,6 +5606,7 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
+@@ -5654,6 +5678,7 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
  	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
  		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
  	}
@@ -157,7 +157,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  
  	if (editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
  		actionLogger.closeAction(ActionType::NOTE_NUDGE);
-@@ -5597,8 +5622,8 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
+@@ -5669,8 +5694,8 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
  	bool isKit = (instrument->type == OutputType::KIT);
  
  	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(getCurrentClip());
@@ -168,7 +168,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  
  	Drum* drum = nullptr;
  
-@@ -5607,6 +5632,10 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
+@@ -5679,6 +5704,10 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
  		drum = getAuditionedDrum(velocity, yDisplay, shiftButtonDown, instrument, modelStackWithTimelineCounter,
  		                         modelStackWithNoteRowOnCurrentClip);
  		if (drum == nullptr) {
@@ -179,7 +179,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  			return ActionResult::DEALT_WITH;
  			; // don't continue auditioning if drum is null
  		}
-@@ -5715,6 +5744,7 @@ Drum* InstrumentClipView::getAuditionedDrum(int32_t velocity, int32_t yDisplay,
+@@ -5787,6 +5816,7 @@ Drum* InstrumentClipView::getAuditionedDrum(int32_t velocity, int32_t yDisplay,
  				// Remember what NoteRow was pressed - and limit to being no further than 1 above or 1 below the
  				// existing NoteRows
  				yDisplayOfNewNoteRow = yDisplay;
@@ -187,7 +187,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  				yDisplayOfNewNoteRow =
  				    std::max((int32_t)yDisplayOfNewNoteRow, (int32_t)-1 - getCurrentInstrumentClip()->yScroll);
  				int32_t maximum = getCurrentInstrumentClip()->getNumNoteRows() - getCurrentInstrumentClip()->yScroll;
-@@ -5882,6 +5912,54 @@ void InstrumentClipView::stopNoteOnActiveClip(NoteRow* noteRow) {
+@@ -5954,6 +5984,54 @@ void InstrumentClipView::stopNoteOnActiveClip(NoteRow* noteRow) {
  	}
  }
  
@@ -243,7 +243,7 @@ index ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab..8797498c6a81017bd66380429bc7c75f
  // audition pad is pressed, we'll either do a silent audition or non-silent audition
  bool InstrumentClipView::startAuditioningRow(int32_t velocity, int32_t yDisplay, bool shiftButtonDown, bool isKit,
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.h b/deluge/src/deluge/gui/views/instrument_clip_view.h
-index fc4a4e8cdde4cc3f924b0ef8efa6f8d93ff3b164..a23d11cc697e0c4cc10b76f3d6a6d700e8972d43 100644
+index 7a5e0cfbedd856bc6af7c637c275a1b456c2a8a9..9b87dfcc8c34c90509a631b8eb06ca8193060931 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.h
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.h
 @@ -206,6 +206,11 @@ public:
@@ -258,7 +258,7 @@ index fc4a4e8cdde4cc3f924b0ef8efa6f8d93ff3b164..a23d11cc697e0c4cc10b76f3d6a6d700
  	void enterScaleMode(uint8_t yDisplay = 255);
  	void exitScaleMode();
  	void drawMuteSquare(NoteRow* thisNoteRow, RGB thisImage[], uint8_t thisOccupancyMask[]);
-@@ -407,6 +412,12 @@ private:
+@@ -410,6 +415,12 @@ private:
  
  	Drum* drumForNewNoteRow{};
  	uint8_t yDisplayOfNewNoteRow{};

@@ -25,7 +25,7 @@ index 6edfa154da8f1fc8270bf8ba2cae003b5cd167d9..63ef66c8baa7953f2eafae426c9126aa
  	}
  	else if (instrumentRemovalInstruction == InstrumentRemoval::DELETE) {
 diff --git a/deluge/src/deluge/model/output.h b/deluge/src/deluge/model/output.h
-index 1e0b7ac2e95499a8a5be329b6031d7925546d2da..1e4aa959f3b242f1e7e1e24477a10ebe83cd0894 100644
+index 60ad8a473e42561c45cd3c79b686ba9a23157570..692a18ed59d52d5cd6ac3ee9204950b291858ffe 100644
 --- a/deluge/src/deluge/model/output.h
 +++ b/deluge/src/deluge/model/output.h
 @@ -27,6 +27,7 @@
@@ -36,7 +36,7 @@ index 1e0b7ac2e95499a8a5be329b6031d7925546d2da..1e4aa959f3b242f1e7e1e24477a10ebe
  
  class InstrumentClip;
  class Song;
-@@ -388,6 +389,14 @@ public:
+@@ -427,6 +428,14 @@ public:
  		}
  		return false;
  	}
@@ -52,10 +52,10 @@ index 1e0b7ac2e95499a8a5be329b6031d7925546d2da..1e4aa959f3b242f1e7e1e24477a10ebe
  	// only for audio outputs, will be used for instruments when I implement routing notes between clips
  	virtual void clearRecordingFrom() {}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 2e82178e81bad2cda2f246802b345bbbf05f2793..dfa79b8ba7c05471babd9180eb7e57f88c1e9010 100644
+index 2f03163d0df63cef297390bf7aa097983be68ffa..2ff2bc513a8f37de94d4a971b57618524fe2760e 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3924,6 +3924,7 @@ traverseClips:
+@@ -3942,6 +3942,7 @@ traverseClips:
  	newOutput->hazeSend.takeOver(oldOutput->hazeSend);
  
  	retargetRecordingFromReferences(oldOutput, newOutput);

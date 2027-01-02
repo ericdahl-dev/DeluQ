@@ -35,7 +35,7 @@ index f38c268d3f968806858fe7f3aaff08cd1ef7674f..98570eaa9fc1897e637d9fc51c4bb366
  	focusRegained();
  	openedInBackground();
 diff --git a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
-index d359c7876a51dd8956c3ffddfc4b4bb169e4ed24..e4a3ce29405b2507d383e77604e2196785295a6a 100644
+index 3bbd61be4431538b97f68bcd9eefbe9398a2760e..ebe3238c1616d0688c4b94a647a5e0e6d889b76d 100644
 --- a/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
 +++ b/deluge/src/deluge/gui/ui/keyboard/keyboard_screen.h
 @@ -51,6 +51,7 @@ public:

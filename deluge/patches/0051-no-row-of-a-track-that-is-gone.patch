@@ -70,7 +70,7 @@ index 7f046c695af94c760ec95eba0ed145c3053be6d8..75259444ed361616c55bf12c4fec9fb6
  	                   uint8_t occupancyMask[][kDisplayWidth + kSideBarWidth]) override;
  	void drawMuteSquare(int32_t yDisplay, RGB thisImage[]);
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index e95bc256cf0a3272bbe84ae119926a20062ac821..2077d283cda20d646ebb848d4fd00fea230d9898 100644
+index 0b76bcf715fe000cf3698df6f4237edcae7f2662..5041dea014420c11f4ed128af3eca18e91f430fe 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
 @@ -586,6 +586,10 @@ void AutomationView::openedInBackground() {

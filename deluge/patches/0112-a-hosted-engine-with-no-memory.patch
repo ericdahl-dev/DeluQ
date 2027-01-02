@@ -15,10 +15,10 @@ Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_ro
   without the patch
 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index fcf57e30bd824ddb9d34453ccbb06389a023f993..82b1b5a4d89e99821a3247685c7265bfd9076275 100644
+index 4bbe3dcc927d5e0498a2919ab0419e1ad04bb667..5da10c4f66f5d35689aa6ea947a10ff91bb50ab2 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -586,10 +586,18 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+@@ -592,10 +592,18 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
  		strncpy(hostedName, tagName, sizeof hostedName - 1);
  		hostedName[sizeof hostedName - 1] = 0;
  		String hostedText;

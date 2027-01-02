@@ -8,10 +8,10 @@ Ticket: 3331bik1
 Test: InstrumentTests, AutomationViewTests (deluge/tests/unit/instruments/automation_view_tests.cpp): SelectGoesOnFromTheLaneShownAfterALoad
 
 diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
-index feff8c8e56b9b20377de5ec98b0a42ec58d7d173..7ed81e2bbc842a4dff31fc7e32b57383328ae269 100644
+index 62c48352a998605a7ae6e0f9b48caa3fe9238a69..35a1066c608d80c9e8a3564111acb84d8df22736 100644
 --- a/deluge/src/deluge/gui/views/automation_view.cpp
 +++ b/deluge/src/deluge/gui/views/automation_view.cpp
-@@ -2886,12 +2886,15 @@ void AutomationView::selectEncoderAction(int8_t offset) {
+@@ -2889,12 +2889,15 @@ void AutomationView::selectEncoderAction(int8_t offset) {
  		// if you're in a audio clip, a kit with affect entire enabled, or in arranger view
  		if (onArrangerView || (outputType == OutputType::AUDIO)
  		    || (outputType == OutputType::KIT && getAffectEntire())) {

@@ -10,10 +10,10 @@ Ticket: ehzbfj0n
 Test: InstrumentTests, SoundRender.ACableToAFiltersMorphAloneIsHeard (deluge/tests/unit/instruments/sound_render_tests.cpp)
 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 5f2c56e4feeb09fa1ffd55d63ec4a4fdae6727b1..9e55e8af1763aa202b87ca9c8c9b94c502c1988b 100644
+index c2d9b5f3f72fdf8feaa960c7a26529155d0c0b62..6bd1618ada1572f79bc7227f708c585c249ecf9d 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -3014,11 +3014,15 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -3020,11 +3020,15 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  		    && (lpfMode == FilterMode::TRANSISTOR_24DB_DRIVE
  		        || lpfMode == FilterMode::LPG // the voice's VCA, and its cell is lit by the envelope
  		        || lpfTurned

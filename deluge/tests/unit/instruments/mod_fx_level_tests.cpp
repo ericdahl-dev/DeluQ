@@ -378,7 +378,7 @@ TEST(ModFXLevelTests, APresetConverts) {
 	ParamManagerForTimeline manager;
 	auto* preset = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &manager));
 	CHECK(preset != nullptr);
-	preset->setupAsBlankSynth(&manager);
+	preset->setupAsNewSynth(&manager);
 	CHECK(preset->name.set("NO CLIP") == Error::NONE);
 	CHECK(preset->setModFXType(ModFXType::WARBLE));
 	unpatched(manager, params::UNPATCHED_MOD_FX_FEEDBACK).setCurrentValueBasicForSetup(kMin);

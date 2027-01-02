@@ -10,7 +10,7 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   ClipInTheArrangerOpensItsAutomation. Crashes without the patch
 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
-index e24c7c55f120645181c1b1454d9cc7b6fd3e3ef6..a3bbeea269403f72b82e3d001c57d1dae7dfe37f 100644
+index df5607ebee5c743f8c22f2aff687a683f61e8123..3fba9822c792e0a86480b9e4b9ab5c5ffa259480 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
 @@ -122,6 +122,10 @@ void InstrumentClipMinder::renderOLED(deluge::hid::display::oled_canvas::Canvas&

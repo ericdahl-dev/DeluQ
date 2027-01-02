@@ -518,6 +518,19 @@ TEST(KitSongSwap, ANewSoundForARowThatIsGoneIsForNone) {
 		up.run(5);
 		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
 	}
+	// Shift and SYNTH too, which ask for a new synth from a list.
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	up.clip->yScroll = 5;
+	up.button(SHIFT, true);
+	up.button(SYNTH, true);
+	up.button(SYNTH, false);
+	up.button(SHIFT, false);
+	up.run(5);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+	up.clip->yScroll = 0;
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+	up.run(5);
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
 	LONGS_EQUAL(2, up.clip->noteRows.getNumElements());
 	changeRootUI(&sessionView);
 }
