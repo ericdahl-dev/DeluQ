@@ -50,6 +50,8 @@ add_executable(ThreadTests
   ${unit}/headless/push_wire_pin_tests.cpp
   # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
   ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp
+  # The firmware's own reads and writes of the card, on a thread of their own (shared with HeadlessTests).
+  ${unit}/firmware/own_transfers.cpp ${unit}/firmware/own_transfers_tests.cpp
   # The settings' flash: the firmware's thread changes it, a thread of its own saves it (shared with HeadlessTests).
   ${unit}/firmware/host_flash.cpp ${unit}/firmware/host_flash_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
