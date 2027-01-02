@@ -2,7 +2,8 @@
 // have the track as notes with that plugin on it, else as audio. For the Deluge's own synths; DeluQ's hosted ones have a plugin of their own.
 //
 // That plugin has the engine of the Deluge's firmware 1.3. It reads a setting that it doesn't know without a word and plays something else. So this is a list
-// of what sounds the same there, and all that isn't in the list is audio. Each feature was held against DeluQ's own render on 2026-12-31, but
+// of what sounds the same there, and all that isn't in the list is audio. Each feature was held against DeluQ's own render on 2026-12-31, and again on 2027-01-01
+// after two syncs with upstream (#378, #462) and four changes of sound (#458), but
 // that of settings of a kind one stands for the others: the decay of envelope 1 for those of 2 to 4, oscillator 1's for 2's.
 //
 // Give it the preset writer's <sound> for the clip, with automation, song swing, and notes with pressure or Y of their own refused by
@@ -26,7 +27,7 @@ namespace bounce {
 inline constexpr char const* kDelugeSynthClassId = "ABCDEF019182FAEB446C7567446C7379";
 
 struct DelugeSynthVerdict {
-	std::vector<std::string> why;     ///< What stands against notes, each a sentence's end after "since": "its lowpass gate". Empty: notes
+	std::vector<std::string> why;     ///< What the plugin may not play as DeluQ does: "its lowpass gate". Empty: notes
 	std::vector<std::string> samples; ///< The files its oscillators play, which have to go into the plugin's state
 	[[nodiscard]] bool asNotes() const { return why.empty(); }
 };
@@ -196,24 +197,31 @@ public:
 			}
 		}
 		if (sound == nullptr) {
-			against("its sound can't be read");
+			against("a sound that can't be read");
 			return;
 		}
 		// A clip's own come before the preset's.
 		params = params != nullptr ? params : sound->child("defaultParams");
 		arpeggiator = arpeggiator != nullptr ? arpeggiator : sound->child("arpeggiator");
 		if (params == nullptr) {
-			against("its sound can't be read");
+			against("a sound that can't be read");
 			return;
 		}
 		parameters(*params, ducked);
 		head(*sound, *params);
 		if (!zero((*sound)["sideChainSend"]) && (isMovedBy("compressor") || isMovedBy("sidechain"))) {
-			against("it ducks itself"); // The plugin makes hits in time with the song for that, too
+			against("the ducking by its own notes"); // The plugin makes hits in time with the song for that, too
 		}
+		bool const isNewer = isOneOf((*sound)["mode"], {"va", "physical"}); // refused already, and their modulators have settings of their own
 		for (Element const& part : sound->inside) {
-			partOf(part);
+			if (!(isNewer && part.name.starts_with("modulator"))) {
+				partOf(part);
+			}
 		}
+		morph(*sound, *params);
+		openLowpass(*sound, *params);
+		highpassResonance(*sound, *params);
+		pulseWidth(*sound, *params);
 		if (arpeggiator != nullptr) {
 			arpeggio(*arpeggiator, *params);
 		}
@@ -321,7 +329,7 @@ private:
 		}
 		for (auto const& [name, value] : sound.attributes) {
 			if (name.starts_with("hosted")) {
-				against("it is one of DeluQ's own synths");
+				against("one of DeluQ's own synths");
 			}
 			else if (name == "mode") {
 				allow(value, {"subtractive", "fm", "ringmod"}, "its synth mode");
@@ -357,7 +365,7 @@ private:
 			}
 			else if (!isOneOf(name, {"name", "path", "presetName", "presetFolder", "firmwareVersion", "earliestCompatibleFirmware"})
 			         && !(isOneOf(name, {"presetSlot", "presetSubSlot", "defaultVelocity", "isArmedForRecording", "isMutedInArrangement", "isSoloingInArrangement", "activeModFunction",
-			                            "colour", "usbBus", "trackLink", "inputMidiChannel", "voicePriority", "sideChainSend", "transpose", "cents", "clippingAmount", "maxVoices"}) && setting(name, value))) {
+			                            "colour", "usbBus", "trackLink", "inputMidiChannel", "voicePriority", "sideChainSend", "transpose", "cents", "clippingAmount", "maxVoices", "modFXVersion"}) && setting(name, value))) {
 				unknown(name);
 			}
 		}
@@ -569,7 +577,7 @@ private:
 		else {
 			only(cable, {"rangeAdjustable"}, {"source", "destination", "polarity", "amount"}, {"depthControlledBy"});
 		}
-		allow(cable["polarity"], {"", "bipolar", "unipolar"}, "a patch cable's polarity");
+		allow(cable["polarity"], {"", "bipolar", "unipolar", "unipolar2"}, "a patch cable's polarity");
 		if (cable.attributes.contains("amountLayered")) {
 			return; // Already refused by only().
 		}
@@ -577,6 +585,12 @@ private:
 		Element const* const depth = cable.child("depthControlledBy");
 		bool const moves = !zero(cable["amount"]) || depth;
 		std::string_view const source = cable["source"];
+		if (moves && cable["polarity"] == "unipolar2" && source != "y") {
+			against("a unipolar modulation"); // The older engine knows only "unipolar", whose amounts are others, and takes this for bipolar
+		}
+		if (depth && std::any_of(depth->inside.begin(), depth->inside.end(), [](Element const& one) { return !zero(one["amount"]); })) {
+			against("a modulation whose depth is modulated"); // By reading, the older engine forgets that depth when another cable to the same place moves
+		}
 		if (!sourceKnown(source)) {
 			against("what moves its settings");
 		}
@@ -584,12 +598,15 @@ private:
 			against("a setting of its that is another by chance with each note");
 		}
 		else if (moves && ducked && (source == "compressor" || source == "sidechain")) {
-			against("other tracks duck it");
+			against("the ducking by other tracks");
 		}
 		std::string_view const to = cable["destination"];
 		if (moves) {
 			sources_.emplace_back(source);
 			moved_.emplace_back(to);
+			if (to == "lpfFrequency" && !controlsDepth && source != "y" && source != "aftertouch") { // those two rest
+				cutoffMovesBy_ += std::abs(int64_t(valueOf(cable["amount"]))) / 2;                // with its source all the way up or down
+			}
 		}
 		if (moves && to == "reverbAmount") {
 			against("its reverb send moves"); // Live's send stands still
@@ -599,6 +616,52 @@ private:
 		}
 		if (depth && !controlsDepth) {
 			cables(*depth, ducked);
+		}
+	}
+
+	/// Each engine decides once for all voices whether a filter runs. In DeluQ a cable to its morph counts for that (engine patch 0142).
+	void morph(Element const& sound, Element const& params) {
+		auto const alone = [&](std::string const& filter, bool open) {
+			return open && isMoved(filter + "Morph") && !isMoved(filter + "Frequency") && off(params[filter + "Morph"]);
+		};
+		std::string_view const cutoff = params["lpfFrequency"];
+		bool const lowpassRuns = sound["lpfMode"] == "24dBDrive" || sound["lpfMode"] == "Off";
+		if ((!lowpassRuns && alone("lpf", cutoff.empty() || (cutoff >= "0x7FFFFFD2" && cutoff <= kTop))) || (sound["hpfMode"] != "Off" && alone("hpf", off(params["hpfFrequency"])))) {
+			against("a modulation of a filter's morph alone");
+		}
+	}
+	static int32_t valueOf(std::string_view hexadecimal) { return number(hexadecimal) ? int32_t(std::strtoul(std::string(hexadecimal).c_str(), nullptr, 0)) : INT32_MIN; }
+	/// DeluQ leaves a 12dB or 24dB low-pass out of a voice until it first closes, if it is wide open with a resonance of half at most (Voice::lpfIsOpen()). The
+	/// older engine runs it as soon as something moves its cutoff.
+	void openLowpass(Element const& sound, Element const& params) {
+		constexpr int64_t kRange = 751619276; // Both engines' getParamRange(LOCAL_LPF_FREQ): 2^29 times 1.4
+		auto const byTheKnob = [](int64_t position) { return (position * kRange) >> 32; };
+		bool const staysOut = isOneOf(sound["lpfMode"], {"", "12dB", "24dB"}) && (off(params["lpfMorph"]) || isMoved("lpfMorph"))
+		                      && (valueOf(params["lpfResonance"]) <= 0 || isMoved("lpfResonance"));
+		if (staysOut && isMoved("lpfFrequency") && byTheKnob(valueOf(params["lpfFrequency"])) + cutoffMovesBy_ >= byTheKnob(0x7FFFFFD2)) {
+			against("a modulated low-pass filter that opens all the way");
+		}
+	}
+	/// The older engine's ladder clicks as a note begins, louder with its resonance.
+	void highpassResonance(Element const& sound, Element const& params) {
+		bool const runs = !off(params["hpfFrequency"]) || !off(params["hpfMorph"]) || isMoved("hpfFrequency") || isMoved("hpfMorph");
+		if (isOneOf(sound["hpfMode"], {"", "HPLadder"}) && runs && (valueOf(params["hpfResonance"]) > 0 || isMoved("hpfResonance"))) {
+			against("the resonance of its high-pass filter");
+		}
+	}
+	/// At the very bottom of the pulse width the plugin divided by 0 before its version 0.3.0, and the host went down with it. A set can't tell the versions apart.
+	void pulseWidth(Element const& sound, Element const& params) {
+		for (std::string const letter : {"A", "B"}) {
+			Element const* const osc = sound.child(letter == "A" ? "osc1" : "osc2");
+			if (osc == nullptr || (*osc)["type"] != "analogSquare") {
+				continue;
+			}
+			if (isMoved("osc" + letter + "PhaseWidth")) {
+				against("an analog square whose pulse width moves");
+			}
+			if (params["osc" + letter + "PulseWidth"] == kOff) {
+				against("an analog square with its pulse width all the way down");
+			}
 		}
 	}
 
@@ -658,6 +721,7 @@ private:
 
 	std::vector<std::string> sources_; ///< What moves something
 	std::vector<std::string> moved_;   ///< What is moved
+	int64_t cutoffMovesBy_ = 0;        ///< As far as all that moves the low-pass filter's cutoff can take it together
 };
 
 } // namespace deluge_synth_rule
@@ -667,7 +731,7 @@ inline DelugeSynthVerdict delugeSynthPlays(std::string_view sound, bool ducked =
 	std::vector<deluge_synth_rule::Element> all;
 	deluge_synth_rule::Rule rule;
 	if (!deluge_synth_rule::Reader(sound).read(all)) {
-		rule.verdict.why.emplace_back("its sound can't be read");
+		rule.verdict.why.emplace_back("a sound that can't be read");
 		return rule.verdict;
 	}
 	rule.sound(all, ducked);

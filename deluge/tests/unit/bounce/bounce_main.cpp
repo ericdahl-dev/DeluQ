@@ -3,8 +3,8 @@
 //                [--bars <n>] [--tail <seconds>] [--temp <dir>]
 //   deluq-bounce ... --tracks <folder> ...   in place of --out: a WAV a track, in a folder it makes (track_files.h)
 //   deluq-bounce ... --tracks <folder> --clips   every clip of the song view as a loop as well (clip_loops.h), and a set for Ableton
-//                                              Live with them (live_set.h). With --notes as well: with notes and the DeluQ plugin where
-//                                              that plays them as DeluQ does
+//                                              Live with them (live_set.h). With --notes as well: with notes and a plugin where
+//                                              one plays them as DeluQ does
 //   deluq-bounce ... --tracks <folder> --progress   how far it is as well, and what isn't right, for a program (firmware/export_lines.h).
 //                                              SIGTERM ends it, and nothing is left of the folder
 //   deluq-bounce ... --tracks <folder> --of arrangement | song-view | nothing   what the tracks' files are of, in place of the

@@ -47,7 +47,7 @@ struct Options {
 	/// With tracks: every clip of the song view as a loop, in the same folder (clip_loops.h), and a set for Ableton Live that has them (live_set.h). Then a song whose tracks are silent, or
 	/// that has nothing on, is no error if a clip sounds.
 	bool clips = false;
-	/// With clips: a track in the set that the DeluQ plugin plays as DeluQ does is notes, with the plugin on it (track_notes.h). Else every
+	/// With clips: a track in the set that a plugin plays as DeluQ does is notes, with the plugin on it (track_notes.h). Else every
 	/// track is audio. The loops are all in the folder in either case.
 	bool withNotes = false;
 	Of tracksOf = Of::theSong; ///< With tracks, and without bars. Of::nothing goes with clips
