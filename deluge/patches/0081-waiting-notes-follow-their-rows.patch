@@ -17,10 +17,10 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   TheNoteEditorsVerticalEncoderFindsNoViewWhileASongLoads. All fail without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
-index 8368292c8ab130bb9977cfae1de2c11060b09896..8c97793e02ffeae9627056853b41ce98557b3c58 100644
+index d302d775e207c7f28e79598d758146f7d0580cc0..1c0386ab7a09c832a87478a98ee8954b0ac3836f 100644
 --- a/deluge/src/deluge/gui/ui/sound_editor.cpp
 +++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
-@@ -1967,6 +1967,11 @@ bool SoundEditor::isEditingAutomationViewParam() {
+@@ -2038,6 +2038,11 @@ bool SoundEditor::isEditingAutomationViewParam() {
  }
  
  ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRoutine) {
@@ -32,7 +32,7 @@ index 8368292c8ab130bb9977cfae1de2c11060b09896..8c97793e02ffeae9627056853b41ce98
  	if (inNoteEditor()) {
  		return instrumentClipView.handleNoteEditorVerticalEncoderAction(offset, inCardRoutine);
  	}
-@@ -1976,10 +1981,7 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
+@@ -2047,10 +2052,7 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
  	else if (Buttons::isShiftButtonPressed() || Buttons::isButtonPressed(deluge::hid::button::X_ENC)) {
  		return ActionResult::DEALT_WITH;
  	}

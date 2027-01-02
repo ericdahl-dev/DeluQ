@@ -10,10 +10,10 @@ Ticket: igp99y1w
 Test: HeadlessTests, UnsetSongValues.ADx7Synth (deluge/tests/unit/headless/unset_song_values_tests.cpp)
 
 diff --git a/deluge/src/deluge/dsp/dx/dx7note.cpp b/deluge/src/deluge/dsp/dx/dx7note.cpp
-index 0c59636738c12c55f58fedc29d038b7cca9e52f5..d245f7cf90fa783e8fe65ad7c6403ce4c64a323e 100644
+index 397a259b9493d092a8774404d5f193f7ad2111e6..84d461707843ec86f11cb61960677339a5f04d4a 100644
 --- a/deluge/src/deluge/dsp/dx/dx7note.cpp
 +++ b/deluge/src/deluge/dsp/dx/dx7note.cpp
-@@ -59,6 +59,7 @@ DxPatch::DxPatch() {
+@@ -91,6 +91,7 @@ DxPatch::DxPatch() {
  	// pitch_mod = 0;
  	eg_mod = 127;
  	random_detune = 0;
@@ -21,7 +21,7 @@ index 0c59636738c12c55f58fedc29d038b7cca9e52f5..d245f7cf90fa783e8fe65ad7c6403ce4
  
  	setEngineMode(0);
  }
-@@ -223,6 +224,7 @@ DxVoice::DxVoice() {
+@@ -255,6 +256,7 @@ DxVoice::DxVoice() {
  		phase[op] = 0;
  		gain_out[op] = 0;
  	}

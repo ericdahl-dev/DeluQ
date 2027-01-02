@@ -36,10 +36,10 @@ index f5490b87202c4913e02bf1b20d83f30f10a3b3d9..8aaea0b2f316688eeedf6f462153d147
  		if (currentSong->arrangementYScroll >= currentSong->getNumOutputs() - 1) {
  			return ActionResult::DEALT_WITH;
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 741ee1af094cf464d046a064916715a09be7ea26..bdf4d540ee99b140fe63bbbc9e2d83aaa70ced71 100644
+index 60721e280693e328d18feba933d9e8a6d366bedf..3396a020eb2d79c70d1bd0585e26e6fbc36c81fd 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -4716,6 +4716,16 @@ ActionResult InstrumentClipView::scrollVertical(int32_t scrollAmount, bool inCar
+@@ -4784,6 +4784,16 @@ ActionResult InstrumentClipView::scrollVertical(int32_t scrollAmount, bool inCar
  		return ActionResult::DEALT_WITH;
  	}
  

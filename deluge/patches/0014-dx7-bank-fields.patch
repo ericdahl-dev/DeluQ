@@ -15,10 +15,10 @@ Test: HeadlessTests, Dx7Bank (deluge/tests/unit/headless/dx7_bank_tests.cpp): Ev
   AVoicesRightScalingDepthIsHeard (no effect without the patch)
 
 diff --git a/deluge/src/deluge/storage/DX7Cartridge.cpp b/deluge/src/deluge/storage/DX7Cartridge.cpp
-index 8f3fb2d9e71fcd6a80c48001d4c44fe1f6152dfa..e05ec81a17de668c27ae237616ce73065e854900 100644
+index 7f8f2496a3148ad22a95a5eb5586bab1756e9e36..be0550e9fabd432a62bd98d7e7e0b2b9c7bc3a64 100644
 --- a/deluge/src/deluge/storage/DX7Cartridge.cpp
 +++ b/deluge/src/deluge/storage/DX7Cartridge.cpp
-@@ -175,8 +175,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
+@@ -170,8 +170,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
  		std::uint8_t* bulk_op = &bulk[op * 17];
  		std::uint8_t* unpack_op = &unpackPgm[op * 21];
  
@@ -29,7 +29,7 @@ index 8f3fb2d9e71fcd6a80c48001d4c44fe1f6152dfa..e05ec81a17de668c27ae237616ce7306
  			unpack_op[i] = normparm(clearTopBit(bulk_op[i]), 99, i); // mask BIT7 (don't care per sysex spec)
  		}
  
-@@ -214,7 +214,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
+@@ -209,7 +209,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
  	unpackPgm[139] = clearTopBit(bulk[114]); // lpmd
  	unpackPgm[140] = clearTopBit(bulk[115]); // lamd
  

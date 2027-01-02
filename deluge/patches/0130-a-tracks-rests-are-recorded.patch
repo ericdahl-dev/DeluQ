@@ -99,10 +99,10 @@ index 3f8667f2ff0e026777f348c7c644fc46440553ed..2f03163d0df63cef297390bf7aa09798
  	AudioEngine::logAction("done recorders");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 82b1b5a4d89e99821a3247685c7265bfd9076275..5f2c56e4feeb09fa1ffd55d63ec4a4fdae6727b1 100644
+index 5da10c4f66f5d35689aa6ea947a10ff91bb50ab2..c2d9b5f3f72fdf8feaa960c7a26529155d0c0b62 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -3178,7 +3178,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -3184,7 +3184,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  
  	if (record) {
  		// we need to double it because for reasons I don't understand audio clips max volume is half the sample volume
