@@ -6,8 +6,8 @@ Purpose: Some things want a sample's cluster at once: an audio clip's view as it
   it is as long as the disk takes: on a PC with a card that took 10 ms a read, each clip's view opened while the song played stopped
   the sound for 10 ms. Now the audio routine runs in that loop, guarded as in loadCluster(): a reason of its own holds the cluster,
   clusterBeingLoaded says that no other may be loaded at once meanwhile, and only the audio routine runs, with sdRoutineLock set, not
-  the pads, encoders and screen that routineForSD() runs too. If sdRoutineLock was set already, as in a task run while a cluster is
-  waited for, the loop waits without the audio routine, as before. What is loaded, and what a failed read does, is as before, so no
+  the pads, encoders and screen that routineForSD() runs too. If sdRoutineLock was set already, the loop
+  waits without the audio routine, as before. What is loaded, and what a failed read does, is as before, so no
   saved song changes
 Why not host-side: the loop is inside AudioFileManager. The host is only asked how the read goes (sd_async_check_timeout()), which is
   also asked from inside the allocator and the audio routine, where the audio routine can't run
