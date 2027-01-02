@@ -10,7 +10,7 @@
 # Usage: scripts/card32k-groups.sh streaming|takes|rest
 cd "$(dirname "$0")/.." || exit 2
 STREAMING_32K="SampleStreaming SampledSynth AudioClip LinkClock AudioClipRecording ClipExport WavFiles PowerCut"
-TAKES_32K="SavedMidway TakeEnds FailedTake RestingTrack"
+TAKES_32K="SavedMidway TakeEnds FailedTake RestingTrack WildTakes"
 case ${1:-} in
 streaming) printf '%s\n' $STREAMING_32K ;;
 takes) printf '%s\n' $TAKES_32K ;;
