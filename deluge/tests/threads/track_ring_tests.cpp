@@ -165,3 +165,18 @@ TEST(TrackRing, OnTwoThreadsTheTracksAreTheMixsFrames) {
 	CHECK(compared > kPeriods / 10);
 	CHECK_EQUAL(silent, ring->late());
 }
+
+/// Not to be merged: a data race on purpose, to see CI's "Thread tests" step turn red. No check in it can fail.
+TEST(TrackRing, ARaceOnPurpose) {
+	int shared = 0;
+	std::thread other([&] {
+		for (int i = 0; i < 100000; i++) {
+			shared++;
+		}
+	});
+	for (int i = 0; i < 100000; i++) {
+		shared++;
+	}
+	other.join();
+	CHECK(shared > 0);
+}
