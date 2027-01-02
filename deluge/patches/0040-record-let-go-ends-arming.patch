@@ -13,10 +13,10 @@ Test: HeadlessTests, RecordArming (deluge/tests/unit/headless/record_arming_test
   in the automation view
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index f3c2ca7dcb4b8b685fcc785bddd9a485e114714e..0a9c6ab3d3f061749e72f6701aa5cbd946d4e53e 100644
+index 2802c38f2bcbd1fde83201250d93624cba4b711d..c05508150e9ee52459852cc7214f6ff60193e9b8 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1278,6 +1278,17 @@ ActionResult SessionView::timerCallback() {
+@@ -1279,6 +1279,17 @@ ActionResult SessionView::timerCallback() {
  	return ActionResult::DEALT_WITH;
  }
  

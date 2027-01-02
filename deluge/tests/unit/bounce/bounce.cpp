@@ -332,8 +332,10 @@ bool takeFrames(uint64_t frames, host_audio_offline::Sink const& sink, std::stri
 	return true;
 }
 
-// The arrangement, or the session as the song starts at boot. No count-in.
+// The arrangement, or the session as the song starts at boot. No count-in, and not round the arranger's loop: a bounce goes to the end
+// (loopingAllowed() says so of the firmware's own export).
 void playFromTheTop(bool arrangement) {
+	currentSong->arrangerLoop.on = false; // In the bounce's own copy of the song, which is never saved
 	currentSong->lastClipInstanceEnteredStartPos = arrangement ? 0 : -1;
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 }

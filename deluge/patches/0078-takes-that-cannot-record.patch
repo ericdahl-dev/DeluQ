@@ -18,10 +18,10 @@ Test: HeadlessTests, Takes.AfterOneOfAnAudioTrackWithNoInputTheNextSongLoads (E0
   (deluge/tests/unit/headless/takes_tests.cpp)
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 4884fb7821652bb06edcc537f5a81b05ca620e5f..e3fe494c69ddeba863df6b352e01db40ca42ceaa 100644
+index 2b107f14b54534a4005ab7faeea703f6ad06c779..1f5347cce18abcb190346a714adaf47978fe2b47 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -809,6 +809,13 @@ holdingRecord:
+@@ -810,6 +810,13 @@ holdingRecord:
  							display->displayPopup(deluge::l10n::get(
  							    deluge::l10n::String::STRING_FOR_CANT_CREATE_OVERDUB_WHILE_CLIPS_SOLOING));
  						}
@@ -36,7 +36,7 @@ index 4884fb7821652bb06edcc537f5a81b05ca620e5f..e3fe494c69ddeba863df6b352e01db40
  				}
  
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index dee63e6b83001f9da10825dccc1c2f8c04fc9b8e..464591750cc96215af33998bba7e2e8dcd231a29 100644
+index 97231154e1638ed1db3045752ae1ba26490020ef..1b9d625c06b6488ff13f0449c2d4d4fa1765d33d 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -6059,6 +6059,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
@@ -77,10 +77,10 @@ index dee63e6b83001f9da10825dccc1c2f8c04fc9b8e..464591750cc96215af33998bba7e2e8d
  	if (clip->shouldCloneForOverdubs()) {
  		char modelStackMemory[MODEL_STACK_MAX_SIZE];
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index 41a8e8e9957af0492ced8875cab7590de0f69656..a8c320e74854366f55d8ae18d11c4244c117907c 100644
+index 31b9138f0f9ae73c46dddb2e35e3e31941b7aabe..cb89c5fde3d8a534b0be819e7be6d359f670fce3 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -401,6 +401,7 @@ public:
+@@ -404,6 +404,7 @@ public:
  	                       bool clarifyPerColumn = false) const;
  	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
  	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);

@@ -1723,6 +1723,27 @@ TEST(HostedSettings, ASettingIsEveryClipsAndAControlIsThisClips) {
 	CHECK(there.controls[0].state == SettingState::unset);
 }
 
+// A live control is its clip's own with Track Link on, as every new track has it, and with it off: another clip of the track keeps
+// its own, and one put back to the sound's own is there for the next turn to start from.
+TEST(HostedSettings, AControlIsItsClipsOwnWhateverTrackLinkSays) {
+	for (bool const linked : {false, true}) {
+		DrumWorld kit;
+		InstrumentClip* const other = kit.secondClip();
+		kit.world().kit_clip->output->setTrackLink(linked);
+		engine_status::DeviceControl const own = kit.device().controls[0];
+		int const way = own.position > 64 ? -3 : 3;
+		kit.turn(0, 0, way);
+		int const turned = kit.device().controls[0].position;
+		CHECK(turned != own.position);
+		kit.reset(0, 0);
+		CHECK_EQUAL(own.position, kit.device().controls[0].position);
+		CHECK(kit.device().controls[0].state == SettingState::unset);
+		kit.turn(0, 0, way);
+		CHECK_EQUAL(turned, kit.device().controls[0].position);
+		CHECK(controlsOf(other->getNoteRowForDrum(kit.drum))[0] == hosted::Slot::kUnset);
+	}
+}
+
 // A setting's turn can be undone and done again, the turns of one touch as one step and a new touch as a new one; it is
 // work a save would keep; and it is not automation, with Record on neither.
 TEST(HostedSettings, ASettingsTurnIsUndoneRedoneAndNeverRecorded) {

@@ -21,10 +21,10 @@ Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_te
   DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway (including scroll on undo and redo).
 
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 0a9c6ab3d3f061749e72f6701aa5cbd946d4e53e..4884fb7821652bb06edcc537f5a81b05ca620e5f 100644
+index c05508150e9ee52459852cc7214f6ff60193e9b8..2b107f14b54534a4005ab7faeea703f6ad06c779 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1952,7 +1952,9 @@ void SessionView::removeClip(Clip* clip) {
+@@ -1953,7 +1953,9 @@ void SessionView::removeClip(Clip* clip) {
  
  	clip->stopAllNotesPlaying(currentSong); // Stops any MIDI-controlled auditioning / stuck notes
  
@@ -36,10 +36,10 @@ index 0a9c6ab3d3f061749e72f6701aa5cbd946d4e53e..4884fb7821652bb06edcc537f5a81b05
  
  	if (playbackHandler.isEitherClockActive() && currentPlaybackMode == &session) {
 diff --git a/deluge/src/deluge/io/midi/midi_follow.cpp b/deluge/src/deluge/io/midi/midi_follow.cpp
-index f9ebed49f57b0141dbf635dde904540d8b1094cb..cfa2aa01ed6d931124688792aa546befefc4f7a5 100644
+index ef78865c2f96aa4da082b92fff7f4e59baf78cd0..cb109a4779fcc5833874f8d11162719b47f13a62 100644
 --- a/deluge/src/deluge/io/midi/midi_follow.cpp
 +++ b/deluge/src/deluge/io/midi/midi_follow.cpp
-@@ -744,9 +744,15 @@ void MidiFollow::clearStoredClips() {
+@@ -776,9 +776,15 @@ void MidiFollow::clearStoredClips() {
  /// removes a specific clip pointer from the clipForLastNoteReceived array
  /// if a clip is deleted, it should be removed from this array to ensure note off's don't get sent
  /// to delete clips

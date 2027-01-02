@@ -128,7 +128,7 @@ index 222ae1b592fd43ff03b51efd8699ec9fede2b6f4..ca867a2b8bf3feeb9abc2e087a749a66
  		return l10n::getView(STRING_FOR_ERROR_GENERIC);
  	}
 diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
-index 14d5be45472db9d79cdeb00fa210abd03fcb0daf..c921988b5fb8f7967225bab9277c45822731225a 100644
+index a04556ed622d47c0ce33a5e23e6b85ab103db7da..17f15a4f9911cad709f55e1a2ae56eef86fd3914 100644
 --- a/deluge/src/deluge/storage/storage_manager.cpp
 +++ b/deluge/src/deluge/storage/storage_manager.cpp
 @@ -49,6 +49,7 @@

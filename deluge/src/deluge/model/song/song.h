@@ -21,6 +21,7 @@
 #include "gui/colour/rgb.h"
 #include "gui/menu_item/reverb/model.h"
 #include "io/midi/learned_midi.h"
+#include "model/arranger_loop.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_array.h"
 #include "model/global_effectable/global_effectable_for_song.h"
@@ -210,9 +211,10 @@ public:
 	/// that goes with each: each Clip's, each kit row's and the backed up ones. With only, just that one: a preset
 	/// just read, whose ParamManagers are all backed up
 	void resolveLoadedDistortionModes(ModControllableAudio* only = nullptr);
-	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
-	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
-	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
+	/// After reading a file, converts what each sound, kit, audio output and the song itself had from an old one
+	/// (ModControllableAudio::legacyConversions) in the same ParamManagers, and in their preset baselines. With only,
+	/// just that one's
+	void convertLegacyParams(ModControllableAudio* only = nullptr);
 	// DeluQ patch 0148: an error, and nothing changed, if there is no memory for each Clip's params. The new Instrument, in no list
 	// then, is the caller's to put back
 	Error replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument,
@@ -278,6 +280,7 @@ public:
 
 	SessionLayoutType sessionLayout = FlashStorage::defaultSessionLayout;
 	bool loopSong = false;
+	ArrangerLoop arrangerLoop;
 	int32_t songGridScrollX = 0;
 	int32_t songGridScrollY = 0;
 	int32_t songViewYScroll;

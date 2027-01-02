@@ -10,10 +10,10 @@ Test: HeadlessTests, AutomationPastTheEnd (deluge/tests/unit/headless/automation
   AClipTakenOutOfThePlayingArrangementIsRecordedIntoNoMore
 
 diff --git a/deluge/src/deluge/playback/mode/arrangement.cpp b/deluge/src/deluge/playback/mode/arrangement.cpp
-index 164763071577cb0a5373766f997b63b072a4149e..4840557f38cce8bd2546ecf10adc274192ac9edf 100644
+index 21fcc4e60ee01559290a119388cfffeab2d273a8..3efe2e67238c877048764a8c83027ce13c4ac9ff 100644
 --- a/deluge/src/deluge/playback/mode/arrangement.cpp
 +++ b/deluge/src/deluge/playback/mode/arrangement.cpp
-@@ -479,6 +479,14 @@ void Arrangement::reversionDone() {
+@@ -526,6 +526,14 @@ void Arrangement::reversionDone() {
  
  		int32_t i = output->clipInstances.search(actualPos + 1, LESS);
  		ClipInstance* clipInstance = output->clipInstances.getElement(i);
@@ -28,7 +28,7 @@ index 164763071577cb0a5373766f997b63b072a4149e..4840557f38cce8bd2546ecf10adc2741
  		if (clipInstance && clipInstance->pos + clipInstance->length > actualPos + 1) {
  			resumeClipInstancePlayback(clipInstance);
  		}
-@@ -515,6 +523,7 @@ void Arrangement::rowEdited(Output* output, int32_t startPos, int32_t endPos, Cl
+@@ -562,6 +570,7 @@ void Arrangement::rowEdited(Output* output, int32_t startPos, int32_t endPos, Cl
  	if (hasPlaybackActive() && actualPos >= startPos && actualPos < endPos) {
  		if (clipRemoved) {
  			clipRemoved->expectNoFurtherTicks(currentSong);

@@ -127,15 +127,16 @@ int32_t positionToTurn(ModelStackWithAutoParam* stack) {
 /// A track muted or soloed in the Arranger, or no more, by the code its status pad runs (ArrangerView's; what that calls to
 /// start and stop the track is private to it). That finds the track by the pad's row, and what is meant by the UI mode, so
 /// both are set for the call: the X encoder's push held is a solo, and a clip's pad held a mute that doesn't look at
-/// RECORD.
+/// RECORD. The row is any but that of the arranger's loop, whose pad there is the loop's (ArrangerView::getLoopLaneY()).
 void switchInArranger(Output* output, bool solo) {
+	int32_t const row = currentSong->arrangementYScroll == -1 ? 1 : 0;
 	uint32_t const mode = currentUIMode;
-	Output* const shown = arrangerView.outputsOnScreen[0];
-	arrangerView.outputsOnScreen[0] = output;
+	Output* const shown = arrangerView.outputsOnScreen[row];
+	arrangerView.outputsOnScreen[row] = output;
 	currentUIMode = solo ? UI_MODE_HOLDING_HORIZONTAL_ENCODER_BUTTON : UI_MODE_HOLDING_ARRANGEMENT_ROW;
-	arrangerView.handleStatusPadAction(0, 1, getRootUI());
+	arrangerView.handleStatusPadAction(row, 1, getRootUI());
 	currentUIMode = mode;
-	arrangerView.outputsOnScreen[0] = shown;
+	arrangerView.outputsOnScreen[row] = shown;
 	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF); // Its own row, wherever that is
 }
 

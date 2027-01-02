@@ -49,10 +49,10 @@ index 80cbdaac2e594188393fc7f29089ae3769a5387b..9c6add009fbfa828af32969f98469633
  };
  } // namespace deluge::gui::menu_item
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103cc3352c4 100644
+index b11bc87e435fde19c9f286a76f1897929561a5a5..0ee930ca1b968c25060822c1078eac2eda3724db 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1780,8 +1780,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {
+@@ -1781,8 +1781,21 @@ Clip* SessionView::createNewClip(OutputType outputType, int32_t yDisplay) {
  	return clip;
  }
  
@@ -74,7 +74,7 @@ index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103
  
  	// Allocate memory for audio clip
  	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(AudioClip));
-@@ -1817,6 +1830,9 @@ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
+@@ -1818,6 +1831,9 @@ Clip* SessionView::createNewAudioClip(int32_t yDisplay) {
  
  Clip* SessionView::createNewInstrumentClip(OutputType outputType, int32_t yDisplay) {
  	actionLogger.deleteAllLogs();
@@ -84,7 +84,7 @@ index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103
  
  	// Allocate memory for instrument clip
  	void* clipMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
-@@ -3899,6 +3915,9 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
+@@ -3900,6 +3916,9 @@ void SessionView::copyClipName(Clip* source, Clip* target, Output* targetOutput)
  
  Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput, Clip* sourceClip) {
  	actionLogger.deleteAllLogs();
@@ -94,7 +94,7 @@ index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103
  
  	Clip* newClip = nullptr;
  
-@@ -4020,7 +4039,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
+@@ -4021,7 +4040,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
  			if (targetOutput == nullptr) {
  				AudioOutput* newOutput = currentSong->createNewAudioOutput();
  				if (!newOutput) {
@@ -108,7 +108,7 @@ index febf930d9eaeffde787e76f041fc85e73080892f..da3e8e6816d802404aec88ac792fc103
  				}
  				else {
  					// Only a new output takes the source's settings. cloneFrom() copies its baselines too, which would
-@@ -4067,8 +4091,10 @@ void SessionView::gridClonePad(uint32_t sourceX, uint32_t sourceY, uint32_t targ
+@@ -4068,8 +4092,10 @@ void SessionView::gridClonePad(uint32_t sourceX, uint32_t sourceY, uint32_t targ
  		return;
  	}
  

@@ -87,7 +87,7 @@ index 626fa07bac74882bfbbd8e0212eb347019722a9f..e94b07a1962a0c8bcd8091a662ebc769
  			}
  
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 972bf4ad1430f039dbc8f914df02f40a0939cf40..4bf701a0c1ea711617d677c6b9b3588cf0a083e1 100644
+index 8797498c6a81017bd66380429bc7c75f1959b081..c9219906a8a889d53ae3924d4ee6f8eaa95e6ef4 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 @@ -6110,24 +6110,28 @@ doDisplayError:

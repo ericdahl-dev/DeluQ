@@ -14,10 +14,10 @@ Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_ste
   AHeldKitRowMovesAPlaceForEachDetent. All fail without the patch
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 1441960d732dde0733923c4f68a78c8572ceba0e..866374c2757be42b20b30d3d7ab9920e0ddde49d 100644
+index f5490b87202c4913e02bf1b20d83f30f10a3b3d9..8aaea0b2f316688eeedf6f462153d147e322dcb3 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -3058,6 +3058,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
+@@ -3252,6 +3252,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
  }
  
  ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {
@@ -57,10 +57,10 @@ index 741ee1af094cf464d046a064916715a09be7ea26..bdf4d540ee99b140fe63bbbc9e2d83aa
  	Output* output = clip->output;
  	OutputType outputType = output->type;
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index a3b68af347ddb8454399aa2731ec2c1f48861ada..740d2dc928be4a00e7c0d4caca5d80e6ee632ee2 100644
+index dda8356b4d03f286e1ad1ca1622fc1248bb0b35d..ab6ca8fb640a01e477141883124c45313cbad709 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1495,6 +1495,16 @@ ActionResult SessionView::verticalEncoderAction(int32_t offset, bool inCardRouti
+@@ -1496,6 +1496,16 @@ ActionResult SessionView::verticalEncoderAction(int32_t offset, bool inCardRouti
  }
  
  ActionResult SessionView::verticalScrollOneSquare(int32_t direction) {

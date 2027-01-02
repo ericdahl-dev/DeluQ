@@ -29,10 +29,10 @@ index 97058e8322a62eb0ce4b82af34c1aedfc96453d0..8e188d8306f67ccaf6b03d3c95ca78f6
  	// To stop things getting insane, limit to 32x speed
  	// if ((sampleLengthInSamples >> 5) > clipLengthInSamples) return false;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 5eed547691d047ff9b87b827ac2eafc8fcf328a2..09490c91c11d09844df1e0f90c910768b68fb6a3 100644
+index 2ff2bc513a8f37de94d4a971b57618524fe2760e..dfbfa0248b3ab26a76512a73cdd5618c66caa624 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2763,6 +2763,8 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2781,6 +2781,8 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  	char modelStackMemory[MODEL_STACK_MAX_SIZE];
  	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
  
