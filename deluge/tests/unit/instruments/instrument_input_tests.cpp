@@ -2052,7 +2052,7 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInEveryClipOrInNone) {
 		auto* replacement =
 		    static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
 		CHECK(replacement != nullptr);
-		replacement->setupAsBlankSynth(&new_params);
+		replacement->setupAsNewSynth(&new_params);
 		world.song->backUpParamManager(replacement, nullptr, &new_params, true);
 		world.song->backedUpParamManagers.shrinkAllocationToFit(); // so that it has to grow
 
@@ -2115,7 +2115,7 @@ TEST(InstrumentInputTests, ASharedSynthIsReplacedInTheSessionAndTheArrangementAl
 		auto* replacement =
 		    static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
 		CHECK(replacement != nullptr);
-		replacement->setupAsBlankSynth(&new_params);
+		replacement->setupAsNewSynth(&new_params);
 		ParamManagerForTimeline its_own;
 		CHECK(its_own.cloneParamCollectionsFrom(&new_params, false, true) == Error::NONE);
 		world.song->backUpParamManager(replacement, nullptr, &new_params, true);
@@ -2236,7 +2236,7 @@ TEST(InstrumentInputTests, AClipGoesToAnotherClipsSynthOrStays) {
 		ParamManagerForTimeline new_params;
 		auto* other = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &new_params));
 		CHECK(other != nullptr);
-		other->setupAsBlankSynth(&new_params);
+		other->setupAsNewSynth(&new_params);
 		std::array<char, MODEL_STACK_MAX_SIZE> memory{};
 		CHECK(second->changeInstrument(world.stack(memory)->addTimelineCounter(second), other, &new_params,
 		                               InstrumentRemoval::NONE)
@@ -2700,4 +2700,79 @@ TEST(InstrumentInputTests, ThePhysicalModeIsOfferedOnceItsFeatureIsOnOrTheSoundI
 
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, enabled);
 	soundEditor.currentSound = nullptr;
+}
+
+// A new synth for a kit's row, chosen from the list, with memory running out at one piece after another: it is the row's drum, or the
+// screen says why not and the kit is as it was: the row keeps its drum, and a row that would have been made for it isn't there
+// (engine patch 0149).
+TEST(InstrumentInputTests, AKitRowsNewSynthIsMadeOrRefusedWhole) {
+	for (SynthMode const mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::PHYSICAL}) {
+		for (int32_t const place : {0, 1, -1}) { // the drum's row, the first empty one, and one below all
+			size_t refused = 0;
+			for (size_t n = 0;; n++) {
+				Instruments world;
+				world.song->setCurrentClip(world.kit_clip);
+				deluge::gui::setRootUILowLevel(&instrumentClipView);
+				view.setActiveModControllableTimelineCounter(world.kit_clip);
+				struct Leave {
+					~Leave() {
+						parameter_test::resetAllocator();
+						view.setActiveModControllableTimelineCounter(currentSong);
+						firmware_host::showNoUI();
+					}
+				} const leave;
+				int32_t const rows = world.kit_clip->noteRows.getNumElements();
+				int32_t const y = place == 0 ? 0 : place == 1 ? rows : 0;
+				world.kit_clip->yScroll = place == -1 ? -1 : 0;
+				int32_t const scroll = world.kit_clip->yScroll;
+				NoteRow* const held = world.kit_clip->getNoteRowOnScreen(y, world.song);
+				CHECK_EQUAL(place == 0, held != nullptr);
+				Drum* const before = held != nullptr ? held->drum : nullptr;
+				int32_t drums = 0;
+				for (Drum* drum = world.kit->firstDrum; drum != nullptr; drum = drum->next) {
+					drums++;
+				}
+				firmware_host::shownError() = Error::NONE;
+				AudioEngine::sounds.shrink_to_fit(); // so that it has to grow
+				parameter_test::resetAllocator();
+				parameter_test::failAllocationsAfter(n, 1 << 20);
+				try {
+					instrumentClipView.createSynthForKitRow(y, {.mode = mode});
+				} catch (deluge::exception) {
+					FAIL("an exception");
+				}
+				bool const enough = parameter_test::allocationAttempts() <= n;
+				parameter_test::resetAllocator();
+				bool const made = firmware_host::shownError() == Error::NONE;
+				int32_t drumsNow = 0;
+				for (Drum* drum = world.kit->firstDrum; drum != nullptr; drum = drum->next) {
+					drumsNow++;
+				}
+				LONGS_EQUAL(drums + made, drumsNow);
+				LONGS_EQUAL(rows + (made && place != 0), world.kit_clip->noteRows.getNumElements());
+				if (made) {
+					NoteRow* const row = world.kit_clip->getNoteRowOnScreen(y, world.song);
+					CHECK(row != nullptr);
+					CHECK(row->drum != nullptr && row->drum != before);
+					CHECK(static_cast<SoundDrum*>(row->drum)->synthMode == mode);
+					CHECK(row->paramManager.containsAnyMainParamCollections());
+				}
+				else {
+					CHECK(firmware_host::shownError() == Error::INSUFFICIENT_RAM);
+					LONGS_EQUAL(scroll, world.kit_clip->yScroll);
+					POINTERS_EQUAL(held, world.kit_clip->getNoteRowOnScreen(y, world.song));
+					if (held != nullptr) {
+						POINTERS_EQUAL(before, held->drum);
+						CHECK(held->paramManager.containsAnyMainParamCollections());
+					}
+					refused++;
+				}
+				if (enough) {
+					CHECK(made);
+					break;
+				}
+			}
+			CHECK(refused > 2);
+		}
+	}
 }

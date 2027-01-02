@@ -200,7 +200,7 @@ bool addSynth(Setup& setup) {
 		return false;
 	}
 	bool const dx7 = setup.scenario == Scenario::Dx7Modern || setup.scenario == Scenario::Dx7Mki;
-	synth->setupAsBlankSynth(&synthParams, dx7);
+	synth->setupAsNewSynthType({.is_dx = dx7}, song, &synthParams);
 	auto* clip = create<InstrumentClip>(song);
 	if (clip == nullptr) {
 		return false;
