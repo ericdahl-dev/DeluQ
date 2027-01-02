@@ -627,6 +627,28 @@ double Instance::run(double seconds) {
 	return ran;
 }
 
+// The stop's order, and how long each step takes at worst. Each step is done before the next begins, so the times add up.
+// "No limit" is a wait for a disk or the kernel, which nothing here cuts short.
+//   0. The main loop ends, at the end of its slice: 0.1 s (host_main::run()), and what the firmware is in the middle of.
+//   1. An export under way is canceled: 10 s for its helper to end by itself (export_job.h), then it is killed; and its
+//      folder is removed: the disk, no limit. With no export: nothing.
+//   2. The pads that the repeater holds are released, then the song ends: no wait.
+//   3. USB MIDI: the keys and pads still held let go, what the engine queued sent, all notes off: no wait. Then the writer
+//      and the finder end (a pass; a look at the ports), and what waits goes out: 0.1 s. The ports are closed: the kernel
+//      may take 0.05 s for each (push2_rawmidi_tests.cpp), 0.3 s for six. 0.4 s.
+//   4. The sound card: 0.1 s for a period that it is asked to take, 0.1 s to play out what it has (host_audio_alsa.cpp): 0.2 s.
+//   5. The share, if it is set up: a save just made is copied. 45 s in all, or 10 s of a share that doesn't answer, and 10 s
+//      more for the files of a sync dropped (share_sync_engine.h): 55 s.
+//   6. The Push 2, its two waits beside each other: 0.7 s for its MIDI (the colors, dark, Live mode; surface_runner.cpp), and
+//      1.15 s for its display (0.15 s for the frame under way and a last transfer of 1 s at most; push_screen.h). Then its
+//      MIDI port is closed, 0.05 s: 1.2 s. Factory colors just learned are saved: the disk, no limit.
+//   7. A WAV take under way is finished, and settings just changed are saved: the disk, no limit.
+// With nothing to copy or save, and no export: 0.1 + 0.4 + 0.2 + 1.2 = 1.9 s. That is within the 2 s after which the run
+// scripts' guard kills a run (board-pause.sh); and with an export's 10 s and the share's 55 s, 66.9 s, within the 90 s that
+// systemd gives the engine service by default. Added up from the limits in the code: no stop was timed.
+// The note offs (2, 3) come before the sound and the Push go: they need the engine whole. The Push comes after the sound, so
+// that it goes dark when nothing plays any more; the recorder and the settings after the Push, whose buttons could still
+// change them.
 Report const& Instance::stop() {
 	if (stopped_) {
 		return report_;
@@ -654,7 +676,7 @@ Report const& Instance::stop() {
 		// The main loop has ended, so its timer sends nothing more: what the engine queued (the stop's note offs and
 		// MIDI Stop) sent now, all notes off for any note still held, the writer stopped, what waits written out
 		// (within 100 ms), then the ports closed.
-		usb_midi_link::letGo(); // first the keys still down on a port
+		usb_midi_link::letGo(); // first the keys still down on a port, and the pads
 		{
 			CriticalSectionGuard guard;
 			midiEngine.flushAllQueuedMIDI(guard);
