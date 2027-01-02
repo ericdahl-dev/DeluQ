@@ -45,8 +45,8 @@ public:
 	bool busy();
 	void pause();
 	void resume();
-	/// True if the firmware turns out to be waiting for the read under way: it looked before, and has done nothing since but
-	/// look again, as its two loops that wait for a cluster do (audio_file_manager.cpp); its "load clusters" task kicks after
+	/// True if the firmware turns out to be waiting for the read under way: it looked before, and has asked the reader for
+	/// nothing since but looks again, as its two loops that wait for a cluster do (audio_file_manager.cpp); its "load clusters" task kicks after
 	/// each look. Said once a read. What it waits for with busy() (host_card.cpp's transfer()) isn't meant: the audio routine
 	/// runs then.
 	bool checkTimeout();

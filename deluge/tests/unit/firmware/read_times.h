@@ -21,7 +21,7 @@ public:
 		uint32_t count = 0;
 		uint32_t totalUs = 0; ///< One read at a time, so it takes 71 minutes of reading to overflow
 		uint32_t longestUs = 0;
-		uint32_t waitedFor = 0; ///< Reads the engine did nothing but wait for (CardReader::checkTimeout())
+		uint32_t waitedFor = 0; ///< Reads whose end the engine stood waiting for (CardReader::checkTimeout())
 		std::array<uint32_t, kUpToUs.size() + 1> spread{};
 	};
 

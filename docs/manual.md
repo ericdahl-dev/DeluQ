@@ -290,7 +290,8 @@ itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/rende
 of the engine's memory in memory once it is used, and `DELUQ_LOCK_MEMORY=1` reads all of it in ahead as well; off unless set, and not yet tried on the board.
 `DELUQ_CARD_READS=1` there has each status line say how long the card took over the pieces of samples it read since the line before:
 `; 412 card reads, mean 0.31 ms, longest 4.20 ms (12 up to 0.1 ms, 399 up to 0.5, 1 up to 5), 2 waited for`. Each count in the brackets
-leaves out those before it. **waited for** counts the reads that the engine did nothing but wait for, with no sound rendered meanwhile; loading and saving files, which
+leaves out those before it. **waited for** counts the reads whose end the engine stood waiting for: a piece wanted at once, as when a clip's
+view opens, while the sound goes on, or one given up while it was read, while no sound is rendered. Loading and saving files, which
 wait for the card too, aren't in it. A piece that the board still has in its memory counts as a read, a very short one. Off unless set, and not yet tried on
 the board.
 
