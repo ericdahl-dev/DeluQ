@@ -196,3 +196,35 @@ TEST(FilterLengths, AMorphPastItsKnobsEndKeepsItsPart) {
 		DOUBLES_EQUAL(1, heard(FilterMode::SVF_BAND, inStereo, 0x30000000, 1000) / band, 0.05);
 	}
 }
+
+// The high-pass ladder's FM sets its output off center, and a 10 Hz filter in the ladder takes that out again. It runs
+// with FM only, so what it held as the FM went off must not come back with the FM, when the sound that it came from is
+// long gone. RED: not cured yet (finding 5 of the review of pull request #378).
+TEST(FilterLengths, AHighPassFMThatComesBackOnSilenceIsSilent) {
+	constexpr size_t kSecond = 44100;
+	std::vector<int32_t> const silence(kSecond, 0);
+	for (bool const inStereo : {false, true}) {
+		for (int32_t const resonance : {10000000, 250000000}) { // without saturation, and with it
+			auto const setFM = [&](FilterSet& filters, int32_t morph) {
+				filters.setConfig(0, 0, FilterMode::OFF, 0, 3000000, resonance, FilterMode::HPLADDER, morph, 1 << 28,
+				                  FilterRoute::HIGH_TO_LOW, false, nullptr);
+			};
+			/// The first 10 ms of silence with FM, after a loud bass with it and a second of silence with or without
+			auto const comesBack = [&](int32_t morphMeanwhile) {
+				FilterSet filters;
+				setFM(filters, 1 << 28);
+				auto const bass = rendered(filters, inStereo, sine(55, 1 << 26, kSecond), always(64));
+				setFM(filters, morphMeanwhile);
+				rendered(filters, inStereo, silence, always(64));
+				setFM(filters, 1 << 28);
+				auto const after = rendered(filters, inStereo, std::vector<int32_t>(441, 0), always(64));
+				return loudest(after) / loudest(bass);
+			};
+			std::string const which = named(FilterMode::HPLADDER, inStereo, 64) + ", resonance " + std::to_string(resonance);
+			double const left = comesBack(1 << 28);
+			CHECK_TEXT(left < 0.001, (which + ", FM left on: " + std::to_string(left)).c_str());
+			double const offAndOn = comesBack(0);
+			CHECK_TEXT(offAndOn < 0.001, (which + ", FM off and on: " + std::to_string(offAndOn)).c_str());
+		}
+	}
+}
