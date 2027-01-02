@@ -373,7 +373,9 @@ void ModControllableAudio::processReverbSendAndVolume(std::span<StereoSample> bu
 	int32_t reverbSendAmountAndPostFXVolume = multiply_32x32_rshift32(postFXVolume, reverbSendAmount) << 5;
 
 	int32_t postFXAndReverbVolumeL, postFXAndReverbVolumeR;
-	postFXAndReverbVolumeL = postFXAndReverbVolumeR = (multiply_32x32_rshift32(postReverbVolume, postFXVolume) << 5);
+	// DeluQ patch 0180: with an increment, from the last render's, which the increment takes to this one's
+	int32_t const startVolume = doAmplitudeIncrement ? postReverbVolumeLastTime : postReverbVolume;
+	postFXAndReverbVolumeL = postFXAndReverbVolumeR = (multiply_32x32_rshift32(startVolume, postFXVolume) << 5);
 	int32_t amplitudeIncrementL = 0;
 	int32_t amplitudeIncrementR = 0;
 

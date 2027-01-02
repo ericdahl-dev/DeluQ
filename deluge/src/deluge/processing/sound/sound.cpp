@@ -3158,7 +3158,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	        ? 0
 	        : deluge::divideBySmall(postReverbVolume - postReverbVolumeLastTime, (int32_t)output.size());
 	const deluge::dsp::OutputLevels levels{
-	    .volume = multiply_32x32_rshift32(postReverbVolume, postFXVolume) << 5,
+	    // DeluQ patch 0180: from the last render's, which the increment takes to this one's
+	    .volume = multiply_32x32_rshift32(postReverbVolumeLastTime, postFXVolume) << 5,
 	    .volumeIncrement = multiply_32x32_rshift32(postFXVolume, postReverbVolumeIncrement) << 5,
 	    .reverbSend = reverbSendAmount != 0 ? multiply_32x32_rshift32(postFXVolume, reverbSendAmount) << 5 : 0,
 	    .pan = panVoicesTogether && !plan.panFirst,
