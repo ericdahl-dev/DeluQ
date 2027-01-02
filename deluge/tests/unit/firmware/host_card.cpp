@@ -13,6 +13,7 @@
 #include "own_transfers.h"
 #include "processing/engines/audio_engine.h"
 #include "unbuilt.h"
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -49,6 +50,7 @@ using host_card::Transfer;
 using host_card::WriteOrder;
 constexpr UINT kSectorSize = 512;
 int image = -1; // the card image, once the card is initialized
+std::atomic<void (*)()> beforeClusterRead{nullptr}; ///< setBeforeClusterRead()
 
 DRESULT readSectors(BYTE* buff, LBA_t sector, UINT count) {
 	if (image < 0) {
@@ -74,6 +76,9 @@ void becomeRealtime() {
 host_card::CardReader& cardReader() {
 	static auto* reader = new host_card::CardReader(
 	    [](unsigned char* buff, unsigned long sector, long count) {
+		    if (auto* const before = beforeClusterRead.load()) {
+			    before();
+		    }
 		    return readSectors(buff, sector, (UINT)count) == RES_OK ? SD_OK : SD_ERR;
 	    },
 	    &becomeRealtime);
@@ -347,6 +352,9 @@ void setFails(std::function<bool()> fails) {
 }
 void setBeforeOwnTransfer(std::function<void()> before) {
 	watchOwnTransfers(OwnTransfers::Step::taken, std::move(before));
+}
+void setBeforeClusterRead(void (*before)()) {
+	beforeClusterRead = before;
 }
 void setAsOwnTransferEnds(std::function<void()> ends) {
 	watchOwnTransfers(OwnTransfers::Step::done, std::move(ends));
