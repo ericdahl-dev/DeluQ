@@ -10,14 +10,12 @@
 #include "extern.h"
 #include "host_realtime.h"
 #include "host_time.h"
+#include "own_transfers.h"
 #include "processing/engines/audio_engine.h"
 #include "unbuilt.h"
-#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <ctime>
-#include <mutex>
 #include <string_view>
 #include <utility>
 #include <fcntl.h>
@@ -46,6 +44,8 @@ extern int currentlySearchingForCluster;
 
 namespace {
 using host_card::Done;
+using host_card::OwnTransfers;
+using host_card::Transfer;
 using host_card::WriteOrder;
 constexpr UINT kSectorSize = 512;
 int image = -1; // the card image, once the card is initialized
@@ -80,93 +80,26 @@ host_card::CardReader& cardReader() {
 	return *reader;
 }
 
-/// One read or write of the firmware's own, in its own buffer, or a flush of what it wrote: the firmware's thread waits until
-/// it is done.
-struct Transfer {
-	enum class Kind { read, write, flush } kind;
-	off_t at;
-	BYTE* bytes;
-	size_t size;
+/// Does one on the card image, and says whether all of it was read or written, or is on the disk.
+bool runOnImage(Transfer const& transfer) {
+	if (transfer.kind == Transfer::Kind::flush) {
+		return fdatasync(image) == 0;
+	}
+	return (transfer.kind == Transfer::Kind::write ? pwrite(image, transfer.bytes, transfer.size, transfer.at)
+	                                               : pread(image, transfer.bytes, transfer.size, transfer.at))
+	       == static_cast<ssize_t>(transfer.size);
+}
 
-	/// Whether all of it was read or written, or is on the disk.
-	[[nodiscard]] bool run() const {
-		if (kind == Kind::flush) {
-			return fdatasync(image) == 0;
-		}
-		return (kind == Kind::write ? pwrite(image, bytes, size, at) : pread(image, bytes, size, at)) == static_cast<ssize_t>(size);
-	}
-};
-
-/// How long the firmware's thread sleeps at most between two calls of the audio routine while it waits for the card: as
-/// long as when it idles (host_main.cpp), so the codec's ring stays full.
-constexpr std::chrono::microseconds kBetweenAudio{180};
-
-/// The thread that does the firmware's own reads and writes when they would wait for the disk, so that the firmware's
-/// thread can run the audio routine meanwhile: as the SDHI's DMA does on the Deluge. Real-time as the card reader's,
-/// and never destroyed either. One transfer at a time.
-class OwnTransfers {
-public:
-	void start(Transfer const& transfer) {
-		{
-			std::lock_guard const lock(mutex_);
-			transfer_ = transfer;
-			state_ = State::asked;
-			if (!thread_.joinable()) {
-				thread_ = std::thread([this] { run(); });
-			}
-		}
-		changed_.notify_all();
-	}
-	/// Waits for the transfer to end, for kBetweenAudio at most. Whether it has.
-	bool ended() {
-		host_realtime::aboutToSleep();
-		std::unique_lock lock(mutex_);
-		return changed_.wait_for(lock, kBetweenAudio, [this] { return state_ == State::ended; });
-	}
-	/// Once it has ended: whether it was fine.
-	bool ok() {
-		std::lock_guard const lock(mutex_);
-		return ok_;
-	}
-	void setBefore(std::function<void()> before) {
-		std::lock_guard const lock(mutex_);
-		before_ = std::move(before);
-		watched = before_ != nullptr;
-	}
-	std::atomic<bool> watched{false}; ///< A test's setBeforeOwnTransfer() is there
-
-private:
-	enum class State { idle, asked, ended };
-	void run() {
-		becomeRealtime();
-		std::unique_lock lock(mutex_);
-		while (true) {
-			changed_.wait(lock, [this] { return state_ == State::asked; });
-			state_ = State::idle;
-			Transfer const transfer = transfer_;
-			std::function<void()> const before = before_;
-			lock.unlock();
-			if (before) {
-				before();
-			}
-			bool const ok = transfer.run();
-			lock.lock();
-			ok_ = ok;
-			state_ = State::ended;
-			changed_.notify_all();
-		}
-	}
-	std::mutex mutex_;
-	std::condition_variable changed_;
-	State state_ = State::idle;
-	Transfer transfer_{};
-	bool ok_ = false;
-	std::function<void()> before_;
-	std::thread thread_;
-};
+/// The firmware's own reads and writes when they would wait for the disk, so that the firmware's thread can run the audio
+/// routine meanwhile. Real-time as the card reader, and never destroyed either.
 OwnTransfers& ownTransfers() {
-	static auto* transfers = new OwnTransfers;
+	static auto* transfers = new OwnTransfers(&runOnImage, &becomeRealtime);
 	return *transfers;
+}
+/// Waits for the transfer to end, for a moment at most (OwnTransfers::ended()). Whether it has.
+bool ownTransferEnded() {
+	host_realtime::aboutToSleep();
+	return ownTransfers().ended();
 }
 
 /// The audio routine once, as routineForSD() runs it (deluge.cpp), and nothing else of what that runs: no pads, buttons,
@@ -182,6 +115,19 @@ void serveAudio() {
 	sdRoutineLock = true; // as in routineForSD(): what the audio routine asks of the card is queued, not read in there
 	AudioEngine::runRoutine();
 	sdRoutineLock = false;
+}
+
+/// A test's function called at one step of each transfer. Null: none.
+void watchOwnTransfers(OwnTransfers::Step at, std::function<void()> call) {
+	if (!call) {
+		ownTransfers().setWatch(nullptr);
+		return;
+	}
+	ownTransfers().setWatch([at, call = std::move(call)](OwnTransfers::Step step) {
+		if (step == at) {
+			call();
+		}
+	});
 }
 
 WriteOrder order;
@@ -207,7 +153,7 @@ bool flushWaiting() {
 		return false;
 	}
 	ownTransfers().start({.kind = Transfer::Kind::flush, .at = 0, .bytes = nullptr, .size = 0});
-	while (!ownTransfers().ended()) {
+	while (!ownTransferEnded()) {
 		cardReader().kick(); // hands over what was read, and reads what else is asked for
 		serveAudio();
 		host_time::dispatchInterrupts();
@@ -251,7 +197,7 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	serveAudio();
 	while (cardReader().busy()) {
 		host_realtime::aboutToSleep();
-		std::this_thread::sleep_for(kBetweenAudio / 2);
+		std::this_thread::sleep_for(OwnTransfers::kBetweenAudio / 2);
 		serveAudio();
 	}
 	if (letClustersLoadFirst) {
@@ -263,10 +209,10 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	off_t const at = (off_t)sector * kSectorSize;
 	// What the host has in memory is read at once, on this thread: nothing to wait for, and nothing handed over.
 	iovec const into{.iov_base = buff, .iov_len = bytes};
-	bool ok = !write && !ownTransfers().watched && preadv2(image, &into, 1, at, RWF_NOWAIT) == (ssize_t)bytes;
+	bool ok = !write && !ownTransfers().watched() && preadv2(image, &into, 1, at, RWF_NOWAIT) == (ssize_t)bytes;
 	if (!ok) {
 		ownTransfers().start({.kind = write ? Transfer::Kind::write : Transfer::Kind::read, .at = at, .bytes = buff, .size = bytes});
-		while (!ownTransfers().ended()) {
+		while (!ownTransferEnded()) {
 			serveAudio();
 		}
 		ok = ownTransfers().ok();
@@ -400,6 +346,9 @@ void setFails(std::function<bool()> fails) {
 	failsNow = std::move(fails);
 }
 void setBeforeOwnTransfer(std::function<void()> before) {
-	ownTransfers().setBefore(std::move(before));
+	watchOwnTransfers(OwnTransfers::Step::taken, std::move(before));
+}
+void setAsOwnTransferEnds(std::function<void()> ends) {
+	watchOwnTransfers(OwnTransfers::Step::done, std::move(ends));
 }
 } // namespace host_card

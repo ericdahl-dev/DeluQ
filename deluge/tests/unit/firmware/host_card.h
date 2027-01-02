@@ -18,6 +18,8 @@ bool flushHere();
 /// While one is set, the firmware's own reads, writes and flushes (not the sample clusters' reads) call this first, on the
 /// thread that does them, and none takes the short way past that thread that a read of what is in memory has. Null: as ever.
 void setBeforeOwnTransfer(std::function<void()> before);
+/// The same, called once each is done and before the firmware's thread is told so. In place of the one above, if that is set.
+void setAsOwnTransferEnds(std::function<void()> ends);
 /// While one is set, a read of the firmware's own that takes in a sector it says yes to fails, as on a card with a bad
 /// spot. Null: as ever.
 void setBadSectors(std::function<bool(uint64_t sector)> bad);

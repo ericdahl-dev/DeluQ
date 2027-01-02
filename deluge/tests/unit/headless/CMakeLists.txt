@@ -50,6 +50,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     build_flags_tests.cpp
     settings_menu_tests.cpp
     ../firmware/card_reader_tests.cpp
+    ../firmware/own_transfers_tests.cpp
     ../firmware/codec_ring_tests.cpp
     ../firmware/host_flash_tests.cpp
     sample_streaming_tests.cpp

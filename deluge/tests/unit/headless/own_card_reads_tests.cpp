@@ -139,6 +139,29 @@ TEST(OwnCardReads, TheAudioRoutineRunsWhileAReadWaitsForTheCard) {
 	CHECK(audioRoutineCalls >= 20);
 }
 
+// The read is done, and the thread that did it is put off its core as it is about to say so: the audio routine still runs,
+// here 20 more times. It had held a lock there that the firmware's thread waited for, with no limit.
+TEST(OwnCardReads, TheAudioRoutineRunsWhileTheEndOfAReadIsHeld) {
+	if (noCard()) {
+		return;
+	}
+	OpenFile file("HELD.BIN", 512);
+	CountingAudio counting;
+	static std::atomic<bool> ran;
+	ran = false;
+	host_card::setAsOwnTransferEnds([] {
+		uint32_t const from = audioRoutineCalls;
+		for (int ms = 0; ms < 20000 && audioRoutineCalls < from + 20; ms++) { // the limit only ends a run that fails
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ran = audioRoutineCalls >= from + 20;
+	});
+	std::vector<uint8_t> sector(512);
+	CHECK_EQUAL(FR_OK, file.read(sector));
+	CHECK_EQUAL(1, sector[1]);
+	CHECK(ran);
+}
+
 // However long the card takes, a read or a write waits for it: the Deluge gives up after 2 s, which here failed saves that
 // the disk then finished.
 TEST(OwnCardReads, ACardSlowerThanTheDelugesLimitIsWaitedFor) {
