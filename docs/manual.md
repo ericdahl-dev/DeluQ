@@ -3067,6 +3067,7 @@ for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. Th
 With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
 
 - It plays one of DeluQ's own synths: FM1-8P, 303, MINI, DRUM, RXL or M24. The Deluge's own synths, kits and recordings are audio.
+- On DRUM, N SLOPE, EQ FREQ, EQ GAIN and N WIDTH are at their defaults. Even a change to EQ FREQ alone with EQ GAIN at 0 dB makes the track audio. The plugin would play a KICK in its place.
 - All its clips have the very same sound, since there is one plugin on the track. A clip with a knob set differently makes the track audio.
 - Nothing in its sound moves in a clip, and there are no bends or pressure. How much goes to the reverb may differ and move: that is audio in any case.
 - Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of

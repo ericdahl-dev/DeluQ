@@ -5,9 +5,11 @@
 #include "../headless/song_content.h"
 #include "bounce.h"
 #include "bounce_test_card.h"
+#include "drum/drum_hosted.h"
 #include "exported_audio.h"
 #include "exported_set.h"
 #include "exported_songs.h"
+#include "hosted_slot.h"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +34,20 @@ constexpr char const* kDrum = "hostedEngine=\"drum\"";
 std::string acid(std::string const& rows, int ticks = 384, char const* synth = k303) {
 	return SongFile(480).hosted(synth, rows, ticks).text();
 }
+
+std::string drumRecord(hosted::Drum::Param param, int value) {
+	hosted::Slot drum;
+	drum.set(hosted::Kind::DRUM);
+	drum->setParam(param, value);
+	char record[hosted::Slot::kMaxRecordText];
+	CHECK(drum.recordText(record) != 0);
+	return record;
+}
+
+std::string drumSong(std::string const& record) {
+	return SongFile(480).hosted(std::string(kDrum) + " hostedRecord=\"" + record + "\"", row(60, note(0, 24))).text();
+}
+
 /// "at length key velocity; " for each, in quarter notes, by key and time as the set has them.
 std::string notesIn(Tag const& clip) {
 	std::string all;
@@ -94,6 +110,11 @@ TEST_GROUP(LiveNotes) {
 		STRCMP_EQUAL_TEXT("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), why.c_str());
 		CHECK_TEXT(states.empty(), why.c_str());
 		reports("    - audio, since " + why + "\n");
+	}
+	void drumIsAudioWith(hosted::Drum::Param param) {
+		std::string const record = drumRecord(param, 90);
+		STRNCMP_EQUAL("4452554d03", record.c_str(), 10);
+		isAudioSince("the plugin doesn't play its newer DRUM noise or EQ settings as DeluQ does", drumSong(record));
 	}
 	Tag const& stateRead(Tag& into) {
 		LONGS_EQUAL(1, states.size());
@@ -252,6 +273,33 @@ TEST(LiveNotes, WhatThePluginDoesntPlayAsDeluQDoesIsAudioWithTheReason) {
 	std::string const moves = setOf(song).at("LiveSet/Tracks").inside.at(0).name;
 	STRCMP_EQUAL("AudioTrack", moves.c_str());
 	reports(" moves in the clip, and the plugin takes a knob's place only now and then\n");
+}
+
+TEST(LiveNotes, DrumWithOrWithoutClickStaysNotes) {
+	for (int click : {0, 90}) {
+		std::string const record = drumRecord(hosted::Drum::kClick, click);
+		STRNCMP_EQUAL(click ? "4452554d02" : "4452554d01", record.c_str(), 10);
+		Tag const set = setOf(drumSong(record));
+		STRCMP_EQUAL_TEXT("MidiTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), report().c_str());
+		Tag state;
+		STRCMP_EQUAL(record.c_str(), stateRead(state).at("sound").attribute("hostedRecord").c_str());
+	}
+}
+
+TEST(LiveNotes, DrumWithNoiseSlopeIsAudio) {
+	drumIsAudioWith(hosted::Drum::kNoiseSlope);
+}
+
+TEST(LiveNotes, DrumWithEqFrequencyButNoGainIsAudio) {
+	drumIsAudioWith(hosted::Drum::kEqFreq);
+}
+
+TEST(LiveNotes, DrumWithEqGainIsAudio) {
+	drumIsAudioWith(hosted::Drum::kEqGain);
+}
+
+TEST(LiveNotes, DrumWithNoiseWidthIsAudio) {
+	drumIsAudioWith(hosted::Drum::kNoiseWidth);
 }
 
 TEST(LiveNotes, ATrackWhoseClipsSoundDifferentIsAudio) {

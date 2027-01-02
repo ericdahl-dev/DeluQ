@@ -1,5 +1,6 @@
 #include "plugin_sound.h"
 #include "definitions.h"
+#include "drum/drum_hosted.h"
 #include "hosted_slot.h"
 #include "model/clip/instrument_clip.h"
 #include "model/song/song.h"
@@ -177,6 +178,13 @@ std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager
 	UnpatchedParamSet& unpatched = *manager.getUnpatchedParamSet();
 	auto const at = [&](int32_t param) { return unpatched.params[param].getCurrentValue(); };
 	constexpr int32_t kOff = -2147483647 - 1;
+	// Remove when the plugin has DRUM's newer noise and EQ settings. It reads only versions 1 and 2.
+	if (synth.hosted_.kind() == hosted::Kind::DRUM) {
+		uint8_t record[hosted::Drum::kRecordBytes];
+		if (synth.hosted_->save(record) >= 5 && record[4] > 2) { // "DRUM", then the version
+			unknown.emplace_back("its newer DRUM noise or EQ settings");
+		}
+	}
 	if (synth.getModFXType() != ModFXType::NONE) {
 		unknown.emplace_back("its modulation effect"); // the older engine stops it between notes
 	}
