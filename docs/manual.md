@@ -136,6 +136,9 @@ any more:
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
   for the next program that uses it ([The Push's own colors](#the-pushs-own-colors)). Starting the service again lights
   it up (tried on the board).
+  A Push whose display has become very slow doesn't hold the stop up any more: after 0.15 s, and a second more at most
+  for what is on its way, it is left with its last picture unfinished, and the log says `Push 2 display: stop cut short`
+  (tested on a PC, not yet tried on the board).
 - Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again (tried on the
   board: Play stopped the song, and Play again started it, with the engine still running).
 
@@ -2916,9 +2919,9 @@ When a port goes (the Midihub unplugged), the engine is given a note off for eac
 pedal up, before the port is let go. Nothing stays held, and a note being recorded ends where the cable was pulled. A
 Deluge leaves such a note held.
 
-The same happens when the engine service stops (a restart, a deploy, a shutdown) while you hold a key or the pedal: a
-synth that you play through a MIDI track gets the key's own note off and the pedal up, and then All Notes Off as before.
-So it goes quiet even if it ignores All Notes Off. Tested on a PC, not yet tried on the board.
+The same happens when the engine service stops (a restart, a deploy, a shutdown) while you hold a key, the pedal or a pad
+of the Push: a synth that you play through a MIDI track gets the note's own note off and the pedal up, and then All Notes
+Off as before. So it goes quiet even if it ignores All Notes Off. Tested on a PC, not yet tried on the board.
 
 ## Bounce: a song to a WAV file
 

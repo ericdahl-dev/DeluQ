@@ -6,7 +6,12 @@
 // repeat tests do, and arm and dispatch the MIDI/gate output timer as the audio routine and the main loop do.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "headless_song.h"
+#include "hid/matrix/matrix_driver.h"
 #include "host_main.h"
 #include "host_time.h"
 #include "host_usb_midi.h"
@@ -15,7 +20,10 @@
 #include "io/midi/device_specific/midi_device_launch_control_xl.h"
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
+#include "note_repeat.h"
+#include "note_repeat_engine.h"
 #include "processing/engines/audio_engine.h"
+#include "timers_interrupts/timers_interrupts.h"
 #include "usb_midi_link.h"
 #include "usb_midi_out.h"
 #include "util/misc.h"
@@ -152,6 +160,19 @@ struct UsbMidiWorld {
 			host_time::dispatchInterrupts();
 		}
 		usb_midi_link::service();
+		now += 0.001;
+		out->pump(now);
+	}
+	/// The engine stops, in Instance::stop()'s order.
+	void stop() {
+		note_repeat::uninstall();
+		usb_midi_link::letGo();
+		{
+			CriticalSectionGuard guard;
+			midiEngine.flushAllQueuedMIDI(guard);
+		}
+		usb_midi_link::service();
+		out->allNotesOff();
 		now += 0.001;
 		out->pump(now);
 	}
@@ -465,6 +486,53 @@ TEST(UsbMidiOutInTheFirmware, StoppingWithANoteHeldSendsAllNotesOffOnItsChannel)
 	playbackHandler.midiOutClockEnabled = true;
 	std::vector<uint8_t> const got = sinceFound(w.wire("Midihub MH-24V00BD A"));
 	CHECK(std::vector<uint8_t>({0x92, 48, 90, 0xB2, 123, 0}) == got);
+}
+
+// The engine stops with a pad held on a MIDI track in clip view, a row's audition pad: the synth gets the note's own note
+// off, and All Notes Off alone for no note, as some synths ignore it.
+TEST(UsbMidiOutInTheFirmware, StoppedWithARowsPadHeldTheSynthGetsItsNoteOff) {
+	UsbMidiWorld w;
+	w.there = {midihub('A')};
+	w.look();
+	w.midiTrack(4);
+	w.world->song->setCurrentClip(w.midiClip);
+	changeRootUI(&instrumentClipView);
+	constexpr int kAudition = kDisplayWidth + 1;
+	matrixDriver.padAction(kAudition, 3, 100);
+	w.deliver();
+	std::vector<uint8_t> const played = sinceFound(w.wire("Midihub MH-24V00BD A"));
+	w.stop();
+	std::vector<uint8_t> const all = sinceFound(w.wire("Midihub MH-24V00BD A"));
+	matrixDriver.padAction(kAudition, 3, 0);
+	changeRootUI(&sessionView);
+	CHECK_EQUAL(3u, played.size());
+	CHECK_EQUAL(0x94, played[0]);
+	CHECK_EQUAL(6u, all.size());
+	CHECK_EQUAL(0x84, all[3]);
+	CHECK_EQUAL(played[1], all[4]);
+}
+
+// The same in Note view, whose pads the repeater presses, with Repeat on or off: it releases them as it stops.
+TEST(UsbMidiOutInTheFirmware, StoppedWithANoteViewPadHeldTheSynthGetsItsNoteOff) {
+	UsbMidiWorld w;
+	w.there = {midihub('A')};
+	w.look();
+	w.midiTrack(4);
+	w.world->song->setCurrentClip(w.midiClip);
+	changeRootUI(&deluge::gui::keyboardScreen);
+	note_repeat::poll();
+	note_repeat::surfaceRepeater().press({3, 6}, 90);
+	note_repeat::poll();
+	w.deliver();
+	std::vector<uint8_t> const played = sinceFound(w.wire("Midihub MH-24V00BD A"));
+	w.stop();
+	std::vector<uint8_t> const all = sinceFound(w.wire("Midihub MH-24V00BD A"));
+	changeRootUI(&sessionView);
+	CHECK_EQUAL(3u, played.size());
+	CHECK_EQUAL(0x94, played[0]);
+	CHECK_EQUAL(6u, all.size());
+	CHECK_EQUAL(0x84, all[3]);
+	CHECK_EQUAL(played[1], all[4]);
 }
 
 // Unplugged with a note held, then plugged back: the note off sent while it was gone goes nowhere, and once back it

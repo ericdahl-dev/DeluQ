@@ -3,6 +3,7 @@
 #include "host_usb_midi.h"
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
+#include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "scheduler_api.h"
 #include "usb_midi_in.h"
@@ -126,6 +127,11 @@ void letGo() {
 		midiEngine.checkIncomingUsbMidi();
 	}
 	playbackHandler.ignoringMidiClockInput = ignoringWas;
+	// The pads' notes, as the firmware ends them before it loads another song. (Note view's have gone already, where the
+	// repeater pressed them: note_repeat::uninstall().)
+	if (currentSong != nullptr) {
+		currentSong->stopAllAuditioning();
+	}
 }
 
 void install(usb_midi::Out& to) {
