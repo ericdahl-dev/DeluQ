@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -228,7 +229,86 @@ TEST(HostFlash, ASlowDiskHoldsUpTheCloseOnly) {
 	CHECK(afterARestart() == page(2));
 }
 
-// A save that is due while the firmware is between its erase and its program waits for the program.
+// The flash's thread is put off its core as it takes a save, until the firmware has read, saved and read again: none of the
+// firmware's calls waits for it. The save it has is written whole, as it was asked for, and the next one isn't lost. (The
+// limit only ends a run that fails.)
+TEST(HostFlash, TheFirmwaresThreadGoesOnWhileTheFlashsIsHeld) {
+	std::atomic<bool> held{false};
+	std::atomic<bool> wentOn{false};
+	std::atomic<bool> inTime{false};
+	std::vector<std::string> written; // the flash's thread's, until the close
+	Flash flash;
+	auto holding = options();
+	holding.asItTakes = [&] {
+		if (held.exchange(true)) {
+			return;
+		}
+		inTime = soon([&] { return wentOn.load(); });
+	};
+	holding.sync = [&](int) {
+		written.push_back(contents(file + ".new"));
+		return 0;
+	};
+	flash.open(holding);
+	save(flash, 1);
+	CHECK(soon([&] { return held.load(); }));
+	CHECK(readPage(flash) == page(1));
+	save(flash, 2);
+	CHECK(readPage(flash) == page(2));
+	wentOn = true;
+	flash.close();
+	CHECK_TRUE_TEXT(inTime, "the firmware's thread waited for the held one");
+	CHECK_EQUAL(2, written.size());
+	CHECK(afterARestart() == page(2));
+	setContents(file, written[0]);
+	CHECK(afterARestart() == page(1));
+}
+
+// Saves as fast as they come, while the flash's thread writes: each file is one save, whole, none is older than the one before
+// it, and the last is kept.
+TEST(HostFlash, EachFileIsOneWholeSaveAndTheLastIsKept) {
+	constexpr uint32_t kSaves = 50000;
+	using Words = std::array<uint32_t, sizeof(Page) / sizeof(uint32_t)>;
+	uint32_t last = 0; // these are the flash's thread's, until the close
+	int files = 0;
+	int mixed = 0;
+	int older = 0;
+	Flash flash;
+	auto checked = options();
+	checked.log = nullptr;
+	checked.sync = [&](int) {
+		std::string const whole = contents(file + ".new");
+		Words words{};
+		if (whole.size() < host_flash::kSectorSize) {
+			mixed++;
+			return 0;
+		}
+		std::memcpy(words.data(), whole.data() + whole.size() - host_flash::kSectorSize, sizeof(words));
+		for (uint32_t const word : words) {
+			mixed += word != words[0] ? 1 : 0;
+		}
+		older += words[0] <= last ? 1 : 0;
+		last = words[0];
+		files++;
+		return 0;
+	};
+	flash.open(checked);
+	for (uint32_t i = 1; i <= kSaves; i++) {
+		Words words;
+		words.fill(i);
+		Page one;
+		std::memcpy(one.data(), words.data(), sizeof(one));
+		flash.erase(kSettingsAddress);
+		flash.program(kSettingsAddress, one);
+	}
+	flash.close();
+	CHECK_EQUAL(0, mixed);
+	CHECK_EQUAL(0, older);
+	CHECK_EQUAL(kSaves, last);
+	CHECK(files > 1);
+}
+
+// A save that is due while the firmware is between its erase and its program is of what was programmed before the erase.
 TEST(HostFlash, ASaveNeverTakesTheErasedSector) {
 	std::atomic<int> syncs{0};
 	std::atomic<bool> goOn{false};
@@ -247,9 +327,8 @@ TEST(HostFlash, ASaveNeverTakesTheErasedSector) {
 	save(flash, 2); // asked for while the disk is busy with the first
 	CHECK(flash.erase(kSettingsAddress));
 	goOn = true;
-	std::this_thread::sleep_for(std::chrono::milliseconds(100));
-	CHECK_EQUAL(1, syncs);
-	CHECK(afterARestart() == page(1));
+	CHECK(soon([&] { return afterARestart() == page(2); }));
+	CHECK_EQUAL(2, syncs);
 	CHECK(flash.program(kSettingsAddress, page(3)));
 	flash.close();
 	CHECK(afterARestart() == page(3));

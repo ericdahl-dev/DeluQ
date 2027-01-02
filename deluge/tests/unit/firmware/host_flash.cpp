@@ -109,8 +109,6 @@ void Flash::open(Options options) {
 	options_ = std::move(options);
 	load();
 	closing_ = false;
-	saveAsked_ = false;
-	erased_ = false;
 	writer_ = std::thread([this] { keepSaving(); });
 }
 
@@ -118,19 +116,20 @@ void Flash::close() {
 	if (!writer_.joinable()) {
 		return;
 	}
-	{
-		std::lock_guard const lock(mutex_);
-		closing_ = true;
-	}
-	changed_.notify_one();
+	closing_ = true;
+	wakeWriter();
 	writer_.join();
+}
+
+void Flash::wakeWriter() {
+	calls_.set(calls_.get() + 1);
+	calls_.wake();
 }
 
 void Flash::load() {
 	std::array<uint8_t, sizeof(File) + 1> read{};
 	auto const size = readUpTo(options_.file.c_str(), read);
 	int const why = errno;
-	std::lock_guard const lock(mutex_);
 	sector_.fill(0xFF);
 	if (!size) {
 		log(why == ENOENT ? "settings: no file " + options_.file + " yet: the Deluge's defaults"
@@ -150,21 +149,24 @@ void Flash::load() {
 
 void Flash::keepSaving() {
 	bool failed = false; // the last save: tried again at the next one asked for, and at the close
-	std::unique_lock lock(mutex_);
 	while (true) {
-		changed_.wait(lock, [this] { return (saveAsked_ && !erased_) || closing_; });
-		bool const last = closing_ && !saveAsked_;
-		if (last && !failed) {
-			return;
+		uint32_t const call = calls_.get(); // before the looks below: a call after them ends the sleep at once
+		bool const last = closing_;         // before the next: what was asked for before the close is there by then
+		if ((waiting_.load(std::memory_order_relaxed) & kFresh) != 0) {
+			writing_ = waiting_.exchange(writing_, std::memory_order_acq_rel) & ~kFresh;
+			if (options_.asItTakes) {
+				options_.asItTakes();
+			}
+			failed = !save(copies_[writing_]);
+			continue;
 		}
-		saveAsked_ = false;
-		Sector const sector = sector_;
-		lock.unlock();
-		failed = !save(sector);
-		lock.lock();
 		if (last) {
+			if (failed) {
+				save(copies_[writing_]);
+			}
 			return;
 		}
+		calls_.sleepWhile(call);
 	}
 }
 
@@ -199,7 +201,6 @@ bool Flash::read(uint32_t address, std::span<uint8_t> to) {
 	if (!inSector(address, to.size())) {
 		return false;
 	}
-	std::lock_guard const lock(mutex_);
 	std::copy_n(sector_.begin() + (address - kSettingsAddress), to.size(), to.begin());
 	return true;
 }
@@ -208,9 +209,7 @@ bool Flash::erase(uint32_t address) {
 	if (!inSector(address, 1)) {
 		return false;
 	}
-	std::lock_guard const lock(mutex_);
 	sector_.fill(0xFF);
-	erased_ = true;
 	return true;
 }
 
@@ -218,15 +217,14 @@ bool Flash::program(uint32_t address, std::span<uint8_t const> from) {
 	if (!inSector(address, from.size())) {
 		return false;
 	}
-	{
-		std::lock_guard const lock(mutex_);
-		for (size_t i = 0; i < from.size(); i++) {
-			sector_[address - kSettingsAddress + i] &= from[i];
-		}
-		erased_ = false;
-		saveAsked_ = true;
+	for (size_t i = 0; i < from.size(); i++) {
+		sector_[address - kSettingsAddress + i] &= from[i];
 	}
-	changed_.notify_one();
+	if (writer_.joinable()) { // a file is open
+		copies_[filling_] = sector_;
+		filling_ = waiting_.exchange(filling_ | kFresh, std::memory_order_acq_rel) & ~kFresh;
+		wakeWriter();
+	}
 	return true;
 }
 
