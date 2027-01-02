@@ -157,10 +157,14 @@ TEST(ClusterWait, TheWaitedClusterIsRightWhateverTheAudioRoutineAsksFor) {
 	}
 	letGo(got);
 	letGo(asked);
+	bool const nestedLoad = inTheWait.nestedLoad;
+	bool const cachedThere = inTheWait.cached;
 	inTheWait = {};
 
 	POINTERS_EQUAL(asked, got);
 	CHECK(right);
+	CHECK_FALSE(nestedLoad);
+	CHECK_FALSE(cachedThere); // stolen in the wait
 	CHECK(othersLoaded);
 	CHECK(ran);
 }
