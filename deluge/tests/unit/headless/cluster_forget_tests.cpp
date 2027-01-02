@@ -316,7 +316,7 @@ TEST(ClusterForget, TheMemoryComesBack) {
 		if (i % 40 == 20) {
 			sampled_song::loadSong(song);
 		}
-		audioFileManager.loadAnyEnqueuedClusters();
+		offline_render::readWhatWasAskedFor(); // so that the next one's read begins at once, and it is let go of in it
 	}
 	host_card::setBeforeClusterRead(nullptr);
 	bool const ended = offline_render::readWhatWasAskedFor();
