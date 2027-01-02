@@ -325,3 +325,57 @@ TEST(OwnCardReads, SampleClustersAreReadWhileAFlushWaits) {
 	CHECK_FALSE(pending);
 	CHECK(calls >= 20);
 }
+
+// Sample clusters are read one after another, and the card reader's thread is put off its core when it has read the first and
+// goes to sleep: the next is handed over, and the audio routine runs, here 20 more times. It had held a lock there that the
+// firmware's thread waited for, with no limit.
+TEST(OwnCardReads, TheAudioRoutineRunsWhileTheCardReaderIsHeldBetweenTwoClusters) {
+	if (noCard()) {
+		return;
+	}
+	auto const path = sampled_song::putWav("BETWEEN", 1, sampled_song::sine(441));
+	sampled_song::loadSong(sampled_song::SongFile().audioClip(path, 0, 44100, 192));
+	offline_render::readWhatWasAskedFor();
+	auto* const clip = static_cast<AudioClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	auto* const sample = static_cast<Sample*>(clip->sampleHolder.audioFile);
+	OpenFile file("BETWEEN.BIN", 512);
+	static std::atomic<int> held;
+	static std::atomic<bool> ran;
+	static std::atomic<bool> letGo;
+	held = 0;
+	ran = false;
+	letGo = false;
+	CountingAudio counting;
+	host_card::setAsCardReaderGoesToSleep([] {
+		if (held++ != 0) {
+			return;
+		}
+		uint32_t const from = audioRoutineCalls;
+		for (int ms = 0; ms < 20000 && audioRoutineCalls < from + 20; ms++) { // the limit only ends a run that fails
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ran = audioRoutineCalls >= from + 20;
+		letGo = true;
+	});
+	std::vector<Cluster*> asked;
+	for (int i = 2; i < 10 && i < sample->clusters.getNumElements() - 1; i++) {
+		asked.push_back(sample->clusters.getElement(i)->getCluster(sample, i, CLUSTER_ENQUEUE));
+	}
+	std::vector<uint8_t> sector(512);
+	FRESULT const result = file.read(sector); // waits for the clusters first, and runs the audio routine meanwhile
+	host_card::setAsCardReaderGoesToSleep(nullptr);
+	for (int ms = 0; ms < 25000 && held > 0 && !letGo; ms++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	offline_render::readWhatWasAskedFor();
+	bool loaded = true;
+	for (Cluster* const cluster : asked) {
+		loaded = loaded && cluster->loaded;
+		audioFileManager.removeReasonFromCluster(*cluster, "test");
+	}
+	CHECK_EQUAL(FR_OK, result);
+	CHECK(asked.size() > 1);
+	CHECK(held > 0);
+	CHECK(ran);
+	CHECK(loaded);
+}
