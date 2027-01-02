@@ -34,6 +34,13 @@ FetchContent_Declare(simde
 FetchContent_MakeAvailable(simde)
 
 add_compile_options(-Wno-unknown-warning-option)
+# Signed integers wrap around in every build of the engine here (the tests on a PC, armhf for the board and CI, the
+# bounce, the fuzzer), as they do on the Deluge's processor. The engine overflows them on purpose, in phases, wavetable
+# positions and Q31 sums; without this the compiler may assume that they never do and drop the range checks that
+# follow, so that a wavetable lookup at a very high pitch reads far outside its table. Before any subdirectory, so that
+# no target is left out. UBSan no longer reports a signed overflow because of it: it isn't undefined any more.
+# unit/signed_wrap_tests.cpp fails without it.
+add_compile_options(-fwrapv)
 # Undefined behaviour stops the test which reaches it. CI runs the unit, instrument and parameter tests built so.
 option(TESTS_UBSAN "Build the tests with UBSan, stopping at the first undefined behaviour" OFF)
 if (TESTS_UBSAN)
