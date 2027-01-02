@@ -3060,20 +3060,27 @@ minutes, a tempo change, moving the folder, and the board. Older Lives than 12.4
 
 `bounce.sh --clips` puts it in the folder with the loops. Open `MYSONG.als`: the song is in the Session view as in DeluQ's song view.
 
-**Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a track that the DeluQ plugin plays as DeluQ
-does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. **One song has been tried so in Live** (January 1, 2027), which is why you have to ask
-for it. It needs the DeluQ plugin, 0.1.82 or later, as VST3 on that computer. The plugin isn't released yet, so there is nothing to install. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case.
+**Audio, or notes too.** All tracks are audio, so the set needs no plugin. With `--notes`, `bounce.sh --clips --notes MYSONG`, a synth track that a plugin plays as DeluQ
+does comes as notes: a MIDI track with looping MIDI clips and the plugin on it, set to the track's sound, so you can change both. Every other track is audio. The loops of the tracks with notes are in `Clips` in either case. Which
+plugin a track needs depends on its synth, and `REPORT.TXT` says it for each track:
+
+| The track plays | Plugin, as VST3 on that computer | Tried in Live |
+|---|---|---|
+| FM1-8P, 303, MINI, DRUM, RXL or M24 | **DeluQ**, 0.1.82 or later. It isn't released yet, so there is nothing to install | One song (January 1, 2027) |
+| One of the Deluge's own synths: subtractive, FM (DX7 too) or ring modulation | **DelugeSynth**, 0.3.0 or later: another developer's plugin, from the project deluge-vst. 0.2.0 plays the same sounds, but each note up to 1.5 ms late | **Not yet** |
+
+Since so little has been tried in Live, you have to ask for notes.
 
 With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT` says what stands against it:
 
-- It plays one of DeluQ's own synths: FM1-8P, 303, MINI, DRUM, RXL or M24. The Deluge's own synths, kits and recordings are audio.
+- It is a synth track. Kits and recordings are audio.
 - On DRUM, N SLOPE, EQ FREQ, EQ GAIN and N WIDTH are at their defaults. Even a change to EQ FREQ alone with EQ GAIN at 0 dB makes the track audio. The plugin would play a KICK in its place.
 - All its clips have the very same sound, since there is one plugin on the track. A clip with a knob set differently makes the track audio.
 - Nothing in its sound moves in a clip, and there are no bends or pressure. How much goes to the reverb may differ and move: that is audio in any case.
 - Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of
   the loop. Swing is in the places of the notes, but an arpeggiator that swings is audio.
 - No other track ducks it.
-- Its sound has nothing that the plugin lacks or may play otherwise. Any of these makes the track audio:
+- Its sound has nothing that the plugin lacks or may play otherwise. On DeluQ's own synths, any of these makes the track audio:
   - pan away from the middle, or a modulation (a patch cable) to pan;
   - a modulation effect (chorus, flanger, phaser, trio and so on), the compressor, a stereo width, or bitcrush or decimation of the smooth kind. The Deluge's old kind is fine;
   - an LFO that is patched to something and warbles or is in time with the song;
@@ -3082,6 +3089,19 @@ With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT
   - an envelope of one of the newer forms, portamento, smooth saturation or the lowpass gate. Most of these aren't heard on DeluQ's own synths, but the track is audio all the same.
 
   Settings at their defaults don't count, nor does a modulation turned down to nothing. What only the Deluge's own synths have (oscillators, samples, FM modulators) doesn't either.
+- **On the Deluge's own synths** it is stricter: what isn't known to sound the same in DelugeSynth is audio. That plugin has the engine of the Deluge's firmware 1.3. These stay audio:
+  - **samples and wavetables:** the export can't put the files into the plugin yet;
+  - a supersaw, the complex and physical synth modes, the lowpass gate, a stereo width, smooth distortion, a lowered sample rate of either kind, and the newer envelope forms;
+  - a modulation effect, unless it is a chorus with no depth;
+  - a unipolar modulation, one whose depth is modulated, and one of a filter's morph when nothing else brings that filter in. How hard a key is pressed may be
+    unipolar, as it usually is;
+  - an analog square whose pulse width is modulated or all the way down;
+  - a 12 dB or 24 dB low-pass filter that is modulated and can open all the way with it, and a ladder high-pass filter with its resonance above 25 or modulated;
+  - LFO 1 or 3 in time with the song, if it is patched to something. LFO 2 and 4 may be;
+  - whatever plays by chance: random modulations, a sample-and-hold, random walk or warbling LFO that is patched, and chances in the arpeggiator. Also an arpeggiator that isn't in time with the
+    song, or has a rhythm, a sequence length, chords or repeated steps;
+  - envelope 1 with no sustain and a decay no longer than its release, with the arpeggiator off, as above;
+  - any setting that nobody has compared yet. The report names it.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
   CV track, or one that is silent.

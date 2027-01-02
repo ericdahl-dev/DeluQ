@@ -10,7 +10,7 @@
 #   files go on until all has died away, 60 seconds at most.
 # --clips: the same folder, with every clip of the song view as a loop as well, in Clips, a list of them (CLIPS.TXT, CLIPS.JSON),
 #   and a set for Ableton Live 12.4 (<song>.als), with REPORT.TXT, which says what is in it. Its tracks are those loops. --notes,
-#   with it: a track that the DeluQ plugin plays as DeluQ does is notes there, with the plugin on it. One song has been tried so in Live.
+#   with it: a synth track that the DeluQ plugin or DelugeSynth plays as DeluQ does is notes there, with the plugin on it. One song has been tried so in Live.
 # <song>: a song file on this host (e.g. ~/deluq-share/SONGS/MYSONG.XML: copied into the bounce's snapshot of the
 #   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
 #   (in SONGS).

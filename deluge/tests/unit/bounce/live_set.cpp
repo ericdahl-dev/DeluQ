@@ -163,7 +163,7 @@ LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups) {
 		LiveTrack track{name, liveColor(from.color), std::vector<LiveSlot>(set.scenes.size())};
 		track.column = from.column;
 		if (AsNotes const decided = asNotes(loops, from); decided) {
-			track.plugin = LivePlugin{decided.sound->state, decided.sound->knobs};
+			track.plugin = LivePlugin{decided.sound->plugin, decided.sound->state, decided.sound->knobs};
 		}
 		for (ClipLoop const& clip : loops.clips) {
 			if (clip.column == from.column && clip.drum == drum && !clip.file.empty()) {
@@ -295,7 +295,7 @@ std::string trackReport(ClipLoops const& loops, LiveSet const& set, TrackOfClips
 		text += std::string("a kit, as ") + (group ? "a group of " : "") + counted(its.size(), "audio track") + ", " + counted(clips, "looping clip") + "\n";
 	}
 	else if (clips > 0 && its.front()->plugin) {
-		text += "notes for the DeluQ plugin (" + asNotes(loops, of).sound->synth + "), " + counted(clips, "looping clip") + "\n";
+		text += std::string("notes for the ") + infoOf(its.front()->plugin->plugin).name + " plugin (" + asNotes(loops, of).sound->synth + "), " + counted(clips, "looping clip") + "\n";
 		return text + noLoops(all);
 	}
 	else if (clips > 0) {
@@ -375,6 +375,30 @@ std::string samplesReport(ClipLoops const& loops) {
 }
 } // namespace
 
+namespace {
+/// Which plugins the tracks with notes need, if there are any.
+std::string pluginsReport(LiveSet const& set) {
+	std::string needed;
+	int count = 0;
+	bool delugeSynth = false;
+	for (Plugin const plugin : {Plugin::DELUQ, Plugin::DELUGE_SYNTH}) {
+		if (std::any_of(set.tracks.begin(), set.tracks.end(), [&](LiveTrack const& track) { return track.plugin && track.plugin->plugin == plugin; })) {
+			needed += std::string(count++ > 0 ? "and " : "") + "the " + infoOf(plugin).name + " plugin, " + infoOf(plugin).version + " or later, ";
+			delugeSynth |= plugin == Plugin::DELUGE_SYNTH;
+		}
+	}
+	if (count == 0) {
+		return "";
+	}
+	std::string text = "Tracks with notes need " + needed + "as VST3 on the computer. Without it they are silent: their audio is in Clips too, and an export\n"
+	                   "without --notes has it in the set. The plugin adds no reverb: that is in REVERB AND HAZE, as for the other tracks.\n";
+	if (delugeSynth) {
+		text += "DelugeSynth is another developer's plugin (deluge-vst), for the Deluge's own synths. Versions before 0.3.0 play each note up to 1.5 ms late.\n";
+	}
+	return text;
+}
+} // namespace
+
 std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::string const& file, std::vector<std::string> const& fullLength) {
 	std::string text = loops.song + " as a set for Ableton Live\n\n";
 	if (file.empty()) {
@@ -388,10 +412,7 @@ std::string liveSetReport(ClipLoops const& loops, LiveSet const& set, std::strin
 	for (std::string const& note : set.notes) {
 		text += note + "\n";
 	}
-	if (std::any_of(set.tracks.begin(), set.tracks.end(), [](LiveTrack const& track) { return track.plugin.has_value(); })) {
-		text += "Tracks with notes need the DeluQ plugin, 0.1.82 or later, as VST3 on the computer. Without it they are silent: their audio is in Clips too, and an export\n"
-		        "without --notes has it in the set. The plugin adds no reverb: that is in REVERB AND HAZE, as for the other tracks.\n";
-	}
+	text += pluginsReport(set);
 
 	text += "\nTRACKS\n";
 	for (TrackOfClips const& track : byColumn(loops.tracks)) {

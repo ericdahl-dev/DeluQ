@@ -95,7 +95,7 @@ TEST(DelugeSynthRule, whatTheOlderEngineLacksIsAudio) {
 	IS_AUDIO("its modulation effect", "modFXType=\"none\"", "modFXType=\"trio\"");
 	IS_AUDIO("its stereo width", "maxVoices", "stereoWidth=\"25\" maxVoices");
 	IS_AUDIO("the form of its envelopes", "<unison", "<envelope1Settings mode=\"ahd\" curve=\"32\" /><unison");
-	IS_AUDIO("it is one of DeluQ's own synths", "maxVoices", "hostedEngine=\"303\" maxVoices");
+	IS_AUDIO("one of DeluQ's own synths", "maxVoices", "hostedEngine=\"303\" maxVoices");
 }
 
 TEST(DelugeSynthRule, whatItPlaysOtherwiseIsAudio) {
@@ -120,12 +120,95 @@ TEST(DelugeSynthRule, aVoicesLfoInTimeWithTheSongIsNotes) {
 	STRCMP_EQUAL("", whyNot(replaced(own, "<lfo2 type=\"triangle\" syncLevel=\"0\"", "<lfo2 type=\"triangle\" syncLevel=\"5\"")).c_str());
 }
 
-TEST(DelugeSynthRule, anLfoThatOnlySetsACablesDepthCounts) {
+TEST(DelugeSynthRule, aModulationWhoseDepthIsModulatedIsAudio) {
 	std::string const depth = replaced(kSaw, "destination=\"volume\" polarity=\"bipolar\" amount=\"0x3FFFFFE8\" />",
 	                                   "destination=\"volume\" polarity=\"bipolar\" amount=\"0x3FFFFFE8\"><depthControlledBy><patchCable source=\"lfo2\" polarity=\"bipolar\" amount=\"0x10000000\" />"
 	                                   "</depthControlledBy></patchCable>");
-	STRCMP_EQUAL("", whyNot(depth).c_str());
-	STRCMP_EQUAL("an LFO that moves by chance", whyNot(replaced(depth, "<lfo2 type=\"triangle\"", "<lfo2 type=\"rwalk\"")).c_str());
+	char const* const reason = "a modulation whose depth is modulated";
+	STRCMP_EQUAL(reason, whyNot(depth).c_str());
+	STRCMP_EQUAL((std::string(reason) + "; an LFO that moves by chance").c_str(), whyNot(replaced(depth, "<lfo2 type=\"triangle\"", "<lfo2 type=\"rwalk\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(depth, "amount=\"0x10000000\"", "amount=\"0x00000000\"")).c_str());
+}
+
+/// DeluQ writes "unipolar2", which the older engine takes for bipolar. X and Y have no polarity, and a cable at nothing does nothing.
+TEST(DelugeSynthRule, aUnipolarModulationOfTodaysFormIsAudio) {
+	IS_AUDIO("a unipolar modulation", "polarity=\"bipolar\" amount=\"0x08000000\"", "polarity=\"unipolar2\" amount=\"0x08000000\"");
+	IS_NOTES("polarity=\"bipolar\" amount=\"0x08000000\"", "polarity=\"unipolar2\" amount=\"0x00000000\"");
+	IS_NOTES("source=\"lfo1\" destination=\"pitch\" polarity=\"bipolar\"", "source=\"y\" destination=\"pitch\" polarity=\"unipolar2\"");
+	IS_AUDIO("a unipolar modulation", "source=\"lfo1\" destination=\"pitch\" polarity=\"bipolar\"", "source=\"aftertouch\" destination=\"pitch\" polarity=\"unipolar2\"");
+}
+
+/// DeluQ runs a filter for such a cable (engine patch 0142), the older engine only if something else brings the filter in.
+TEST(DelugeSynthRule, aCableToAFiltersMorphAloneIsAudio) {
+	std::string const open = replaced(kSaw, "lpfFrequency=\"0x10000000\"", "lpfFrequency=\"0x7FFFFFFF\" lpfMorph=\"0x80000000\" hpfFrequency=\"0x80000000\" hpfMorph=\"0x80000000\"");
+	STRCMP_EQUAL("", whyNot(open).c_str());
+	char const* const reason = "a modulation of a filter's morph alone";
+	for (std::string const end : {"lpf", "hpf"}) {
+		std::string const moved = replaced(open, "destination=\"pitch\"", "destination=\"" + end + "Morph\"");
+		STRCMP_EQUAL_TEXT(reason, whyNot(moved).c_str(), end.c_str());
+		// What brings the filter in there too
+		STRCMP_EQUAL_TEXT(end == "lpf" ? "a modulated low-pass filter that opens all the way" : "",
+		                  whyNot(replaced(moved, "destination=\"volume\"", "destination=\"" + end + "Frequency\"")).c_str(), end.c_str());
+		STRCMP_EQUAL_TEXT("", whyNot(replaced(moved, end + "Morph=\"0x80000000\"", end + "Morph=\"0x00000000\"")).c_str(), end.c_str());
+		STRCMP_EQUAL_TEXT("", whyNot(replaced(moved, end == "lpf" ? "lpfFrequency=\"0x7FFFFFFF\"" : "hpfFrequency=\"0x80000000\"", end + "Frequency=\"0x00000000\"")).c_str(), end.c_str());
+		STRCMP_EQUAL_TEXT("", whyNot(replaced(moved, "amount=\"0x08000000\"", "amount=\"0x00000000\"")).c_str(), end.c_str());
+	}
+	std::string const lpf = replaced(open, "destination=\"pitch\"", "destination=\"lpfMorph\"");
+	STRCMP_EQUAL("", whyNot(replaced(lpf, "lpfMode=\"24dB\"", "lpfMode=\"24dBDrive\"")).c_str());
+}
+
+/// Pulled all the way down it sounds on in DeluQ (engine patch 0164). Before its version 0.3.0 the plugin divides by 0 there, which ends the host with it.
+TEST(DelugeSynthRule, anAnalogSquareWhosePulseWidthMayGoAllTheWayDownIsAudio) {
+	std::string const square = replaced(kSaw, "type=\"saw\"", "type=\"analogSquare\"");
+	char const* const reason = "an analog square whose pulse width moves";
+	STRCMP_EQUAL(reason, whyNot(replaced(square, "destination=\"pitch\"", "destination=\"oscAPhaseWidth\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(square, "destination=\"pitch\"", "destination=\"oscBPhaseWidth\"")).c_str());
+	IS_NOTES("destination=\"pitch\"", "destination=\"oscAPhaseWidth\"");
+	STRCMP_EQUAL("an analog square with its pulse width all the way down", whyNot(replaced(square, "defaultParams ", "defaultParams oscAPulseWidth=\"0x80000000\" ")).c_str());
+}
+
+/// A plain low-pass filter that is moved and comes to stand wide open is left out in DeluQ, and runs in the older engine: 0.4 dB duller at the top.
+TEST(DelugeSynthRule, aModulatedLowPassThatOpensAllTheWayIsAudio) {
+	char const* const reason = "a modulated low-pass filter that opens all the way";
+	std::string const moved = replaced(replaced(kSaw, "destination=\"pitch\"", "destination=\"lpfFrequency\""), "lpfResonance", "lpfMorph=\"0x80000000\" lpfResonance");
+	STRCMP_EQUAL("", whyNot(moved).c_str());
+	std::string const open = replaced(moved, "lpfFrequency=\"0x10000000\"", "lpfFrequency=\"0x7FFFFFFF\"");
+	STRCMP_EQUAL(reason, whyNot(open).c_str());
+	STRCMP_EQUAL(reason, whyNot(replaced(open, "24dB", "12dB")).c_str());
+	// By reckoning: three quarters of the way up, a modulation of 0x08000000 falls short, and one of 0x3FFFFFFF doesn't.
+	std::string const high = replaced(moved, "lpfFrequency=\"0x10000000\"", "lpfFrequency=\"0x40000000\"");
+	STRCMP_EQUAL("", whyNot(high).c_str());
+	STRCMP_EQUAL(reason, whyNot(replaced(high, "amount=\"0x08000000\"", "amount=\"0x3FFFFFFF\"")).c_str());
+	STRCMP_EQUAL(reason, whyNot(replaced(high, "amount=\"0x08000000\"", "amount=\"0xC0000001\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(replaced(high, "amount=\"0x08000000\"", "amount=\"0x3FFFFFFF\""), "source=\"lfo1\"", "source=\"y\"")).c_str()); // rests
+	// The others run in both, and so does this one with a morph, or a resonance past the middle.
+	for (std::string const mode : {"24dBDrive", "SVF_Band", "SVF_Notch"}) {
+		STRCMP_EQUAL_TEXT("", whyNot(replaced(open, "24dB", mode)).c_str(), mode.c_str());
+	}
+	STRCMP_EQUAL("", whyNot(replaced(open, "lpfMorph=\"0x80000000\"", "lpfMorph=\"0x00000000\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(open, "lpfResonance=\"0x80000000\"", "lpfResonance=\"0x20000000\"")).c_str());
+	STRCMP_EQUAL(reason, whyNot(replaced(open, "lpfResonance=\"0x80000000\"", "lpfResonance=\"0x00000000\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(kSaw, "lpfFrequency=\"0x10000000\"", "lpfFrequency=\"0x7FFFFFFF\"")).c_str());
+}
+
+/// The older engine's clicks as a note begins. Measured: the same up to the middle of its knob, 19 dB under and worse from 0x10000000 on.
+TEST(DelugeSynthRule, aHighPassLadderWithMuchResonanceIsAudio) {
+	char const* const reason = "the resonance of its high-pass filter";
+	auto const highPass = [&](std::string const& resonance, std::string const& frequency = "0x00000000") {
+		return replaced(kSaw, "lpfFrequency", "hpfFrequency=\"" + frequency + "\" hpfMorph=\"0x80000000\" hpfResonance=\"" + resonance + "\" lpfFrequency");
+	};
+	STRCMP_EQUAL("", whyNot(highPass("0x80000000")).c_str());
+	STRCMP_EQUAL("", whyNot(highPass("0x00000000")).c_str());
+	STRCMP_EQUAL(reason, whyNot(highPass("0x10000000")).c_str());
+	STRCMP_EQUAL(reason, whyNot(replaced(highPass("0x80000000"), "destination=\"pitch\"", "destination=\"hpfResonance\"")).c_str());
+	STRCMP_EQUAL("", whyNot(replaced(highPass("0x10000000"), "HPLadder", "SVF_Band")).c_str());
+	STRCMP_EQUAL("", whyNot(highPass("0x10000000", "0x80000000")).c_str()); // off
+	STRCMP_EQUAL(reason, whyNot(replaced(highPass("0x10000000", "0x80000000"), "destination=\"pitch\"", "destination=\"hpfFrequency\"")).c_str());
+}
+
+/// WARBLE and DIMENSION say since when they are quieter.
+TEST(DelugeSynthRule, aModulationEffectsVersionIsNoReasonOfItsOwn) {
+	IS_AUDIO("its modulation effect", "modFXType=\"none\"", "modFXType=\"dimension\" modFXVersion=\"2\"");
 }
 
 TEST(DelugeSynthRule, theSmoothDistortionCountsOnlyWhereItDistorts) {
@@ -181,10 +264,10 @@ TEST(DelugeSynthRule, aSampledSoundNamesItsFiles) {
 TEST(DelugeSynthRule, whatComesFromOutsideOrMovesIsAudio) {
 	std::string const duckable = replaced(kSaw, "source=\"lfo1\" destination=\"pitch\"", "source=\"compressor\" destination=\"volumePostReverbSend\"");
 	STRCMP_EQUAL("", whyNot(duckable).c_str());
-	STRCMP_EQUAL("other tracks duck it", whyNot(duckable, true).c_str());
+	STRCMP_EQUAL("the ducking by other tracks", whyNot(duckable, true).c_str());
 	STRCMP_EQUAL("", whyNot(kSaw, true).c_str());
 	// Its own notes duck it: the plugin has hits in time with the song there, which DeluQ hasn't.
-	STRCMP_EQUAL("it ducks itself", whyNot(replaced(duckable, "maxVoices", "sideChainSend=\"2147483647\" maxVoices")).c_str());
+	STRCMP_EQUAL("the ducking by its own notes", whyNot(replaced(duckable, "maxVoices", "sideChainSend=\"2147483647\" maxVoices")).c_str());
 	IS_NOTES("maxVoices", "sideChainSend=\"2147483647\" maxVoices");
 	IS_AUDIO("a setting of its that is another by chance with each note", "source=\"lfo1\"", "source=\"random\"");
 	IS_AUDIO("its reverb send moves", "destination=\"pitch\"", "destination=\"reverbAmount\"");
@@ -222,9 +305,7 @@ TEST(DelugeSynthRule, aNameThatOnlyLooksFamiliarIsAudio) {
 
 TEST(DelugeSynthRule, anUnknownValueIsAudioEvenWhenIdle) {
 	IS_NOTES("polarity=\"bipolar\"", "polarity=\"unipolar\"");
-	for (std::string const value : {"new", "unipolar2"}) {
-		IS_AUDIO("a patch cable's polarity", "polarity=\"bipolar\" amount=\"0x3FFFFFE8\"", "polarity=\"" + value + "\" amount=\"0x00000000\"");
-	}
+	IS_AUDIO("a patch cable's polarity", "polarity=\"bipolar\" amount=\"0x3FFFFFE8\"", "polarity=\"new\" amount=\"0x00000000\"");
 	IS_AUDIO("an LFO's shape", "<lfo2 type=\"triangle\"", "<lfo2 type=\"new\"");
 	IS_AUDIO("a setting nobody has compared (syncType)", "syncType=\"0\"", "syncType=\"99\"");
 	IS_AUDIO("a setting nobody has compared (detune)", "detune=\"8\"", "detune=\"new\"");
@@ -292,18 +373,18 @@ TEST(DelugeSynthRule, damagedTextIsAudio) {
 	for (size_t length = 0; length < kSaw.size() - 9; length += 7) {
 		CHECK_TEXT(!bounce::delugeSynthPlays(std::string_view(kSaw).substr(0, length)).asNotes(), kSaw.substr(0, length).c_str());
 	}
-	STRCMP_EQUAL("its sound can't be read", whyNot("").c_str());
-	STRCMP_EQUAL("its sound can't be read", whyNot("<sound><osc1></sound>").c_str());
-	STRCMP_EQUAL("its sound can't be read", whyNot("<sound mode=\"subtractive\" />").c_str());
-	IS_AUDIO("its sound can't be read", "type=\"saw\"", "type=\"new\" type=\"saw\"");
-	IS_AUDIO("its sound can't be read", "type=\"saw\"", "type=\"\"");
-	IS_AUDIO("its sound can't be read", "<patchCables>", "<patchCables /><patchCables>");
-	IS_AUDIO("its sound can't be read", "<unison", "<osc1 type=\"saw\">new</osc1><unison");
+	STRCMP_EQUAL("a sound that can't be read", whyNot("").c_str());
+	STRCMP_EQUAL("a sound that can't be read", whyNot("<sound><osc1></sound>").c_str());
+	STRCMP_EQUAL("a sound that can't be read", whyNot("<sound mode=\"subtractive\" />").c_str());
+	IS_AUDIO("a sound that can't be read", "type=\"saw\"", "type=\"new\" type=\"saw\"");
+	IS_AUDIO("a sound that can't be read", "type=\"saw\"", "type=\"\"");
+	IS_AUDIO("a sound that can't be read", "<patchCables>", "<patchCables /><patchCables>");
+	IS_AUDIO("a sound that can't be read", "<unison", "<osc1 type=\"saw\">new</osc1><unison");
 	std::string deep;
 	for (int i = 0; i < 100000; i++) {
 		deep += "<a>";
 	}
-	STRCMP_EQUAL("its sound can't be read", whyNot(deep).c_str());
+	STRCMP_EQUAL("a sound that can't be read", whyNot(deep).c_str());
 }
 
 /// A song that the bounce's own tests play: every setting that the firmware writes for a plain synth is one the rule knows.

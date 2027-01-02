@@ -12,7 +12,8 @@
 // A track with notes is a MidiTrack: its main sequencer has MidiClips in its slots, and a target for each of MIDI's controllers; its freeze sequencer is an
 // audio track's. The plugin is a PluginDevice in the Devices of the track's DeviceChain, with its class ID as four signed numbers, its state in
 // hexadecimal digits, and always 128 parameters, of which those that it doesn't have are blank. That is how Live 12.4.16 itself has saved a set
-// with such tracks (seen 2026-12-29); one of ours has been opened and played in Live 12.4.17 (2027-01-01).
+// with such tracks (seen 2026-12-29); one of ours has been opened and played in Live 12.4.17 (2027-01-01), with the DeluQ plugin. None with DelugeSynth has
+// been in Live yet. That plugin has 134 parameters, more than Live has places for, so all of them are blank, and its state says the whole sound.
 #include "live_set.h"
 #include "numbered_values.h"
 #include <algorithm>
@@ -24,9 +25,6 @@
 
 namespace bounce {
 namespace {
-/// The DeluQ plugin's class ID, ABCDEF019182FAEB446C7571446C7131, by which Live finds it.
-constexpr uint32_t kPluginId[] = {0xABCDEF01, 0x9182FAEB, 0x446C7571, 0x446C7131};
-constexpr char const* kPluginName = "DeluQ";
 constexpr int kParameters = 128;  ///< That Live has for any plugin
 constexpr int kControllers = 131; ///< MIDI's, and what else a clip can have an envelope for: bends and pressure
 
@@ -349,7 +347,7 @@ private:
 	}
 	/// One of the plugin's knobs, or a blank.
 	Element parameter(int index, LivePlugin const& plugin) {
-		bool const isKnob = index < int(plugin.knobs.size());
+		bool const isKnob = index < int(infoOf(plugin.plugin).knobs);
 		std::string const name = isKnob ? hosted::numbered::kKnobNames[index] : "";
 		int const id = isKnob ? int(hosted::numbered::vst3Id(hosted::numbered::numberOfKnob(index))) : -1;
 		Element all = numbered("PluginFloatParameter", uint64_t(index));
@@ -359,10 +357,11 @@ private:
 		return all.add(element("LastInternalRange", values({{"First", 0}, {"Last", 1}})));
 	}
 	Element pluginDevice(LivePlugin const& plugin) {
-		auto const itsId = [] {
+		PluginInfo const& itself = infoOf(plugin.plugin);
+		auto const itsId = [&] {
 			Element uid = element("Uid");
-			for (size_t i = 0; i < std::size(kPluginId); i++) {
-				uid.add(value("Fields." + std::to_string(i), int(kPluginId[i])));
+			for (size_t i = 0; i < 4; i++) { // eight digits each
+				uid.add(value("Fields." + std::to_string(i), int(uint32_t(std::stoul(std::string(itself.classId + 8 * i, 8), nullptr, 16)))));
 			}
 			return uid;
 		};
@@ -374,7 +373,7 @@ private:
 		preset.add(itsId()).add(value("DeviceType", kInstrument)).add({"ProcessorState", {}, {}, inHex(plugin.state)}).add(element("ControllerState"));
 		preset.add(value("Name", "")).add(element("PresetRef"));
 		Element info = numbered("Vst3PluginInfo", 0, values({{"WinPosX", 100}, {"WinPosY", 100}, {"NumAudioInputs", 0}, {"NumAudioOutputs", 1}, {"IsPlaceholderDevice", false}}));
-		info.add(element("Preset", {std::move(preset)})).add(value("Name", kPluginName)).add(itsId()).add(value("DeviceType", kInstrument));
+		info.add(element("Preset", {std::move(preset)})).add(value("Name", itself.name)).add(itsId()).add(value("DeviceType", kInstrument));
 
 		Element all = numbered("PluginDevice", 0, device());
 		all.add(element("PluginDesc", {std::move(info)})).add(value("MpeEnabled", false)).add(mpe());
