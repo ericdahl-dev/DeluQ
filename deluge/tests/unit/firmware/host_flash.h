@@ -8,15 +8,16 @@
 //
 // The file is written by a thread of the flash's own, an ordinary one: the firmware's thread also renders the audio, a
 // few milliseconds ahead, and a sync to the board's eMMC can take longer than that. The firmware's calls only change
-// the sector in memory. Each save is a new file beside the old one, synced, then renamed over it, so the power going
+// the sector in memory, and hand over a copy of it: there is no lock, which the flash's thread could be put off its core with
+// while the firmware's waits. Each save is a new file beside the old one, synced, then renamed over it, so the power going
 // leaves the old settings or the new ones, never a part of each.
 #pragma once
+#include "sleeping_state.h"
 #include <array>
-#include <condition_variable>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <mutex>
 #include <span>
 #include <string>
 #include <thread>
@@ -39,6 +40,7 @@ struct Options {
 	std::function<void()> asItTakes;
 };
 
+/// Every call is for the firmware's thread (or for one that runs while it doesn't).
 class Flash {
 public:
 	Flash() { sector_.fill(0xFF); }
@@ -56,8 +58,9 @@ public:
 	void close();
 
 	/// As the flash chip does it: erasing sets every bit of the sector, and programming only clears bits. Each is false
-	/// for an address outside the settings' sector. None waits for the disk. Programming asks for a save. Erasing
-	/// doesn't: the firmware always programs right after, and the sector between the two is no settings at all, so no save takes it.
+	/// for an address outside the settings' sector. None waits for the disk, or for the flash's thread.
+	/// Programming asks for a save, of the sector as it is then. Erasing doesn't: the firmware always programs right after,
+	/// and the sector between the two is no settings at all.
 	bool read(uint32_t address, std::span<uint8_t> to);
 	bool erase(uint32_t address);
 	bool program(uint32_t address, std::span<uint8_t const> from);
@@ -66,15 +69,23 @@ private:
 	void load();
 	void keepSaving();
 	bool save(Sector const& sector);
+	void wakeWriter();
 	void log(std::string const& line) const;
 
 	Options options_;
-	std::mutex mutex_; ///< Guards what follows; held only to copy the sector, never while the disk works
-	std::condition_variable changed_;
-	Sector sector_;
-	bool saveAsked_ = false;
-	bool erased_ = false; ///< And not programmed since: no save copies the sector now
-	bool closing_ = false;
+	Sector sector_; ///< The firmware's thread's own
+
+	// The copies to save: one is the firmware's thread's to fill, one waits, and one is the flash's thread's to write. Each
+	// thread swaps its own for the one that waits, so neither ever waits for the other, and a newer save takes an older one's
+	// place.
+	static constexpr uint32_t kFresh = 4; ///< With the waiting copy's number: it is to be saved, and not taken yet
+	std::array<Sector, 3> copies_;
+	uint32_t filling_ = 0; ///< The firmware's thread's
+	std::atomic<uint32_t> waiting_{1};
+	uint32_t writing_ = 2; ///< The flash's thread's
+
+	std::atomic<bool> closing_{false};
+	host_card::SleepingState<uint32_t> calls_{0}; ///< How often the flash's thread was called: it sleeps until the next
 	std::thread writer_;
 };
 
