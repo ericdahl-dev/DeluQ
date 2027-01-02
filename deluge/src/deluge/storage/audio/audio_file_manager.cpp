@@ -1450,6 +1450,17 @@ void AudioFileManager::forgetClusterRead(Cluster const* cluster) {
 	}
 }
 
+// DeluQ patch 0179 begin
+bool AudioFileManager::leaveClusterToItsRead(Cluster& cluster) {
+	CriticalSectionGuard guard;
+	if (!isClusterBeingWritten(&cluster)) {
+		return false;
+	}
+	cluster.sample = nullptr;
+	return true;
+}
+// DeluQ patch 0179 end
+
 void AudioFileManager::finishClusterReads() {
 	while (true) {
 		ClusterRead read{};
@@ -1468,6 +1479,12 @@ void AudioFileManager::finishClusterReads() {
 }
 
 void AudioFileManager::finishClusterRead(Cluster& cluster, int32_t error) {
+	// DeluQ patch 0179 begin: nothing wanted it any more while it was being read, and its Sample may be gone
+	if (cluster.sample == nullptr) {
+		cluster.destroy();
+		return;
+	}
+	// DeluQ patch 0179 end
 	bool unloadable = cluster.unloadable || cluster.sample->unloadable;
 
 	// Converting the data (finishLoadingCluster()) runs the audio routine, which can add and drop reasons on this
@@ -1619,10 +1636,11 @@ void AudioFileManager::removeReasonFromCluster(Cluster& cluster, char const* err
 			// Tell its Cluster to forget it exists
 			cluster.sample->clusters.getElement(cluster.clusterIndex)->cluster = NULL;
 
-			delete &cluster; // It contains nothing, so completely recycle it
+			cluster.destroy(); // It contains nothing, so completely recycle it. DeluQ patch 0179: after its read, if any
 		}
 
-		// DMA may still be writing into it, so it can't be stolen yet. finishClusterRead() will file it away.
+		// DeluQ patch 0179: DMA may still be writing into it: Cluster::mayBeStolen() says no for as long as it is, though it
+		// has no reasons and is beside what may be stolen. finishClusterRead() will file it away.
 		else if (beingRead) {}
 
 		else {

@@ -152,6 +152,13 @@ public:
 	/// @brief Makes sure the SD interrupt is done with @p cluster, and won't hand it back to finish loading, so it can
 	/// be deleted. Waits if it's being read right now. ~Cluster() calls this.
 	void forgetClusterRead(Cluster const* cluster);
+	// DeluQ patch 0179 begin
+	/// Whether a read is writing into @p cluster right now, so its memory mustn't go to anything else.
+	[[nodiscard]] bool isClusterBeingWritten(Cluster const* cluster) const { return clusterBeingRead_ == cluster; }
+	/// For a Cluster that nothing wants any more. If a read is writing into it right now, leaves it to that read, and
+	/// returns true: it then belongs to no Sample, and finishClusterRead() destroys it.
+	bool leaveClusterToItsRead(Cluster& cluster);
+	// DeluQ patch 0179 end
 	/// If songname isn't supplied the file is placed in the main recording folder and named as samples/folder/REC###.
 	/// If song and channel are supplied then it's placed in samples/folder/song/channel_###
 	Error getUnusedAudioRecordingFilePath(String& filePath, String* tempFilePathForRecording,

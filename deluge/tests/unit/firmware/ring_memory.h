@@ -27,6 +27,7 @@ inline constexpr size_t kTxBytes = kTxSamples * sizeof(int32_t);
 // Hidden: the two codecs reach them as they reached their own, with no table of addresses between, also in a
 // position-independent build.
 alignas(kTxBytes) extern int32_t tx[kTxSamples] __attribute__((visibility("hidden")));
-/// Silent in every codec so far: no input yet.
-alignas(64) extern int32_t rx[kRxSamples] __attribute__((visibility("hidden")));
+/// Silent in every codec so far: no input yet. One sample more than the ring, always 0: the engine feeds a recording of
+/// the right input as stereo frames from one sample later, so it reads the one after the ring's end (and doesn't use it).
+alignas(64) extern int32_t rx[kRxSamples + 1] __attribute__((visibility("hidden")));
 } // namespace host_audio::ring_memory

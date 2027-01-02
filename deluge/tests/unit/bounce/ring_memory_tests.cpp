@@ -4,6 +4,7 @@
 #include "CppUTest/TestHarness.h"
 #include "ring_memory.h"
 #include <cstdint>
+#include <iterator>
 extern "C" {
 #include "drivers/ssi/ssi.h"
 }
@@ -22,4 +23,13 @@ TEST(OfflineCodecRings, AreTheRingsMemoryAlignedToItsSize) {
 	auto const place = (int32_t*)getTxBufferCurrentPlace() - getTxBufferStart();
 	CHECK(place >= 0 && place < getTxBufferEnd() - getTxBufferStart());
 	CHECK_EQUAL(0, place % NUM_MONO_OUTPUT_CHANNELS);
+}
+
+// The engine records the right input by reading stereo frames from one sample later (audio_engine.cpp, where it feeds
+// the recorders), so the last frame's second sample is the one after the ring's end: read, though a mono recording
+// doesn't use it. It must be in the ring's memory.
+TEST(OfflineCodecRings, TheSampleAfterTheInputRingIsInItsMemory) {
+	namespace ring = host_audio::ring_memory;
+	int32_t const* const lastRight = getRxBufferEnd() - 1;
+	CHECK(lastRight + NUM_MONO_INPUT_CHANNELS <= std::end(ring::rx));
 }
