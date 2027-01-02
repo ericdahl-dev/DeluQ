@@ -279,8 +279,11 @@ check half-must-be-1-or-2 '! HALF=3 BUILD="$T/half-bad" PATH="$T/bin:$PATH" sh "
 AW=$PWD/../.github/workflows/armhf-cross.yml
 check workflow-runs-both-halves 'grep -q "half: \[1, 2\]" "$AW" && grep -q -e "-e HALF=" "$AW"'
 # The required check must fail unless both halves passed: a job that is skipped counts as passed.
-check workflow-armhf-cross-needs-the-halves 'sed -n "/^  armhf-cross:/,\$p" "$AW" > "$T/last" && grep -q "needs: armhf-half" "$T/last" &&
+last() { sed -n "/^  $1:/,\$p" "$(dirname "$AW")/$1.yml"; }
+check workflow-armhf-cross-needs-the-halves 'last armhf-cross > "$T/last"; grep -q "needs: armhf-half" "$T/last" &&
 	grep -q "if: always()" "$T/last" && grep -qF "needs.armhf-half.result" "$T/last"'
+check workflow-pc-suites-needs-both 'last pc-suites > "$T/last"; grep -qF "needs: [pc-checks, pc-build]" "$T/last" &&
+	grep -q "if: always()" "$T/last" && grep -qF "needs.pc-checks.result" "$T/last" && grep -qF "needs.pc-build.result" "$T/last"'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'

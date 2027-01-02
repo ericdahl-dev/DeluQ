@@ -15,9 +15,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pc-suites:
+  # What needs no build of the suites, beside it.
+  pc-checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,6 +116,36 @@ jobs:
             echo "docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v '$PWD:/src' -w /src deluge-host sh $t"
           done | sh scripts/at-once.sh
 
+  pc-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # scripts/ci-scope.sh compares the merge with its base
+
+      # As in pc-checks.
+      - name: Can this change reach the engine suites?
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh scripts/ci-scope.sh "$EVENT" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.scope.outputs.suites != 'skip'
+
+      - name: Build the deluge-host image
+        if: steps.scope.outputs.suites != 'skip'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: cross
+          file: cross/Dockerfile.host
+          tags: deluge-host
+          load: true
+          cache-from: type=gha,scope=deluge-host
+          cache-to: type=gha,mode=max,scope=deluge-host
+
       # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh
       # (scripts/pc-suites.sh puts them in build-deps, and builds from there either way).
       - name: Cache FetchContent sources
@@ -174,3 +205,19 @@ jobs:
         with:
           path: deluge/build-ccache
           key: ccache-${{ hashFiles('cross/Dockerfile.host') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The required check, by its name: passes only if both jobs did. Always runs, since a skipped job counts as passed.
+  pc-suites:
+    needs: [pc-checks, pc-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both jobs passed
+        env:
+          CHECKS: ${{ needs.pc-checks.result }}
+          BUILD: ${{ needs.pc-build.result }}
+        run: |
+          echo "pc-checks: $CHECKS, pc-build: $BUILD"
+          [ "$CHECKS" = success ] && [ "$BUILD" = success ]
