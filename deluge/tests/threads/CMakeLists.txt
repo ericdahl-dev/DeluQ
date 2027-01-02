@@ -2,7 +2,7 @@
 # its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
 # this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
 # sides), the snapshot's popup text, the surface adapter's runner (its thread, talking MIDI with the Push 2) and the
-# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), the master recorder's ring and writer, the engine-late counters' store, and the Codec ring with its cards. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), the master recorder's ring and writer, the engine-late counters' store, the latest-value slot these and others are read through, and the Codec ring with its cards. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
 cmake_minimum_required(VERSION 3.24)
 project(ThreadTests C CXX)
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
