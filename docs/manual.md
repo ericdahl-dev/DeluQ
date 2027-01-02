@@ -3073,8 +3073,15 @@ With `--notes`, a track is notes only if all of this is so, and else `REPORT.TXT
 - Its notes are the same every time round, or every so many rounds: no chance, Fill, or first or last time only, no sounds locked to notes, not backwards, and no note that sounds on over the end of
   the loop. Swing is in the places of the notes, but an arpeggiator that swings is audio.
 - No other track ducks it.
-- It is panned to the middle, and has no modulation effect (chorus, flanger, phaser and so on), compressor, portamento, stereo width, smooth distortion or lowpass gate, no envelopes of the newer forms, and no LFO in time with the song: the plugin
-  lacks those or may play them otherwise.
+- Its sound has nothing that the plugin lacks or may play otherwise. Any of these makes the track audio:
+  - pan away from the middle, or a modulation (a patch cable) to pan;
+  - a modulation effect (chorus, flanger, phaser, trio and so on), the compressor, a stereo width, or bitcrush or decimation of the smooth kind. The Deluge's old kind is fine;
+  - an LFO that is patched to something and warbles or is in time with the song;
+  - LFO 1, LFO 3 or the sidechain patched as unipolar to the track's volume, delay, arpeggiator rate or an LFO's rate, or patched there with its depth set by another modulation;
+  - envelope 1 with no sustain and a decay no longer than its release, except on DRUM and RXL or with the arpeggiator on. DeluQ then never lets go of a note, and Live does;
+  - an envelope of one of the newer forms, portamento, smooth saturation or the lowpass gate. Most of these aren't heard on DeluQ's own synths, but the track is audio all the same.
+
+  Settings at their defaults don't count, nor does a modulation turned down to nothing. What only the Deluge's own synths have (oscillators, samples, FM modulators) doesn't either.
 
 - **A track for each track,** in the same order, with its name and the nearest of Live's colors. A track without a loop is there too, empty: a MIDI or
   CV track, or one that is silent.

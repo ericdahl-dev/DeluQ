@@ -35,6 +35,28 @@ std::string acid(std::string const& rows, int ticks = 384, char const* synth = k
 	return SongFile(480).hosted(synth, rows, ticks).text();
 }
 
+/// With these cables in the clip's sound, each as cable() makes it.
+std::string withCables(std::string song, std::string const& cables) {
+	replace(song, "</soundParams>", "<patchCables>\n" + cables + "</patchCables>\n</soundParams>");
+	return song;
+}
+/// `inside`: the cables that set how deep it goes
+std::string cable(std::string const& source, std::string const& destination, std::string const& more = "", std::string const& inside = "") {
+	return "<patchCable source=\"" + source + "\"" + (destination.empty() ? "" : " destination=\"" + destination + "\"") + " " + more
+	       + (more.find("amount=") == std::string::npos && more.find("absent=") == std::string::npos ? " amount=\"0x20000000\"" : "")
+	       + (inside.empty() ? " />\n" : ">\n<depthControlledBy>\n" + inside + "</depthControlledBy>\n</patchCable>\n");
+}
+/// The song's first synth with more attributes, or other values of those it has.
+std::string withSound(std::string song, std::string const& attributes) {
+	replace(song, "<sound ", "<sound " + attributes + " ");
+	return song;
+}
+std::string withParams(std::string song, std::string const& attributes) {
+	replace(song, "<soundParams ", "<soundParams " + attributes + " ");
+	return song;
+}
+constexpr char const* kMoves = "0x0000000010000000000000C020000000000000C0"; ///< A parameter that moves in the clip
+
 std::string drumRecord(hosted::Drum::Param param, int value) {
 	hosted::Slot drum;
 	drum.set(hosted::Kind::DRUM);
@@ -110,6 +132,16 @@ TEST_GROUP(LiveNotes) {
 		STRCMP_EQUAL_TEXT("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), why.c_str());
 		CHECK_TEXT(states.empty(), why.c_str());
 		reports("    - audio, since " + why + "\n");
+	}
+	void isNotes(std::string const& what, std::string const& song) {
+		Tag const set = setOf(song);
+		STRCMP_EQUAL_TEXT("MidiTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), (what + "\n" + report()).c_str());
+	}
+	/// The song's one track is audio, since this moves in its clip.
+	void isAudioSinceItMoves(std::string const& name, std::string const& song) {
+		Tag const set = setOf(song);
+		STRCMP_EQUAL_TEXT("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), name.c_str());
+		reports("    - audio, since " + name + " moves in the clip, and the plugin takes a knob's place only now and then\n");
 	}
 	void drumIsAudioWith(hosted::Drum::Param param) {
 		std::string const record = drumRecord(param, 90);
@@ -273,6 +305,126 @@ TEST(LiveNotes, WhatThePluginDoesntPlayAsDeluQDoesIsAudioWithTheReason) {
 	std::string const moves = setOf(song).at("LiveSet/Tracks").inside.at(0).name;
 	STRCMP_EQUAL("AudioTrack", moves.c_str());
 	reports(" moves in the clip, and the plugin takes a knob's place only now and then\n");
+}
+
+// Each of the six as it comes, and with the cables that a new synth has or an old file brings: none of those reaches it.
+TEST(LiveNotes, EachSynthAtItsDefaultsIsNotes) {
+	for (std::string const synth : {"fm1-8p", "303", "mini", "drum", "rxl", "m24"}) {
+		std::string const plain = acid(row(33, note(0, 48)), 384, ("hostedEngine=\"" + synth + "\"").c_str());
+		isNotes(synth, plain);
+		isNotes(synth + " with a new synth's cables",
+		        withCables(plain, cable("velocity", "volume", "polarity=\"bipolar\"") + cable("aftertouch", "volume", "polarity=\"unipolar\"")
+		                              + cable("y", "lpfFrequency")));
+		isNotes(synth + " with its settings written out at their defaults",
+		        withSound(withParams(plain, "portamento=\"0x80000000\" compressorThreshold=\"0x00000000\" saturation=\"0x80000000\" "
+		                                    "modulator1PulseWidth=\"0x00000000\" modulator2PulseWidth=\"0x00000000\""),
+		                  "stereoWidth=\"0\" distortionMode=\"smooth\""));
+	}
+}
+
+TEST(LiveNotes, APanThatIsModulatedIsAudio) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	for (std::string const source : {"velocity", "lfo1", "lfo2"}) {
+		isAudioSince("the plugin doesn't play its pan as DeluQ does", withCables(plain, cable(source, "pan")));
+	}
+	isNotes("a cable to pan turned down to nothing", withCables(plain, cable("velocity", "pan", "amount=\"0x00000000\"")));
+}
+
+// The plugin reads the polarity that DeluQ writes, "unipolar2", as bipolar.
+TEST(LiveNotes, AUnipolarModulationThatIsHeardIsAudio) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	for (std::string const polarity : {"unipolar2", "unipolar"}) { // the second from an older file, loaded as the first
+		isAudioSince("the plugin doesn't play a unipolar modulation as DeluQ does",
+		             withCables(plain, cable("lfo1", "delayRate", "polarity=\"" + polarity + "\"")));
+	}
+	isNotes("a bipolar one", withCables(plain, cable("lfo1", "delayRate", "polarity=\"bipolar\"")));
+	isNotes("one turned down to nothing", withCables(plain, cable("lfo1", "delayRate", "polarity=\"unipolar2\" amount=\"0x00000000\"")));
+	isNotes("one to the Deluge's own filter", withCables(plain, cable("lfo1", "lpfFrequency", "polarity=\"unipolar2\"")));
+	isNotes("one to an effect that is off", withCables(plain, cable("lfo1", "modFXRate", "polarity=\"unipolar2\"")));
+	isNotes("one to the reverb", withCables(plain, cable("lfo1", "reverbAmount", "polarity=\"unipolar2\"")));
+}
+
+TEST(LiveNotes, AModulationWhoseDepthIsModulatedIsAudioIfItIsHeard) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	std::string const depth = cable("lfo3", "");
+	isAudioSince("the plugin doesn't play a modulation whose depth is modulated as DeluQ does", withCables(plain, cable("lfo1", "delayRate", "", depth)));
+	isNotes("one to the Deluge's own pitch", withCables(plain, cable("lfo1", "pitch", "", depth)));
+	isNotes("one that the clip doesn't have", withCables(plain, cable("lfo1", "delayRate", "absent=\"1\"", depth)));
+	isNotes("a depth turned down to nothing", withCables(plain, cable("lfo1", "delayRate", "", cable("lfo3", "", "amount=\"0x00000000\""))));
+}
+
+// DeluQ never lets such a note go, and Live does. DRUM and RXL don't heed it.
+TEST(LiveNotes, NotesWithoutASustainAreAudioOnASynthThatHoldsThem) {
+	std::string const rows = row(33, note(0, 48));
+	auto const unheld = [](std::string song) {
+		replace(song, "sustain=\"0x7FFFFFFF\" release=\"0x80000000\"", "sustain=\"0x80000000\" release=\"0x7FFFFFFF\"");
+		return song;
+	};
+	for (std::string const synth : {"fm1-8p", "303", "mini", "m24"}) {
+		isAudioSince("the plugin doesn't play an envelope 1 without a sustain as DeluQ does", unheld(acid(rows, 384, ("hostedEngine=\"" + synth + "\"").c_str())));
+	}
+	for (std::string const synth : {"drum", "rxl"}) {
+		isNotes(synth, unheld(acid(rows, 384, ("hostedEngine=\"" + synth + "\"").c_str())));
+	}
+	std::string arpeggio = unheld(acid(rows));
+	replace(arpeggio, "<soundParams ", "<arpeggiator mode=\"arp\" arpMode=\"arp\" noteMode=\"up\" octaveMode=\"up\" numOctaves=\"2\" syncLevel=\"5\" />\n<soundParams ");
+	isNotes("an arpeggio, whose notes are let go", arpeggio);
+}
+
+TEST(LiveNotes, EachOtherSettingThatThePluginIgnoresIsAudio) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	isAudioSince("the plugin doesn't play its stereo width as DeluQ does", withSound(plain, "stereoWidth=\"25\""));
+	for (std::string const crush : {"bitCrush", "sampleRateReduction"}) {
+		std::string crushed = withSound(plain, "distortionMode=\"smooth\"");
+		replace(crushed, crush + "=\"0x80000000\"", crush + "=\"0x10000000\"", crushed.find("<soundParams "));
+		isAudioSince("the plugin doesn't play its distortion as DeluQ does", crushed);
+		replace(crushed, "distortionMode=\"smooth\"", "distortionMode=\"legacy\"");
+		isNotes("the Deluge's old distortion", crushed);
+	}
+	std::string const ahd = "<envelope1Settings mode=\"ahd\" curve=\"20\" />\n</sound>";
+	std::string held = plain;
+	replace(held, "</sound>", ahd);
+	isAudioSince("the plugin doesn't play the form of its envelopes as DeluQ does", held);
+	std::string trio = plain;
+	replace(trio, "modFXType=\"none\"", "modFXType=\"trio\"", trio.find("<sound "));
+	isAudioSince("the plugin doesn't play its modulation effect as DeluQ does", trio);
+	for (std::string const lfo : {"lfo1", "lfo3"}) {
+		std::string warbles = plain;
+		replace(warbles, "</sound>", "<" + lfo + " type=\"warbler\" syncLevel=\"0\" warbleVersion=\"2\" />\n</sound>");
+		isNotes("an LFO to nothing", warbles);
+		isAudioSince("the plugin doesn't play its warbling LFO as DeluQ does", withCables(warbles, cable(lfo, "delayRate")));
+	}
+}
+
+TEST(LiveNotes, ASettingThatOnlyMovesIsAudio) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	std::string pans = plain;
+	replace(pans, "pan=\"0x00000000\"", std::string("pan=\"") + kMoves + "\"", pans.find("<soundParams "));
+	isAudioSinceItMoves("Master Pan", pans);
+	for (std::string const name : {"compressorThreshold", "portamento", "saturation"}) {
+		Tag const set = setOf(withParams(plain, name + "=\"" + kMoves + "\""));
+		STRCMP_EQUAL_TEXT("AudioTrack", set.at("LiveSet/Tracks").inside.at(0).name.c_str(), name.c_str());
+		reports(" moves in the clip, and the plugin takes a knob's place only now and then\n");
+	}
+	isAudioSinceItMoves("a modulation's depth", withCables(plain, cable("lfo1", "delayRate", std::string("amount=\"") + kMoves + "\"")));
+}
+
+// What the plugin ignores too, but only the Deluge's own voices have: a track isn't audio for it, and it isn't heard.
+TEST(LiveNotes, WhatOnlyTheDelugesOwnVoicesHaveIsNotesAndNotHeard) {
+	std::string const plain = acid(row(33, note(0, 48)));
+	isNotes("without", plain);
+	std::string const loop = "01 0 - SECTION 1.WAV";
+	std::string const asItWas = exported::bytesOf(share / "OUT" / "Clips" / loop);
+	CHECK(asItWas.size() > 1000);
+	std::string const ranges = "loopCrossfadeMs=\"20\" rrMode=\"1\" variantVolume=\"10\" velocityRangeMin=\"20\" velocityRangeMax=\"90\"";
+	std::string song = withParams(plain, "modulator1PulseWidth=\"0x20000000\" modulator2PulseWidth=\"0x20000000\"");
+	replace(song, "<osc1 type=\"sine\"", "<osc1 type=\"supersaw\" " + ranges);
+	replace(song, "</osc1>", "<roundRobinAlternates>\n<alternate fileName=\"\" variantVolume=\"10\" velocityRangeMin=\"20\" velocityRangeMax=\"90\">\n"
+	                         "<zone startSamplePos=\"0\" endSamplePos=\"9\" />\n</alternate>\n</roundRobinAlternates>\n</osc1>");
+	replace(song, "</sound>", "<modulator1 transpose=\"7\" warp=\"bar\" ratio=\"150\" detune=\"10\" />\n"
+	                          "<modulator2 transpose=\"7\" warp=\"bell\" ratio=\"150\" detune=\"10\" routing=\"chain\" />\n</sound>");
+	isNotes("with them", song);
+	CHECK(asItWas == exported::bytesOf(share / "OUT" / "Clips" / loop));
 }
 
 TEST(LiveNotes, DrumWithOrWithoutClickStaysNotes) {

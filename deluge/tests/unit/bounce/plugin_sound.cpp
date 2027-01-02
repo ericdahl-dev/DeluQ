@@ -172,9 +172,19 @@ void withoutReverb(Tag& sound) {
 	}
 }
 
+/// Whether a cable changes what one of DeluQ's synths plays. Those have none of the Deluge's voices, so only a cable to what the whole sound has does: its
+/// delay, its volume, its arpeggiator. The reverb isn't in the plugin's sound, and a sound with a modulation effect is audio in any case.
+bool isHeard(PatchCable& cable, SoundInstrument& synth, ParamManager& manager) {
+	int32_t const to = cable.destinationParamDescriptor.getJustTheParam();
+	return cable.destinationParamDescriptor.isJustAParam() && cable.param.containsSomething(0) && to >= params::FIRST_GLOBAL && to < params::GLOBAL_NONE
+	       && to != params::GLOBAL_REVERB_AMOUNT && to != params::GLOBAL_MOD_FX_DEPTH && to != params::GLOBAL_MOD_FX_RATE
+	       && synth.maySourcePatchToParam(cable.from, to, &manager) == PatchCableAcceptance::ALLOWED;
+}
+
 /// What the plugin's older engine doesn't have, or plays otherwise (Dex 97qr2sfg; measured for the plugin's trial, 2026-12-29), and what nobody has compared.
-std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager& manager) {
+std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, InstrumentClip& clip) {
 	std::vector<std::string> unknown;
+	ParamManagerForTimeline& manager = clip.paramManager;
 	UnpatchedParamSet& unpatched = *manager.getUnpatchedParamSet();
 	auto const at = [&](int32_t param) { return unpatched.params[param].getCurrentValue(); };
 	constexpr int32_t kOff = -2147483647 - 1;
@@ -191,7 +201,10 @@ std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager
 	if (synth.lpfMode == FilterMode::LPG) {
 		unknown.emplace_back("its lowpass gate");
 	}
-	if (manager.getPatchedParamSet()->params[params::LOCAL_PAN].getCurrentValue() != 0) {
+	PatchCableSet& cables = *manager.getPatchCableSet();
+	auto const anyCable = [&](auto const& is) { return std::any_of(cables.patchCables, cables.patchCables + cables.numPatchCables, is); };
+	if (manager.getPatchedParamSet()->params[params::LOCAL_PAN].getCurrentValue() != 0
+	    || anyCable([](PatchCable& cable) { return cable.destinationParamDescriptor.isSetToParamWithNoSource(params::LOCAL_PAN) && cable.param.containsSomething(0); })) {
 		unknown.emplace_back("its pan"); // the older engine leaves a hosted synth in the middle
 	}
 	if (synth.stereoWidth != 0) {
@@ -210,7 +223,23 @@ std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager
 	if (std::any_of(synth.envelopeConfig.begin(), synth.envelopeConfig.end(), [](auto const& envelope) { return !envelope.isDefault(); })) {
 		unknown.emplace_back("the form of its envelopes");
 	}
-	PatchCableSet& cables = *manager.getPatchCableSet();
+	// A clip never lets go of a note whose envelope 1 doesn't hold it, on one of our synths either (Sound::allowNoteTails()). Live does. Two of ours don't heed it.
+	bool const heedsTheEnd = synth.hosted_.kind() != hosted::Kind::DRUM && synth.hosted_.kind() != hosted::Kind::RXL;
+	if (heedsTheEnd && clip.arpSettings.mode == ArpMode::OFF && synth.envelopeConfig[0].isDefault() && !synth.envelopeHasSustainEver(0, &manager)) {
+		unknown.emplace_back("an envelope 1 without a sustain");
+	}
+	auto const heard = [&](PatchCable& cable) { return isHeard(cable, synth, manager); };
+	if (anyCable([&](PatchCable& cable) { return heard(cable) && cable.isAdditiveUnipolar(); })) {
+		unknown.emplace_back("a unipolar modulation"); // DeluQ writes "unipolar2", and the older engine takes that for bipolar
+	}
+	// When another cable to the same parameter moves, the older engine forgets the depth of this one.
+	if (anyCable([&](PatchCable& cable) {
+		    ParamDescriptor depth = cable.destinationParamDescriptor;
+		    depth.addSource(cable.from);
+		    return heard(cable) && anyCable([&](PatchCable& other) { return other.destinationParamDescriptor == depth && other.param.containsSomething(0); });
+	    })) {
+		unknown.emplace_back("a modulation whose depth is modulated");
+	}
 	for (int32_t i = 0; i < cables.numPatchCables; i++) {
 		constexpr std::pair<PatchSource, LFO_ID> kLfos[] = {
 		    {PatchSource::LFO_GLOBAL_1, LFO1_ID}, {PatchSource::LFO_LOCAL_1, LFO2_ID}, {PatchSource::LFO_GLOBAL_2, LFO3_ID}, {PatchSource::LFO_LOCAL_2, LFO4_ID}};
@@ -230,7 +259,7 @@ std::vector<std::string> unknownToThePlugin(SoundInstrument& synth, ParamManager
 
 PluginSound pluginSoundOf(SoundInstrument& synth, InstrumentClip& clip) {
 	PluginSound sound;
-	sound.unknown = unknownToThePlugin(synth, clip.paramManager);
+	sound.unknown = unknownToThePlugin(synth, clip);
 	Collector all;
 	all.root.name = "sound";
 	all.writeAttribute("firmwareVersion", "c1.3.0", true); // the plugin's own, whose settings these are
