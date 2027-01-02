@@ -291,6 +291,12 @@ the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmark
 minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`. `DELUQ_LOCK_MEMORY=touched` there keeps every page
 of the engine's memory in memory once it is used, and `DELUQ_LOCK_MEMORY=1` reads all of it in ahead as well; off unless set, and not yet tried on the board.
+`DELUQ_CARD_READS=1` there has each status line say how long the card took over the pieces of samples it read since the line before:
+`; 412 card reads, mean 0.31 ms, longest 4.20 ms (12 up to 0.1 ms, 399 up to 0.5, 1 up to 5), 2 waited for`. Each count in the brackets
+leaves out those before it. **waited for** counts the reads whose end the engine stood waiting for: a piece wanted at once, as when a clip's
+view opens, while the sound goes on, or one given up while it was read, while no sound is rendered. Loading and saving files, which
+wait for the card too, aren't in it. A piece that the board still has in its memory counts as a read, a very short one. Off unless set, and not yet tried on
+the board.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
@@ -386,6 +392,12 @@ interface) not there` (or `gone`), and `found` when it is back.
 That holds too while a song you loaded waits for the playing one's loop to end: it waits until the card is back, then
 starts at the loop's end. (Before, the engine didn't look for the card in that wait, and only Play got out of it. Passes
 the engine's tests; not yet tried on the board.)
+
+What the Push 2 and the HDMI screen show goes on as with a sound card: popups go away by themselves, lights blink, the pads
+get their colors back after a song is loaded, and a button held is told from one tapped. (Before, all of these stood still
+until a card was there.) Play pressed with no card turns the song on, but it waits at its start, silent, and plays
+from there once a card is there, as before. With the song stopped, Note Repeat's repeats wait for the card too, and so does a
+stem export that isn't rendered offline. (Passes the engine's tests; not yet tried on the board.)
 
 Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
 plugged back in the sound came back within a few seconds. The log then read `sound card hw:EVO4 gone` and `found after

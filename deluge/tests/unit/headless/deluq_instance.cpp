@@ -7,6 +7,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "headless_env.h"
+#include "host_card.h"
 #include "host_flash.h"
 #include "host_realtime.h"
 #include "host_stop.h"
@@ -16,6 +17,7 @@
 #include "model/song/song.h"
 #include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
+#include "no_card_timer.h"
 #include "note_repeat_engine.h"
 #include "share_sync_engine.h"
 #include "song_clock.h"
@@ -233,6 +235,7 @@ Config Config::fromEnvironment() {
 	if (char const* frames = std::getenv("DELUQ_CARD_FRAMES"); frames != nullptr && frames[0] != '\0') {
 		config.cardFrames = host_audio::cardFramesFrom(frames, config.cardFramesRefused);
 	}
+	config.timeCardReads = envFlag("DELUQ_CARD_READS");
 	config.padLatencyHits = unsigned(std::max(envSeconds("DELUQ_PAD_LATENCY", 0), 0.0));
 	if (char const* csv = std::getenv("DELUQ_PAD_LATENCY_CSV"); csv != nullptr) {
 		config.padLatencyCsv = csv;
@@ -286,6 +289,7 @@ Instance::Instance(Config config)
 		host_flash::flash().open(
 		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
 	}
+	host_card::timeReads(config_.timeCardReads); // before the boot, so the first line has the song's loading too
 	bootOnce();
 	soundedAtOnce_ = std::exchange(Voice::soundsAtOnce, config_.notesSoundAtOnce);
 	if (!config_.notesSoundAtOnce) {
@@ -465,7 +469,7 @@ host_main::AudioRoutineTiming Instance::addTiming() {
 
 void Instance::count() {
 	if (playStarted_) {
-		uint32_t const sample = AudioEngine::audioSampleTimer;
+		uint32_t const sample = no_card_timer::rendered();
 		report_.rendered += uint32_t(sample - lastSample_); // the timer wraps (27 hours at 44.1 kHz)
 		lastSample_ = sample;
 	}
@@ -511,6 +515,7 @@ void Instance::housekeeping(When when) {
 	}
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	no_card_timer::tick(cardPlaying); // the firmware's UI timers go on without one
 	showWrongRate(cardPlaying);
 	track_outputs::follow(host_audio::trackPairs()); // before the first render for a card just opened
 	cardFilled_ = cardFilled_ && cardPlaying && keeper_.opens() == filledAtOpen_; // a card opened again starts empty too
@@ -543,7 +548,7 @@ void Instance::housekeeping(When when) {
 			}
 			playbackHandler.setupPlaybackUsingInternalClock();
 		}
-		lastSample_ = AudioEngine::audioSampleTimer;
+		lastSample_ = no_card_timer::rendered();
 		host_main::resetAudioRoutineTiming();
 		playStarted_ = true;
 		playStartedAt_ = now;
@@ -568,7 +573,7 @@ void Instance::housekeeping(When when) {
 	count();
 	if (when == When::betweenSlices) {
 		share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
-		host_main::hurry(share_sync_engine::busy());
+		host_main::hurry(share_sync_engine::busy() || !cardPlaying); // without a card its timers move only here
 	}
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
@@ -599,6 +604,7 @@ void Instance::housekeeping(When when) {
 		                .wrongRate = cardPlaying ? wrongRate_ : "",
 		                .cardFrames = host_audio::cardFrames(),
 		                .cardWatch = host_audio::takeCardWatch(),
+		                .cardReads = host_card::takeReadTimes(),
 		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		sayFirstLate();
@@ -698,6 +704,7 @@ Report const& Instance::stop() {
 		count();
 	}
 	report_.soundCardOpens = config_.waitForSoundCard ? keeper_.opens() : cardOpen_ ? 1 : 0;
+	no_card_timer::tick(true); // the time from here to another instance is nobody's
 	keeper_.stop();
 	share_sync_engine::finishWaiting(); // a save just made reaches the share before the engine goes
 	if (cardOpen_) {
@@ -930,6 +937,27 @@ std::string statusLine(Figures const& figures) {
 		    host_audio::CardWatch::kVeryLongUs * 1e-3);
 		if (watch.leastHeld != host_audio::CardWatch::Figures::kUnknown) {
 			add(line, ", at least %d frames left", (int)watch.leastHeld);
+		}
+	}
+	if (figures.cardReads) {
+		using host_card::ReadTimes;
+		ReadTimes::Figures const& reads = *figures.cardReads;
+		if (reads.count == 0) {
+			line += "; no card reads";
+		}
+		else {
+			add(line, "; %u card reads, mean %.2f ms, longest %.2f ms", (unsigned)reads.count,
+			    reads.totalUs * 1e-3 / reads.count, reads.longestUs * 1e-3);
+			separator = " (";
+			for (size_t i = 0; i < reads.spread.size(); i++) {
+				if (reads.spread[i] != 0) {
+					bool const over = i == ReadTimes::kUpToUs.size();
+					add(line, "%s%u %s %g%s", separator, (unsigned)reads.spread[i], over ? "over" : "up to",
+					    ReadTimes::kUpToUs[over ? i - 1 : i] * 1e-3, *separator == ' ' ? " ms" : "");
+					separator = ", ";
+				}
+			}
+			add(line, "), %u waited for", (unsigned)reads.waitedFor);
 		}
 	}
 	separator = "; the longest a command held the engine's thread:";

@@ -11,6 +11,7 @@
 #include "model/clip/instrument_clip.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "no_card_timer.h"
 #include "note_repeat.h"
 #include "pic_pads.h"
 #include "playback/playback_handler.h"
@@ -29,8 +30,8 @@ void (*pressHook)() = nullptr; // setPressHook()'s
 class FirmwarePort : public Port {
 public:
 	Moment now() override {
-		freeTicks_ += double(uint32_t(AudioEngine::audioSampleTimer - lastSample_)) / currentSong->getTimePerTimerTickFloat();
-		lastSample_ = AudioEngine::audioSampleTimer;
+		freeTicks_ += double(uint32_t(no_card_timer::rendered() - lastSample_)) / currentSong->getTimePerTimerTickFloat();
+		lastSample_ = no_card_timer::rendered();
 		bool const playing = playbackHandler.isEitherClockActive();
 		bool const noteView = inNoteView();
 		if (noteView) {
@@ -133,8 +134,10 @@ private:
 	}
 
 	Clip* clip_ = nullptr; ///< The clip Note view was last on, only compared until it is the current one again
-	double freeTicks_ = 0; ///< Ticks at the song's tempo as it was at each, unswung: the clock while none runs
-	uint32_t lastSample_ = AudioEngine::audioSampleTimer;
+	/// Ticks at the song's tempo as it was at each, unswung: the clock while none runs. Of what is rendered: with no sound
+	/// card no voice ends, and repeats would pile up until there is one.
+	double freeTicks_ = 0;
+	uint32_t lastSample_ = no_card_timer::rendered();
 };
 
 FirmwarePort& port() {

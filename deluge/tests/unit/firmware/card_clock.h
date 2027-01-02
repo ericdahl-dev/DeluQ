@@ -8,16 +8,16 @@
 // transfer (snd_usb_pcm_delay()): on the board 1 reading in 80. So of each block of readings (0.4 s) the middle one counts, by
 // how late it is, and the line goes through the last 64 of those (24 s). A few readings far off, or a stall, move nothing.
 //
-// Pure: no clock is read and no card asked here. The player writes, any thread reads the line (a sequence lock: the player
-// never waits). Nothing allocates.
+// Pure: no clock is read and no card asked here. The player writes, any thread reads the line (latest_slot.h).
+// Nothing waits or allocates.
 #pragma once
+#include "latest_slot.h"
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace host_audio {
 
@@ -62,7 +62,8 @@ public:
 		blocks_ = 0;
 		readings_ = 0;
 		skip_ = kSkipped;
-		publish({}, false);
+		last_ = {};
+		line_.clear();
 	}
 	/// The card says it has played this many frames, at this time.
 	void read(uint64_t played, int64_t ns) {
@@ -73,7 +74,7 @@ public:
 		block_[readings_++] = {played, ns};
 		if (blocks_ == 0 && readings_ % 8 == 0) {
 			Point const now = middle();
-			publish({now.frame, now.ns, rate_, rateKnown_}, true);
+			publish({now.frame, now.ns, rate_, rateKnown_});
 		}
 		if (readings_ == kBlockReadings) {
 			endBlock(middle());
@@ -81,28 +82,13 @@ public:
 		}
 	}
 
-	/// From any thread: the line now. False if nothing is known yet, or each try met a write.
+	/// From any thread: the line now. False if nothing is known yet, or newer lines overtook each try.
 	bool line(CardLine& line) const {
-		constexpr int kTries = 64;
-		for (int tries = 0; tries < kTries; tries++) {
-			uint32_t const before = sequence_.load(std::memory_order_acquire);
-			if (before & 1) {
-				continue;
-			}
-			Words words;
-			for (size_t i = 0; i < words.size(); i++) {
-				words[i] = published_[i].load(std::memory_order_relaxed);
-			}
-			std::atomic_thread_fence(std::memory_order_acquire);
-			if (sequence_.load(std::memory_order_relaxed) == before) {
-				if (words[3] == 0) {
-					return false;
-				}
-				line = {words[0], (int64_t)words[1], std::bit_cast<double>(words[2]), words[3] == 2};
-				return true;
-			}
+		std::optional<CardLine> const last = line_.read();
+		if (last) {
+			line = *last;
 		}
-		return false;
+		return last.has_value();
 	}
 
 private:
@@ -134,7 +120,7 @@ private:
 			fit();
 		}
 		else { // too few for a rate
-			publish({now.frame, now.ns, rate_, rateKnown_}, true);
+			publish({now.frame, now.ns, rate_, rateKnown_});
 		}
 	}
 	/// The least squares line through the blocks there are.
@@ -156,19 +142,11 @@ private:
 		}
 		rate_ = ((double)n * xy - x * y) / spread;
 		rateKnown_ = true;
-		publish({newest.frame, newest.ns + (int64_t)std::llround((y - rate_ * x) / (double)n), rate_, true}, true);
+		publish({newest.frame, newest.ns + (int64_t)std::llround((y - rate_ * x) / (double)n), rate_, true});
 	}
-	void publish(CardLine const& line, bool known) {
+	void publish(CardLine const& line) {
 		last_ = line;
-		Words const words{line.frame, (uint64_t)line.ns, std::bit_cast<uint64_t>(line.nsPerFrame),
-		                  known ? (line.rateKnown ? 2u : 1u) : 0u};
-		uint32_t const at = sequence_.load(std::memory_order_relaxed);
-		sequence_.store(at + 1, std::memory_order_relaxed);
-		std::atomic_thread_fence(std::memory_order_release);
-		for (size_t i = 0; i < words.size(); i++) {
-			published_[i].store(words[i], std::memory_order_relaxed);
-		}
-		sequence_.store(at + 2, std::memory_order_release);
+		line_.put(line);
 	}
 
 	double rate_ = CardLine::kNominalNs;
@@ -179,11 +157,7 @@ private:
 	std::array<Point, kBlocks> points_{};
 	size_t blocks_ = 0; ///< Since the start or the interruption
 	CardLine last_{};
-
-	using Words = std::array<uint64_t, 4>;
-	std::atomic<uint32_t> sequence_{0}; ///< Odd while the line is written
-	std::array<std::atomic<uint64_t>, 4> published_{};
-	static_assert(std::atomic<uint64_t>::is_always_lock_free);
+	latest::Slot<CardLine> line_; ///< Nothing in it while nothing is known
 };
 
 } // namespace host_audio

@@ -322,6 +322,23 @@ TEST(EngineStatusLine, SaysHowNearTheCardCameToRunningDry) {
 	             endOf(128, {.longestUs = 751}).c_str());
 }
 
+// How long the card took over the sample clusters' reads (read_times.h), only when they are timed (DELUQ_CARD_READS=1).
+TEST(EngineStatusLine, SaysHowLongTheCardsReadsTook) {
+	auto const endOf = [](std::optional<host_card::ReadTimes::Figures> const& reads) {
+		std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012, .cardReads = reads});
+		return line.substr(line.find(" on CPU)"));
+	};
+	STRCMP_EQUAL(" on CPU)", endOf({}).c_str());
+	STRCMP_EQUAL(" on CPU); no card reads", endOf(host_card::ReadTimes::Figures{}).c_str());
+	STRCMP_EQUAL(" on CPU); 4 card reads, mean 15.05 ms, longest 60.00 ms (2 up to 0.1 ms, 1 up to 0.5, 1 over 50), 1 waited for",
+	             endOf(host_card::ReadTimes::Figures{.count = 4,
+	                                                 .totalUs = 60200,
+	                                                 .longestUs = 60000,
+	                                                 .waitedFor = 1,
+	                                                 .spread = {2, 0, 1, 0, 0, 0, 0, 0, 1}})
+	                 .c_str());
+}
+
 // DELUQ_CARD_FRAMES: 128 unless it is 96 or 64, for a test; anything else is refused in words, and 128.
 TEST(EngineStatusLine, TheCardsBufferIsASettingWithThreeValues) {
 	std::string refused;

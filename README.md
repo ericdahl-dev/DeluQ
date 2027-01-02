@@ -51,6 +51,10 @@ what the HDMI screen shows.
   with its test), `card-swap.py` (the deploy's swap, which loses no file, and the way back, with its test),
   `thread-tests.sh` (ThreadTests, below), `stress.sh` (the stress test, below), `song-view-fuzz.sh` (the song view's, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
+  `clip-compare.py` says in words how two WAV clips differ: shift, level, where, tone by bands, clicks that only one has.
+  `python3 -I scripts/clip-compare.py <old.wav> <new.wav>` (`--json` for the figures, `--selftest` for its test) exits with
+  0 if the samples are the same, 1 if they differ, 2 if it can't compare them. A pull request that comes with a pair of
+  clips, old and new, gives its figures for them.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
   `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.

@@ -7,6 +7,7 @@
 #include "allocator_blocks.h"
 #include "boot_once.h"
 #include "memory/general_memory_allocator.h"
+#include "host_card.h"
 #include "instruments.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_cluster.h"
@@ -250,6 +251,30 @@ TEST(SampleStreaming, ALongSamplePlaysToItsEndStreamedFromTheCard) {
 
 	kit.strike();
 	playsTheSineToItsEnd(kit, kFrames);
+}
+
+// Each of those reads is timed, if that is asked for (DELUQ_CARD_READS): a cluster a read.
+TEST(SampleStreaming, ItsReadsOfTheCardAreTimedIfAskedFor) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	constexpr uint32_t kFrames = 3 * kRate;
+	constexpr char const* kTimedPath = "SAMPLES/DELUQTST/TIMED.WAV"; // its own file, so that none of it is loaded
+	putASineOnTheCard(kTimedPath, kFrames);
+	KitPlayingFromTheCard kit(kTimedPath);
+	int const loadedAtFirst = loadedClusters(*kit.sample());
+	kit.strike();
+	CHECK_FALSE(host_card::takeReadTimes().has_value());
+	host_card::timeReads(true);
+	playsTheSineToItsEnd(kit, kFrames);
+	auto const reads = host_card::takeReadTimes();
+	host_card::timeReads(false);
+	CHECK(reads.has_value());
+	CHECK(reads->count >= uint32_t(loadedClusters(*kit.sample()) - loadedAtFirst));
+	CHECK(reads->count > 0);
+	CHECK(reads->longestUs > 0);
+	CHECK(reads->totalUs >= reads->longestUs);
 }
 
 // Under memory pressure, as once the Deluge's SDRAM is full, the allocator steals back the clusters a sample has

@@ -6,7 +6,7 @@ extern "C" {
 
 namespace host_audio::ring_memory {
 alignas(kTxBytes) int32_t tx[kTxSamples];
-alignas(64) int32_t rx[kRxSamples];
+alignas(64) int32_t rx[kRxSamples + 1];
 } // namespace host_audio::ring_memory
 
 // NOLINTBEGIN(readability-identifier-naming)

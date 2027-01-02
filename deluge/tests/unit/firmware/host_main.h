@@ -29,7 +29,8 @@ void audioRoutineNow();
 // the ring stays full. With 2 of its 4 periods gone, the engine takes itself for overloaded and culls a voice.
 void audioRoutineIfDue();
 // The firmware's thread: whether the host has work between slices that wants them often (the share sync's steps,
-// share_sync_engine.h): then a slice is 5 ms, not a tenth of a second, until it is set back.
+// share_sync_engine.h; the firmware's timer while there is no sound card, no_card_timer.h): then a slice is 5 ms, not a
+// tenth of a second, until it is set back.
 void hurry(bool often);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:

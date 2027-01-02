@@ -13,9 +13,8 @@
 //   count, which reads the ring's position, can miss.
 //
 // The firmware's thread collects them after each audio routine call (engine_late_engine.cpp, collect()) and publishes
-// them here under a sequence lock, as engine_status does: one writer that never waits, readers on any thread that
-// retry. The player adds its late periods with one relaxed atomic. Nothing here allocates, locks or waits. No firmware
-// headers: ThreadTests builds this file.
+// them here through a latest-value slot (latest_slot.h), for readers on any thread. The player adds its late periods with
+// one relaxed atomic. Nothing here allocates, locks or waits. No firmware headers: ThreadTests builds this file.
 //
 // Its readers: deluq's status line and stop report (deluq_instance.cpp) and the voice benchmark (VoiceBench). The
 // counts run from the program's start and never go back: a reader keeps its own copy to take "new" figures from. The
@@ -65,7 +64,7 @@ struct Counts {
 void publish(Counts const& counts);
 
 /// Any thread: the counts last published (all zeros but fewestQueued, with published 0, before the first), with
-/// latePeriods the player's count now. False, leaving counts as they were, if a publish was under way each time this
+/// latePeriods the player's count now. False, leaving counts as they were, if newer ones overtook it each time this
 /// tried.
 bool read(Counts& counts);
 
