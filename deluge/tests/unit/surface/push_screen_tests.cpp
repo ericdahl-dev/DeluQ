@@ -31,6 +31,7 @@ public:
 				return false;
 			}
 		}
+		transfers_++;
 		frames_.write(transfer);
 		changed_.notify_all();
 		return true;
@@ -59,6 +60,11 @@ public:
 		changed_.wait_for(lock, std::chrono::seconds(5), [&] { return frames_.frames().size() >= frames; });
 		return frames_.frames();
 	}
+	/// Transfers taken, headers and chunks.
+	size_t transfers() {
+		std::lock_guard lock(mutex_);
+		return transfers_;
+	}
 	std::vector<std::thread::id> threads() {
 		std::lock_guard lock(mutex_);
 		return threads_;
@@ -76,6 +82,7 @@ private:
 	std::vector<Clock::time_point> headersAt_;
 	bool held_ = false;
 	int refusals_ = 0;
+	size_t transfers_ = 0;
 };
 
 auto const kPins = display_pin::pins();
@@ -87,6 +94,8 @@ display_pin::OledPicture const kFullShown(kFull.image);
 display_pin::OledPicture const kNoiseShown(kNoise.image);
 /// No repeat comes during a test that isn't about repeats.
 constexpr double kNoRepeat = 3600;
+/// Nor does the stop's wait for a frame run out, however busy this computer is.
+constexpr double kNoHurry = 3600;
 } // namespace
 
 TEST_GROUP(PushScreen){};
@@ -153,12 +162,12 @@ TEST(PushScreen, AFailedFrameIsTriedAgainWithNobodyCalling) {
 	CHECK_EQUAL(1, counts.failed);
 }
 
-// Asked to stop, the screen finishes the frame being sent, which goes whole, and drops the image waiting behind it;
-// stop() waits for that frame, and after it the display is never written to.
+// Asked to stop, the screen finishes the frame being sent, which goes whole if the display takes it in time, and drops the
+// image waiting behind it; stop() waits for that frame, and after it the display is never written to.
 TEST(PushScreen, StopWaitsForTheFrameBeingSentAndDropsTheOneWaiting) {
 	HeldDisplay display;
 	display.hold();
-	surface::PushScreen screen(display, kNoRepeat);
+	surface::PushScreen screen(display, kNoRepeat, kNoHurry);
 	screen.show(kBlankShown);
 	CHECK(display.waitForHeaders(1));
 	screen.show(kFullShown);
@@ -166,10 +175,29 @@ TEST(PushScreen, StopWaitsForTheFrameBeingSentAndDropsTheOneWaiting) {
 	display.letGo();
 	auto const counts = screen.stop();
 	CHECK_EQUAL(1, counts.sent);
+	CHECK_FALSE(counts.cutShort);
 	CHECK((std::vector<uint64_t>{kBlank.wire}) == display.waitForFrames(1));
 	screen.show(kNoiseShown);
 	CHECK_EQUAL(1, screen.stop().sent);
 	CHECK_EQUAL(1, display.headersAt().size());
+}
+
+// A display that is still taking a frame when the stop's wait for it has run out (none here, so no clock matters) gets no
+// more of it: only the transfer under way is waited for, not the other 20, each of which can take up to a second. The
+// frame counts as failed.
+TEST(PushScreen, AStopLeavesAFrameThatTheDisplayIsTooSlowFor) {
+	HeldDisplay display;
+	display.hold();
+	surface::PushScreen screen(display, kNoRepeat, 0);
+	screen.show(kBlankShown);
+	CHECK(display.waitForHeaders(1)); // its header is under way
+	screen.requestStop();
+	display.letGo();
+	auto const counts = screen.stop();
+	CHECK_EQUAL(1, display.transfers());
+	CHECK(counts.cutShort);
+	CHECK_EQUAL(0, counts.sent);
+	CHECK_EQUAL(1, counts.failed);
 }
 
 // With nothing shown yet the display gets nothing, and stopping says so.
