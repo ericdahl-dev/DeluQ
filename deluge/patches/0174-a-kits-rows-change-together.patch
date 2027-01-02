@@ -6,13 +6,18 @@ Purpose: Another kit for a track of several clips gave the first clip's rows the
   InstrumentClip::makeRowsForKit() makes all of it before any clip is touched (RowsForKit): for all of a track's clips in
   Song::replaceInstrument(), and in InstrumentClip::changeInstrument() for a clip that changes alone. If there is no memory for it
   they fail as patch 0148 has them fail: the track stays as it was and the screen says "Insufficient RAM". What can
-  still fail after that is a row's pitch bend range, for a drum learned to a keyboard (NoteRow::setDrum()): the row is then without it
+  still fail after that is a row's pitch bend range, for a drum learned to a keyboard (NoteRow::setDrum()): the row is then without it.
+  One thing is different with memory to spare. A row's pitch bend, slide, pressure and bend range stay in their own clip: they went from the
+  first clip's row to the same drum's in each other clip that had none, as the copy was made from that row. The copy is now made from
+  the kit's own parameters, which as a rule have none of these. The patching tables are reserved for all the parameters backed up for a drum where
+  the clip is the track's first or changes alone, though its row uses one: with many of them it can refuse where memory would do
 Why not host-side: the firmware's own way from one kit to another
 Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
 Files: none
 Ticket: 5ujke3ip
 Test: HeadlessTests, KitMemoryShort (deluge/tests/unit/headless/kit_memory_short_tests.cpp): ATracksClipsChangeTheirKitTogether,
-  AClipGoesToAnotherTracksKitOrStays and ASynthsClipGoesToAKitOrStays. They fail without the patch
+  AClipGoesToAnotherTracksKitOrStays, ASynthsClipGoesToAKitOrStays and
+  ABentDrumsBendStaysInItsClipAsTheKitChanges. They fail without the patch
 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
 index 078ebc5ebe61c5fda8a5f92d422d0c66eb35d41d..82f16b18462aeaf54c4e58e3ace07ab416baf5f6 100644

@@ -463,6 +463,55 @@ TEST(KitMemoryShort, ATracksClipsChangeTheirKitTogether) {
 	CHECK(refusals > 15);
 }
 
+// With memory to spare: one clip's kick is bent, by a range of its own, and the other clip's isn't. Each keeps to that as the track
+// gets another kit, and after Back. The bend went from the first clip's row to every other clip's that had none, as its parameters were
+// copied from that row (before engine patch 0174).
+TEST(KitMemoryShort, ABentDrumsBendStaysInItsClipAsTheKitChanges) {
+	if (!card) {
+		return;
+	}
+	std::string bent = clipOf("ZZK0", 2, "0x10000000");
+	std::string const row = "<noteRow drumIndex=\"0\"";
+	bent.replace(bent.find(row), row.size(), row + " bendRange=\"24\"");
+	bent.insert(bent.find("</soundParams>") + 15, "<expressionData pitchBend=\"0x20000000\" />\n");
+	put("SONGS/ZZKMS.XML",
+	    songOf(kitInSong("ZZK0", songsDrum("KICK") + songsDrum("SNARE")), bent + clipOf("ZZK0", 2, "0xE0000000")));
+	put("KITS/ZZKA.XML", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kit firmwareVersion=\"c1.4.0\" "
+	                     "earliestCompatibleFirmware=\"4.1.0-alpha\">\n<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n"
+	                     "</defaultParams>\n<soundSources>\n" + drum("SNARE") + drum("KICK") + "</soundSources>\n</kit>\n");
+	load(1);
+	static_cast<Instrument*>(clip(1)->output)->editedByUser = true;
+	auto const eachKeepsItsOwn = [](char const* when) {
+		for (int i : {1, 2}) {
+			auto* const kit = static_cast<Kit*>(clip(i)->output);
+			for (char const* name : {"KICK", "SNARE"}) {
+				std::string const where = std::string(when) + ", clip " + std::to_string(i) + ", " + name;
+				NoteRow* const row = clip(i)->getNoteRowForDrum(kit->getDrumFromName(name));
+				CHECK_TEXT(row != nullptr, where.c_str());
+				ExpressionParamSet* const expression = row->paramManager.getExpressionParamSet();
+				if (i == 1 && std::string(name) == "KICK") {
+					CHECK_TEXT(expression != nullptr, where.c_str());
+					LONGS_EQUAL_TEXT(24, expression->bendRanges[BEND_RANGE_FINGER_LEVEL], where.c_str());
+					LONGS_EQUAL_TEXT(0x20000000, expression->params[0].getCurrentValue(), where.c_str());
+				}
+				else {
+					POINTERS_EQUAL_TEXT(nullptr, expression, where.c_str());
+				}
+			}
+		}
+	};
+	eachKeepsItsOwn("as loaded");
+	loadInstrumentPresetUI.setupLoadInstrument(OutputType::KIT, static_cast<Instrument*>(clip(1)->output), nullptr);
+	CHECK(openUI(&loadInstrumentPresetUI));
+	getCurrentUI()->selectEncoderAction(1);
+	STRCMP_EQUAL("ZZKA", clip(2)->output->name.get());
+	eachKeepsItsOwn("with the other kit");
+	host_main::run(0.02);
+	tap(deluge::hid::button::BACK);
+	STRCMP_EQUAL("ZZK0", clip(2)->output->name.get());
+	eachKeepsItsOwn("after Back");
+}
+
 // One clip alone goes to the kit of another track: it has that kit, whole, or it keeps its own.
 TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 	if (!card) {
