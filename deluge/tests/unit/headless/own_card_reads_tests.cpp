@@ -139,6 +139,32 @@ TEST(OwnCardReads, TheAudioRoutineRunsWhileAReadWaitsForTheCard) {
 	CHECK(audioRoutineCalls >= 20);
 }
 
+// And often enough: the sound card takes 32 frames every 0.73 ms, so while a read waits for 10 ms the routine has to come
+// at least that often, 14 times. By the clock, so the best of 20 reads: a busy machine holds the threads off in some.
+TEST(OwnCardReads, TheAudioRoutineRunsForEachPeriodWhileAReadWaits) {
+	if (noCard()) {
+		return;
+	}
+	OpenFile file("OFTEN.BIN", 20 * 512);
+	CountingAudio counting;
+	static std::atomic<uint32_t> most;
+	most = 0;
+	host_card::setBeforeOwnTransfer([] {
+		auto const end = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+		uint32_t const from = audioRoutineCalls;
+		std::this_thread::sleep_until(end);
+		if (std::chrono::steady_clock::now() < end + std::chrono::milliseconds(1)) { // else it had longer than the 10 ms
+			most = std::max<uint32_t>(most, audioRoutineCalls - from);
+		}
+	});
+	std::vector<uint8_t> sector(512);
+	for (int i = 0; i < 20; i++) {
+		CHECK_EQUAL(FR_OK, file.read(sector));
+	}
+	printf("the audio routine ran %u times in 10 ms\n", unsigned(most));
+	CHECK(most >= 14);
+}
+
 // The read is done, and the thread that did it is put off its core as it is about to say so: the audio routine still runs,
 // here 20 more times. It had held a lock there that the firmware's thread waited for, with no limit.
 TEST(OwnCardReads, TheAudioRoutineRunsWhileTheEndOfAReadIsHeld) {
