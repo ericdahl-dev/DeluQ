@@ -41,7 +41,9 @@
 using namespace sampled_song;
 
 // menus.cpp's, which menus.h doesn't declare.
-extern deluge::gui::menu_item::patched_param::Integer volumeMenu;
+namespace deluge::gui {
+extern menu_item::patched_param::Integer volumeMenu;
+}
 
 namespace {
 namespace params = deluge::modulation::params;
@@ -364,7 +366,7 @@ TEST(KitMemoryShort, TheMenuAndTheKnobsKeepTheirDrumAsAFolderIsMadeIntoAKit) {
 	POINTERS_EQUAL(row, view.activeModControllableModelStack.getNoteRowAllowNull());
 	host_main::run(0.1);
 	int32_t const before = volume(row);
-	soundEditor.enterSubmenu(&volumeMenu);
+	soundEditor.enterSubmenu(&deluge::gui::volumeMenu);
 	getCurrentUI()->selectEncoderAction(-5);
 	int32_t const turned = volume(row);
 	CHECK(turned < before);
