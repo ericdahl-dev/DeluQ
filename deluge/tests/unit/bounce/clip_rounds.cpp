@@ -470,7 +470,7 @@ Rounds roundsOf(Clip& clip, std::vector<Clip*> const& others, SoundDrum const* d
 	int64_t const own = thereAndBack(clip.loopLength, clip.sequenceDirectionMode);
 	int64_t const bar = currentSong->timeSignature.barLength(currentSong->getBarLength());
 	int64_t const most = std::max(own, kMostBarsToComeRound * bar);
-	Rounds rounds{own, std::move(listener.notes)};
+	Rounds rounds{own, std::move(listener.notes), isDucked(clip, drum), ducksOthers(clip)};
 	for (Cycle const& cycle : listener.cycles) {
 		int64_t const together = std::lcm(rounds.ticks, std::max<int64_t>(cycle.ticks, 1));
 		if (together <= most) {

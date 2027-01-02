@@ -508,6 +508,19 @@ void renderExport(Options const& options, std::string const& songPath, bool arra
 		}
 		progress::begin(export_lines::Step::set);
 		if (folder.has("Clips")) {
+			auto& samples = result.loops->samples;
+			for (auto& sample : samples) {
+				for (TrackFile const& track : result.tracks) {
+					if (!track.file.empty() && track.column == sample.column && track.drum == sample.drum && track.samples.contains(sample.file)) {
+						sample.played = true;
+					}
+				}
+			}
+			for (auto const& file : result.lostSamples) {
+				if (std::none_of(samples.begin(), samples.end(), [&](auto const& sample) { return sample.file == file && sample.missing; })) {
+					samples.push_back({file, 0, 0, "", true});
+				}
+			}
 			writeLiveSet(folder, *result.loops, fullLength);
 		}
 		if (folder.failed()) {

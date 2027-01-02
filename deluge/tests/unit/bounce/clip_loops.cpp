@@ -23,6 +23,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 extern Song* currentSong;
@@ -107,11 +108,14 @@ public:
 	[[nodiscard]] uint64_t end() const { return start_ + frames; }
 	[[nodiscard]] uint64_t before() const { return start_; }
 	/// Of any source, in the tap's order.
-	void hear(size_t source, StereoSample const* heard, size_t count) {
+	void hear(size_t source, StereoSample const* heard, size_t count, TrackTap::Samples const& playing) {
 		if (std::find(sources_.begin(), sources_.end(), source) == sources_.end()) {
 			return;
 		}
 		if (sources_.size() == 1) {
+			if (at_ < end() && at_ + count > start_ - fade_) {
+				playing.addTo(samples);
+			}
 			hear(heard, count);
 			return;
 		}
@@ -131,6 +135,7 @@ public:
 	/// It hasn't been silent so far.
 	[[nodiscard]] bool sounded() const { return soundsUntil_ > 0; }
 
+	std::set<std::string, std::less<>> samples;
 	TrackWav wav;
 	uint64_t frames = 0;
 	int32_t quiet = kQuiet; ///< No louder than this isn't a sound
@@ -259,55 +264,53 @@ Rounds roundsOfAReturn(std::vector<Clip*> const& clips) {
 	return all;
 }
 
-/// The files of the card that the tracks play.
+/// The files named by the song, even in ranges and drums that never play.
 std::vector<SampleOfClips> samplesOf(std::vector<Column> const& all) {
-	std::map<std::string, std::vector<std::string>> byFile;
-	auto const add = [&](String& file, std::string const& track) {
-		if (file.isEmpty()) {
-			return;
-		}
-		auto& tracks = byFile[file.get()];
-		if (std::find(tracks.begin(), tracks.end(), track) == tracks.end()) {
-			tracks.push_back(track);
+	std::vector<SampleOfClips> samples;
+	auto const add = [&](AudioFileHolder const& holder, Column const& column, DrumOfKit const* drum) {
+		if (*holder.filePath.get() != 0) {
+			samples.push_back({holder.filePath.get(), column.number, drum ? drum->number : 0,
+			                   std::string(column.output->name.get()) + (drum ? ", " + drum->name : ""), holder.audioFile == nullptr});
 		}
 	};
-	auto const addSound = [&](Sound& sound, std::string const& track) {
+	auto const addSound = [&](Sound& sound, Column const& column, DrumOfKit const* drum) {
 		for (Source& source : sound.sources) {
 			if (source.oscType != OscType::SAMPLE && source.oscType != OscType::WAVETABLE) {
 				continue;
 			}
 			for (int32_t i = 0; i < source.ranges.getNumElements(); i++) {
 				MultiRange& range = *source.ranges.getElement(i);
-				add(range.getAudioFileHolder()->filePath, track);
+				add(*range.getAudioFileHolder(), column, drum);
 				for (uint8_t slot = 1; source.hasMultisampleRanges() && slot < kMaxRoundRobinSlots; slot++) {
 					if (auto* const other = static_cast<MultisampleRange&>(range).getVariantHolder(slot); other != nullptr) {
-						add(other->filePath, track);
+						add(*other, column, drum);
 					}
 				}
 			}
 		}
 	};
 	for (Column const& column : all) {
-		std::string const name = column.output->name.get();
 		if (column.output->type == OutputType::SYNTH) {
-			addSound(static_cast<SoundInstrument&>(*const_cast<Output*>(column.output)), name);
+			addSound(static_cast<SoundInstrument&>(*const_cast<Output*>(column.output)), column, nullptr);
 		}
 		for (DrumOfKit const& drum : column.drums()) {
-			addSound(*const_cast<SoundDrum*>(drum.drum), name + ", " + drum.name);
+			addSound(*const_cast<SoundDrum*>(drum.drum), column, &drum);
 		}
 	}
 	for (ClipArray* const clips : {&currentSong->sessionClips, &currentSong->arrangementOnlyClips}) {
 		for (int32_t i = 0; i < clips->getNumElements(); i++) {
 			Clip* const clip = clips->getClipAtIndex(i);
 			if (clip->type == ClipType::AUDIO) {
-				add(static_cast<AudioClip*>(clip)->sampleHolder.filePath, clip->output->name.get());
+				auto const column = std::find_if(all.begin(), all.end(), [&](Column const& c) { return c.output == clip->output; });
+				if (column != all.end()) {
+					add(static_cast<AudioClip*>(clip)->sampleHolder, *column, nullptr);
+				}
 			}
 		}
 	}
-	std::vector<SampleOfClips> samples;
-	for (auto& [file, tracks] : byFile) {
-		samples.push_back({file, std::move(tracks)});
-	}
+	auto const key = [](SampleOfClips const& sample) { return std::tie(sample.file, sample.column, sample.drum); };
+	std::sort(samples.begin(), samples.end(), [&](auto const& a, auto const& b) { return key(a) < key(b); });
+	samples.erase(std::unique(samples.begin(), samples.end(), [&](auto const& a, auto const& b) { return key(a) == key(b); }), samples.end());
 	return samples;
 }
 
@@ -383,6 +386,8 @@ std::vector<Scene> plan(std::string const& songName, ClipLoops& loops) {
 					its.file = "Clips/" + all[column].fileName() + (drum == nullptr ? "" : " " + drum->fileName()) + place;
 					setLength(its, rounds.ticks);
 					its.notes = std::move(rounds.notes);
+					its.ducked = rounds.ducked;
+					its.ducksOthers = rounds.ducksOthers;
 					here[n].kept.push_back({false, loops.clips.size(), {sources.ofColumn[column] + which}, rounds.ticks});
 					loops.clips.push_back(std::move(its));
 				}
@@ -423,10 +428,10 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 	std::vector<Column> const all = columns();
 	Sources const sources = sourcesOf(all);
 	KitChecks kits(sources.all);
-	TrackTap tap(sources.all, [&](size_t which, StereoSample const* frames, size_t count) {
+	TrackTap tap(sources.all, [&](size_t which, StereoSample const* frames, size_t count, TrackTap::Samples const& samples) {
 		kits.hear(which, frames, count);
 		for (auto& loop : kept) {
-			loop->hear(which, frames, count);
+			loop->hear(which, frames, count, samples);
 		}
 	});
 	auto const take = [&](uint64_t ahead, uint64_t frames) {
@@ -491,6 +496,13 @@ std::string render(Scene& scene, ExportFolder& folder, Player const& player, Cli
 		if (told.peak == 0 || !told.missing.empty()) {
 			told.file.clear();
 			told.frames = 0;
+		}
+		else {
+			for (auto& sample : loops.samples) {
+				if (sample.column == told.column && sample.drum == told.drum && loop.samples.contains(sample.file)) {
+					sample.played = true;
+				}
+			}
 		}
 	}
 	scene.kept = std::move(again);

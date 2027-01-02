@@ -433,9 +433,9 @@ private:
 			    }
 			    uint8_t c = cables->getPatchCableIndex(source, destination);
 			    if (c != 255 && cables->patchCables[c].polarity != state->polarity) {
-				    // Setting the polarity updates what rendering reads, so no patching setup is needed, but an active
-				    // clip's sound recalculates its patching to the route.
-				    cables->patchCables[c].polarity = state->polarity;
+				    // DeluQ patch 0176: sets the patching up again. An active clip's sound recalculates its patching to
+				    // the route.
+				    cables->setRoutePolarity(stack, id, state->polarity);
 				    patching_changed = true;
 			    }
 			    return Error::NONE;
@@ -595,15 +595,15 @@ PLACE_SDRAM_TEXT bool bindUnboundPresetValues(Output* output, Song* song, ModCon
 	    true);
 	return error == Error::NONE;
 }
-// Gives a route its polarity, if the set has it and its source has one. Setting it updates what rendering reads, so no
-// patching setup is needed.
-PLACE_SDRAM_TEXT void setRoutePolarity(PatchCableSet* cables, int32_t id, Polarity polarity) {
+// Gives a route its polarity, if the set has it and its source has one.
+// DeluQ patch 0176: sets the patching up again, with the memory the edit reserved for the route.
+PLACE_SDRAM_TEXT void setRoutePolarity(ModelStackWithParamId* stack, int32_t id, Polarity polarity) {
 	PatchSource source = PatchSource::NOT_AVAILABLE;
 	ParamDescriptor destination;
 	PatchCableSet::dissectParamId(id, &destination, &source);
-	uint8_t c = cables->getPatchCableIndex(source, destination);
-	if (c != 255 && PatchCable::hasPolarity(source)) {
-		cables->patchCables[c].polarity = polarity;
+	if (PatchCable::hasPolarity(source)) {
+		// DeluQ patch 0176
+		static_cast<PatchCableSet*>(stack->paramCollection)->setRoutePolarity(stack, id, polarity);
 	}
 }
 
@@ -664,7 +664,7 @@ PLACE_SDRAM_TEXT Error materializeOutputParameter(Output* output, Song* song, Mo
 			    collection->getClipValueStorage(id)->setValue(baseline);
 			    created = true;
 			    if (kind == Kind::PATCH_CABLE && polarity.has_value()) {
-				    setRoutePolarity(static_cast<PatchCableSet*>(collection), id, *polarity);
+				    setRoutePolarity(stack, id, *polarity); // DeluQ patch 0176
 			    }
 		    }
 		    return Error::NONE;
