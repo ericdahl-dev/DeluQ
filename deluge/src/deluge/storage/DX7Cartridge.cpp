@@ -23,6 +23,7 @@
 #include "dsp/dx/dx7note.h"
 #include "util/misc.h"
 
+#include <algorithm> // DeluQ patch 0013
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -153,25 +154,13 @@ constexpr T clearTopBit(T b) {
 
 // For details on the DX7 SYSEX specification, please see contrib/sysex-format.txt
 
-// The most each byte of a single voice can be: an operator's 21, then what follows the six operators, up to the name
-// (DeluQ patch 0013)
-constexpr std::array<uint8_t, 21> kMaxOperatorParams = {99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-                                                        3,  3,  7,  3,  7,  99, 1,  31, 99, 14};
-constexpr std::array<uint8_t, 19> kMaxGlobalParams = {99, 99, 99, 99, 99, 99, 99, 99, 31, 7,
-                                                      1,  99, 99, 99, 99, 1,  5,  7,  48};
-
 void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) {
 	if (!isCartridge()) {
-<<<<<<< ours
 		std::memcpy(unpackPgm.data(), &voiceData[6], 155);
 		limitDxParams(unpackPgm);
-=======
-		// Out of range, some of these index past the end of the engine's tables (DeluQ patch 0013)
-		for (size_t i = 0; i < 155; i++) {
-			uint8_t max = i < 126 ? kMaxOperatorParams[i % 21] : i < 145 ? kMaxGlobalParams[i - 126] : 127;
-			unpackPgm[i] = normparm(clearTopBit(std::to_integer<uint8_t>(voiceData[6 + i])), max, i);
-		}
->>>>>>> theirs
+		// DeluQ patch 0013: limitDxParams() stops before the last two: the transpose, 48 at most, and the name, 7 bits
+		unpackPgm[144] = std::min<uint8_t>(unpackPgm[144], 48);
+		std::ranges::transform(unpackPgm.subspan(145, 10), &unpackPgm[145], clearTopBit<uint8_t>);
 		return;
 	}
 

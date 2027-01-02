@@ -348,13 +348,8 @@ bool DxVoice::compute(int32_t* buf, int n, int base_pitch, const DxPatch* ctrls,
 	// ==== PITCH ====
 	int pitchmoddepth = (patch[139] * 165) >> 6;
 	int pitchmodsens = pitchmodsenstab[patch[143] & 7];
-<<<<<<< ours
 	// Q31, as the deepest vibrato in Q32 doesn't fit an int32_t
 	int32_t pmd = multiply_saturate(pitchmoddepth, lfo_delay >> 1);
-=======
-	// Unsigned: as ints this overflows from a depth of 50 up (DeluQ patch 0015)
-	uint32_t pmd = (uint32_t)pitchmoddepth * lfo_delay; // Q32
->>>>>>> theirs
 	int32_t senslfo = pitchmodsens * (lfo_val - (1 << 23));
 	int32_t pmod_1 = (((int64_t)pmd) * (int64_t)senslfo) >> 38;
 	pmod_1 = abs(pmod_1);

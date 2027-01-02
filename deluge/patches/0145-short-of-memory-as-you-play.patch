@@ -14,38 +14,59 @@ Test: InstrumentTests (deluge/tests/unit/instruments): InstrumentInputTests, ANe
   SongRoundTripTests, AnEngineChosenByHandWithoutMemoryForItSaysSo. Each fails without the patch
 
 diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
-index 80cbdaac2e594188393fc7f29089ae3769a5387b..9c6add009fbfa828af32969f98469633c33c213d 100644
+index 50ac5697884802cf865b45ac87f0a1249859123d..86924e47650cd7651f8ce633c9a21abe00e29f8a 100644
 --- a/deluge/src/deluge/gui/menu_item/synth_mode.h
 +++ b/deluge/src/deluge/gui/menu_item/synth_mode.h
-@@ -77,6 +77,9 @@ public:
- 						if (error == Error::NONE) {
- 							error = drum_error;
- 						}
-+						if (error == Error::NONE && soundDrum->hosted_.kind() != engine) {
-+							error = Error::INSUFFICIENT_RAM; // DeluQ patch 0145
-+						}
+@@ -19,6 +19,7 @@
+ #include "gui/menu_item/selection.h"
+ #include "gui/ui/sound_editor.h"
+ #include "gui/views/view.h"
++#include "hid/display/display.h" // DeluQ patch 0145
+ #include "model/clip/instrument_clip.h"
+ #include "model/instrument/kit.h"
+ #include "model/model_stack.h"
+@@ -46,6 +47,7 @@ public:
+ 		const hosted::Kind engine = hosted::menu::kindOf(option, kHostedAt);
+ 		auto current_value = static_cast<::SynthMode>(
+ 		    hosted::menu::modeOf(option, kHostedAt, util::to_underlying(::SynthMode::FM)));
++		bool noEngine = false; // DeluQ patch 0145: a sound got no memory for its hosted engine
+ 		// If affect-entire button held, do whole kit
+ 		if (currentUIMode == UI_MODE_HOLDING_AFFECT_ENTIRE_IN_SOUND_EDITOR && soundEditor.editingKitRow()) {
+ 
+@@ -67,6 +69,7 @@ public:
+ 						        : nullptr;
+ 						soundDrum->changeSynthMode(current_value, currentSong, drumStack);
+ 						soundDrum->hosted_.set(engine); // DeluQ patch 0019
++						noEngine |= soundDrum->hosted_.kind() != engine; // DeluQ patch 0145
  					}
  				}
  			}
-@@ -88,6 +91,10 @@ public:
- 			                                                  soundEditor.getCurrentModelStack(modelStackMemory));
+@@ -78,10 +81,18 @@ public:
+ 			                                          soundEditor.getCurrentModelStack(modelStackMemory));
  			// DeluQ patch 0019: the option's engine, then the option the sound really has: FM, had the engine not been made
  			soundEditor.currentSound->hosted_.set(engine);
-+			// DeluQ patch 0145: and why, as FM came up without a word
-+			if (error == Error::NONE && soundEditor.currentSound->hosted_.kind() != engine) {
-+				error = Error::INSUFFICIENT_RAM;
-+			}
++			noEngine = soundEditor.currentSound->hosted_.kind() != engine; // DeluQ patch 0145
  			readCurrentValue();
  		}
- 		cables_refused_ = error != Error::NONE;
-@@ -138,7 +145,8 @@ private:
++		// DeluQ patch 0145: and why, as FM came up without a word
++		engineRefused_ = noEngine;
++		if (engineRefused_) {
++			display->displayError(Error::INSUFFICIENT_RAM);
++		}
+ 		view.setKnobIndicatorLevels();
+ 	}
++	// DeluQ patch 0145: so a horizontal menu leaves the error showing, not the mode's name
++	[[nodiscard]] bool lastEditRefused() const override { return engineRefused_; }
+ 
+ 	/// One name per SynthMode, in enum order (the option index is the enum value)
+ 	static constexpr std::array kOptionNames{
+@@ -121,5 +132,8 @@ private:
+ 		return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::EnablePhysicalEngine)
  		       || (soundEditor.currentSound != nullptr && soundEditor.currentSound->synthMode == ::SynthMode::PHYSICAL);
  	}
- 
--	// Whether the last switch into the physical mode left out the cables, showing why
-+	// Whether the last switch into the physical mode left out the cables, showing why. DeluQ patch 0145: or into a hosted
-+	// engine's left out the engine
- 	bool cables_refused_ = false;
++
++	// DeluQ patch 0145: whether the last switch into a hosted engine's mode left out the engine, showing why
++	bool engineRefused_ = false;
  };
  } // namespace deluge::gui::menu_item
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp

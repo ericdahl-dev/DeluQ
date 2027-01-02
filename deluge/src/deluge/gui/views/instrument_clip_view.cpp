@@ -1038,6 +1038,10 @@ void InstrumentClipView::selectSynthTypeForAuditionedNoteRow() {
 	}
 	else {
 		cutAuditionedNotesToOne();
+		// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
+		if (getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong) == nullptr) {
+			return;
+		}
 		selectSynthType.kit_row_y = lastAuditionedYDisplay;
 		cancelAllAuditioning();
 	}
@@ -1054,6 +1058,10 @@ void InstrumentClipView::createSynthForKitRow(int32_t yDisplay, deluge::SynthTyp
 	ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(modelStackMemory);
 	int32_t noteRowIndex;
 	NoteRow* noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(yDisplay, currentSong, &noteRowIndex);
+	// DeluQ patch 0149: whether the row is made for the synth, and below the others
+	InstrumentClip* const clip = getCurrentInstrumentClip();
+	bool const madeRow = noteRow == nullptr;
+	bool const madeAtStart = madeRow && yDisplay < -clip->yScroll;
 	if (noteRow == nullptr) {
 		noteRow = getOrCreateEmptyNoteRowForKit(modelStack, yDisplay, &noteRowIndex);
 		if (noteRow == nullptr) {
@@ -1068,6 +1076,16 @@ void InstrumentClipView::createSynthForKitRow(int32_t yDisplay, deluge::SynthTyp
 	SoundDrum* drum = createSoundDrum(modelStack->addNoteRow(noteRowIndex, noteRow), "SYN", synthType);
 	uiNeedsRendering(this, 0, 1 << yDisplay);
 	if (drum == nullptr) {
+		// DeluQ patch 0149: and no row is left for a synth that isn't there
+		if (madeRow) {
+			clip->deleteNoteRow(modelStack, noteRowIndex);
+			if (madeAtStart) {
+				clip->yScroll--;
+				clip->colourOffset++;
+			}
+			recalculateColours();
+			uiNeedsRendering(this);
+		}
 		return;
 	}
 	display->displayPopup(drum->getDrumName().c_str());
@@ -6174,22 +6192,17 @@ doDisplayError:
 	}
 
 	Sound::initParams(&paramManager);
-<<<<<<< ours
-	SoundDrum* newDrum = new (memory) SoundDrum();
+	SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
+	if (!newDrum) {
+		error = Error::INSUFFICIENT_RAM;
+		goto doDisplayError;
+	}
 	if (synthType) {
 		newDrum->setupAsNewSynthType(*synthType, modelStack->song, &paramManager);
 	}
 	else {
 		newDrum->setupAsSample(&paramManager);
 	}
-=======
-	SoundDrum* newDrum = SoundDrum::make(); // DeluQ patch 0149
-	if (!newDrum) {
-		error = Error::INSUFFICIENT_RAM;
-		goto doDisplayError;
-	}
-	newDrum->setupAsSample(&paramManager);
->>>>>>> theirs
 
 	// DeluQ patch 0149
 	if (!modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true)) {

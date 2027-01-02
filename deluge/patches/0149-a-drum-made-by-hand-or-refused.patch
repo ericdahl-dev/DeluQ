@@ -2,13 +2,14 @@ Subject: A drum made by hand is there, or the screen says why not
 Purpose: A sound puts itself in the engine's list of sounds, which throws if it can't grow. Where a drum is made by hand (a new row's, a
   slice's, a sample's of a folder made into a kit) nothing caught that, and the engine ended. SoundDrum::make() gives null then, as with
   no memory for the drum itself, which each of the three already answers with "Insufficient RAM". A folder's sample whose name got no
-  memory leaves its drum without one
+  memory leaves its drum without one. Nor does a new synth refused for a kit's row (Shift and SYNTH with its pad held) leave the empty row
+  that was made for it
 Why not host-side: the firmware's own drums
 Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
 Files: none
 Ticket: avdzlsq3
 Test: InstrumentTests (deluge/tests/unit/instruments/instrument_input_tests.cpp): ANewRowsDrumIsMadeOrRefused, which fails without the
-  patch (an exception). The slicer's and the folder's are by reading
+  patch (an exception), and AKitRowsNewSynthIsMadeOrRefusedWhole, likewise. The slicer's and the folder's are by reading
 
 diff --git a/deluge/src/deluge/gui/ui/browser/sample_browser.cpp b/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
 index 0c838fcf32550715678024ec70c085a9a202b48a..81289118417947166d42e28d3db5bb0e8f8d3369 100644
@@ -87,11 +88,39 @@ index 626fa07bac74882bfbbd8e0212eb347019722a9f..e94b07a1962a0c8bcd8091a662ebc769
  			}
  
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 8797498c6a81017bd66380429bc7c75f1959b081..c9219906a8a889d53ae3924d4ee6f8eaa95e6ef4 100644
+index dd70863968391179dfc93365200e111c4cf43448..68f89acecb910d809bbece94ad4ed432aab44290 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -6110,24 +6110,28 @@ doDisplayError:
- 		return false;
+@@ -1058,6 +1058,10 @@ void InstrumentClipView::createSynthForKitRow(int32_t yDisplay, deluge::SynthTyp
+ 	ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(modelStackMemory);
+ 	int32_t noteRowIndex;
+ 	NoteRow* noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(yDisplay, currentSong, &noteRowIndex);
++	// DeluQ patch 0149: whether the row is made for the synth, and below the others
++	InstrumentClip* const clip = getCurrentInstrumentClip();
++	bool const madeRow = noteRow == nullptr;
++	bool const madeAtStart = madeRow && yDisplay < -clip->yScroll;
+ 	if (noteRow == nullptr) {
+ 		noteRow = getOrCreateEmptyNoteRowForKit(modelStack, yDisplay, &noteRowIndex);
+ 		if (noteRow == nullptr) {
+@@ -1072,6 +1076,16 @@ void InstrumentClipView::createSynthForKitRow(int32_t yDisplay, deluge::SynthTyp
+ 	SoundDrum* drum = createSoundDrum(modelStack->addNoteRow(noteRowIndex, noteRow), "SYN", synthType);
+ 	uiNeedsRendering(this, 0, 1 << yDisplay);
+ 	if (drum == nullptr) {
++		// DeluQ patch 0149: and no row is left for a synth that isn't there
++		if (madeRow) {
++			clip->deleteNoteRow(modelStack, noteRowIndex);
++			if (madeAtStart) {
++				clip->yScroll--;
++				clip->colourOffset++;
++			}
++			recalculateColours();
++			uiNeedsRendering(this);
++		}
+ 		return;
+ 	}
+ 	display->displayPopup(drum->getDrumName().c_str());
+@@ -6171,21 +6185,18 @@ doDisplayError:
+ 		return nullptr;
  	}
  
 -	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
@@ -114,7 +143,12 @@ index 8797498c6a81017bd66380429bc7c75f1959b081..c9219906a8a889d53ae3924d4ee6f8ea
 +		error = Error::INSUFFICIENT_RAM;
 +		goto doDisplayError;
 +	}
- 	newDrum->setupAsSample(&paramManager);
+ 	if (synthType) {
+ 		newDrum->setupAsNewSynthType(*synthType, modelStack->song, &paramManager);
+ 	}
+@@ -6193,7 +6204,14 @@ doDisplayError:
+ 		newDrum->setupAsSample(&paramManager);
+ 	}
  
 -	modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true);
 +	// DeluQ patch 0149
