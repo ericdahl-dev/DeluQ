@@ -14,6 +14,7 @@
 #include "processing/engines/audio_engine.h"
 #include "read_times.h"
 #include "unbuilt.h"
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -51,6 +52,7 @@ using host_card::WriteOrder;
 host_card::ReadTimes readTimes; ///< The card reader's reads: timeReads()
 constexpr UINT kSectorSize = 512;
 int image = -1; // the card image, once the card is initialized
+std::atomic<bool (*)()> beforeClusterRead{nullptr}; ///< setBeforeClusterRead()
 
 DRESULT readSectors(BYTE* buff, LBA_t sector, UINT count) {
 	if (image < 0) {
@@ -83,7 +85,10 @@ void becomeRealtime() {
 host_card::CardReader& cardReader() {
 	static auto* reader = new host_card::CardReader(
 	    [](unsigned char* buff, unsigned long sector, long count) {
-		    return readSectors(buff, sector, (UINT)count) == RES_OK ? SD_OK : SD_ERR;
+		    if (auto* const before = beforeClusterRead.load(); before != nullptr && !before()) {
+			    return int(SD_ERR);
+		    }
+		    return int(readSectors(buff, sector, (UINT)count) == RES_OK ? SD_OK : SD_ERR);
 	    },
 	    &becomeRealtime);
 	return *reader;
@@ -364,6 +369,9 @@ void setFails(std::function<bool()> fails) {
 }
 void setBeforeOwnTransfer(std::function<void()> before) {
 	watchOwnTransfers(OwnTransfers::Step::taken, std::move(before));
+}
+void setBeforeClusterRead(bool (*before)()) {
+	beforeClusterRead = before;
 }
 void setAsOwnTransferEnds(std::function<void()> ends) {
 	watchOwnTransfers(OwnTransfers::Step::done, std::move(ends));

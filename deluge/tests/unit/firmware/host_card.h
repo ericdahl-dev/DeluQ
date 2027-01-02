@@ -26,6 +26,9 @@ std::optional<ReadTimes::Figures> takeReadTimes();
 void setBeforeOwnTransfer(std::function<void()> before);
 /// The same, called once each is done and before the firmware's thread is told so. In place of the one above, if that is set.
 void setAsOwnTransferEnds(std::function<void()> ends);
+/// While one is set, each read of a sample cluster by the card reader calls this first, on the card reader's thread, and
+/// fails with nothing read if it says no. Null: as ever.
+void setBeforeClusterRead(bool (*before)());
 /// The card reader's (sample clusters): CardReader::setAsItGoesToSleep().
 void setAsCardReaderGoesToSleep(void (*call)());
 /// While one is set, a read of the firmware's own that takes in a sector it says yes to fails, as on a card with a bad
