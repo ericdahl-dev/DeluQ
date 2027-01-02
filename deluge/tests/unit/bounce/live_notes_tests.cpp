@@ -510,7 +510,7 @@ TEST(LiveNotes, ATrackWithOneOfTheDelugesOwnSynthsIsNotesForDelugeSynth) {
 	Tag const& sound = state.at("sound");
 	STRCMP_EQUAL("c1.3.0", sound.attribute("firmwareVersion").c_str());
 	STRCMP_EQUAL("subtractive", sound.attribute("mode").c_str());
-	STRCMP_EQUAL("", sound.attribute("hostedEngine").c_str());
+	CHECK(states[0].find("hosted") == std::string::npos);
 	STRCMP_EQUAL("sine", sound.at("osc1").attribute("type").c_str());
 	STRCMP_EQUAL("0x4CCCCCA8", sound.at("defaultParams").attribute("volume").c_str());
 
@@ -593,7 +593,7 @@ TEST(LiveNotes, ACableFromYToAWideOpenLowPassIsLeftOut) {
 
 TEST(LiveNotes, WhatAClipHoldsGoesForTheDelugesOwnSynthsToo) {
 	std::string const plain = sine(row(57, note(0, 48)));
-	isAudioSince("some of its notes play by chance", sine(row(57, note(0, 48, "0A"))));
+	isAudioSince("some of its notes play by chance", sine(row(57, note(0, 48) + note(96, 48, "0A"))));
 	std::string pans = plain;
 	replace(pans, "pan=\"0x00000000\"", std::string("pan=\"") + kMoves + "\"", pans.find("<soundParams "));
 	isAudioSinceItMoves("Master Pan", pans);
