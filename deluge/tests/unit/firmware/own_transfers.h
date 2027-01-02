@@ -1,11 +1,14 @@
 // The firmware's own reads and writes of the card on a thread of their own (host_card.cpp): the firmware's thread asks for one,
 // and runs the audio routine until it has ended, as it does on the Deluge while the SDHI's DMA moves the data.
+//
+// No lock: the thread, put off its core while it held one, would keep the firmware's thread waiting with no limit, and a voice
+// is cut. One atomic state says whose the rest is: the firmware's thread's, but for asked, when it is the thread's.
 #pragma once
+#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <mutex>
 #include <sys/types.h>
 #include <thread>
 
@@ -33,7 +36,7 @@ public:
 	OwnTransfers& operator=(OwnTransfers const&) = delete;
 
 	void start(Transfer const& transfer);
-	/// Waits for the transfer to end, for kBetweenAudio at most. Whether it has.
+	/// Waits for the transfer to end, for kBetweenAudio at most (or less: a signal ends the wait). Whether it has.
 	bool ended();
 	/// Once it has ended: whether it was fine.
 	bool ok();
@@ -49,13 +52,14 @@ public:
 	bool watched();
 
 private:
-	enum class State { idle, asked, ended, stopping };
+	enum State : uint32_t { kIdle, kAsked, kEnded, kStopping };
 	void work();
+	/// Sleeps until the state is another than this one, for `limit` at most if there is one. May return sooner.
+	void sleepWhile(State state, std::chrono::nanoseconds const* limit = nullptr);
+	void wake();
 	std::function<bool(Transfer const&)> const run_;
 	std::function<void()> const onStart_;
-	std::mutex mutex_;
-	std::condition_variable changed_;
-	State state_ = State::idle;
+	std::atomic<uint32_t> state_{kIdle}; ///< A State; the kernel's futex sleeps on it
 	Transfer transfer_{};
 	bool ok_ = false;
 	std::function<void(Step)> watch_;

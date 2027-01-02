@@ -67,6 +67,14 @@ TEST(OwnTransfers, TheFirmwareGoesOnWhileATransferIsHeld) {
 	holdAt(Step::taken);
 }
 
+// Between two looks the firmware's thread sleeps, and doesn't spin: as a real-time one it would keep others off its core. Half
+// of the time it may sleep is asked for; a busy machine only makes it more.
+TEST(OwnTransfers, TheFirmwareSleepsBetweenTwoLooks) {
+	auto const from = std::chrono::steady_clock::now();
+	holdAt(Step::taken);
+	CHECK(std::chrono::steady_clock::now() - from >= looks.load() * OwnTransfers::kBetweenAudio / 2);
+}
+
 // Done, but the thread is put off its core before it has said so.
 TEST(OwnTransfers, TheFirmwareGoesOnWhileTheEndIsHeld) {
 	holdAt(Step::done);
