@@ -147,6 +147,7 @@
 0166-a-late-clip-joins-again.patch
 0167-numbers-too-large-stop-at-the-end.patch
 0168-keys-held-as-the-arp-is-switched.patch
+0169-a-synths-decimation-lets-go.patch
 0176-a-cable-made-anew-is-used.patch
 0178-audio-while-a-cluster-is-waited-for.patch
 0179-a-cluster-let-go-of-is-left-to-its-read.patch

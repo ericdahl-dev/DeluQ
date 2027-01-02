@@ -2077,6 +2077,9 @@ filter with some resonance now clips when it is driven past full scale, where it
 track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
 track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
 
+**A synth, or a kit's drum, with DECIMATION of its own** starts a note after a silence without a click left from the end of the last one. You hear it
+where notes are cut off short and the decimation is turned up far. The notes themselves sound as they did.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
