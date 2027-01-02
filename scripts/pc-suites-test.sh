@@ -13,7 +13,10 @@
 # - HeadlessTests' parts run shuffled (CppUTest's -s), all with one seed that is new for each run, set by HEADLESS_SEED to
 #   repeat a run, and named in the summary with the command that repeats it, in a failed part's lines too. Shuffling adds
 #   no run: the same parts, the other runs not shuffled.
-# - A run that hangs is stopped at its time limit, and the summary names the test it was in.
+# - Five runs at a time, never more, and the next starts as soon as one ends; each run that writes to a card image has its own.
+# - A run that hangs is stopped at its time limit, and the summary names the test it was in, and for how long.
+# - HALF=1 and HALF=2 run, between them, what a whole run does, each thing once; each shows its own only. CI's qemu runs are
+#   halved so, and the required check, armhf-cross, passes only if both halves did.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
@@ -42,7 +45,7 @@ cat > "$T/bin/ninja" << EOF
 echo "\$*" >> "$T/ninja.args"
 for e in $EXES; do
 	mkdir -p "\$2/\${e%/*}"
-	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES \$*" >> "%s/runs"\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" \\
+	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES card=\$HEADLESS_CARD \$*" >> "%s/runs"\\n[ ! -e "%s/slow" ] || { echo "begin \$HEADLESS_CARD" >> "%s/spans"; sleep 0.3; echo end >> "%s/spans"; }\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" "$T" "$T" "$T" \\
 		> "\$2/\$e"
 	chmod +x "\$2/\$e"
 done
@@ -62,6 +65,7 @@ case "\$1" in
 -ln) tr '\n' ' ' < "$T/tests"; echo; exit 0 ;;
 esac
 echo "HeadlessTests card=\$HEADLESS_CARD \$*" >> "$T/runs"
+if [ -e "$T/slow" ]; then echo "begin \$HEADLESS_CARD" >> "$T/spans"; sleep 0.3; echo end >> "$T/spans"; fi
 sg=""; xn=""
 while [ \$# -gt 0 ]; do case "\$1" in -sg) sg="\$sg \$2"; shift ;; -xn) xn=\$2; shift ;; esac; shift; done
 n=0; bad=0
@@ -164,7 +168,18 @@ check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
 check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
+check parts-own-cards '[ "$(grep -o "^HeadlessTests card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
+# So have the runs on the 32 KiB cards: they run beside each other.
+check card32k-runs-own-cards '[ "$(grep -o "card=[^ ]*card32k[^ ]*" "$T/runs" | sort -u | wc -l)" = 4 ]'
+# Five at once: never more, and the long ones first: the three longest runs on the 32 KiB cards start together, not one
+# after another (that was half of a CI job, with the CPUs nearly idle).
+: > "$T/slow"; : > "$T/spans"
+pc five
+rm -f "$T/slow"
+check five-at-once '[ "$(awk "/begin/ { n++ } /end/ { n-- } n > m { m = n } END { print m }" "$T/spans")" = 5 ]'
+check long-runs-start-together '[ "$(grep begin "$T/spans" | head -5 | grep -c card32k)" = 3 ]'
+check five-at-once-same-runs '[ "$(grep -c begin "$T/spans")" = "$(($(wc -l < "$T/runs") - 1))" ]'
+pc pc
 # Shuffled: the parts (their own card images, card-1 to card-3) all run with -s and one seed, the runs on the 32 KiB cards
 # not, and no run is added. The seed is new for each run, and HEADLESS_SEED sets it. Seeds are as CppUTest takes them
 # (a number above 0); anything else stops the run before it builds.
@@ -202,6 +217,8 @@ check a-failing-part-names-seed-and-command 'grep -q "seed 777" "$T/part-fails/s
 cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Hangs >> "$T/tests"
 check a-hang-fails '! LIMIT=1 BUILD="$T/hangs" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(ScrollCommand, Hangs)" "$T/hangs/summary.md"'
+# The stand-in's other tests print no time of their own, so all of the second was the one that hung.
+check a-hang-says-how-long 'grep -q "in TEST(ScrollCommand, Hangs), for the last 1 s" "$T/hangs/summary.md"'
 : > "$T/tests"
 check no-list-fails '! BUILD="$T/no-list" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 mv "$T/tests.good" "$T/tests"
@@ -243,6 +260,30 @@ check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
 check armhf-runs-all-ten '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort -u | tr "\n" " ")" = "BounceTests HeadlessTests InstrumentTests ParameterTests RenderSpike ShareSyncTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+
+# In halves, as CI runs it: together what the whole runs, no more and no less. Suites and parts by name and arguments.
+ran() { sed -E 's/card=[^ ]*//; s/ -s [0-9]+//' "$T/runs" | LC_ALL=C sort; }
+named() { sed -nE 's/^- ([A-Za-z0-9-]+): .*/\1/p' "$T/$1/summary.md" | grep -vx Build | LC_ALL=C sort; }
+for tc in "" /src/cross/armhf.cmake; do
+	n=half${tc:+-armhf}
+	TOOLCHAIN=$tc pc $n-whole; ran > "$T/whole.runs"; named $n-whole > "$T/whole.names"
+	HALF=1 TOOLCHAIN=$tc pc $n-1; rc1=$?; ran > "$T/1.runs"
+	HALF=2 TOOLCHAIN=$tc pc $n-2; rc2=$?; ran > "$T/2.runs"
+	# The stand-in has no tests for Takes32K and Card32K to run, which is a FAIL: the first half's, and not the second's.
+	check $n-a-failure-is-its-own-halfs '[ $rc1 != 0 ] && [ $rc2 = 0 ] && grep -q "^- Takes32K: FAIL" "$T/$n-1/summary.md"'
+	check $n-both-run-some '[ "$(wc -l < "$T/1.runs")" -gt 3 ] && [ "$(wc -l < "$T/2.runs")" -gt 3 ]'
+	check $n-same-runs 'cat "$T/1.runs" "$T/2.runs" | LC_ALL=C sort | cmp - "$T/whole.runs"'
+	check $n-same-names '{ named $n-1; named $n-2; } | LC_ALL=C sort | cmp - "$T/whole.names"'
+done
+check half-must-be-1-or-2 '! HALF=3 BUILD="$T/half-bad" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+AW=$PWD/../.github/workflows/armhf-cross.yml
+check workflow-runs-both-halves 'grep -q "half: \[1, 2\]" "$AW" && grep -q -e "-e HALF=" "$AW"'
+# The required check must fail unless both halves passed: a job that is skipped counts as passed.
+last() { sed -n "/^  $1:/,\$p" "$(dirname "$AW")/$1.yml"; }
+check workflow-armhf-cross-needs-the-halves 'last armhf-cross > "$T/last"; grep -q "needs: armhf-half" "$T/last" &&
+	grep -q "if: always()" "$T/last" && grep -qF "needs.armhf-half.result" "$T/last"'
+check workflow-pc-suites-needs-both 'last pc-suites > "$T/last"; grep -qF "needs: [pc-checks, pc-build]" "$T/last" &&
+	grep -q "if: always()" "$T/last" && grep -qF "needs.pc-checks.result" "$T/last" && grep -qF "needs.pc-build.result" "$T/last"'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'

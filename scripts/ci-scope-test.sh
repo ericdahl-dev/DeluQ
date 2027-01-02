@@ -79,10 +79,14 @@ for w in pc-suites armhf-cross; do
 	# (The job summary's steps run always, and pass with nothing to show.)
 	open=$(awk '
 		function done() { if (asked && step != "" && !gated) print step }
+		# A job that runs something in an image has to ask. The last one only looks at how the others ended.
+		function over() { done(); if (image && !asked) print "a job that never asks: " job }
+		/^  [a-z-]+:$/ { over(); job = $1; asked = 0; image = 0; step = "" }
+		/^ +docker run|build-push-action/ { image = 1 }
 		/^      - / { done(); if (scope) asked = 1; scope = 0; step = $0; gated = 0 }
 		/^        id: scope$/ { scope = 1 }
 		/^        if: .*(steps\.scope\.outputs\.suites != .skip.|\.outcome != .skipped.|steps\.trim\.outputs\.save == .true.)/ || /GITHUB_STEP_SUMMARY.*\|\| true/ { gated = 1 }
-		END { done() }' $f)
+		END { over() }' $f)
 	if [ -z "$open" ]; then echo "PASS $w-skips-every-step"; else echo "FAIL $w-skips-every-step: $open"; failed=1; fi
 done
 exit $failed

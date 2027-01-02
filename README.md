@@ -186,15 +186,16 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
 ### CI: pc-suites
 
 `.github/workflows/pc-suites.yml` runs on every push to master and every pull request, on a GitHub-hosted Ubuntu
-runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/engine-patches-test.sh`,
+runner. It runs the scripts' tests, several at a time (`scripts/at-once.sh`: `scripts/upstream-sync-test.sh`, `scripts/engine-patches-test.sh`,
 `scripts/upstream-sync-ci-test.sh`, which needs jq, `scripts/pc-suites-test.sh`, `suites-board-test.sh`), then the
 engine patch check: a blobless, depth-1 fetch of upstream at `UPSTREAM` and `scripts/engine-patches.sh check` against
 it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a matching patch, edits a patch without
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
-cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
+cached), runs the board scripts' tests in it, several at a time too (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the suites' executables built, and those a PC can run run.
-The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (master
+The suites are in one job (`pc-build`) and the rest in another beside it (`pc-checks`); the required check, `pc-suites`,
+is a last job that passes only if both did. The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (master
 saves what it used if it compiled anything new, a pull request if that was over a tenth of its compiles:
 `scripts/ccache-trim.sh`; the nightly sync only restores master's), and the summary gives the hit rate.
 FetchContent's sources are always built from `deluge/build-deps`, fetched or cached: their path is part of ccache's key,
@@ -206,8 +207,9 @@ so a build that took them from anywhere else would miss on nearly every compile.
 - HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
   would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
   gets real-time rights for the timing tests.
-  It runs in three parts at once, by test group, each with a card image of its own, and the other suites run beside
-  them: most of its time is spent waiting. The script checks that the parts ran every test the program lists. A new
+  It runs in three parts, by test group, each with a card image of its own, beside the other suites: most of its time is
+  spent waiting. Five runs go at a time, the longest first, and as one ends the next starts (`QUEUE` in
+  `scripts/pc-suites.sh`: a run that has grown long belongs near its front). The script checks that the parts ran every test the program lists. A new
   test group needs no change: it runs in the last part, and the summary has each part's time (they were balanced on 2026-12-28; look at them as groups are added). To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
   The parts run shuffled (CppUTest's `-s`), all with one seed that is new for each run. The summary names it and the
   command that runs the same order again (`HEADLESS_SEED=<seed> sh scripts/pc-suites.sh`), and so does a failed part.
@@ -233,7 +235,9 @@ cross-built with the deployed build's optimization (`cross/board-build.cmake`) a
 on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
-to the job summary. `RUN=0` builds without running.
+to the job summary. `RUN=0` builds without running. Two runners each run half of the suites (`HALF`, in the script; its
+test checks that the halves are the whole), since under qemu they want more CPU than one has. The required check,
+`armhf-cross`, is a last job that passes only if both halves did.
 
 ### CI: manual
 
