@@ -7,6 +7,7 @@
 #include "command_path_engine.h"
 #include "deluq_instance.h"
 #include "engine_status.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "extern.h"
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/load/load_song_ui.h"
@@ -17,6 +18,7 @@
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "host_audio.h"
+#include "host_card.h"
 #include "host_main.h"
 #include "host_stop.h"
 #include "model/action/action_logger.h"
@@ -31,6 +33,7 @@
 #include "share_sync_engine.h"
 #include "simulated_song_wait.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -52,7 +55,7 @@ double nowSeconds() {
 }
 
 // What a test does on the firmware's thread while its task waits: called about every 10 ms, with the seconds since the wait
-// began. SongWaitLoop limits simulated waits. Real waits are stopped here after kTooLong.
+// began. SongWaitLoop limits a song's simulated waits. Real waits, and a stem export's, are stopped here after kTooLong.
 constexpr double kTooLong = 6;
 struct Watch {
 	std::function<bool()> waiting;
@@ -72,7 +75,7 @@ void look() {
 		watch.since = now;
 	}
 	double const waited = now - watch.since;
-	if (!watch.scripted && waited > kTooLong) {
+	if ((!watch.scripted || stemExport.processStarted) && waited > kTooLong) {
 		if (!watch.tooLong) {
 			watch.tooLong = true;
 			if (stemExport.processStarted) {
@@ -90,6 +93,27 @@ void look() {
 	}
 	watch.step(waited);
 }
+
+/// The scheduler's clock counts how often it is looked at, 20 us for each look: what a task does takes as long on any machine.
+/// Not SimulatedTime, whose clock all but stands still inside a task: a stem rendered ahead is rendered until 0.7 ms have
+/// passed. And what is written isn't put on the disk at once, as the firmware looks at the clock while it waits for that.
+class TimeByLooks {
+public:
+	TimeByLooks() {
+		looks_ = 0;
+		host_os_timers::setClock([]() -> uint64_t { return ++looks_ * (DELUGE_CLOCKS_PER / 50000); });
+		host_card::holdFlushes(true);
+	}
+	~TimeByLooks() {
+		host_card::holdFlushes(false);
+		host_os_timers::setClock(nullptr);
+	}
+	TimeByLooks(TimeByLooks const&) = delete;
+	TimeByLooks& operator=(TimeByLooks const&) = delete;
+
+private:
+	static inline std::atomic<uint64_t> looks_{0};
+};
 
 bool armed() {
 	return isUIModeActive(UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED);
@@ -375,7 +399,9 @@ TEST(LoadWait, TheStatusIsSaidAsOftenAsEver) {
 	CHECK_COMPARE(seen, <=, 25);
 }
 
-// A stop while the firmware exports its stems cancels the export, as Back does, and the stem under way is a whole file.
+// A stop while the firmware exports its stems cancels the export, as Back does, and the stem under way is a whole file. Not
+// by the clock: the seconds were the disk's. A stem's end is put on it in dozens of flushes, and with 50 ms for each, as a
+// busy disk may take, the stop took 4 s and more.
 TEST(LoadWait, AStopEndsAStemExport) {
 	if (!card) {
 		return;
@@ -385,12 +411,14 @@ TEST(LoadWait, AStopEndsAStemExport) {
 		deluq::Instance instance(config());
 		songs();
 		instance.run(0.3);
+		watch.scripted = true;
+		std::optional<TimeByLooks> time(std::in_place);
 		bool const was = std::exchange(stemExport.renderOffline, offline);
 		watch.waiting = [] { return stemExport.processStarted && audioRecorder.recordingSource > AudioInputChannel::NONE; };
 		double askedAt = 0;
 		watch.step = [&](double /*waited*/) { // at once: rendered ahead, a stem doesn't take long
 			if (askedAt == 0) {
-				askedAt = nowSeconds();
+				askedAt = getSystemTime();
 				host_stop::request();
 			}
 		};
@@ -402,13 +430,15 @@ TEST(LoadWait, AStopEndsAStemExport) {
 		    },
 		    100, 0, "export", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 		instance.run(20);
-		double const took = nowSeconds() - askedAt;
+		double const took = getSystemTime() - askedAt;
+		printf("\na stop ended the export after %.2f s (%s)", took, offline ? "rendered ahead" : "as it plays");
 		removeTask(looker);
+		time.reset();
 		stemExport.renderOffline = was;
 		CHECK(askedAt != 0);
 		CHECK_FALSE(watch.tooLong);
 		CHECK(watch.over);
-		CHECK(took < 4); // up to a second for samples that don't come, and the emulated board is slow
+		CHECK(took < 4); // up to a second for samples that don't come, and what was recorded is written
 		CHECK_FALSE(stemExport.processStarted);
 		CHECK(audioRecorder.recorder == nullptr);
 		CHECK(playbackHandler.recording == RecordingMode::OFF);

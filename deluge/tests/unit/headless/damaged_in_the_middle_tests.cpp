@@ -8,6 +8,7 @@
 // The sweep damages songs at many places in several ways, holds what comes up against the whole song, by what a save of each
 // would write, and prints a table. By itself it takes a few places of each song; DAMAGE_SWEEP=1 takes every sector, and
 // DAMAGE_SONG=SONGS/X.XML a song of the card image's more, in JSON perhaps.
+#include "card_by_hand.h"
 #include "sampled_song.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "damaged_text.h"
@@ -19,6 +20,7 @@
 #include "hid/display/display.h"
 #include "host_audio.h"
 #include "host_card.h"
+#include "host_main.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/instrument.h"
@@ -26,6 +28,7 @@
 #include "model/model_stack.h"
 #include "processing/sound/sound_drum.h"
 #include "popup_text.h"
+#include "simulated_time.h"
 #include "processing/engines/audio_engine.h"
 #include <algorithm>
 #include <array>
@@ -530,8 +533,77 @@ TEST(DamagedInTheMiddle, ByMidiAndAsTheStartSongToo) {
 	STRCMP_EQUAL(kWarning, popup().c_str());
 }
 
+namespace {
+/// A card that takes 10 ms for each access, in simulated time, while the sound card's periods go by. The firmware's
+/// thread is in the access meanwhile, where time moves only as it runs the audio routine: each call comes as long after the
+/// one before as host_card.cpp waits between two. Without any the access would never end, so it is given up, and says so.
+/// (That the calls come as often in real time is OwnCardReads' to check.)
+class SlowCardInSimulatedTime {
+public:
+	static constexpr double kAccess = 0.010;
+	static constexpr double kBetweenCalls = 0.000180;
+	static constexpr std::chrono::seconds kGivesUp{10};
+	SlowCardInSimulatedTime() : were_(host_main::audioRoutineHooks()) {
+		here_ = this;
+		host_main::setAudioRoutineHooks([] { here_->audioRoutineComes(); }, were_.after);
+	}
+	~SlowCardInSimulatedTime() {
+		host_card::setBeforeOwnTransfer(nullptr);
+		host_main::setAudioRoutineHooks(were_.before, were_.after);
+		here_ = nullptr;
+	}
+	void run(double seconds) { time_.run(seconds); }
+	/// From now on each access takes its time; or, false, none does.
+	void slow(bool is) {
+		if (is) {
+			host_card::setBeforeOwnTransfer([this] { access(); });
+		}
+		else {
+			host_card::setBeforeOwnTransfer(nullptr);
+		}
+	}
+	static double now() { return double(SimulatedTime::nanoseconds()) * 1e-9; }
+	int accesses = 0;              ///< Slow ones; on the card's thread, which the firmware's waits for
+	std::atomic<bool> gaveUp{false}; ///< No audio routine came while an access waited
+
+private:
+	void access() { // on the card's thread
+		accesses++;
+		waiting_ = true;
+		auto const end = std::chrono::steady_clock::now() + kGivesUp;
+		while (waiting_ && !gaveUp) {
+			if (std::chrono::steady_clock::now() > end) {
+				gaveUp = true;
+			}
+			std::this_thread::sleep_for(std::chrono::microseconds(20));
+		}
+		waiting_ = false;
+	}
+	void audioRoutineComes() { // on the firmware's
+		if (!waiting_) {
+			return;
+		}
+		if (until_ == 0) {
+			until_ = now() + kAccess;
+		}
+		time_.spend(kBetweenCalls);
+		if (now() >= until_) {
+			until_ = 0;
+			waiting_ = false;
+		}
+	}
+	static inline SlowCardInSimulatedTime* here_ = nullptr;
+	host_main::AudioRoutineHooks were_;
+	CardByHand card_;
+	SimulatedTime time_{[this] { card_.takePeriod(); }};
+	std::atomic<bool> waiting_{false};
+	double until_ = 0;
+};
+} // namespace
+
 // A card that takes 10 ms for each access, with a song playing: the look reads the file a piece at a time, and the audio
-// routine runs all the while.
+// routine runs all the while. In simulated time: by the clock, a busy machine that held one of the two threads off for a
+// few milliseconds had a voice culled here now and then.
 TEST(DamagedInTheMiddle, ASongPlaysOnWhileASlowCardIsLookedThrough) {
 	if (!card) {
 		return;
@@ -540,10 +612,10 @@ TEST(DamagedInTheMiddle, ASongPlaysOnWhileASlowCardIsLookedThrough) {
 	put(kBase, SongFile(97).synth("type=\"triangle\"", "", SongFile::row(50, {{0, 380}})).text());
 	put(kNext, withZerosAt(text, text.size() - 3 * kSector)); // the look goes nearly to the end
 	loadSong(kBase);
-	CHECK(host_audio::start("null"));
-	playbackHandler.setupPlaybackUsingInternalClock();
-	host_main::run(0.1);
 	clearPopup();
+	SlowCardInSimulatedTime slowCard;
+	playbackHandler.setupPlaybackUsingInternalClock();
+	slowCard.run(0.1);
 	currentSong->setSongFullPath(kNext);
 	CHECK(openUI(&loadSongUI));
 	auto const culled = [] {
@@ -552,17 +624,18 @@ TEST(DamagedInTheMiddle, ASongPlaysOnWhileASlowCardIsLookedThrough) {
 	};
 	unsigned const culls = culled();
 	uint32_t const from = AudioEngine::audioSampleTimer;
-	auto const before = std::chrono::steady_clock::now();
-	host_card::setBeforeOwnTransfer([] { std::this_thread::sleep_for(std::chrono::milliseconds(10)); });
+	double const before = slowCard.now();
+	slowCard.slow(true);
 	loadSongUI.performLoad();
-	host_card::setBeforeOwnTransfer(nullptr);
-	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	slowCard.slow(false);
+	double const took = slowCard.now() - before;
 	double const rendered = (AudioEngine::audioSampleTimer - from) / 44100.0;
-	printf("a slow card: %.2f s, of them %.2f s rendered; culled %u\n", took, rendered,
+	printf("a slow card: %d accesses in %.2f s, of them %.2f s rendered; culled %u\n", slowCard.accesses, took, rendered,
 	       culled() - culls);
+	CHECK_FALSE(slowCard.gaveUp);
 	STRCMP_EQUAL("SONG FILE DAMAGED", popup().c_str());
 	CHECK(took > 0.5);
-	CHECK(rendered > took - 0.1);
+	CHECK(rendered > took - 0.01); // all of it, but for what the ring holds
 	CHECK_EQUAL(culls, culled());
 	CHECK(playbackHandler.isEitherClockActive());
 }

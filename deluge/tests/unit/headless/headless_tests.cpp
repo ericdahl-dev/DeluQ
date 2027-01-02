@@ -17,8 +17,10 @@
 #include "known_start.h"
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
+#include "held_off.h"
 #include "host_encoder_pins.h"
 #include "push_on_link.h"
+#include "midi_port.h"
 #include "surface_runner.h"
 #include "hid/encoders.h"
 #include "hid/encoder_input.h"
@@ -47,6 +49,9 @@ extern "C" {
 }
 #include <array>
 #include <chrono>
+#include <memory>
+#include <optional>
+#include <span>
 
 extern Song* currentSong;
 // util/cfunctions.c's.
@@ -123,21 +128,30 @@ TEST(HeadlessTime, TheHostClockNeverGoesBackAndKeepsTheMonotonicClocksTime) {
 }
 
 // delayMS() on the real host clock (host_time.cpp): never early, and late only by as long as the machine holds this
-// thread off, so on a busy one the best of five waits is the one to hold to its time. None takes the 2 s that upstream's
-// own waits when its thread is held off as it should end (Dex r9n03gd8; host_time_tests.cpp makes that happen).
+// thread off. It reads the clock until the time has come, so what it takes by itself is its thread's CPU time: that is held
+// to 11 ms, and not the clock's time, which on a busy machine was over that five times running. The best of five, since
+// a virtual machine's CPU time may count what its host took. None takes the 2 s that upstream's own waits when its
+// thread is held off as it should end (Dex r9n03gd8; host_time_tests.cpp makes that happen).
 TEST(HeadlessTime, DelayMSWaitsItsTime) {
 	bootOnce();
-	double shortest = 1e9;
+	auto const cpuNanoseconds = [] {
+		timespec at{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &at);
+		return (uint64_t)at.tv_sec * 1000000000ULL + (uint64_t)at.tv_nsec;
+	};
+	double leastCpu = 1e9;
 	for (int i = 0; i < 5; i++) {
+		const uint64_t cpuFrom = cpuNanoseconds();
 		const uint64_t from = monotonicNanoseconds();
 		delayMS(10);
 		const double took = (double)(monotonicNanoseconds() - from) / 1e6;
-		printf("delayMS(10) took %.3f ms\n", took);
+		const double cpu = (double)(cpuNanoseconds() - cpuFrom) / 1e6;
+		printf("delayMS(10) took %.3f ms, %.3f ms of them on the CPU\n", took, cpu);
 		CHECK(took >= 9.99); // the ARM counter and the monotonic clock may differ by 0.1%
 		CHECK(took < 1000);
-		shortest = std::min(shortest, took);
+		leastCpu = std::min(leastCpu, cpu);
 	}
-	CHECK(shortest < 11);
+	CHECK(leastCpu < 11);
 }
 
 // The firmware's scheduler runs its tasks, the audio routine among them, while the sound card (HEADLESS_AUDIO, e.g.
@@ -624,46 +638,107 @@ TEST(SurfaceRunner, AnOledFrameQueuedRightAfterStartReachesThePush2) {
 }
 
 namespace {
-// A Push 2 display that takes kFrameSeconds to take each frame, as a busy USB bus might: each frame header's write
-// waits that long. Writes from any thread.
+// The surface runner's pumps, counted as it reads the Push 2's MIDI port, once in each: the port has nothing to say. Also
+// the longest time between two of them, less what the machine held the thread off for (held_off.h).
+struct Pumps {
+	std::atomic<uint64_t> count{0};
+	std::atomic<double> worstGap{0};
+	std::atomic<double> worstGapByTheClock{0};
+	std::atomic<bool> counted{true}; ///< The kernel counts what it holds a thread off for
+};
+class CountingPort : public surface::MidiPort {
+public:
+	explicit CountingPort(Pumps& pumps) : pumps_(pumps) {}
+	size_t read(std::span<uint8_t> /*into*/) override {
+		double const now = (double)monotonicNanoseconds() * 1e-9;
+		std::optional<double> const heldOff = held_off::seconds();
+		if (!heldOff) {
+			pumps_.counted = false;
+		}
+		double const held = heldOff.value_or(0);
+		if (pumps_.count > 0) {
+			pumps_.worstGap = std::max(pumps_.worstGap.load(), now - last_ - (held - lastHeld_));
+			pumps_.worstGapByTheClock = std::max(pumps_.worstGapByTheClock.load(), now - last_);
+		}
+		last_ = now;
+		lastHeld_ = held;
+		pumps_.count++;
+		return 0;
+	}
+	size_t write(std::span<uint8_t const> bytes) override { return bytes.size(); }
+	bool outputEmpty() override { return true; }
+
+private:
+	Pumps& pumps_;
+	double last_ = 0;
+	double lastHeld_ = 0;
+};
+
+// A Push 2 display that takes each frame only once the surface runner has pumped kPumps more times, as long as they take.
+// If they don't come it is the frame that holds them up, and it gives up after kGivesUp. Once the test is over it takes all.
 class SlowDisplaySink : public surface::DisplaySink {
 public:
-	static constexpr double kFrameSeconds = 0.2;
+	static constexpr uint64_t kPumps = 40; // 200 ms, at a pump every 5 ms
+	static constexpr std::chrono::seconds kGivesUp{10};
+	SlowDisplaySink(Pumps const& pumps, std::atomic<int>& heldUp, std::atomic<bool> const& over)
+	    : pumps_(pumps), heldUp_(heldUp), over_(over) {}
 	bool write(std::span<uint8_t const> transfer) override {
-		if (transfer.size() == surface::kDisplayFrameHeader.size()) {
-			std::this_thread::sleep_for(std::chrono::duration<double>(kFrameSeconds));
+		if (transfer.size() != surface::kDisplayFrameHeader.size() || heldUp_ > 0) {
+			return true;
 		}
-		writes++;
+		uint64_t const until = pumps_.count + kPumps;
+		auto const end = std::chrono::steady_clock::now() + kGivesUp;
+		while (pumps_.count < until && !over_) {
+			if (std::chrono::steady_clock::now() > end) {
+				heldUp_++;
+				break;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
 		return true;
 	}
-	std::atomic<uint64_t> writes{0};
+
+private:
+	Pumps const& pumps_;
+	std::atomic<int>& heldUp_;
+	std::atomic<bool> const& over_;
 };
 } // namespace
 
 // Ticket l1efivvt: the Push screen on a thread of its own, so the surface runner's pump (presses, releases
 // and turns to the firmware, and what the firmware sends back over the PIC link) never waits on a display frame's USB
-// transfers. With a display that takes 200 ms a frame, sent again as often as it can be (a forced 60 fps), no two
-// pumps are more than 50 ms apart; with the writer on the pump's thread, they would be a frame's time apart. No Push 2
-// needed: the display is the slow sink.
+// transfers. With a display that takes as long as 40 pumps for each frame, sent again as often as it can be (a forced 60 fps),
+// the pumps go on, no two more than 50 ms apart but for what the machine holds the thread off; with the writer on the
+// pump's thread, the frame would wait for pumps that wait for the frame. No Push 2 needed: display and port are the test's.
 TEST(SurfaceRunner, ASlowPush2DisplayNeverHoldsUpThePump) {
 	bootOnce();
-	SlowDisplaySink* sink = nullptr;
+	Pumps pumps;
+	std::atomic<int> heldUp{0};
+	std::atomic<bool> over{false};
 	surface::Runner runner;
-	runner.start({.repeatSeconds = 1.0 / 60, .openPush2Display = [&sink]() -> std::unique_ptr<surface::DisplaySink> {
-		              auto slow = std::make_unique<SlowDisplaySink>();
-		              sink = slow.get();
-		              return slow;
+	runner.start({.repeatSeconds = 1.0 / 60,
+	              .openPush2Display = [&]() -> std::unique_ptr<surface::DisplaySink> {
+		              return std::make_unique<SlowDisplaySink>(pumps, heldUp, over);
+	              },
+	              .push2Midi = true,
+	              .openPush2Midi = [&]() -> std::unique_ptr<surface::MidiPort> {
+		              return std::make_unique<CountingPort>(pumps);
 	              }});
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 	enqueueOLEDFrame(image.data());
-	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	// Three frames' worth. The wait ends by itself: the sink gives up if the pumps stop.
+	auto const end = std::chrono::steady_clock::now() + 4 * SlowDisplaySink::kGivesUp;
+	while (pumps.count < 4 * SlowDisplaySink::kPumps && heldUp == 0 && std::chrono::steady_clock::now() < end) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	over = true;
 	const auto stats = runner.stop();
-	printf("\nslow push 2 display: %llu frames sent whole, %llu pumps, worst gap between pumps %.1f ms\n",
-	       (unsigned long long)stats.framesSent, (unsigned long long)stats.pumps, stats.worstPumpGapSeconds * 1e3);
+	printf("\nslow push 2 display: %llu frames sent whole, %llu pumps, worst gap between pumps %.1f ms, %.1f ms of them not the machine's\n",
+	       (unsigned long long)stats.framesSent, (unsigned long long)stats.pumps, pumps.worstGapByTheClock * 1e3, pumps.worstGap * 1e3);
 	CHECK(stats.pushFound);
-	CHECK(sink != nullptr);
-	CHECK(stats.framesSent >= 1);
-	CHECK(stats.pumps >= 10);
-	CHECK(stats.worstPumpGapSeconds < 0.05);
+	CHECK_EQUAL(0, heldUp);
+	CHECK(stats.framesSent >= 2);
+	CHECK_TEXT(pumps.counted, "this kernel doesn't count how long it holds a thread off (schedstat)");
+	CHECK(pumps.worstGap < 0.05);
 }
