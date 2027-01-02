@@ -63,6 +63,13 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 your board's address or hostname (the scripts have it set already).
 
 - All five suites on the board: `./suites-run.sh` (cross-builds, copies, runs, one summary line per suite).
+  After the copy, `SUITES_TIMEOUT` limits the whole run to 1800 seconds by default, including retries.
+  On expiry the run fails and lists the suites it didn't run. Each HeadlessTests try has its own
+  `HEADLESS_TIMEOUT` (600 seconds), fresh card image and `suite-<name>-<try>.txt` in `~/deluge-run/suites/`.
+  Only a busy audio device triggers a retry, up to four tries with `HEADLESS_RETRY_DELAY` seconds between them
+  (default 20). The summary uses the last try. The working image is removed after each try.
+  `BOARD_MIN_FREE_MB` defaults to 600 for this script. The shipped images take 256 MiB and the largest working
+  copy takes 192 MiB. `DELUGE_DOCKER=1` runs the suites in deluge-armhf.
 - The test executables are listed once, in `suites.txt`, which `suites-run.sh`, `suites-board.sh` and `scripts/pc-suites.sh` read. A new suite is one line there; `scripts/suites-manifest-test.sh` fails when CMake builds an executable that is neither listed nor deliberately left out.
 - The PC suites on the devvm (as CI runs them; `docker build -t deluge-host -f cross/Dockerfile.host cross` first):
 
@@ -164,10 +171,10 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
   takes the board's lock.
 - The run scripts (`headless-run.sh`, `suites-run.sh`, `engine-run.sh`, `spike-run.sh`) stop the engine service, if
-  it is active, when they take the board, and start it again when they end: done, failed or stopped with Ctrl-C
-  (`board-pause.sh`, p4g1abf1). Not active or not installed, it is left as it is. A Ctrl-C, or a dropped connection,
-  also stops the run on the board within a few seconds, so the service gets the board's lock back at once
-  (`BOARD_RUN_GUARD` in `board-pause.sh`, kes4doxa). To keep the board for a while:
+  it is active, when they take the board. They wait for the lock to clear before restarting the service.
+  TERM to the launcher during a run closes its SSH connection. When the remote shell's parent disappears,
+  the guard sends TERM to the run's session, then KILL two seconds later. The benchmark allows 60 seconds
+  to restore the board. To keep the board for a while, run
   `ssh arduino@<board> sudo systemctl stop deluq-engine` (it starts again at the next boot, or with `start`).
 - Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
   board needs `libx11-6:armhf`.

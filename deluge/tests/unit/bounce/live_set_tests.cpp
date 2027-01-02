@@ -232,7 +232,24 @@ TEST(LiveSet, ASecondClipOfATrackInASectionHasASceneOfItsOwn) {
 	CHECK_FALSE(stopsIn(tracks[0], 1));
 	CHECK(stopsIn(tracks[0], 2));
 	CHECK(stopsIn(tracks[1], 1)); // as in every slot with a clip
+	CHECK(report().find("ducking") == std::string::npos);
 	reports("  SECTION 1 CLIP 2: 1 clip, in place of the same track's in the scene of the section; the section's other clips play on\n");
+}
+
+TEST(LiveSet, ASecondKickDoesntChangeTheDuckingOfALoopThatPlaysOn) {
+	std::string song = SongFile(240).synth(kSine, "", row(45, note(0, 384))).text();
+	replace(song, "</soundParams>", "<patchCables><patchCable source=\"compressor\" destination=\"volumePostReverbSend\" amount=\"0x3FFFFFE8\" /></patchCables></soundParams>");
+	std::vector<exported::DrumOfAKit> drums{{"KICK", -24, note(0, 24), "sideChainSend=\"2147483647\""}};
+	addKit(song, "BEAT", drums);
+	drums[0].notes = note(192, 24);
+	song.insert(song.find("</sessionClips>"), kitClip("BEAT", drums, 384, 0, exported::kPlainKit));
+	Tag const set = setOf(song);
+	auto const& bass = set.at("LiveSet/Tracks").inside.back();
+	CHECK(clipIn(bass, 1) == nullptr);
+	CHECK_FALSE(stopsIn(bass, 1));
+	auto const heard = exported::read(share / "OUT" / clipIn(bass, 0)->value("SampleRef/FileRef/RelativePath"));
+	CHECK(heard.peak(600, 1200) < heard.peak(22650, 23250) / 2);
+	reports("SECTION 1 CLIP 2: 0 plays on with the ducking of SECTION 1. It can't follow the new clip on BEAT.");
 }
 
 // Section 1 has the kick, the hat and a snare in another clip of its own; section 2 the kick. The rim never sounds.
@@ -348,6 +365,52 @@ TEST(LiveSet, WhatTheReverbAndHazeAddIsATrackWithALoopForEachScene) {
 	reports("It is what the scene as a whole sends");
 }
 
+TEST(LiveSet, TheReportSeparatesMissingAndUnplayedSamplesFromThosePlayed) {
+	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok);
+	f_mkdir("SAMPLES");
+	auto const wav = sampled_song::wavFile(16.0 / 44100, sampled_song::sine(440)); // ends within one render
+	for (char const* file : {"SAMPLES/LOW.WAV", "SAMPLES/HIGH.WAV", "SAMPLES/RIM.WAV"}) {
+		sampled_song::writeCardFile(file, wav.data(), wav.size());
+	}
+	std::string const ranges = "<sampleRanges>\n<sampleRange rangeTopNote=\"60\" fileName=\"SAMPLES/LOW.WAV\" />\n"
+	                           "<sampleRange fileName=\"SAMPLES/HIGH.WAV\" />\n</sampleRanges>\n";
+	std::string song = SongFile(240).synth("type=\"sample\" loopMode=\"1\"", ranges, row(60, note(0, 24)))
+	                       .audioClip("SAMPLES/MISSING.WAV", 0, 44100, 384).text();
+	addKit(song, "BEAT", {{"KICK", -24, note(0, 24)}, {"RIM", 0, ""}});
+	replace(song, "<osc1 type=\"sine\"", "<osc1 type=\"sample\" fileName=\"SAMPLES/RIM.WAV\"", song.find("<sound name=\"RIM\""));
+	auto const result = bounce::run(options(song));
+	CHECK_FALSE(result.ok);
+	LONGS_EQUAL(1, result.lostSamples.size());
+	reports("SAMPLES/MISSING.WAV: column 2 AUDIO2 (missing or can't be played)");
+	reports("SAMPLES/RIM.WAV: column 1 BEAT, RIM (not played)");
+	reports("SAMPLES/HIGH.WAV: column 3 0 (not played)");
+	reports("SAMPLES/LOW.WAV: column 3 0 (played)");
+}
+
+// Two tracks named alike. Only the arrangement plays the sample on the audio track.
+TEST(LiveSet, AFileIsCountedSeparatelyForTracksOfTheSameName) {
+	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok);
+	f_mkdir("SAMPLES");
+	auto const wav = sampled_song::wavFile(0.5, sampled_song::sine(220));
+	sampled_song::writeCardFile("SAMPLES/BOTH.WAV", wav.data(), wav.size());
+	std::string song = SongFile(480).synth("type=\"sample\" fileName=\"SAMPLES/BOTH.WAV\"", "", "")
+	                       .synth(kSine, "", row(69, note(0, 48))).audioClip("SAMPLES/BOTH.WAV", 0, 22050, 384).text();
+	replace(song, "presetName=\"0\"", "presetName=\"AUDIO3\"");
+	replace(song, "instrumentPresetName=\"0\"", "instrumentPresetName=\"AUDIO3\"");
+	replace(song, "<audioTrack ", "<audioTrack clipInstances=\"0x000000000000018080000000\" ");
+	replace(song, "</sessionClips>", "</arrangementOnlyClips>");
+	replace(song, "<audioClip ", "</sessionClips>\n<arrangementOnlyClips>\n<audioClip ");
+	for (auto const of : {bounce::Of::arrangement, bounce::Of::nothing}) {
+		auto wanted = options(song);
+		wanted.bars = 0;
+		wanted.tracksOf = of;
+		auto const result = bounce::run(wanted);
+		CHECK_TEXT(result.ok, result.error.c_str());
+		reports("SAMPLES/BOTH.WAV: column 3 AUDIO3 (not played)");
+		reports(of == bounce::Of::arrangement ? "SAMPLES/BOTH.WAV: column 1 AUDIO3 (played)" : "SAMPLES/BOTH.WAV: column 1 AUDIO3 (not played)");
+	}
+}
+
 TEST(LiveSet, TheReportNamesSamplesThatMayNotBeYours) {
 	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok); // makes the card that the samples go to
 	auto const wav = sampled_song::wavFile(0.5, [](double t, int) { return 0.3 * std::sin(2 * M_PI * 330 * t); });
@@ -363,9 +426,9 @@ TEST(LiveSet, TheReportNamesSamplesThatMayNotBeYours) {
 	replace(song, "<osc1 type=\"sine\" transpose=\"0\"", "<osc1 type=\"sample\" fileName=\"SAMPLES/PACK/SNARE.WAV\" transpose=\"0\"", song.find("<sound name=\"SNARE\""));
 	setOf(song);
 	reports("\nBEFORE YOU PASS IT ON\n");
-	reports("    SAMPLES/PACK/SNARE.WAV: BEAT, SNARE\n");
-	reports("    SAMPLES/PACK/LOOP.WAV: AUDIO2\n");
-	reports("    SAMPLES/RECORD/REC00001.WAV: AUDIO3\n");
+	reports("    SAMPLES/PACK/SNARE.WAV: column 1 BEAT, SNARE (played)\n");
+	reports("    SAMPLES/PACK/LOOP.WAV: column 3 AUDIO2 (played)\n");
+	reports("    SAMPLES/RECORD/REC00001.WAV: column 2 AUDIO3 (played)\n");
 	std::string const text = report();
 	CHECK_TEXT(text.find("PACK/LOOP") < text.find("recorded on DeluQ") && text.find("recorded on DeluQ") < text.find("REC00001"), text.c_str());
 	setOf(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text());

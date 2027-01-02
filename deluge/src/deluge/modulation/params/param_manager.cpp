@@ -803,7 +803,7 @@ public:
 				    && collection->getAutoParamFromId(stack, true)->autoParam == nullptr) {
 					return Error::INSUFFICIENT_RAM;
 				}
-				setPolarity(static_cast<PatchCableSet*>(collection), stack->paramId);
+				setPolarity(stack); // DeluQ patch 0176
 			}
 			return Error::NONE;
 		}
@@ -827,7 +827,9 @@ public:
 		ClipParamValue* scalar = collection->getClipValueStorage(param_stack->paramId);
 		scalar->setValue(scalar->getPresetValue());
 		if (cable) {
-			setPolarity(static_cast<PatchCableSet*>(collection), param_stack->paramId);
+			// DeluQ patch 0176: that can move the cables, so find the route's again
+			setPolarity(param_stack);
+			param_stack = collection->getAutoParamFromId(stack, false);
 		}
 		notifyResetValue(collection, param_stack, 0, false);
 		return Error::NONE;
@@ -844,7 +846,7 @@ public:
 		applied_ = true;
 		if (cables != nullptr) {
 			// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-			setPolarity(cables, reinterpret_cast<ModelStackWithParamId const*>(model_stack_memory_.data())->paramId);
+			setPolarity(reinterpret_cast<ModelStackWithParamId const*>(model_stack_memory_.data())); // DeluQ patch 0176
 		}
 	}
 
@@ -896,11 +898,12 @@ private:
 		}
 		return missing == 0 || ccs->params.reserve(missing);
 	}
-	PLACE_SDRAM_TEXT void setPolarity(PatchCableSet* cables, int32_t id) const {
-		PatchCable* cable = findRouteCable(cables, id);
+	// DeluQ patch 0176: sets the patching up again, which can move the cables
+	PLACE_SDRAM_TEXT void setPolarity(ModelStackWithParamId const* stack) const {
+		auto* cables = static_cast<PatchCableSet*>(stack->paramCollection);
+		PatchCable* cable = findRouteCable(cables, stack->paramId);
 		if (cable != nullptr && PatchCable::hasPolarity(cable->from)) {
-			// Setting the polarity updates what rendering reads, so no patching setup is needed.
-			cable->polarity = polarity_;
+			cables->setRoutePolarity(stack, stack->paramId, polarity_);
 		}
 	}
 
@@ -1035,6 +1038,9 @@ PLACE_SDRAM_TEXT Error resetParameterValue(ParamCollection* collection, ParamCol
 	changed = true;
 	if (!existed) {
 		createdResetEntry(action, collection, id);
+		// DeluQ patch 0176: giving the route its polarity can move the cables, so find the route's again
+		stack = collection->getAutoParamFromId(model_stack->addParamCollectionAndId(collection, summary, id), false);
+		scalar = collection->getClipValueStorage(id);
 	}
 	int32_t old_value = existed ? stack->autoParam->getCurrentValue() : 0;
 	bool automated = stack->autoParam->isAutomated();

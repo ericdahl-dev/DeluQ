@@ -40,10 +40,7 @@ namespace {
 PLACE_SDRAM_TEXT Error materializePresetParameter(Output* output, Song* song, ModControllable* owner, Kind kind,
                                                   int32_t id, int32_t baseline,
                                                   std::optional<Polarity> polarity = std::nullopt) {
-	PatchSource source = PatchSource::NOT_AVAILABLE;
-	ParamDescriptor destination;
-	PatchCableSet::dissectParamId(id, &destination, &source);
-	if (kind == Kind::PATCH_CABLE) {
+	if (kind == Kind::PATCH_CABLE) { // DeluQ patch 0176: the route's source and destination aren't needed here
 		// Creating a route fails only at the cable limit. Check every manager first, so a failure creates none.
 		Error error = visitOutputParameters(
 		    output, song, owner, kind, id,
@@ -84,9 +81,8 @@ PLACE_SDRAM_TEXT Error materializePresetParameter(Output* output, Song* song, Mo
 			    stack->paramCollection->getClipValueStorage(id)->setValue(baseline);
 			    if (polarity.has_value()) {
 				    auto* cables = static_cast<PatchCableSet*>(stack->paramCollection);
-				    uint8_t c = cables->getPatchCableIndex(source, destination);
-				    // Setting the polarity updates what rendering reads, so no patching setup is needed.
-				    cables->patchCables[c].polarity = *polarity;
+				    // DeluQ patch 0176: sets the patching up again, with the memory the save reserved for the route.
+				    cables->setRoutePolarity(stack, id, *polarity);
 			    }
 		    }
 		    return Error::NONE;
