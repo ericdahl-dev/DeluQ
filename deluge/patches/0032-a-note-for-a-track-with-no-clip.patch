@@ -11,7 +11,7 @@ Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_t
   ATrackWithNoClipIsOfferedANote. Crashes without the patch
 
 diff --git a/deluge/src/deluge/model/instrument/melodic_instrument.cpp b/deluge/src/deluge/model/instrument/melodic_instrument.cpp
-index 11652d216288e439d7955688f54d4e7161567030..8c0d7fdecc4b2994e4f150ae637604887e30710d 100644
+index a9cc6eded398a9e1d79f007c3c0b6543d62058db..910e5de8cf75a427a2bb11dd7dbb1892ca68e104 100644
 --- a/deluge/src/deluge/model/instrument/melodic_instrument.cpp
 +++ b/deluge/src/deluge/model/instrument/melodic_instrument.cpp
 @@ -260,7 +260,9 @@ void MelodicInstrument::offerReceivedNote(ModelStackWithTimelineCounter* modelSt

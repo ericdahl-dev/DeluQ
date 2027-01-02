@@ -16,7 +16,7 @@ Test: HeadlessTests, AutomationPastTheEnd (deluge/tests/unit/headless/automation
   the patch
 
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 12e6e5b34097b183fb9feea0247d1529299b6625..d80ebe90e8cab7e7f1cbacc100f64d4d5afc4b92 100644
+index e186352aa7cd0fc971bf64a999a293b7298f2d2d..ad209f9d097337a42473c6e5156c83e410c4e77e 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -179,6 +179,8 @@ int32_t Clip::getMaxZoom() {
@@ -55,7 +55,7 @@ index 12e6e5b34097b183fb9feea0247d1529299b6625..d80ebe90e8cab7e7f1cbacc100f64d4d
  
  uint32_t Clip::getActualCurrentPosAsIfPlayingInForwardDirection() {
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index a5d11219d1dcbff30539dd372fb9cde67b5a4c5e..d33db66a4426a2404790b53585b29953a12fc4a8 100644
+index 259a4fb4b322a55bcbffd442abe7e472cf476a96..22fb767d6a1da5104c7c05d4c0d15705727e7959 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -47,6 +47,8 @@ class ModelStackWithTimelineCounter;

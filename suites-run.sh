@@ -2,7 +2,7 @@
 # Every test executable from one configure: cross-build SurfaceTests, ParameterTests, InstrumentTests, RenderSpike and
 # HeadlessTests for the UNO Q in one devvm build folder (deluge/build-cross-all, cross/board-build.cmake, with the audio engine and the main
 # loop on), strip them, copy them to the board under ~/deluge-run/suites/ with the card image and the instrument tests'
-# recorded values, and run each suite there (suites-board.sh), one summary line per suite, each suite's output in
+# recorded values and old files, and run each suite there (suites-board.sh), one summary line per suite, each suite's output in
 # suite-<name>.txt beside it. The board is shared: the copy and the run wait for its lock, ~/deluge-run/.board.lock. ninja -k 0 builds all it can and reports every link error; any error stops the script before anything is
 # copied, so an executable that one build folder silently can't link shows up here.
 # Nothing is copied unless the filesystem holding ~/deluge-run on the board (its own /home/arduino mount, not the nearly
@@ -29,8 +29,10 @@ EXECUTABLES=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $3 }' suites.txt
 BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-150}
 # Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
 RECORDED=/home/arduino/deluge-run/suites/recorded
+# The same for the files old firmware saved, which its mod FX level tests load.
+OLD_FILES=/home/arduino/deluge-run/suites/old_files
 
-ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -C /src/cross/board-build.cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
+ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -C /src/cross/board-build.cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED -DINSTRUMENT_OLD_FILES_DIR=$OLD_FILES > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
 cd deluge && rm -f $B/card.img && mkfs.fat -C -F 32 -n DELUGE $B/card.img 65536 > /dev/null && mcopy -s -i $B/card.img tests/unit/headless/card/* :: && rm -f $B/card32k.img && mkfs.fat -C -F 16 -s 64 -n DELUGE $B/card32k.img 196608 > /dev/null && mcopy -s -i $B/card32k.img tests/unit/headless/card/* ::"
 mkdir -p deluge/$B && sh scripts/card32k-groups.sh streaming > deluge/$B/groups-streaming32k.txt
 sh scripts/card32k-groups.sh takes > deluge/$B/groups-takes32k.txt
@@ -52,7 +54,7 @@ fi
 # this ends (board-pause.sh).
 board_pause
 tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img card32k.img groups-streaming32k.txt groups-takes32k.txt groups-card32k.txt -C "$PWD/deluge/tests/unit/instruments" \
-	recorded -C "$PWD" suites-board.sh suites.txt |
-	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
+	recorded old_files -C "$PWD" suites-board.sh suites.txt |
+	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED OLD_FILES=$OLD_FILES DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
 		HEADLESS_AUDIO=$HEADLESS_AUDIO HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
 		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-600} sh ./suites-board.sh'"

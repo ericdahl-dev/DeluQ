@@ -90,10 +90,10 @@ index 13e4658ba9f019cd9e1233d41d49ba9571991af1..c3e07303e9a1df8b91952d17cf96a39b
  		if (needToAddInstrumentToSong) {
  			currentSong->addOutput(newInstrument);
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index da3e8e6816d802404aec88ac792fc103cc3352c4..7b9ac4ed23420f2e044323d3eb5258ed9639ff33 100644
+index 0ee930ca1b968c25060822c1078eac2eda3724db..97017c8c065b1360be0de2eb8fd30ba594082083 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -1722,7 +1722,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType,
+@@ -1723,7 +1723,11 @@ Error setPresetOrNextUnlaunchedOne(InstrumentClip* clip, OutputType outputType,
  		    setupModelStackWithSong(modelStackMemory, currentSong)->addTimelineCounter(clip);
  		Error error = clip->changeInstrument(modelStack, newInstrument, nullptr, InstrumentRemoval::NONE);
  		if (error != Error::NONE) {
@@ -106,7 +106,7 @@ index da3e8e6816d802404aec88ac792fc103cc3352c4..7b9ac4ed23420f2e044323d3eb5258ed
  		}
  
  		if (newInstrument->type == OutputType::KIT) {
-@@ -4024,7 +4028,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
+@@ -4025,7 +4029,12 @@ Clip* SessionView::gridCreateClip(uint32_t targetSection, Output* targetOutput,
  				Error error = newInstrumentClip->changeInstrument(modelStack, (Instrument*)targetOutput, nullptr,
  				                                                  InstrumentRemoval::NONE);
  				if (error != Error::NONE) {
@@ -334,7 +334,7 @@ index a3bbeea269403f72b82e3d001c57d1dae7dfe37f..60851a050c7203b3a03e7a9f15403901
  
  	newInstrument->editedByUser = true;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bfaddc09ea 100644
+index 1aee7c6a8a57e42c4d95e5441ca52945804faa5a..e866ad8242644bf8cf0b2eb241341d1ab6e197a8 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -72,6 +72,7 @@
@@ -345,7 +345,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  #include "util/exceptions.h" // DeluQ patch 0144
  #include "util/lookuptables/lookuptables.h"
  #include "util/try.h"
-@@ -3807,7 +3808,8 @@ allDone:
+@@ -3828,7 +3829,8 @@ allDone:
  // Hibernates or deletes old one.
  // Any audio routine calls that happen during the course of this function won't have access to either the old or new
  // Instrument, because neither will be in the master list when they happen
@@ -355,7 +355,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  	for (Output* thisOutput = firstOutput; thisOutput; thisOutput = thisOutput->next) {
  		if (thisOutput == newOutput) {
  			display->cancelPopup();
-@@ -3815,6 +3817,58 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
+@@ -3836,6 +3838,58 @@ void Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
  		}
  	}
  
@@ -414,7 +414,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  	// We don't detach the Instrument's activeClip here anymore. This happens in InstrumentClip::changeInstrument(),
  	// called below. If we changed it here, near-future calls to the audio routine could cause new voices to be
  	// sounded, with no later unassignment.
-@@ -3895,11 +3949,23 @@ traverseClips:
+@@ -3916,11 +3970,23 @@ traverseClips:
  
  			ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
  
@@ -440,7 +440,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  		}
  
  		// If this is the first Clip we dealt with, tell all the rest of the Clips to just clone it from this one
-@@ -3959,6 +4025,7 @@ traverseClips:
+@@ -3979,6 +4045,7 @@ traverseClips:
  
  	trackStateChanged(); // Tracks renumbered
  	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
@@ -448,7 +448,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  }
  
  // NOTE: for Instruments not currently in any list
-@@ -5590,7 +5657,13 @@ removeWorkingAnimationAndGetOut:
+@@ -5593,7 +5660,13 @@ removeWorkingAnimationAndGetOut:
  		Instrument* newInstrument = results.fileItem->instrument;
  		Browser::emptyFileItems();
  
@@ -463,7 +463,7 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  
  		oldInstrument = newInstrument;
  		display->removeLoadingAnimation();
-@@ -5750,7 +5823,12 @@ gotAnInstrument: {}
+@@ -5753,7 +5826,12 @@ gotAnInstrument: {}
  		display->removeWorkingAnimation();
  	}
  
@@ -478,13 +478,13 @@ index 02d8f8c2eed449926d473c7b1cf2edc34a9d5fa3..624e4e03a7816ee0270f58999ffdd8bf
  		view.displayOutputName(newInstrument);
  	}
 diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
-index 456365f5a1078d7fc58036b7a260f09ecbc9c7c7..66d602aae701dac00b9803931e0decf924f939df 100644
+index eda3e394fefddd2337644b25564ab96b77c35b30..dc455b5fde6cabf9dc4130c037a72d7642dd76bc 100644
 --- a/deluge/src/deluge/model/song/song.h
 +++ b/deluge/src/deluge/model/song/song.h
-@@ -213,7 +213,10 @@ public:
- 	/// After reading a file, scales down the depths of the cables from each old warble LFO (Sound::legacyWarbles) in
- 	/// the same ParamManagers, and in the sounds' preset baselines. With only, just that one's
- 	void resolveLoadedWarbles(ModControllableAudio* only = nullptr);
+@@ -215,7 +215,10 @@ public:
+ 	/// (ModControllableAudio::legacyConversions) in the same ParamManagers, and in their preset baselines. With only,
+ 	/// just that one's
+ 	void convertLegacyParams(ModControllableAudio* only = nullptr);
 -	void replaceInstrument(Instrument* oldInstrument, Instrument* newInstrument, bool keepNoteRowsWithMIDIInput = true);
 +	// DeluQ patch 0148: an error, and nothing changed, if there is no memory for each Clip's params. The new Instrument, in no list
 +	// then, is the caller's to put back

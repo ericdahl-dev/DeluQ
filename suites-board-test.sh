@@ -18,7 +18,7 @@ fail() { echo "FAIL $case: $*"; failed=1; }
 setup() {
 	T=$(mktemp -d)
 	S=$T/deluge-run/suites
-	mkdir -p "$S/recorded" "$T/bin"
+	mkdir -p "$S/recorded" "$S/old_files" "$T/bin"
 	cp "$MANIFEST" "$S/suites.txt"
 	# What suites-run.sh ships beside the card images: the groups to run again on the card of 32 KiB clusters.
 	printf 'SampleStreaming\nAudioClip\n' > "$S/groups-streaming32k.txt"
@@ -42,7 +42,7 @@ EOF
 # the board's arduino) and every other ulimit the real one.
 run() {
 	r=$1; shift
-	HOME=$T PATH=$T/bin:$PATH RECORDED=/r HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh -c '
+	HOME=$T PATH=$T/bin:$PATH RECORDED=/r OLD_FILES=/o HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh -c '
 		rtprio=$1; script=$2; shift 2
 		ulimit() { if [ "$*" = -r ]; then echo "$rtprio"; else command ulimit "$@"; fi; }
 		. "$script"' sh "$r" "$SCRIPT" > "$T/out.txt" 2>&1
@@ -114,6 +114,8 @@ n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
 [ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
 	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"
+grep -q -- "-v $S/old_files:/o:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
+	fail "InstrumentTests' docker run doesn't mount the old files at OLD_FILES"
 grep -q -- "--ulimit rtprio=95 --ulimit memlock=-1 .*-e HEADLESS_CARD=/run/card.img .* deluge-armhf timeout -s KILL 30 /run/HeadlessTests -v" \
 	"$T/docker.log" 2>/dev/null || fail "HeadlessTests' docker run lost its real-time rights, card or timeout"
 [ $failed = 0 ] && echo "PASS $case"

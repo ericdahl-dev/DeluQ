@@ -11,6 +11,8 @@ add_executable(InstrumentTests
   automation_view_tests.cpp
   menu_hierarchy_tests.cpp
   compressor_tail_tests.cpp
+  midi_follow_tests.cpp
+  mod_fx_level_tests.cpp
   instrument_input_tests.cpp
   knob_value_tests.cpp
   note_recording_tests.cpp
@@ -47,9 +49,11 @@ target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sectio
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by
 # running the tests with DELUGE_RECORD=1. INSTRUMENT_RECORDED_DIR is where the executable looks for them: a cross build
-# run on the board names the board's copy (suites-run.sh).
+# run on the board names the board's copy (suites-run.sh). INSTRUMENT_OLD_FILES_DIR likewise, for the files old firmware saved.
 set(INSTRUMENT_RECORDED_DIR "${CMAKE_CURRENT_LIST_DIR}/recorded" CACHE PATH "Where InstrumentTests finds its recorded values")
-target_compile_definitions(InstrumentTests PRIVATE RECORDED_DIR="${INSTRUMENT_RECORDED_DIR}")
+set(INSTRUMENT_OLD_FILES_DIR "${CMAKE_CURRENT_LIST_DIR}/old_files" CACHE PATH "Where InstrumentTests finds the files old firmware saved")
+target_compile_definitions(InstrumentTests PRIVATE RECORDED_DIR="${INSTRUMENT_RECORDED_DIR}"
+                           OLD_FILES_DIR="${INSTRUMENT_OLD_FILES_DIR}")
 target_link_options(InstrumentTests PRIVATE -Wl,--gc-sections)
 set_target_properties(InstrumentTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME InstrumentTests COMMAND InstrumentTests)

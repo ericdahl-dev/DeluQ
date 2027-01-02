@@ -37,6 +37,13 @@
   .hero--product .hero__stage:has(> img) { flex: 1 1 auto; aspect-ratio: auto; min-height: 240px; margin-bottom: var(--s-5); }
 }
 
+/* The heading on fewer lines than the kit's size gives: three on a small laptop, two on a wide screen, where it is a
+   column wider too. A phone keeps three: two lines there would be smaller than the sections' own headings */
+@media (min-width: 1024px) and (max-width: 1279px) { #top > .hero--product .hero__head h1 { font-size: 46px; } }
+@media (min-width: 1280px) {
+  #top > .hero--product .hero__head h1 { grid-column: 1 / span 8; font-size: clamp(54px, 4.3vw, 62px); }
+}
+
 /* The Deluge grid with the Push's half outlined (site.js draws it) */
 .grid-demo { padding: var(--s-6); background: var(--surface); }
 .grid-demo__in { width: 100%; display: flex; flex-direction: column; gap: var(--s-6); }
@@ -209,17 +216,16 @@
 }
 /* a small laptop: the titles spread out, or its second screen ends in a gap */
 @media (min-width: 1024px) and (max-width: 1279px) { .roadmap__items { gap: var(--s-4); } .roadmap__col { gap: var(--s-6); } }
-/* a phone: the HDMI render cut to its first tracks at a size that can be read; the Push pages' renders as strips of their
+/* a phone: the HDMI design whole, so that all its magenta parts show; the Push pages' renders as strips of their
    first columns across a black screen that runs to the section's foot */
 @media (max-width: 639px) {
-  .roadmap__shot { --ratio: 90%; }
+  #roadmap .section-head { margin-bottom: 0; }
   .roadmap__items li { line-height: 1.3; }
   /* the list one after another, close enough that it keeps to its screen as it grows */
-  .roadmap { row-gap: var(--s-5); }
-  .roadmap__col { gap: var(--s-5); }
+  .roadmap { row-gap: var(--s-4); }
+  .roadmap__col { gap: var(--s-4); }
   .roadmap__name { margin-bottom: var(--s-1); padding-bottom: var(--s-1); }
   .roadmap__items { gap: var(--s-1); }
-  .frame.roadmap__shot > img { object-fit: cover; object-position: 0 50%; }
   .frame.coming__shot { --ratio: 46%; }
   .frame.coming__shot > img { position: absolute; inset: 50% auto auto var(--s-2); width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
@@ -277,8 +283,8 @@
   .listen { gap: var(--s-4); }
   .clip--lead { flex: 1 1 auto; }
   .clip--lead .clip__wave { flex: 1 1 120px; height: auto; }
-  .synth { row-gap: var(--s-2); padding-block: var(--s-3); }
+  .synth { row-gap: var(--s-2); padding-block: var(--s-2); }
   .synth__words { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-1); }
-  .synth > .clip { grid-template-columns: minmax(0, 1fr); --wave: 80px; }
+  .synth > .clip { grid-template-columns: minmax(0, 1fr); --wave: 44px; }
   .synth .clip__wave { grid-row: auto; }
 }

@@ -136,6 +136,7 @@ uint32_t audioSampleTimer = 0;
 SampleRecorder* firstRecorder = nullptr;
 bool inputMonitoringWarmedUp = false;
 uint8_t usbInputsMonitoredByTrack = 0;
+uint32_t i2sTXBufferPos;
 uint32_t i2sRXBufferPos;
 bool micPluggedIn;
 bool lineInPluggedIn;

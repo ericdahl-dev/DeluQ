@@ -13,7 +13,7 @@ Test: HeadlessTests, ClipToArranger (deluge/tests/unit/headless/clip_to_arranger
   and WithNoClipUnderThePadNothingIsTaken. Both fail without the patch
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.h b/deluge/src/deluge/gui/views/arranger_view.h
-index 35c92501d065a69bfdbdd62b3654aafe1706f96d..1f28ecf979e5b340e38dac62c03396daa1698362 100644
+index 62cb9f1a4bece4bf3813a1154f2d5572a6b37255..7f046c695af94c760ec95eba0ed145c3053be6d8 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.h
 +++ b/deluge/src/deluge/gui/views/arranger_view.h
 @@ -136,6 +136,7 @@ public:
@@ -25,10 +25,10 @@ index 35c92501d065a69bfdbdd62b3654aafe1706f96d..1f28ecf979e5b340e38dac62c03396da
  	void requestRendering(UI* ui, uint32_t whichMainRows = 0xFFFFFFFF, uint32_t whichSideRows = 0xFFFFFFFF);
  
 diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
-index 740d2dc928be4a00e7c0d4caca5d80e6ee632ee2..613abf1a446d9e56ac51b5b8cf69cc4e025be680 100644
+index ab6ca8fb640a01e477141883124c45313cbad709..fe4927bfd68925c50fbafa67ae86acbce94ddcd2 100644
 --- a/deluge/src/deluge/gui/views/session_view.cpp
 +++ b/deluge/src/deluge/gui/views/session_view.cpp
-@@ -314,6 +314,10 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
+@@ -315,6 +315,10 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
  				actionLogger.deleteAllLogs();
  
  				Clip* clip = getClipOnScreen(selectedClipYDisplay);
@@ -39,7 +39,7 @@ index 740d2dc928be4a00e7c0d4caca5d80e6ee632ee2..613abf1a446d9e56ac51b5b8cf69cc4e
  				Output* output = clip->output;
  				int32_t instrumentIndex = currentSong->getOutputIndex(output);
  				currentSong->arrangementYScroll = instrumentIndex - selectedClipPressYDisplay;
-@@ -378,6 +382,9 @@ moveAfterClipInstance:
+@@ -379,6 +383,9 @@ moveAfterClipInstance:
  				arrangerView.pressedClipInstanceIsInValidPosition = true;
  
  				currentUIMode = UI_MODE_HOLDING_ARRANGEMENT_ROW;
