@@ -23,6 +23,7 @@ add_executable(InstrumentTests
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+  sidechain_ramp_tests.cpp
   sound_render_tests.cpp
   filter_lengths_tests.cpp
   float_range_tests.cpp

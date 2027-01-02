@@ -1,0 +1,41 @@
+Subject: A sidechain hit takes a sound to its ducked level and no further
+Purpose: The volume that ducking moves has an increment in each render. It started at the render's new level and added the change
+  since the last render once more: on a steady slope one render ahead, and at a hit past the ducked level, by as much as it had
+  dropped. At full depth the sound was upside down, as loud as before, by the end of that render, and then jumped back. Now a render
+  starts at the last one's level and ends at its own. A sound with no last level (its first render, or the first after skipping) still
+  starts at the new one, and where the level doesn't move nothing changes, to the bit. Songs with ducking sound different: see the test
+Why not host-side: the level is worked out and applied inside the firmware's own render of a sound, a kit and an audio track
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware has the same arithmetic at our UPSTREAM, by reading
+Files: none
+Ticket: hm3r4zme
+Test: InstrumentTests, SidechainRamp (deluge/tests/unit/instruments/sidechain_ramp_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+index 0b7caabada39f4478014e0502bfdb2c382955288..44c326522a90388f7a9c9c56b746f721152e5ef6 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+@@ -373,7 +373,9 @@ void ModControllableAudio::processReverbSendAndVolume(std::span<StereoSample> bu
+ 	int32_t reverbSendAmountAndPostFXVolume = multiply_32x32_rshift32(postFXVolume, reverbSendAmount) << 5;
+ 
+ 	int32_t postFXAndReverbVolumeL, postFXAndReverbVolumeR;
+-	postFXAndReverbVolumeL = postFXAndReverbVolumeR = (multiply_32x32_rshift32(postReverbVolume, postFXVolume) << 5);
++	// DeluQ patch 0180: with an increment, from the last render's, which the increment takes to this one's
++	int32_t const startVolume = doAmplitudeIncrement ? postReverbVolumeLastTime : postReverbVolume;
++	postFXAndReverbVolumeL = postFXAndReverbVolumeR = (multiply_32x32_rshift32(startVolume, postFXVolume) << 5);
+ 	int32_t amplitudeIncrementL = 0;
+ 	int32_t amplitudeIncrementR = 0;
+ 
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index e9639aa22f7da44a29cdf5e6ff361a31be189be5..36de128f343c99efaef82accb342fb525a35fc73 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3158,7 +3158,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	        ? 0
+ 	        : deluge::divideBySmall(postReverbVolume - postReverbVolumeLastTime, (int32_t)output.size());
+ 	const deluge::dsp::OutputLevels levels{
+-	    .volume = multiply_32x32_rshift32(postReverbVolume, postFXVolume) << 5,
++	    // DeluQ patch 0180: from the last render's, which the increment takes to this one's
++	    .volume = multiply_32x32_rshift32(postReverbVolumeLastTime, postFXVolume) << 5,
+ 	    .volumeIncrement = multiply_32x32_rshift32(postFXVolume, postReverbVolumeIncrement) << 5,
+ 	    .reverbSend = reverbSendAmount != 0 ? multiply_32x32_rshift32(postFXVolume, reverbSendAmount) << 5 : 0,
+ 	    .pan = panVoicesTogether && !plan.panFirst,
