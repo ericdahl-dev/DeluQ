@@ -9,6 +9,8 @@ add_executable(InstrumentTests
   automation_editor.cpp
   automation_region_tests.cpp
   automation_view_tests.cpp
+  dx7_patch_limits_tests.cpp
+  dx7_vibrato_tests.cpp
   menu_hierarchy_tests.cpp
   midi_follow_tests.cpp
   mod_fx_level_tests.cpp
@@ -25,6 +27,7 @@ add_executable(InstrumentTests
   specific_midi_device_tests.cpp
   voice_note_off_tests.cpp
   warper_controls_tests.cpp
+  new_synth_type_tests.cpp
   warble_load_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp

@@ -13,10 +13,10 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ASaveDeletesADrumWhoseRowWentWhileItSounded (E321 without the original fix) and ADeletedMidiDrumSendsNoteOff.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index af5118502281715d811e4be16487c184c0fe9dfc..a9af58db10607baa994220a0f2ff40d6cb04988e 100644
+index 02f029352757ac9db5dace2359a06fdef0b5832d..b135dca5ff6402d3070186c7edbe45c1f762a811 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -660,11 +660,9 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+@@ -666,11 +666,9 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
  					char modelStackMemory[MODEL_STACK_MAX_SIZE];
  					ModelStackWithTimelineCounter* modelStack =
  					    currentSong->setupModelStackWithCurrentClip(modelStackMemory);

@@ -12,10 +12,10 @@ Test: HeadlessTests, AudioClipViewByHand (deluge/tests/unit/headless/audio_clip_
   ShiftAndTheBrowsePadBrowseForItsSample. Crashes without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
-index bb254b2c1b15baf3e1abcf9a59eb336eeb4f42f7..7e94552cf38f4d955e17e335c5fac5c24e3e6590 100644
+index 9913037961dfed3cf8658cf0d35f161ed06e42aa..3821ab6de6d3f98448ed8535c603cb932fecb09c 100644
 --- a/deluge/src/deluge/gui/ui/sound_editor.cpp
 +++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
-@@ -474,6 +474,11 @@ bool SoundEditor::editingGateDrumRow() {
+@@ -476,6 +476,11 @@ bool SoundEditor::editingGateDrumRow() {
  }
  
  void SoundEditor::setCurrentSource(int32_t sourceIndex) {

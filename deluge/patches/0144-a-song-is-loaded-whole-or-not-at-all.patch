@@ -234,10 +234,10 @@ index 3fd709b71486d67b4216bd580e3bb941cbd19f41..8bc1681065d74bdbca3ab3c23d9705c0
  
  	return Error::NONE;
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 9e55e8af1763aa202b87ca9c8c9b94c502c1988b..e9639aa22f7da44a29cdf5e6ff361a31be189be5 100644
+index 6bd1618ada1572f79bc7227f708c585c249ecf9d..55121a6c06c3ca251de8a606a0bfc33b6a987024 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -4265,8 +4265,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
+@@ -4225,8 +4225,10 @@ Error Sound::readFromFile(Deserializer& reader, ModelStackWithModControllable* m
  		possiblySetupDefaultExpressionPatching(&paramManager);
  
  		// And, we file it with the Song

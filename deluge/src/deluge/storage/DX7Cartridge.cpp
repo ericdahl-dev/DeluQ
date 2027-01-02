@@ -20,6 +20,7 @@
  */
 
 #include "DX7Cartridge.h"
+#include "dsp/dx/dx7note.h"
 #include "util/misc.h"
 
 #include <climits>
@@ -161,11 +162,16 @@ constexpr std::array<uint8_t, 19> kMaxGlobalParams = {99, 99, 99, 99, 99, 99, 99
 
 void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) {
 	if (!isCartridge()) {
+<<<<<<< ours
+		std::memcpy(unpackPgm.data(), &voiceData[6], 155);
+		limitDxParams(unpackPgm);
+=======
 		// Out of range, some of these index past the end of the engine's tables (DeluQ patch 0013)
 		for (size_t i = 0; i < 155; i++) {
 			uint8_t max = i < 126 ? kMaxOperatorParams[i % 21] : i < 145 ? kMaxGlobalParams[i - 126] : 127;
 			unpackPgm[i] = normparm(clearTopBit(std::to_integer<uint8_t>(voiceData[6 + i])), max, i);
 		}
+>>>>>>> theirs
 		return;
 	}
 
@@ -224,4 +230,5 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) 
 		unpackPgm[145 + name_idx] = clearTopBit(bulk[118 + name_idx]);
 	} // name_idx
 	  //    memcpy(unpackPgm + 144, bulk + 117, 11);  // transpose, name
+	limitDxParams(unpackPgm);
 }

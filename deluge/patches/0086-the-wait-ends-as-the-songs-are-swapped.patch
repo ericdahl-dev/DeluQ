@@ -102,10 +102,10 @@ index 47be861067d1c6c5d6d7ff61d81563f0cd3dc83b..6f05ac4361e7b1a548447d2d30ccfdf7
  		// If any more waiting required before the song swap actually happens, do that
  		while (currentUIMode != UI_MODE_LOADING_SONG_NEW_SONG_PLAYING) {
 diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
-index 8c97793e02ffeae9627056853b41ce98557b3c58..523046caa138dc40f54bf3971adbd2f99a9cccdf 100644
+index 1c0386ab7a09c832a87478a98ee8954b0ac3836f..5d1bf816003e8938dca22e87142feb8f06fc0a37 100644
 --- a/deluge/src/deluge/gui/ui/sound_editor.cpp
 +++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
-@@ -1027,6 +1027,11 @@ void SoundEditor::goUpOneLevel() {
+@@ -1029,6 +1029,11 @@ void SoundEditor::goUpOneLevel() {
  }
  
  ActionResult SoundEditor::exitCompletely() {
