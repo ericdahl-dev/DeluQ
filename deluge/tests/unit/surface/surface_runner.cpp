@@ -254,13 +254,16 @@ void Runner::run(Options options) {
 		if (display) {
 			screen.emplace(*display, options.repeatSeconds);
 		}
-		// The screen stopped (it waits for the frame it is sending), and what it did counted.
+		// The screen stopped (it waits for the frame it is sending, but not for a slow display), and what it did counted.
 		auto const closeScreen = [&] {
 			if (screen) {
 				auto const counts = screen->stop();
 				stats_.framesSent += counts.sent;
 				stats_.framesFailed += counts.failed;
 				stats_.framesReplaced += counts.replaced;
+				if (counts.cutShort) {
+					std::printf("Push 2 display: stop cut short: it was too slow to take its last frame whole\n");
+				}
 				screen.reset();
 			}
 		};
@@ -483,7 +486,7 @@ void Runner::run(Options options) {
 		stats_.midiOut = toPush.messagesOut;
 		stats_.sysexOut = toPush.sysexOut;
 		stats_.picBytesLost = link.picBytesLost();
-		closeScreen(); // waits for the frame it is sending
+		closeScreen(); // the wait for the frame it is sending began with requestStop(), beside the one above
 		if (mirror) {
 			stats_.kioskDraws = mirror->shared().kioskDraws.load(std::memory_order_relaxed) - kioskDrawsBefore;
 		}

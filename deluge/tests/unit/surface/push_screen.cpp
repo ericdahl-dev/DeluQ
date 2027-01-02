@@ -21,8 +21,9 @@ Clock::time_point atSeconds(double seconds) {
 }
 } // namespace
 
-PushScreen::PushScreen(DisplaySink& sink, double repeatSeconds)
-    : writer_(sink, repeatSeconds), picture_(kPicturePixels), thread_([this] { run(); }) {
+PushScreen::PushScreen(DisplaySink& sink, double repeatSeconds, double stopWaitSeconds)
+    : display_(*this, sink), writer_(display_, repeatSeconds), picture_(kPicturePixels), stopWait_(stopWaitSeconds),
+      thread_([this] { run(); }) {
 }
 
 PushScreen::~PushScreen() {
@@ -45,9 +46,21 @@ void PushScreen::show(Picture picture) {
 void PushScreen::requestStop() {
 	{
 		std::lock_guard lock(mutex_);
-		stopping_ = true;
+		if (!stopping_) {
+			stopping_ = true;
+			stopAskedAt_ = Clock::now();
+		}
 	}
 	wake_.notify_one();
+}
+
+bool PushScreen::maySend() {
+	std::lock_guard lock(mutex_);
+	if (stopping_ && Clock::now() - stopAskedAt_ >= stopWait_) {
+		cutShort_ = true;
+		return false;
+	}
+	return true;
 }
 
 PushScreen::Counts PushScreen::stop() {
@@ -57,7 +70,7 @@ PushScreen::Counts PushScreen::stop() {
 	}
 	auto const [sent, failed] = writer_.counts();
 	std::lock_guard lock(mutex_);
-	return {sent, failed, replaced_};
+	return {sent, failed, replaced_, cutShort_};
 }
 
 void PushScreen::run() {
