@@ -87,8 +87,8 @@ void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* all
 void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
                                                     bool stealable, void* notFrom) {
 	if (counting && !stealable && requested++ >= toGive) {
-		static bool const tell = std::getenv("REFUSED_FROM") != nullptr;
-		if (tell && requested == toGive + 1) {
+		static char const* const asked = std::getenv("REFUSED_FROM");
+		if (asked != nullptr && *asked != 0 && requested == toGive + 1) {
 			void* from[12];
 			int const depth = backtrace(from, 12);
 			printf("REFUSED %u:", toGive);

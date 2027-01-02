@@ -356,6 +356,8 @@ TEST(KitMemoryShort, TheMenuAndTheKnobsKeepTheirDrumAsAFolderIsMadeIntoAKit) {
 	put("SONGS/ZZKMS.XML", songOf(kitInSong("ZZK0", drum("FIRST")), clipOf("ZZK0", 1, "0x30000000")));
 	load(1);
 	browse();
+	sampleBrowser.scrollFinished(); // the sample's waveform is in: no PIC is here to say so
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
 	filled_memory::NoiseInWhatIsFreed const noise;
 	CHECK(sampleBrowser.importFolderAsKit());
 	POINTERS_EQUAL(&soundEditor, getCurrentUI());
@@ -364,7 +366,6 @@ TEST(KitMemoryShort, TheMenuAndTheKnobsKeepTheirDrumAsAFolderIsMadeIntoAKit) {
 	POINTERS_EQUAL(&row->paramManager, soundEditor.currentParamManager);
 	POINTERS_EQUAL(&row->paramManager, view.activeModControllableModelStack.paramManager);
 	POINTERS_EQUAL(row, view.activeModControllableModelStack.getNoteRowAllowNull());
-	host_main::run(0.1);
 	int32_t const before = volume(row);
 	soundEditor.enterSubmenu(&deluge::gui::volumeMenu);
 	getCurrentUI()->selectEncoderAction(-5);
@@ -472,8 +473,8 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 	               + kitInSong("ZZK1", songsDrum("SNARE") + songsDrum(kLongName) + songsDrum("KICK") + songsDrum("HAT")),
 	           clipOf("ZZK0", 2, "0x10000000") + clipOf("ZZK0", 2, "0xE0000000") + clipOf("ZZK1", 4, "0x30000000")));
 	load(2);
-	std::string const before = saved();
 	int refusals = 0;
+	int withoutBendRange = 0;
 	uint32_t asked = 1;
 	for (uint32_t given = 0; given <= asked; given++) {
 		std::string const when = std::to_string(given) + " pieces given";
@@ -491,6 +492,7 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 			each->midiInput.channelOrZone = 2;
 			each->midiInput.noteOrCC = 60;
 		}
+		std::string const before = saved();
 		alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory;
 		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(moved);
 		Error error;
@@ -512,12 +514,25 @@ TEST(KitMemoryShort, AClipGoesToAnotherTracksKitOrStays) {
 		// What the gold knobs work on is still one of its rows, before the view is told of the new kit
 		CHECK_TEXT(isARowOf(moved, view.activeModControllableModelStack.paramManager), when.c_str());
 		wholeClip(moved, 2, when.c_str());
+		// The one thing that may be missing is a drum's bend range. It is the keyboard's if there was memory for it
+		for (int row = 0; row < 4; row++) {
+			ExpressionParamSet* const expression = moved->noteRows.getElement(row)->paramManager.getExpressionParamSet();
+			CHECK_TEXT(expression != nullptr || asked > given, when.c_str());
+			if (expression != nullptr) {
+				LONGS_EQUAL_TEXT(7, expression->bendRanges[BEND_RANGE_FINGER_LEVEL], when.c_str());
+			}
+			else {
+				withoutBendRange++;
+			}
+		}
 		for (int row = 0; row < 4; row++) {
 			LONGS_EQUAL_TEXT(0x30000000, cutoff(moved->noteRows.getElement(row)), when.c_str());
 		}
 		load(2);
 	}
-	printf("another kit for one clip: %d pieces, refused %d times\n", int(asked), refusals);
+	printf("another kit for one clip: %d pieces, refused %d times, %d rows without a bend range\n", int(asked), refusals,
+	       withoutBendRange);
+	CHECK(withoutBendRange > 0);
 	CHECK(refusals > 3);
 }
 
@@ -530,7 +545,6 @@ TEST(KitMemoryShort, ASynthsClipGoesToAKitOrStays) {
 	                          clipOf("ZZK1", 4, "0x30000000"));
 	put("SONGS/ZZKMS.XML", text);
 	load(0);
-	std::string const before = saved();
 	int refusals = 0;
 	int32_t rows = -1;
 	int32_t scroll = 0;
@@ -541,6 +555,7 @@ TEST(KitMemoryShort, ASynthsClipGoesToAKitOrStays) {
 		InstrumentClip* const moved = clip(0);
 		Output* const from = moved->output;
 		auto* const to = static_cast<Instrument*>(clip(1)->output);
+		std::string const before = saved();
 		alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory;
 		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(moved);
 		Error error;

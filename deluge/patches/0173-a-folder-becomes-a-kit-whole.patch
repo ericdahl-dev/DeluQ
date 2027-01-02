@@ -5,16 +5,19 @@ Purpose: With memory running out half way, a folder made into a kit ("ALL" in th
   made first, and the kit's own drum is changed when nothing can fail any more. If anything does, the drums made are taken away, every
   sample is let go and the screen says "Insufficient RAM". A take or a name that gets no memory counts as a failure: it was
   left out without a word. And while the folder is read, a file whose path got no memory was taken for the one before it, which
-  was then held twice. NoteRowVector::Room is the rows' memory, made beforehand
+  was then held twice. NoteRowVector::Room is the rows' memory, made beforehand. The rows
+  move into it, and InstrumentClip::moveRowsInto() takes the sound menu and the gold knobs along with the row they work on: they
+  went on reading the old memory, as when the rows had to move to make room before this patch
 Why not host-side: the firmware's own browser
 Upstream: not proposed (for Eric to raise): the same in SynthstromAudible/DelugeFirmware's main, by reading
 Files: none
 Ticket: 5ujke3ip
-Test: HeadlessTests, KitMemoryShort (deluge/tests/unit/headless/kit_memory_short_tests.cpp): AFolderMadeIntoAKitFromASynthDrum and
-  AFolderMadeIntoAKitFromASampledDrum. They fail without the patch
+Test: HeadlessTests, KitMemoryShort (deluge/tests/unit/headless/kit_memory_short_tests.cpp): AFolderMadeIntoAKitFromASynthDrum,
+  AFolderMadeIntoAKitFromASampledDrum and TheMenuAndTheKnobsKeepTheirDrumAsAFolderIsMadeIntoAKit. They fail without
+  the patch
 
 diff --git a/deluge/src/deluge/gui/ui/browser/sample_browser.cpp b/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
-index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f3f609675 100644
+index 81289118417947166d42e28d3db5bb0e8f8d3369..03ec6fb05d1d87c3378d8ccba89648f9a3c30c0d 100644
 --- a/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
 +++ b/deluge/src/deluge/gui/ui/browser/sample_browser.cpp
 @@ -1493,7 +1493,11 @@ removeReasonsFromSamplesAndGetOut:
@@ -178,7 +181,7 @@ index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f
  
  /// Finalizes the currently-buffered group into one MultisampleRange (+ alternates for any extra
  /// members), now that `finalTopNote` - the true boundary against the *next* distinct group,
-@@ -2404,184 +2507,154 @@ doReturnFalse:
+@@ -2404,184 +2507,155 @@ doReturnFalse:
  
  	Kit* kit = getCurrentKit();
  	SoundDrum* firstDrum = (SoundDrum*)soundEditor.currentSound;
@@ -224,6 +227,7 @@ index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f
 +	// DeluQ patch 0173 begin: all that can fail comes first, with the kit's own drum as it was, and is undone if anything does
 +	FirstDrumToBe firstDrumToBe;
 +	SampleGroup firstTakes;
++	PatchingReservation patching; // For the new drums' rows, in NoteRow::setDrum(). Without it their cables were left idle
 +	auto const giveUp = [&] {
 +		// The new drums are those after the first (canImportWholeKit())
 +		while (firstDrum->next != nullptr) {
@@ -326,7 +330,8 @@ index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f
 -				}
 +		Source* source = &drum->sources[0];
 +		auto* range = static_cast<MultisampleRange*>(source->getOrCreateFirstRange());
-+		if (!range || !currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true)) {
++		if (!range || !patching.add(paramManager.getPatchCableSet())
++		    || !currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true)) {
 +			return giveUp();
 +		}
  
@@ -368,8 +373,7 @@ index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f
 -			holder->filePath.set(&thisSample->filePath);
 -			holder->setAudioFile(thisSample, source->sampleControls.isCurrentlyReversed(), true);
 +	// And room for a row for each drum
-+	NoteRowVector& noteRows = getCurrentInstrumentClip()->noteRows;
-+	int32_t numRows = noteRows.getNumElements();
++	int32_t numRows = getCurrentInstrumentClip()->noteRows.getNumElements();
 +	for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
 +		numRows++;
 +	}
@@ -482,11 +486,67 @@ index 81289118417947166d42e28d3db5bb0e8f8d3369..deef39aa0b2941da9ff66c6c7b2c077f
  	}
 +	delugeDealloc(about);
 +	delugeDealloc(sortArea);
-+	noteRows.moveInto(room);
++	getCurrentInstrumentClip()->moveRowsInto(room);
 +	// DeluQ patch 0173 end
  
  	// Make NoteRows for all these new Drums
  	getCurrentKit()->resetDrumTempValues();
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 42f81b5787285e8dbdbf940791c3bdf15e969356..078ebc5ebe61c5fda8a5f92d422d0c66eb35d41d 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -1597,6 +1597,38 @@ Error InstrumentClip::setInstrument(Instrument* newInstrument, Song* song, Param
+ 	                                       // changeInstrumentPreset() after all Drums matched up
+ }
+ 
++// DeluQ patch 0173 begin
++void InstrumentClip::moveRowsInto(NoteRowVector::Room& room) {
++	ModelStackWithThreeMainThings& knobs = view.activeModControllableModelStack;
++	int32_t knobsRow = -1;
++	int32_t knobsParams = -1;
++	int32_t menuParams = -1;
++	for (int32_t i = 0; i < noteRows.getNumElements(); i++) {
++		NoteRow* row = noteRows.getElement(i);
++		if (knobs.getNoteRowAllowNull() == row) {
++			knobsRow = i;
++		}
++		if (knobs.paramManager == &row->paramManager) {
++			knobsParams = i;
++		}
++		if (soundEditor.currentParamManager == &row->paramManager) {
++			menuParams = i;
++		}
++	}
++	noteRows.moveInto(room);
++	if (knobsRow != -1) {
++		knobs.setNoteRow(noteRows.getElement(knobsRow), knobs.noteRowId);
++	}
++	if (knobsParams != -1) {
++		knobs.paramManager = &noteRows.getElement(knobsParams)->paramManager;
++	}
++	if (menuParams != -1) {
++		soundEditor.currentParamManager = &noteRows.getElement(menuParams)->paramManager;
++		view.setSoundEditorParamManager(soundEditor.currentParamManager);
++	}
++}
++// DeluQ patch 0173 end
++
+ void InstrumentClip::prepareToEnterKitMode(Song* song) {
+ 	// Make sure all rows on screen have a NoteRow. Any RAM problems and we'll just quit
+ 	for (int32_t yDisplay = 0; yDisplay < kDisplayHeight; yDisplay++) {
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.h b/deluge/src/deluge/model/clip/instrument_clip.h
+index 0b61c9c4afb7112b705bd0d7a90039bdccd79595..4d93b9a17afc77a9667707c995db6ed0aae90eff 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.h
++++ b/deluge/src/deluge/model/clip/instrument_clip.h
+@@ -182,6 +182,8 @@ public:
+ 	                                  bool shouldBackUpExpressionParamsToo);
+ 	Error readFromFile(Deserializer& reader, Song* song) override;
+ 	void writeDataToFile(Serializer& writer, Song* song) override;
++	/// DeluQ patch 0173: moves the rows into memory with room for more, and the sound menu and the gold knobs with the row they work on
++	void moveRowsInto(NoteRowVector::Room& room);
+ 	void prepNoteRowsForExitingKitMode(Song* song);
+ 	void deleteNoteRow(ModelStackWithTimelineCounter* modelStack, int32_t i);
+ 	int16_t getTopYNote();
 diff --git a/deluge/src/deluge/model/note/note_row_vector.cpp b/deluge/src/deluge/model/note/note_row_vector.cpp
 index aae86ebdbe2a971746c9bc1d539dc21853e4ac00..5a25644634fd8d441ee1d38caae6ef1f678990e4 100644
 --- a/deluge/src/deluge/model/note/note_row_vector.cpp

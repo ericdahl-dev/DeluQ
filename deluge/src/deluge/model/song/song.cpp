@@ -3893,6 +3893,7 @@ Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
 	// DeluQ patch 0148 end
 	// DeluQ patch 0174 begin: and for its rows, in a Kit
 	deluge::vector<RowsForKit> newRows; // One for each of them
+	PatchingReservation patching;       // And for the patching of all
 	if (newOutput->type == OutputType::KIT) {
 		try {
 			newRows = deluge::vector<RowsForKit>(clipsToMove.size());
@@ -3903,7 +3904,7 @@ Error Song::replaceInstrument(Instrument* oldOutput, Instrument* newOutput, bool
 			if (Error const error = static_cast<InstrumentClip*>(clipsToMove[i])
 			                            ->makeRowsForKit(static_cast<Kit*>(newOutput), this,
 			                                             static_cast<InstrumentClip*>(clipsToMove[0]),
-			                                             i == 0 ? nullptr : &newRows[0], newRows[i]);
+			                                             i == 0 ? nullptr : &newRows[0], newRows[i], patching);
 			    error != Error::NONE) {
 				return error;
 			}

@@ -2514,6 +2514,7 @@ doReturnFalse:
 	// DeluQ patch 0173 begin: all that can fail comes first, with the kit's own drum as it was, and is undone if anything does
 	FirstDrumToBe firstDrumToBe;
 	SampleGroup firstTakes;
+	PatchingReservation patching; // For the new drums' rows, in NoteRow::setDrum(). Without it their cables were left idle
 	auto const giveUp = [&] {
 		// The new drums are those after the first (canImportWholeKit())
 		while (firstDrum->next != nullptr) {
@@ -2580,7 +2581,8 @@ doReturnFalse:
 
 		Source* source = &drum->sources[0];
 		auto* range = static_cast<MultisampleRange*>(source->getOrCreateFirstRange());
-		if (!range || !currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true)) {
+		if (!range || !patching.add(paramManager.getPatchCableSet())
+		    || !currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true)) {
 			return giveUp();
 		}
 
@@ -2599,8 +2601,7 @@ doReturnFalse:
 	}
 
 	// And room for a row for each drum
-	NoteRowVector& noteRows = getCurrentInstrumentClip()->noteRows;
-	int32_t numRows = noteRows.getNumElements();
+	int32_t numRows = getCurrentInstrumentClip()->noteRows.getNumElements();
 	for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
 		numRows++;
 	}
@@ -2653,7 +2654,7 @@ doReturnFalse:
 	}
 	delugeDealloc(about);
 	delugeDealloc(sortArea);
-	noteRows.moveInto(room);
+	getCurrentInstrumentClip()->moveRowsInto(room);
 	// DeluQ patch 0173 end
 
 	// Make NoteRows for all these new Drums

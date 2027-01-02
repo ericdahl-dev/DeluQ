@@ -27,6 +27,7 @@
 class Song;
 class Kit;      // DeluQ patch 0174
 class DrumName; // DeluQ patch 0174
+class PatchingReservation;
 
 class NoteRow;
 class InstrumentClip;
@@ -64,6 +65,7 @@ struct RowsForKit {
 	};
 	deluge::vector<ForDrum> drums; ///< Those whose rows won't find params of their own
 	NoteRowVector::Room room;
+	NoteRowVector::Room roomForScreen; ///< For the rows that a clip of another kind of track gets where the screen has none
 	DrumName* names = nullptr; ///< For those of the Clip's rows that don't know their old drum's name yet, in the rows' order
 
 	RowsForKit() = default;
@@ -195,7 +197,8 @@ public:
 	                       RowsForKit* rowsForKit = nullptr); // DeluQ patch 0174
 	/// DeluQ patch 0174: makes what this Clip will need to change to that Kit. first is for a Clip of a track that changes as a whole:
 	/// what the track's first Clip has been given, which the others' rows copy; it is given none itself
-	Error makeRowsForKit(Kit* kit, Song* song, InstrumentClip* firstClip, RowsForKit* first, RowsForKit& into);
+	Error makeRowsForKit(Kit* kit, Song* song, InstrumentClip* firstClip, RowsForKit* first, RowsForKit& into,
+	                     PatchingReservation& patching);
 	[[nodiscard]] int32_t numParamManagersToBackUp(); // DeluQ patch 0148
 	Error makeParamsForMIDI(Output* newOutput, ParamManagerForTimeline& into); // DeluQ patch 0148
 	void detachFromOutput(ModelStackWithTimelineCounter* modelStack, bool shouldRememberDrumName,
@@ -210,6 +213,8 @@ public:
 	                                  bool shouldBackUpExpressionParamsToo);
 	Error readFromFile(Deserializer& reader, Song* song) override;
 	void writeDataToFile(Serializer& writer, Song* song) override;
+	/// DeluQ patch 0173: moves the rows into memory with room for more, and the sound menu and the gold knobs with the row they work on
+	void moveRowsInto(NoteRowVector::Room& room);
 	void prepNoteRowsForExitingKitMode(Song* song);
 	void deleteNoteRow(ModelStackWithTimelineCounter* modelStack, int32_t i);
 	int16_t getTopYNote();
