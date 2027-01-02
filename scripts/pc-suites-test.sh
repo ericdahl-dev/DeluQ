@@ -13,6 +13,7 @@
 # - HeadlessTests' parts run shuffled (CppUTest's -s), all with one seed that is new for each run, set by HEADLESS_SEED to
 #   repeat a run, and named in the summary with the command that repeats it, in a failed part's lines too. Shuffling adds
 #   no run: the same parts, the other runs not shuffled.
+# - Five runs at a time, never more, and the next starts as soon as one ends; each run that writes to a card image has its own.
 # - A run that hangs is stopped at its time limit, and the summary names the test it was in.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
@@ -42,7 +43,7 @@ cat > "$T/bin/ninja" << EOF
 echo "\$*" >> "$T/ninja.args"
 for e in $EXES; do
 	mkdir -p "\$2/\${e%/*}"
-	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES \$*" >> "%s/runs"\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" \\
+	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES card=\$HEADLESS_CARD \$*" >> "%s/runs"\\n[ ! -e "%s/slow" ] || { echo "begin \$HEADLESS_CARD" >> "%s/spans"; sleep 0.3; echo end >> "%s/spans"; }\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" "$T" "$T" "$T" \\
 		> "\$2/\$e"
 	chmod +x "\$2/\$e"
 done
@@ -62,6 +63,7 @@ case "\$1" in
 -ln) tr '\n' ' ' < "$T/tests"; echo; exit 0 ;;
 esac
 echo "HeadlessTests card=\$HEADLESS_CARD \$*" >> "$T/runs"
+if [ -e "$T/slow" ]; then echo "begin \$HEADLESS_CARD" >> "$T/spans"; sleep 0.3; echo end >> "$T/spans"; fi
 sg=""; xn=""
 while [ \$# -gt 0 ]; do case "\$1" in -sg) sg="\$sg \$2"; shift ;; -xn) xn=\$2; shift ;; esac; shift; done
 n=0; bad=0
@@ -164,7 +166,18 @@ check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
 check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
+check parts-own-cards '[ "$(grep -o "^HeadlessTests card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
+# So have the runs on the 32 KiB cards: they run beside each other.
+check card32k-runs-own-cards '[ "$(grep -o "card=[^ ]*card32k[^ ]*" "$T/runs" | sort -u | wc -l)" = 4 ]'
+# Five at once: never more, and the long ones first: the three longest runs on the 32 KiB cards start together, not one
+# after another (that was half of a CI job, with the CPUs nearly idle).
+: > "$T/slow"; : > "$T/spans"
+pc five
+rm -f "$T/slow"
+check five-at-once '[ "$(awk "/begin/ { n++ } /end/ { n-- } n > m { m = n } END { print m }" "$T/spans")" = 5 ]'
+check long-runs-start-together '[ "$(grep begin "$T/spans" | head -5 | grep -c card32k)" = 3 ]'
+check five-at-once-same-runs '[ "$(grep -c begin "$T/spans")" = "$(($(wc -l < "$T/runs") - 1))" ]'
+pc pc
 # Shuffled: the parts (their own card images, card-1 to card-3) all run with -s and one seed, the runs on the 32 KiB cards
 # not, and no run is added. The seed is new for each run, and HEADLESS_SEED sets it. Seeds are as CppUTest takes them
 # (a number above 0); anything else stops the run before it builds.

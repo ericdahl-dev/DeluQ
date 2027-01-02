@@ -6,7 +6,7 @@
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
 #   RenderSpike    built, not run: its blank synth renders through Supersaw::render, whose source (supersaw.cpp) is
 #                  ARM-only and built only for the A9, so on x86 it stops at the unbuilt function.
-#   HeadlessTests  run in parts, at the same time as each other and as the other suites, and checked to have run every
+#   HeadlessTests  run in parts, at the same time as each other and as the other suites (five runs at a time: QUEUE), and checked to have run every
 #                  test between them. The parts run shuffled (CppUTest's -s), all with one seed, new for each run (HEADLESS_SEED
 #                  sets it, to repeat a run), so that tests which only pass in their usual order show up. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
 #                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
@@ -188,8 +188,8 @@ show() {
 # HeadlessTests' parts, each a process of its own at the same time as the others. Most of its time is spent waiting (for
 # the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these two, and a last
 # part with every group not named here, so a new group runs without being added. all_ran checks that no test was lost
-# between them. SongWaitPresses waits for songs' loops to end, 80 s of it, so it is with the first. (Four parts, with the
-# others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
+# between them. SongWaitPresses waits for songs' loops to end, 80 s of it, so it is with the first. (Seven runs at a time, not
+# five, were faster under qemu, but 2 of 16 runs failed: #124.)
 HEADLESS_1="ScrollCommand SongWaitPresses"
 HEADLESS_2="DamagedInTheMiddle SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_PARTS="1 2 3"
@@ -273,36 +273,48 @@ card() {
 card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
 card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
 
-# Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
-if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
-{
-	run InstrumentTests InstrumentTests "" -- --
-	run SurfaceTests SurfaceTests "" -- --
-	run ParameterTests ParameterTests "" -- --
+# on_32k <name> <note> [argument...]: HeadlessTests (or BounceTests, by that name) on a 32 KiB card of its own, since the
+# runs on such cards go beside each other.
+on_32k() {
+	n=$1; note=$2; shift 2
+	cp "$BUILD/card32k.img" "$BUILD/card32k-$n.img"
+	run $n $n "$note" -- HEADLESS_CARD="$BUILD/card32k-$n.img" -- "$@"
+}
+# suite <name>: one run of QUEUE.
+suite() {
+	case $1 in
+	HeadlessTests-*) headless ${1#HeadlessTests-} ;;
+	Streaming32K) on_32k $1 "HeadlessTests' sample tests on a card of 32 KiB clusters." $(groups $STREAMING_32K) ;;
+	Takes32K) on_32k $1 "HeadlessTests' tests of takes on a card of 32 KiB clusters." $(groups $TAKES_32K) ;;
+	Card32K) on_32k $1 "HeadlessTests' tests that skip themselves on a card of small clusters." $(groups $(card32k_groups)) ;;
+	BounceTests)
+		if [ -n "${TOOLCHAIN:-}" ]; then on_32k $1 ""
+		else on_32k $1 "The card's own song bounces on ARM only (Supersaw::render)."; fi ;;
 	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.
-	[ -z "${TOOLCHAIN:-}" ] || run RenderSpike RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
-	run SectionReorder SectionReorder "" -- --
-	# Beside Streaming32K and Card32K, which are in the other row, the longer one
-	[ $has_card32k = 0 ] || cp "$BUILD/card32k.img" "$BUILD/card32k-3.img"
-	[ $has_card32k = 0 ] || run Takes32K Takes32K "HeadlessTests' tests of takes on a card of 32 KiB clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k-3.img" -- $(groups $TAKES_32K)
-} &
-{
-	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k.img" -- $(groups $STREAMING_32K)
-	[ $has_card32k = 0 ] || cp "$BUILD/card32k.img" "$BUILD/card32k-2.img"
-	[ $has_card32k = 0 ] || run Card32K Card32K "HeadlessTests' tests that skip themselves on a card of small clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k-2.img" -- $(groups $(card32k_groups))
-	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
-	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
-	run ShareSyncTests ShareSyncTests "" -- --
-	run VoiceBenchTests VoiceBenchTests "" -- --
-	run UnitTests UnitTests "" -- --
-	if [ -z "${TOOLCHAIN:-}" ]; then
-		run MemoryManagerTests MemoryManagerTests "" -- --
-		run SmallPointerTests SmallPointerTests "" -- --
-	fi
-} &
+	RenderSpike) run $1 $1 "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" -- ;;
+	*) run $1 $1 "" -- -- ;;
+	esac
+}
+# Everything, five runs at a time: as one ends, the next of QUEUE starts. The longest come first, or one of them would be
+# left running alone at the end: until 2027-01-02 they ran in two fixed rows, and the longer row went on for eight minutes
+# on a PC, and thirteen under qemu, after the rest was done. The order is by CI's median times (seconds: PC / qemu): Card32K
+# 284 / 310, BounceTests 154 / 376, Streaming32K 177 / 352, HeadlessTests-3 230 / 330, -1 123 / 150, Takes32K 94 / 188, -2
+# 76 / 124, InstrumentTests 16 / 96, VoiceBenchTests 56 / 57, ShareSyncTests 42 / 52, the rest under 40. A wrong place costs
+# time, not tests.
+AT_ONCE=5
+QUEUE=""
+[ $has_card32k = 0 ] || QUEUE="Card32K BounceTests Streaming32K"
+[ $has_card = 0 ] || QUEUE="$QUEUE HeadlessTests-3 HeadlessTests-1"
+[ $has_card32k = 0 ] || QUEUE="$QUEUE Takes32K"
+[ $has_card = 0 ] || QUEUE="$QUEUE HeadlessTests-2"
+QUEUE="$QUEUE InstrumentTests VoiceBenchTests ShareSyncTests SectionReorder ParameterTests SurfaceTests UnitTests"
+if [ -n "${TOOLCHAIN:-}" ]; then QUEUE="$QUEUE RenderSpike"; else QUEUE="$QUEUE MemoryManagerTests SmallPointerTests"; fi
+# worker: takes the next run that no other worker has (mkdir succeeds for one of them only), until there is none. A run that
+# never got one leaves no result, which show calls a FAIL.
+worker() { for q in $QUEUE; do ! mkdir "$BUILD/taken/$q" 2> /dev/null || suite $q; done; }
+rm -rf "$BUILD/taken"; mkdir "$BUILD/taken" || exit 2
+i=0
+while [ $i -lt $AT_ONCE ]; do worker & i=$((i + 1)); done
 wait
 
 show SurfaceTests
