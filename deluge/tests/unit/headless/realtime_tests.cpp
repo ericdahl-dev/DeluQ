@@ -308,9 +308,9 @@ struct WriterThread {
 void startAWriterThread() {
 	writerThread.thread = std::thread([] {
 		writerThread.first = becomeMidiWriterHere();
-		// As the spin guard does: ordinary, and SCHED_RESET_ON_FORK kept (host_realtime.cpp).
-		sched_param const ordinary{.sched_priority = 0};
-		sched_setscheduler(0, SCHED_OTHER | SCHED_RESET_ON_FORK, &ordinary);
+		if (writerThread.first.realtime) {
+			std::raise(SIGXCPU); // Let the guard make this thread ordinary.
+		}
 		writerThread.afterTheGuard = becomeMidiWriterHere();
 		writerThread.again = becomeMidiWriterHere();
 		writerThread.askedInTheLoop = true;
@@ -358,6 +358,15 @@ TEST(HeadlessRealtime, TheMidiWriterIsRealtimeBelowTheFirmwareOnlyWhileTheFirmwa
 	CHECK_FALSE(writerThread.afterTheLoop.realtime);
 	CHECK_EQUAL(SCHED_OTHER, writerThread.afterTheLoop.scheduling.policy);
 	STRCMP_EQUAL("the engine's thread isn't real-time", writerThread.afterTheLoop.how.c_str());
+}
+
+TEST(HeadlessRealtime, TheGuardCountsTheMidiWriterApartFromTheFirmware) {
+	if (skippedWithoutRights()) {
+		return;
+	}
+	runWithAWriterThread(0.2);
+	CHECK_EQUAL(1, host_realtime::stats().othersGivenUp);
+	CHECK_EQUAL(0, host_realtime::stats().timesGivenUp);
 }
 
 // An rtprio limit of 60: the firmware's thread (40) is real-time, the sound card's (80) can't be, so the writer stays

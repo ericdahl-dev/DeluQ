@@ -61,8 +61,8 @@ core, and everything real-time on it would stop meanwhile, the sound card's thre
 - While the firmware polls for longer than 100 ms without blocking, it is as it was before this decision: ordinary,
   and preempted. The kernel's count restarts at every real block, so a song load that blocks on the card can stay
   real-time throughout.
-- It comes back only once the loop idles, so it stays ordinary while it catches up on what the spin held up. The guard
-  can't tell a spin from work: more than 100 ms of overload without one idle gives real-time up too, when the audio
+- It comes back just before the thread sleeps, in the idle hook or while it waits for the card. The guard
+  can't tell a spin from work: more than 100 ms of CPU time without blocking gives real-time up too, when the audio
   routine needs it most.
 - The kernel lets an ordinary thread's sleep run up to 50 us over (its timer slack), a real-time one's not at all, so
   the idle loop woke about twice as often (9-10 % of a core at rest became 15-18 % on the devvm, HeadlessIdle). The
