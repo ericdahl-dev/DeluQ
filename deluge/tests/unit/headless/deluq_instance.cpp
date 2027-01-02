@@ -654,6 +654,7 @@ Report const& Instance::stop() {
 		// The main loop has ended, so its timer sends nothing more: what the engine queued (the stop's note offs and
 		// MIDI Stop) sent now, all notes off for any note still held, the writer stopped, what waits written out
 		// (within 100 ms), then the ports closed.
+		usb_midi_link::letGo(); // first the keys still down on a port
 		{
 			CriticalSectionGuard guard;
 			midiEngine.flushAllQueuedMIDI(guard);

@@ -2,9 +2,11 @@
 #include "host_time.h"
 #include "host_usb_midi.h"
 #include "io/midi/midi_device_manager.h"
+#include "io/midi/midi_engine.h"
 #include "playback/playback_handler.h"
 #include "scheduler_api.h"
 #include "usb_midi_in.h"
+#include <utility>
 
 static_assert(usb_midi::kSlots == MAX_NUM_USB_MIDI_DEVICES, "a USB MIDI out slot for each hosted USB device slot");
 
@@ -14,6 +16,7 @@ usb_midi::Out* out = nullptr;
 int8_t task = -1;
 int8_t timerTask = -1;
 bool wasPlaying = false;
+bool ended = false; ///< letGo() was called: nothing more is read from the ports, as a key pressed now would stay down
 std::array<bool, usb_midi::kSlots> attached{};
 std::array<usb_midi::InStream, usb_midi::kSlots> streams; ///< USB MIDI in: each port's bytes as the engine reads them
 std::array<bool, usb_midi::kSlots> detachWaiting{};      ///< A port gone, its releases not all read by the engine yet
@@ -41,7 +44,7 @@ size_t toEngine(void* /*context*/, int slot, uint8_t* packets, size_t max) {
 	if (out == nullptr || slot < 0 || slot >= usb_midi::kSlots) {
 		return 0;
 	}
-	if (!detachWaiting[slot]) {
+	if (!detachWaiting[slot] && !ended) {
 		readInput(slot);
 	}
 	return streams[slot].take(std::span(packets, max));
@@ -98,8 +101,36 @@ void service() {
 	wasPlaying = playing;
 }
 
+void letGo() {
+	if (out == nullptr) {
+		return;
+	}
+	ended = true;
+	// What the engine hasn't read yet may hold a Start, which would play the song again.
+	bool const ignoringWas = std::exchange(playbackHandler.ignoringMidiClockInput, true);
+	auto const allRead = [] {
+		for (int slot = 0; slot < usb_midi::kSlots; slot++) {
+			if (attached[slot] && !(streams[slot].empty() && host_usb_midi::received(slot))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	for (int slot = 0; slot < usb_midi::kSlots; slot++) {
+		if (attached[slot]) {
+			streams[slot].releaseHeld();
+		}
+	}
+	// Each pass the engine reads 16 packets or one clock a port: a full stream's worth of passes is the most it can take.
+	for (size_t pass = 0; pass < usb_midi::InStream::kCapacity + 2 && !allRead(); pass++) {
+		midiEngine.checkIncomingUsbMidi();
+	}
+	playbackHandler.ignoringMidiClockInput = ignoringWas;
+}
+
 void install(usb_midi::Out& to) {
 	out = &to;
+	ended = false;
 	wasPlaying = playbackHandler.isEitherClockActive();
 	host_usb_midi::setSink(&toRing, out);
 	host_usb_midi::setSource(&toEngine, nullptr);
