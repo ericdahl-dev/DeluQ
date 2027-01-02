@@ -158,6 +158,9 @@ void Flash::keepSaving() {
 			return;
 		}
 		saveAsked_ = false;
+		if (options_.asItTakes) {
+			options_.asItTakes();
+		}
 		Sector const sector = sector_;
 		lock.unlock();
 		failed = !save(sector);

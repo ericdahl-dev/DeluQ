@@ -35,6 +35,8 @@ struct Options {
 	std::function<void(std::string const&)> log;
 	/// Syncs a written file to the disk: 0, or -1 with errno set (none: fsync()). The tests give a slow disk's.
 	std::function<int(int descriptor)> sync;
+	/// For tests: called on the flash's thread as it takes what a save is of, before it reads that (none: nothing).
+	std::function<void()> asItTakes;
 };
 
 class Flash {
