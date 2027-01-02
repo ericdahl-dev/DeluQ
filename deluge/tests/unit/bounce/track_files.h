@@ -18,6 +18,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,9 @@ struct TrackFile {
 	std::string missing; ///< Why it sounded and has no file; empty if all is well
 	bool cutOff = false; ///< It still sounded where the files end
 	bool wholeKit = false; ///< It is a kit with effects over all its drums, which have files of their own, without those
+	int column = 0;
+	int drum = 0;
+	std::set<std::string, std::less<>> samples;
 };
 
 class ExportFolder;

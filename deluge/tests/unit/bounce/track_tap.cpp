@@ -1,10 +1,13 @@
 #include "track_tap.h"
 #include "definitions.h"
 #include "haze/haze.h"
+#include "model/clip/audio_clip.h"
 #include "model/mod_controllable/mod_controllable_audio.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "model/voice/voice.h"
 #include "processing/sound/sound_drum.h"
+#include "processing/sound/sound_instrument.h"
 #include "track_outputs.h"
 #include "track_wav.h"
 #include "util/functions.h"
@@ -46,6 +49,8 @@ struct Tapped {
 	bool rendered = false;
 	bool inItsKit = false; ///< A drum's window is what it added to its kit, which still has to put its volume on it
 
+	TrackTap::Samples samples;
+	void begin();
 	void add(StereoSample const* before, StereoSample const* after, size_t frames) {
 		for (size_t i = 0; i < frames; i++) {
 			StereoSample const frame = added(before[i], after[i]);
@@ -55,6 +60,39 @@ struct Tapped {
 		rendered = true;
 	}
 };
+
+void Tapped::begin() {
+	rendered = false;
+	inItsKit = false;
+	samples.files.clear();
+	if (source.output == nullptr) {
+		return;
+	}
+	// A short sample can end and lose its voice within this render.
+	auto const hear = [&](AudioFileHolder const* holder) {
+		if (holder != nullptr && holder->audioFile != nullptr) {
+			samples.files.push_back(holder->filePath.get());
+		}
+	};
+	if (source.output->type == OutputType::AUDIO) {
+		auto const* clip = static_cast<AudioClip const*>(source.output->getActiveClip());
+		if (clip != nullptr && clip->voiceSample != nullptr) {
+			hear(&clip->sampleHolder);
+		}
+		return;
+	}
+	Sound const* sound = source.drum;
+	if (source.output->type == OutputType::SYNTH) {
+		sound = static_cast<SoundInstrument const*>(source.output);
+	}
+	if (sound != nullptr) {
+		for (auto const& voice : sound->voices()) {
+			for (auto const& guide : voice->guides) {
+				hear(guide.audioFileHolder);
+			}
+		}
+	}
+}
 
 } // namespace
 
@@ -97,7 +135,11 @@ struct TrackTap::State {
 		frames = size_t(std::min<uint64_t>(frames, left));
 		left -= frames;
 		for (size_t i = 0; frames > 0 && i < all.size(); i++) {
-			sink(i, (all[i].rendered ? all[i].window.data() : kNothing) + offset, frames);
+			auto& track = all[i];
+			if (!track.rendered) {
+				track.samples.files.clear();
+			}
+			sink(i, (track.rendered ? track.window.data() : kNothing) + offset, frames, track.samples);
 		}
 	}
 };
@@ -118,6 +160,14 @@ void tap(int32_t index, Output const& output, std::span<StereoSample const> befo
 	}
 }
 } // namespace
+
+void TrackTap::Samples::addTo(std::set<std::string, std::less<>>& played) const {
+	for (char const* file : files) {
+		if (!played.contains(file)) {
+			played.emplace(file);
+		}
+	}
+}
 
 TrackTap::TrackTap(std::vector<Source> const& sources, Sink sink) : state_(std::make_unique<State>()) {
 	state_->sink = std::move(sink);
@@ -188,8 +238,7 @@ bool wanted() {
 void renderStarts(bool /*heard*/) {
 	if (bounce::running != nullptr) {
 		for (auto& track : bounce::running->all) {
-			track.rendered = false;
-			track.inItsKit = false;
+			track.begin();
 		}
 		// The engine clears it only when the reverb runs.
 		AudioEngine::reverbOutputMemory.fill(StereoSample{});
