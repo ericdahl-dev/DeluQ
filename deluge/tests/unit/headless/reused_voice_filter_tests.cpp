@@ -5,10 +5,13 @@
 #include "preset_from_the_card.h"
 #include "spectrum.h"
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
+
+extern uint32_t jcong; // the firmware's random numbers' state (util/waves.cpp)
 
 namespace {
 constexpr int kFirst = 45;
@@ -27,6 +30,11 @@ std::string monoXml(char const* polyphony, char const* lpfMode) {
 		text.replace(at, from.size(), to);
 	}
 	return text;
+}
+/// The ladders' cutoff wavers with the firmware's random numbers, which a new song seeds from a running timer. Two notes with
+/// other numbers are up to 0.6 dB apart through the drive ladder, on voices of their own too: so each starts from these.
+void sameNoise() {
+	jcong = 380116160; // the value at start-up
 }
 /// The note's first 12 harmonics, in dB.
 std::vector<double> harmonicsOf(std::vector<double> const& heard) {
@@ -49,10 +57,13 @@ TEST(ReusedVoiceFilter, ANoteOnAVoiceThatSoundsIsFilteredAsOnANewOne) {
 		for (char const* const mode : {"12dB", "24dB", "24dBDrive", "SVF_Band", "LPG"}) {
 			std::string const xml = monoXml(polyphony, mode);
 			PresetFromTheCard alone("REUSEDA", xml);
+			sameNoise();
 			auto const expected = harmonicsOf(alone.play(kNote));
 			PresetFromTheCard taken("REUSEDB", xml);
+			sameNoise();
 			taken.note(true, kFirst);
 			taken.loudestOf(40);
+			sameNoise();
 			auto const heard = harmonicsOf(taken.play(kNote));
 			for (size_t n = 0; n < expected.size(); n++) {
 				std::string const which = std::string(polyphony) + " " + mode + ", harmonic " + std::to_string(n + 1)
