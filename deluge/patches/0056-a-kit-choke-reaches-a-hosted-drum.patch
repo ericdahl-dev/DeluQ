@@ -34,7 +34,7 @@ index c7b2ca04018a46d0e6a9f01442bf33d1e4845aa7..af5118502281715d811e4be16487c184
  	}
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 6174a2c7c014e4d72df6e281f04ebb691a010728..706a0609e340f0e46bca5ff0f6991b60e89844ab 100644
+index ba6635863eef6b0ad2e0b388c8ac9ce038016aeb..2c0b93a775e225e0f66d05488eb105fcd9c238f4 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -55,6 +55,7 @@
@@ -61,7 +61,7 @@ index 6174a2c7c014e4d72df6e281f04ebb691a010728..706a0609e340f0e46bca5ff0f6991b60
  	for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
  		if (arpNote->noteCodeOnPostArp[n] == ARP_NOTE_NONE) {
  			break;
-@@ -5979,6 +5989,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
+@@ -6012,6 +6022,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
  			it++;
  		}
  	}

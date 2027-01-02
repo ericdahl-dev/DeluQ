@@ -8,10 +8,10 @@ Ticket: 3331bik1
 Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp): AResetHostedControlIsThePresetsAfterALoadToo
 
 diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
-index eab9553948f6213d7e271f08142df654d6151d51..b24cc14107094027bfee944915eb40d275411b0b 100644
+index 4c233d184f7b17e1be18945e6e6128f53a826c18..3a8becf091efe75074327914995b1d8163f700d9 100644
 --- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
 +++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
-@@ -162,6 +162,16 @@ void readPresetParams(Deserializer& reader, const char* tag, params::Kind kind,
+@@ -164,6 +164,16 @@ void readPresetParams(Deserializer& reader, const char* tag, params::Kind kind,
  			known->set(p);
  		}
  	});

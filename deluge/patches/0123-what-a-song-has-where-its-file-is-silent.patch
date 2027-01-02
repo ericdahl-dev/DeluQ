@@ -14,7 +14,7 @@ Test: HeadlessTests, UnsetSongValues (deluge/tests/unit/headless/unset_song_valu
   AnOldFirmwaresSong, AReverbDuckedByHandWithNoTimes and ClipsWithNoLength
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index af11842a8c664c0c7359ad23e67c1fb0a6e9a204..fe9db53d16b1073a82c0d302261dbb484cef8f1b 100644
+index 571803a33bc71f1b2ec55abdf6a3571ad217acb1..3f8667f2ff0e026777f348c7c644fc46440553ed 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -201,6 +201,8 @@ PLACE_SDRAM_TEXT Song::Song() : backedUpParamManagers(sizeof(BackedUpParamManage
@@ -36,7 +36,7 @@ index af11842a8c664c0c7359ad23e67c1fb0a6e9a204..fe9db53d16b1073a82c0d302261dbb48
  	model = deluge::dsp::Reverb::Model::MUTABLE;
  
  	// setup base compressor gain to match 1.0
-@@ -2613,6 +2618,8 @@ readClip:
+@@ -2632,6 +2637,8 @@ readClip:
  			else {
  				newClip = new (memory) AudioClip();
  			}

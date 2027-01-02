@@ -9,6 +9,7 @@
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "instruments.h"
+#include "loaded_song.h"
 #include "mocks/memory.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -1279,4 +1280,54 @@ TEST(SongRoundTripTests, AKitDrumsHostedControlIsSavedAndLoadsBack) {
 	delugeDealloc(loaded);
 	CHECK_TRUE(again.find("hostedControl4=\"1:20000000\"") != std::string::npos);
 	CHECK_EQUAL(std::string::npos, again.find("hostedControl1"));
+}
+
+namespace {
+// Each of a song's outputs' Track Link, in the song's order: "1" for on, "0" for off.
+std::string trackLinks(Song const& song) {
+	std::string links;
+	for (Output* output = song.firstOutput; output != nullptr; output = output->next) {
+		links += output->isTrackLinked() ? '1' : '0';
+	}
+	return links;
+}
+// A song with every kind of track: a synth, a kit, an audio track, and a MIDI and a CV track.
+void addMidiAndCv(Instruments& world) {
+	world.addMidiClip();
+	world.addCvClip();
+}
+} // namespace
+
+// A new song's tracks are created with Track Link on, whatever their kind
+TEST(SongRoundTripTests, ANewSongsTracksAreCreatedWithTrackLinkOn) {
+	Instruments world;
+	addMidiAndCv(world);
+	STRCMP_EQUAL("11111", trackLinks(*world.song).c_str());
+}
+
+// A song saved before Track Link, which wrote none, loads with every track's Track Link on
+TEST(SongRoundTripTests, ASongFromBeforeTrackLinkLoadsWithItOn) {
+	Instruments world;
+	addMidiAndCv(world);
+	for (Output* output = world.song->firstOutput; output != nullptr; output = output->next) {
+		output->setTrackLink(false);
+	}
+	std::string text = save(*world.song);
+	CHECK_EQUAL(5U, occurrences(text, "trackLink=\"0\""));
+	Loaded loaded{without(text, "trackLink=\"0\"")};
+	STRCMP_EQUAL("11111", trackLinks(*loaded.song).c_str());
+}
+
+// A track saved with Track Link off loads with it off, and one saved with it on loads with it on
+TEST(SongRoundTripTests, EachTracksTrackLinkLoadsBackAsSaved) {
+	Instruments world;
+	addMidiAndCv(world);
+	bool on = false;
+	for (Output* output = world.song->firstOutput; output != nullptr; output = output->next) {
+		output->setTrackLink(on);
+		on = !on;
+	}
+	const std::string saved = trackLinks(*world.song);
+	Loaded loaded{save(*world.song)};
+	STRCMP_EQUAL(saved.c_str(), trackLinks(*loaded.song).c_str());
 }

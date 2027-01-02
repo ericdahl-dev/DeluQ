@@ -3,6 +3,7 @@
 
 #include "definitions_cxx.hpp"
 #include "storage/storage_manager.h"
+#include <functional>
 #include <string>
 
 class Clip;
@@ -15,6 +16,9 @@ std::string save(Song& song);
 // Saves an instrument's preset as saving one does (Output::writeToFile()), returning the file's text up to the closing
 // tag the save UI adds.
 std::string savePreset(Output& output, Clip* clip, Song& song);
+// Saves a song as save() does, running routine where the writer runs the card routine (routineForSD()), every 256
+// bytes it writes, as the firmware's services MIDI input arriving during a save.
+std::string saveWhile(Song& song, std::function<void()> routine);
 // Loads a song from a file's text as loading one does (LoadSongUI::performLoad()), without making it the current one.
 Song* load(std::string& text);
 // The same where the load may fail: why it did, or with NONE the song in *loaded.

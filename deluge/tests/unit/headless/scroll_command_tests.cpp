@@ -396,6 +396,27 @@ TEST(ScrollCommand, TheArrangerSaysWhichWaysItCanScroll) {
 	CHECK((scroll_command::possible() == Possible{true, false, true, false}));
 }
 
+// The arranger's loop (upstream's community feature) may end past the last clip, and the Arranger scrolls that far then.
+TEST(ScrollCommand, TheArrangerCanScrollToWhereItsLoopEnds) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	auto const was = runtimeFeatureSettings.get(RuntimeFeatureSettingType::EnableArrangerLoop);
+	openArranger(2, 96);
+	currentSong->arrangerLoop.end = 4 * kBar;
+	currentSong->xScroll[NAVIGATION_ARRANGEMENT] = 2 * kBar;
+	runFirmware();
+	Possible const off = scroll_command::possible();
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, RuntimeFeatureStateToggle::On);
+	runFirmware();
+	Possible const on = scroll_command::possible();
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnableArrangerLoop, was);
+	currentSong->arrangerLoop.resetPoints();
+	CHECK((off == Possible{true, false, true, false}));
+	CHECK((on == Possible{true, true, true, true}));
+}
+
 // Left and Right (CC 44, 45) make one continuous motion (docs/push2-ux-spec.md 7.1): Right from the window's right half
 // scrolls the clip view a screen later, 16 columns, and shows its left half; Left from the left half a screen back. At
 // 48 ticks a column a screen is 768 ticks, two bars.

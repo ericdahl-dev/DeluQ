@@ -11,10 +11,10 @@ Test: HeadlessTests, UsbMidiInInTheFirmware.AStartFromOutsideIsFollowedHoweverLo
   usb_midi_in_engine_tests.cpp). Fails without the patch
 
 diff --git a/deluge/src/deluge/playback/playback_handler.cpp b/deluge/src/deluge/playback/playback_handler.cpp
-index 52d972abbe4a2a7c83b8b50b40cedaa162b695ef..3aeff450905b6e528e462de3fdc8500a33801d1a 100644
+index 6ab046b0b71072d26143c9022dc197a5575c33b7..9774fd44b65ea8e77c25990c0d1b6ebce3620c30 100644
 --- a/deluge/src/deluge/playback/playback_handler.cpp
 +++ b/deluge/src/deluge/playback/playback_handler.cpp
-@@ -1724,8 +1724,9 @@ void PlaybackHandler::startMessageReceived() {
+@@ -1727,8 +1727,9 @@ void PlaybackHandler::startMessageReceived() {
  
  bool PlaybackHandler::startIgnoringMidiClockInputIfNecessary() {
  

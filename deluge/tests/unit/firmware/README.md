@@ -103,6 +103,9 @@ and headless profiles add or answer otherwise.
   deluge_main()'s PIC handshake after the timers are set up: the module's answer waits the moment the request is
   flushed, and `boot()` aborts if it doesn't. `PIC::read()`'s own timeout works too, since the fast timer counts on
   the host clock: start-up's 0x8000 counts give up after 63 ms with nothing to read.
+- **The card routine.** The writer runs the card routine (`routineForSD()`) every 256 bytes it writes, and on the
+  device MIDI input arrives there. A test saving a song can run its own there (`firmware_host::card_routine`, which
+  `saveWhile()` in `tests/unit/instruments/song_files.h` sets), to send input partway through the write.
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
