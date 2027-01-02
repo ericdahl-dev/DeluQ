@@ -32,23 +32,24 @@ something you did wrong.
 6. [The Deluge's settings](#the-deluges-settings)
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [Warble LFOs and envelopes 2 to 4](#warble-lfos-and-envelopes-2-to-4)
-9. [The physical synth's exciters](#the-physical-synths-exciters)
-10. [The complex synth's modulators](#the-complex-synths-modulators)
-11. [The FM1-8P synth](#the-fm1-8p-synth)
-12. [The 303 synth](#the-303-synth)
-13. [The MINI synth](#the-mini-synth)
-14. [The DRUM synth](#the-drum-synth)
-15. [The RXL synth](#the-rxl-synth)
-16. [The M24 synth](#the-m24-synth)
-17. [HAZE, a texture effect](#haze-a-texture-effect)
-18. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-19. [MIDI out](#midi-out)
-20. [MIDI in](#midi-in)
-21. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-22. [Known limits and quirks](#known-limits-and-quirks)
-23. [Troubleshooting](#troubleshooting)
-24. [Coming](#coming)
-25. [Keeping this manual current](#keeping-this-manual-current)
+9. [A new synth from a list](#a-new-synth-from-a-list)
+10. [The physical synth's exciters](#the-physical-synths-exciters)
+11. [The complex synth's modulators](#the-complex-synths-modulators)
+12. [The FM1-8P synth](#the-fm1-8p-synth)
+13. [The 303 synth](#the-303-synth)
+14. [The MINI synth](#the-mini-synth)
+15. [The DRUM synth](#the-drum-synth)
+16. [The RXL synth](#the-rxl-synth)
+17. [The M24 synth](#the-m24-synth)
+18. [HAZE, a texture effect](#haze-a-texture-effect)
+19. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+20. [MIDI out](#midi-out)
+21. [MIDI in](#midi-in)
+22. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+23. [Known limits and quirks](#known-limits-and-quirks)
+24. [Troubleshooting](#troubleshooting)
+25. [Coming](#coming)
+26. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -560,7 +561,7 @@ The page shows the columns as they are now; turn or press again. Not yet tried o
 - **Top:** the track's grid number, then its volume, its pan or its send to HAZE, as a number (below). MIDI and CV tracks have neither:
   their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
-  at 40). Dimmed with the track.
+  at 19 to 35, by its mode: [the list of synth modes](#a-new-synth-from-a-list)). Dimmed with the track.
 - **Pan:** in the volume's place while PAN is chosen, as the Deluge's own popup numbers it, 25 to either side: L13, R25,
   or C for the center, with a small bar from the center.
 - **Fader mark:** a small triangle just right of the meter, pointing at it, shows where the volume knob sits on the
@@ -888,7 +889,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Shift + Convert | None: the Push's own | Opens and closes [HAZE's page](#hazes-page). Shift doesn't stick on. |
 | Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
 | Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
-| Lower-row button 3 (below the display) | SYNTH | Synth. |
+| Lower-row button 3 (below the display) | SYNTH | Synth. With Shift, a new one, its mode chosen from [a list](#a-new-synth-from-a-list). |
 | Lower-row button 4 | KIT | Kit. |
 | Lower-row button 5 | MIDI | MIDI. |
 | Lower-row button 6 | CV | CV. |
@@ -2029,21 +2030,31 @@ a bounce made from that card.
 Parts of the Deluge's firmware that work differently from before, also in songs you already have. (Tested on a PC; **not
 yet tried on the Push or the board.**)
 
-**An LFO whose shape is WARBLER** swings further than it did. Before, the faster it ran the less it moved; now it moves about as
-far at 15 times a second as at once every few seconds.
+**An LFO whose shape is WARBLER** is back to what it was before December 29, 2026: the faster it runs, the less it moves. The
+Deluge's firmware had made it move as far at every rate, and has taken that back.
 
-**Songs and presets with a WARBLER LFO that were saved before this change:** when one is loaded, the depth of that LFO is turned
-down to make up for it. The Deluge's firmware does this by how far the old warble moved on a Deluge. On DeluQ it moved less
-than that, because DeluQ renders in longer pieces: a warble you set by ear on DeluQ before now comes out about 2 times as deep at
-a slow rate and up to 8 times as deep at a fast one. Turn its depth down and save the song again. A song made on a Deluge
-is now closer to how it sounds there. This is the LFO's shape; the modulation effect of that name is next.
+**A song or preset that wasn't saved since December 29, 2026** sounds as it did when you made it. (In between, DeluQ played its
+WARBLER LFOs about 2 to 10 times too deep.)
+
+**A song or preset saved in between, with a WARBLER LFO that is patched to something, is now too shallow.** It loads
+without a word, and nothing makes up for it:
+
+- **An older one that was only loaded and saved again:** loading turned its depth down, and the save kept that. Its warble
+  moves about half as far as you made it at 1 to 2 times a second, a third at 5, a fifth at 15 and a tenth at 140.
+- **A warble you set by ear in between:** it was set for the deeper LFO. It now moves about half as far at once every two
+  seconds, a fifth at 1 to 2 times a second, a sixteenth at 5 and a fortieth at 15.
+
+To put one right, turn up the depth of what the LFO is patched to and save. A fast one may not get as deep as it was even at the
+most, as the LFO itself moves less. To find them: such a file has `warbleVersion="2"` in it. Saving it again changes that to
+`warbleVersion="0"` without changing the depth, so look before you save. This is the LFO's shape; the modulation effect of
+that name is next, and hasn't changed again.
 
 **The modulation effects WARBLE and DIMENSION** are now about as loud as the others. They were up to 5 dB (WARBLE) and 2 dB
 (DIMENSION) louder. A song or preset saved before this is turned up by as much when it is loaded, in the volume of the
 sound, kit, audio track or song that has the effect, so its level stays within about 0.2 dB. Two exceptions:
 
 - **A volume that is already high can't go up enough.** WARBLE with no feedback needs the volume at 37 or under, DIMENSION at 44 or
-  under. From 40 (a new synth's) WARBLE comes out about 1 dB quieter than it was, and from 50 it is 5 dB, DIMENSION 2 dB.
+  under. From 40 WARBLE comes out about 1 dB quieter than it was, and from 50 it is 5 dB, DIMENSION 2 dB.
 - **On a whole kit or the whole song,** the reverb of what is in it goes up with the volume: by up to 5 dB with WARBLE, 2 dB with DIMENSION.
 
 **Envelopes 3 and 4 now release** when you let go of a note, as envelopes 1 and 2 do. Before, they stayed at their sustain level
@@ -2065,11 +2076,32 @@ filter with some resonance now clips when it is driven past full scale, where it
 track sounded, these stood still, and the next drum, however quiet or late, let out the ring of the one before. You hear it where the
 track's filter has its resonance up and the beat has gaps: the old ring is gone. A track that never falls silent sounds as it did.
 
+## A new synth from a list
+
+Shift + lower-row button 3 (the Deluge's SHIFT + SYNTH), in a synth, MIDI or CV clip or an empty kit clip, used to make a new
+synth at once. Now it opens a list, SYNTH MODE. (Tested on a PC; **not yet tried on the Push or the board.**)
+
+1. Turn the Master knob to SUBTRACTIVE, DX7, FM, COMPLEX or PHYSICAL. DX7 and PHYSICAL are there while their engines are
+   switched on in COMMUNITY FEATURES.
+2. Press the Master button: the synth is made, in place of the one the clip had, as before. DX7 opens its menu too, to
+   pick a patch.
+3. Or press Undo: nothing is made.
+
+**For one row of a kit:** hold the row's scene button while you press Shift + button 3. The list is the same, and the new synth
+becomes that row's sound, with a drum's envelopes. An empty row's scene button gives it a row of its own. You can let go of it
+once the list is up. This can't be undone. If there is no memory for it, the screen says "Insufficient RAM" and the kit stays as it was.
+
+FM1-8P, 303 and DeluQ's other synths aren't in this list: make a SUBTRACTIVE synth, then choose one in its MASTER menu, or load a preset.
+
+**A new synth is quieter than before,** so that a loud chord doesn't clip, and velocity moves its volume less. It started at
+volume 40 in every mode; now at 32 (SUBTRACTIVE, 4 dB quieter), 19 (FM, 13 dB), 26 (COMPLEX, 7 dB), 35 (PHYSICAL, 2 dB) or 30
+(DX7, 5 dB). Your songs and presets keep the volume they have.
+
 ## The physical synth's exciters
 
 The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
 ringing with an exciter. Switch on PHYSICAL ENGINE in COMMUNITY FEATURES first; then PHYSICAL is one of the modes in a
-synth's MASTER menu. (Tested on a PC; **not yet tried on the Push or the board.**)
+synth's MASTER menu, and in [the list for a new synth](#a-new-synth-from-a-list). (Tested on a PC; **not yet tried on the Push or the board.**)
 
 The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are now two that follow the note's pitch:
 
@@ -2080,12 +2112,15 @@ The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are 
 | PULSED | A buzzing pulse at the note's pitch, as from a bow or a reed | From a clean buzz to a crackle with no pitch |
 
 **Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only where its TIMBRE is 0 and
-nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so most do change). One whose oscillator
+nothing moves it (switching a synth into the mode used to patch velocity to TIMBRE, so most do change). One whose oscillator
 was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
 
-**Choosing another mode for a PHYSICAL synth** takes away the patch cables that the mode brought, and sets its modulators' levels back to a new
+**A new PHYSICAL synth** has velocity patched to how hard and how bright its exciters strike. Switching a synth you already have into
+the mode no longer adds those cables: patch them yourself if you want them.
+
+**Choosing another mode for a PHYSICAL synth** takes away those cables, and sets its modulators' levels back to a new
 sound's. They stayed before, so an FM or COMPLEX sound made from one began with its modulators all the way up. A song
 you saved like that keeps them.
 
@@ -2186,7 +2221,7 @@ scripts/fm18p-bank-presets.py my-bank.syx "SYNTHS/MY BANK"
 - If a `.syx` file is damaged, the tool says what is wrong and writes the patches that are whole. A damaged `.fm18p`
   file is refused.
 - `scripts/fm18p-bank-presets.py --check "SYNTHS/MY BANK"` reads the presets back and counts those that are whole.
-- The presets have a new synth's volume and no Deluge effects; the chorus is the patch's own.
+- The presets have volume 40 and no Deluge effects; the chorus is the patch's own.
 
 ## The 303 synth
 
