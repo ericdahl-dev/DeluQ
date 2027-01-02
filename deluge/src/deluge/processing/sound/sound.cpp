@@ -3249,6 +3249,8 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 
 			// Do Mod FX
 			modfx.tickLFO(modFXTimeOff, paramFinalValues[params::GLOBAL_MOD_FX_RATE - params::FIRST_GLOBAL]);
+			// DeluQ patch 0170: a drum's compressor stood still. It goes on from where it would be, had it been rendered
+			compressor.rest(static_cast<float>(modFXTimeOff));
 
 			// Do arp
 			getArpBackInTimeAfterSkippingRendering(arpSettings);
