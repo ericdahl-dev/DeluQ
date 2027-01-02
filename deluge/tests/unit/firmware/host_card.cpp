@@ -351,4 +351,7 @@ void setBeforeOwnTransfer(std::function<void()> before) {
 void setAsOwnTransferEnds(std::function<void()> ends) {
 	watchOwnTransfers(OwnTransfers::Step::done, std::move(ends));
 }
+void setAsCardReaderGoesToSleep(void (*call)()) {
+	cardReader().setAsItGoesToSleep(call);
+}
 } // namespace host_card

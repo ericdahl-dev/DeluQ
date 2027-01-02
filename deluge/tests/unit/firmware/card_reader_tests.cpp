@@ -190,6 +190,73 @@ TEST(CardReader, ASlowReadLeavesTheFirmwaresThreadFree) {
 	CHECK_FALSE(here.calledElsewhere);
 }
 
+// The reader's thread is put off its core as it goes to sleep after a read, until the firmware has gone on: that one has the
+// read done, hands over the next and looks 20 times. The next read isn't lost, and the order is kept. (The limit only ends a
+// run that fails.)
+TEST(CardReader, TheNextReadIsHandedOverWhileTheReadersThreadIsHeld) {
+	static std::atomic<int> looks;
+	static std::atomic<int> held;
+	static std::atomic<bool> inTime;
+	looks = 0;
+	held = 0;
+	inTime = false;
+	auto const limit = [] { return Clock::now() + std::chrono::seconds(20); };
+	here.wanted = {{1, 1}, {9, 4}, {30, 2}};
+	card.hold();
+	reader->kick();
+	reader->setAsItGoesToSleep([] {
+		if (held++ != 0) {
+			return;
+		}
+		auto const until = Clock::now() + std::chrono::seconds(20);
+		while (looks < 20 && Clock::now() < until) {
+			std::this_thread::yield();
+		}
+		inTime = looks >= 20;
+	});
+	card.letGo();
+	auto const until = limit();
+	while (held == 0 && Clock::now() < until) {
+		std::this_thread::yield(); // the first read is done now, and not delivered
+	}
+	CHECK_EQUAL(0, here.errors.size());
+	while (looks < 20) {
+		CHECK(reader->busy());
+		looks++;
+	}
+	CHECK_EQUAL(1, here.errors.size()); // the second waits for the held thread
+	auto const end = limit();
+	while (here.errors.size() < 3 && Clock::now() < end) {
+		reader->checkTimeout();
+		std::this_thread::yield();
+	}
+	CHECK_TRUE_TEXT(inTime, "the firmware's thread waited for the held one");
+	CHECK_EQUAL(3, here.errors.size());
+	CHECK(sectorsRead(here.buffers[0], 1));
+	CHECK(sectorsRead(here.buffers[1], 9));
+	CHECK(sectorsRead(here.buffers[2], 30));
+	CHECK_EQUAL(1, card.mostInFlight);
+	CHECK_FALSE(here.calledElsewhere);
+}
+
+// One after another from one kick: none is lost, read twice or mixed up with the one before.
+TEST(CardReader, EachOfManyReadsIsDoneOnceWithItsOwnSectors) {
+	constexpr size_t kReads = 20000;
+	for (size_t i = 0; i < kReads; i++) {
+		here.wanted.push_back({i, 1});
+	}
+	here.buffers.reserve(kReads);
+	reader->kick();
+	auto const until = Clock::now() + std::chrono::seconds(60);
+	while (reader->busy() && Clock::now() < until) {
+	}
+	CHECK_EQUAL(kReads, here.errors.size());
+	for (size_t i = 0; i < kReads; i++) {
+		CHECK(sectorsRead(here.buffers[i], i));
+	}
+	CHECK_EQUAL(1, card.mostInFlight);
+}
+
 // Reads go one at a time, each handed out only once the one before is done, in the order the firmware wants them, and
 // all of them from one kick, as the interrupt goes straight on to the next.
 TEST(CardReader, ReadsFollowOneAnotherFromOneKick) {
