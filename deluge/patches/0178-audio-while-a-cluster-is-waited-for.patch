@@ -1,0 +1,56 @@
+Subject: The audio routine runs while a sample cluster that is being read is waited for
+Purpose: Some things want a sample's cluster at once: an audio clip's view as it draws the waveform, a clip's start as it is moved,
+  the reading of a WAV's header, the working out of a sample's pitch. If the cluster is not being read yet,
+  AudioFileManager::loadCluster() reads it, and the audio routine runs while the card is waited for. If it is being read already,
+  loadEnqueuedClusterNow() waited for the end of that read in a loop without the audio routine. On the Deluge that is a moment. Here
+  it is as long as the disk takes: on a PC with a card that took 10 ms a read, each clip's view opened while the song played stopped
+  the sound for 10 ms. Now the audio routine runs in that loop, guarded as in loadCluster(): a reason of its own holds the cluster,
+  clusterBeingLoaded says that no other may be loaded at once meanwhile, and only the audio routine runs, with sdRoutineLock set, not
+  the pads, encoders and screen that routineForSD() runs too. If sdRoutineLock was set already, as in a task run while a cluster is
+  waited for, the loop waits without the audio routine, as before. What is loaded, and what a failed read does, is as before, so no
+  saved song changes
+Why not host-side: the loop is inside AudioFileManager. The host is only asked how the read goes (sd_async_check_timeout()), which is
+  also asked from inside the allocator and the audio routine, where the audio routine can't run
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same code, by reading; on a Deluge the wait
+  is the rest of one DMA read
+Files: none
+Ticket: bjfrpl2d
+Test: HeadlessTests, ClusterWait.TheAudioRoutineRunsWhileAClusterBeingReadIsWaitedFor,
+  TheWaitedClusterIsRightWhateverTheAudioRoutineAsksFor and AWaitedReadThatFailsIsAskedForAgain
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index 93f8e43729fb212895edabb4be451b36bdf422a2..abc3bad2c6132b60ce60d082c27a2017ceee25fe 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -1536,6 +1536,12 @@ bool AudioFileManager::loadEnqueuedClusterNow(Cluster& cluster) {
+ 
+ 	// If the SD interrupt has already got to it, it won't be long
+ 	if (beingRead) {
++		// DeluQ patch 0178 begin: on a slow card it is, so the audio routine runs meanwhile, guarded as in loadCluster(): a
++		// reason of our own, and no other Cluster loaded at once inside this one's wait
++		clusterBeingLoaded = &cluster;
++		minNumReasonsForClusterBeingLoaded = 2;
++		cluster.addReason();
++		// DeluQ patch 0178 end
+ 		while (true) {
+ 			{
+ 				CriticalSectionGuard guard;
+@@ -1544,8 +1550,18 @@ bool AudioFileManager::loadEnqueuedClusterNow(Cluster& cluster) {
+ 				}
+ 			}
+ 			sd_async_check_timeout();
++			// DeluQ patch 0178 begin: the audio routine alone. What routineForSD() runs besides could use the card
++			if (!sdRoutineLock) {
++				sdRoutineLock = true;
++				AudioEngine::runRoutine();
++				sdRoutineLock = false;
++			}
++			// DeluQ patch 0178 end
+ 		}
+ 		finishClusterReads();
++		// DeluQ patch 0178: it is converted, or back in the queue. The caller's reason still holds it
++		clusterBeingLoaded = nullptr;
++		removeReasonFromCluster(cluster, "E034");
+ 		return cluster.loaded;
+ 	}
+ 
