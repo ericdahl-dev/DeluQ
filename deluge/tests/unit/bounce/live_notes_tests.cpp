@@ -1,5 +1,5 @@
-// A synth track as notes for the DeluQ plugin in the set for Live (track_notes.h, plugin_sound.h), through the bounce's interface: a song in, a folder
-// out, whose set and report are read back. The plugin and Live aren't here: the form is that of a set that Live 12.4.16 saved itself, with another
+// A synth track as notes for a plugin in the set for Live (track_notes.h, plugin_sound.h), DeluQ's own or DelugeSynth, through the bounce's interface: a song in, a folder
+// out, whose set and report are read back. The plugins and Live aren't here: the form is that of a set that Live 12.4.16 saved itself, with another
 // VST3 instrument on its tracks.
 #include "CppUTest/TestHarness.h"
 #include "../headless/song_content.h"
@@ -33,6 +33,11 @@ constexpr char const* kDrum = "hostedEngine=\"drum\"";
 /// A song of one track with DeluQ's own 303, at 480 BPM so that it is soon rendered.
 std::string acid(std::string const& rows, int ticks = 384, char const* synth = k303) {
 	return SongFile(480).hosted(synth, rows, ticks).text();
+}
+
+/// One of the Deluge's own synths, a sine.
+std::string sine(std::string const& rows, std::string const& mode = "subtractive") {
+	return SongFile(480).synth("type=\"sine\" retrigPhase=\"0\"", "", rows, 384, "mode=\"" + mode + "\"").text();
 }
 
 /// With these cables in the clip's sound, each as cable() makes it.
@@ -277,7 +282,6 @@ TEST(LiveNotes, AnArpeggiatorKeepsItsSpeed) {
 }
 
 TEST(LiveNotes, WhatAMidiClipCantHoldIsAudioWithTheReason) {
-	isAudioSince("it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have", SongFile(480).synth("type=\"sine\" retrigPhase=\"0\"", "", row(69, note(0, 48))).text());
 	isAudioSince("some of its notes play by chance", acid(row(33, note(0, 48) + note(96, 48, "0A"))));
 	isAudioSince("some of its notes heed Fill", acid(row(33, note(0, 48) + note(96, 48, "00"))));
 	isAudioSince("it has a note that sounds on over the end of the loop, where Live would end it", acid(row(33, note(360, 48))));
@@ -471,4 +475,144 @@ TEST(LiveNotes, ATrackThatAnotherDucksIsAudio) {
 	STRCMP_EQUAL("MidiTrack", tracks.at(0).name.c_str());
 	STRCMP_EQUAL("AudioTrack", tracks.at(1).name.c_str());
 	reports("  2 0: audio, 1 looping clip\n    - audio, since another track ducks it\n");
+}
+
+// The plugin, by its class ID ABCDEF01 9182FAEB 446C7567 446C7379. It has more parameters than Live has places for, and then Live has them all blank.
+TEST(LiveNotes, ATrackWithOneOfTheDelugesOwnSynthsIsNotesForDelugeSynth) {
+	std::string song = sine(row(57, note(0, 48) + note(96, 24)));
+	addClip(song, row(60, note(192, 96)), 768, 1);
+	Tag const set = setOf(song);
+	Tag const& track = set.at("LiveSet/Tracks").inside.at(0);
+	STRCMP_EQUAL_TEXT("MidiTrack", track.name.c_str(), report().c_str());
+	STRCMP_EQUAL("0 0.5 57 100; 1 0.25 57 100; ", notesIn(*midiClipIn(track, 0)).c_str());
+	STRCMP_EQUAL("2 1 60 100; ", notesIn(*midiClipIn(track, 1)).c_str());
+
+	Tag const& device = track.at("DeviceChain/DeviceChain/Devices/PluginDevice");
+	Tag const& info = device.at("PluginDesc/Vst3PluginInfo");
+	STRCMP_EQUAL("DelugeSynth", info.value("Name").c_str());
+	for (Tag const* uid : {&info.at("Uid"), &info.at("Preset/Vst3Preset/Uid")}) {
+		STRCMP_EQUAL("-1412567295", uid->value("Fields.0").c_str());
+		STRCMP_EQUAL("-1853687061", uid->value("Fields.1").c_str());
+		STRCMP_EQUAL("1147958631", uid->value("Fields.2").c_str());
+		STRCMP_EQUAL("1147958137", uid->value("Fields.3").c_str());
+	}
+	auto const& parameters = device.at("ParameterList").inside;
+	LONGS_EQUAL(128, parameters.size());
+	for (Tag const& parameter : parameters) {
+		STRCMP_EQUAL("-1", parameter.value("ParameterId").c_str());
+		STRCMP_EQUAL("", parameter.value("ParameterName").c_str());
+	}
+
+	Tag state;
+	stateRead(state);
+	STRCMP_EQUAL("delugeVstState", state.name.c_str());
+	STRCMP_EQUAL("1", state.attribute("version").c_str());
+	Tag const& sound = state.at("sound");
+	STRCMP_EQUAL("c1.3.0", sound.attribute("firmwareVersion").c_str());
+	STRCMP_EQUAL("subtractive", sound.attribute("mode").c_str());
+	CHECK(states[0].find("hosted") == std::string::npos);
+	STRCMP_EQUAL("sine", sound.at("osc1").attribute("type").c_str());
+	STRCMP_EQUAL("0x4CCCCCA8", sound.at("defaultParams").attribute("volume").c_str());
+
+	CHECK(fs::exists(share / "OUT" / "Clips" / "01 0 - SECTION 1.WAV"));
+	reports("  1 0: notes for the DelugeSynth plugin (subtractive), 2 looping clips\n");
+	reports("Tracks with notes need the DelugeSynth plugin, 0.3.0 or later, as VST3 on the computer.");
+	CHECK(report().find("DeluQ plugin") == std::string::npos);
+}
+
+TEST(LiveNotes, EachTrackHasThePluginForItsSynthAndTheReportNamesBoth) {
+	Tag const set = setOf(SongFile(480).hosted(k303, row(33, note(0, 48))).synth("type=\"sine\" retrigPhase=\"0\"", "", row(69, note(0, 48)), 384, "mode=\"fm\"").text());
+	auto const& tracks = set.at("LiveSet/Tracks").inside;
+	LONGS_EQUAL(2, states.size());
+	STRCMP_EQUAL("DelugeSynth", tracks.at(0).value("DeviceChain/DeviceChain/Devices/PluginDevice/PluginDesc/Vst3PluginInfo/Name").c_str());
+	STRCMP_EQUAL("DeluQ", tracks.at(1).value("DeviceChain/DeviceChain/Devices/PluginDevice/PluginDesc/Vst3PluginInfo/Name").c_str());
+	reports("  1 1: notes for the DelugeSynth plugin (FM), 1 looping clip\n");
+	reports("  2 0: notes for the DeluQ plugin (303), 1 looping clip\n");
+	reports("Tracks with notes need the DeluQ plugin, 0.1.82 or later, and the DelugeSynth plugin, 0.3.0 or later, as VST3 on the computer.");
+}
+
+TEST(LiveNotes, WhatDelugeSynthMayPlayOtherwiseIsAudioWithTheReason) {
+	std::string const plain = sine(row(57, note(0, 48)));
+	isNotes("without", plain);
+	auto const isRefused = [&](std::string const& what, std::string const& song) { isAudioSince("DelugeSynth may not play " + what + " as DeluQ does", song); };
+	isRefused("its stereo width", withSound(plain, "stereoWidth=\"25\""));
+	isRefused("a unipolar modulation", withCables(plain, cable("lfo2", "pitch", "polarity=\"unipolar\"")));
+	isRefused("a modulation whose depth is modulated", withCables(plain, cable("lfo2", "pitch", "", cable("envelope2", ""))));
+	isRefused("a modulation of a filter's morph alone", withCables(plain, cable("lfo2", "hpfMorph")));
+	for (std::string const mode : {"va", "physical"}) {
+		std::string const song = sine(row(57, note(0, 48)), mode);
+		STRCMP_EQUAL_TEXT("AudioTrack", setOf(song).at("LiveSet/Tracks").inside.at(0).name.c_str(), mode.c_str());
+		reports("    - audio, since DelugeSynth may not play its synth mode as DeluQ does\n");
+	}
+	std::string effect = plain;
+	replace(effect, "modFXType=\"none\"", "modFXType=\"dimension\"", effect.find("<sound "));
+	replace(effect, "modFXDepth=\"0x80000000\"", "modFXDepth=\"0x20000000\"", effect.find("<soundParams "));
+	isRefused("its modulation effect", effect);
+}
+
+// DeluQ never lets go of such a note, and Live does: as for DeluQ's own synths.
+TEST(LiveNotes, AnEnvelopeWithoutASustainIsAudioOnTheDelugesOwnSynths) {
+	std::string song = sine(row(57, note(0, 48)));
+	replace(song, "sustain=\"0x7FFFFFFF\" release=\"0x80000000\"", "sustain=\"0x80000000\" release=\"0x7FFFFFFF\"");
+	isAudioSince("DelugeSynth may not play an envelope 1 without a sustain as DeluQ does", song);
+	replace(song, "<soundParams ", "<arpeggiator mode=\"arp\" arpMode=\"arp\" noteMode=\"up\" octaveMode=\"up\" numOctaves=\"2\" syncLevel=\"5\" />\n<soundParams ");
+	isNotes("an arpeggio, whose notes are let go", song);
+}
+
+// A synth of the Deluge's comes with these. At rest neither engine hears anything of them, if the plugin reads the first as what it is: taken
+// for bipolar it would turn the sound down.
+TEST(LiveNotes, CablesFromPressureAndYAreNotesAndTheirPolarityIsOneThePluginKnows) {
+	std::string song = withCables(sine(row(57, note(0, 48))), cable("velocity", "volume", "polarity=\"bipolar\"") + cable("aftertouch", "volume", "polarity=\"unipolar\"")
+	                                                              + cable("y", "lpfFrequency", "polarity=\"bipolar\""));
+	replace(song, "lpfFrequency=\"0x7FFFFFFF\"", "lpfFrequency=\"0x10000000\"", song.find("<soundParams "));
+	setOf(song);
+	Tag state;
+	stateRead(state);
+	auto const& cables = state.at("sound/defaultParams/patchCables").inside;
+	LONGS_EQUAL(3, cables.size());
+	for (Tag const& cable : cables) {
+		STRCMP_EQUAL_TEXT(cable.attribute("source") == "aftertouch" ? "unipolar" : "bipolar", cable.attribute("polarity").c_str(), cable.attribute("source").c_str());
+	}
+}
+
+// The older engine would run the filter for such a cable, and DeluQ passes the sound by it.
+TEST(LiveNotes, ACableFromYToAWideOpenLowPassIsLeftOut) {
+	std::string const plain = sine(row(57, note(0, 48)));
+	auto const cablesIn = [&](std::string const& song) {
+		setOf(song);
+		Tag state;
+		return stateRead(state).at("sound/defaultParams/patchCables").inside.size();
+	};
+	std::string const both = cable("velocity", "volume") + cable("y", "lpfFrequency");
+	LONGS_EQUAL(1, cablesIn(withCables(plain, both)));
+	std::string drive = withCables(plain, both);
+	replace(drive, "lpfMode=\"24dB\"", "lpfMode=\"24dBDrive\"", drive.find("<sound "));
+	LONGS_EQUAL(2, cablesIn(drive)); // runs always, in both
+	isAudioSince("DelugeSynth may not play a modulated low-pass filter that opens all the way as DeluQ does", withCables(plain, both + cable("envelope2", "lpfFrequency")));
+}
+
+TEST(LiveNotes, WhatAClipHoldsGoesForTheDelugesOwnSynthsToo) {
+	std::string const plain = sine(row(57, note(0, 48)));
+	isAudioSince("some of its notes play by chance", sine(row(57, note(0, 48) + note(96, 48, "0A"))));
+	std::string pans = plain;
+	replace(pans, "pan=\"0x00000000\"", std::string("pan=\"") + kMoves + "\"", pans.find("<soundParams "));
+	isAudioSinceItMoves("Master Pan", pans);
+	std::string swings = plain;
+	replace(swings, "swingAmount=\"0\" swingInterval=\"7\"", "swingAmount=\"20\" swingInterval=\"7\"");
+	isNotes("swing is in the places of the notes", swings);
+	replace(swings, "<soundParams ", "<arpeggiator mode=\"arp\" arpMode=\"arp\" noteMode=\"up\" octaveMode=\"up\" numOctaves=\"2\" syncLevel=\"5\" />\n<soundParams ");
+	isAudioSince("its arpeggiator swings, and the plugin's doesn't", swings);
+	std::string pressed = plain;
+	replace(pressed, "</soundParams>", "</soundParams>\n<expressionData pressure=\"0x20000000\" />");
+	isAudioSince("it has bends or pressure", pressed);
+}
+
+// Its files would have to go into the plugin's state.
+TEST(LiveNotes, ASynthThatPlaysSamplesIsAudio) {
+	setOf(sine(row(57, note(0, 48)))); // brings the card in
+	f_mkdir("SAMPLES");
+	auto const wav = sampled_song::wavFile(1, sampled_song::sine(440));
+	sampled_song::writeCardFile("SAMPLES/NOTES.WAV", wav.data(), wav.size());
+	isAudioSince("it plays samples or wavetables from files, which this export can't put into DelugeSynth",
+	             SongFile(480).synth("type=\"sample\" loopMode=\"2\" fileName=\"SAMPLES/NOTES.WAV\"", "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", row(60, note(0, 48))).text());
 }

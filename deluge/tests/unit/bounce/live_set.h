@@ -1,4 +1,4 @@
-// The export's folder as a set for Ableton Live (Dex umls1ybs): the song view as Live's Session view, with the clips as notes for the DeluQ plugin
+// The export's folder as a set for Ableton Live (Dex umls1ybs): the song view as Live's Session view, with the clips as notes for a plugin
 // where it plays them as DeluQ does (track_notes.h; Dex 97qr2sfg), and else as audio, their loops (clip_loops.h).
 //
 //   <SONG>.als             the set
@@ -45,10 +45,11 @@ struct LiveSlot {
 	bool stops = true; ///< Without a loop: launching the scene stops the track
 	std::optional<NoteLoop> notes;
 };
-/// The DeluQ plugin on a track.
+/// The plugin on a track.
 struct LivePlugin {
+	Plugin plugin = Plugin::DELUQ;
 	std::string state;
-	std::array<float, 8> knobs{}; ///< Where its eight stand with that state
+	std::array<float, kPluginKnobs> knobs{}; ///< Where the DeluQ plugin's eight stand with that state
 };
 struct LiveTrack {
 	std::string name;

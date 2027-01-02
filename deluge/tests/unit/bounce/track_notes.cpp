@@ -249,16 +249,19 @@ ClipNotes notesOf(Clip& clip) {
 	}
 	auto& synth = static_cast<SoundInstrument&>(*clip.output);
 	auto& instrumentClip = static_cast<InstrumentClip&>(clip);
-	if (synth.hosted_.kind() == hosted::Kind::NONE) {
-		why.add("it plays one of the Deluge's own synths, which the DeluQ plugin doesn't have");
-		return all;
-	}
-	all.synth = hosted::infoOf(synth.hosted_.kind())->menuName;
 	PluginSound sound = pluginSoundOf(synth, instrumentClip);
+	all.plugin = sound.plugin;
+	all.synth = sound.plugin == Plugin::DELUQ ? hosted::infoOf(synth.hosted_.kind())->menuName
+	            : synth.synthMode == SynthMode::FM      ? "FM"
+	            : synth.synthMode == SynthMode::RINGMOD ? "ring modulation"
+	                                                    : "subtractive";
 	all.state = std::move(sound.state);
 	all.knobs = sound.knobs;
 	if (!sound.unknown.empty()) {
-		why.add("the plugin doesn't play " + listed(sound.unknown) + " as DeluQ does");
+		why.add((sound.plugin == Plugin::DELUQ ? "the plugin doesn't play " : "DelugeSynth may not play ") + listed(sound.unknown) + " as DeluQ does");
+	}
+	if (sound.playsFiles) {
+		why.add("it plays samples or wavetables from files, which this export can't put into DelugeSynth");
 	}
 	if (isDucked(instrumentClip.paramManager) && anythingDucks()) {
 		why.add("another track ducks it");
