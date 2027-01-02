@@ -12,6 +12,7 @@
 #include "host_time.h"
 #include "own_transfers.h"
 #include "processing/engines/audio_engine.h"
+#include "read_times.h"
 #include "unbuilt.h"
 #include <chrono>
 #include <cstdlib>
@@ -47,6 +48,7 @@ using host_card::Done;
 using host_card::OwnTransfers;
 using host_card::Transfer;
 using host_card::WriteOrder;
+host_card::ReadTimes readTimes; ///< The card reader's reads: timeReads()
 constexpr UINT kSectorSize = 512;
 int image = -1; // the card image, once the card is initialized
 
@@ -55,7 +57,14 @@ DRESULT readSectors(BYTE* buff, LBA_t sector, UINT count) {
 		return RES_NOTRDY;
 	}
 	const size_t bytes = (size_t)count * kSectorSize;
-	return pread(image, buff, bytes, (off_t)sector * kSectorSize) == (ssize_t)bytes ? RES_OK : RES_ERROR;
+	using Clock = std::chrono::steady_clock;
+	bool const timed = readTimes.on();
+	auto const from = timed ? Clock::now() : Clock::time_point{};
+	ssize_t const got = pread(image, buff, bytes, (off_t)sector * kSectorSize);
+	if (timed) {
+		readTimes.took(uint32_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - from).count()));
+	}
+	return got == (ssize_t)bytes ? RES_OK : RES_ERROR;
 }
 
 // A thread that reads the card made real-time, unless HEADLESS_REALTIME=0 or it isn't allowed. As
@@ -310,7 +319,9 @@ void sd_async_resume(void) {
 	cardReader().resume();
 }
 void sd_async_check_timeout(void) {
-	cardReader().checkTimeout();
+	if (cardReader().checkTimeout() && readTimes.on()) {
+		readTimes.waitedFor();
+	}
 }
 void sd_async_recover(void) {
 	cardReader().recover();
@@ -327,6 +338,12 @@ uint8_t currentlyAccessingCard = 0;
 // NOLINTEND(readability-identifier-naming)
 
 namespace host_card {
+void timeReads(bool on) {
+	readTimes.setOn(on);
+}
+std::optional<ReadTimes::Figures> takeReadTimes() {
+	return readTimes.take();
+}
 void holdFlushes(bool hold) {
 	flushesHeld = hold;
 }
