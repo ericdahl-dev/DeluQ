@@ -16,6 +16,9 @@ public:
 	virtual ~MidiPort() = default;
 	/// Takes bytes that have arrived, at most into.size(): how many, 0 if none have. Never waits.
 	virtual size_t read(std::span<uint8_t> into) = 0;
+	/// A file that poll() finds readable (or failed) when read() has something to give or to find out, so that one call
+	/// can ask many ports; or -1: read() is the only way to know now. Never waits.
+	virtual int inputFile() const { return -1; }
 	/// Waits until bytes have arrived, at most this long: whether to read now. It never returns at once with nothing to
 	/// read, whatever has become of the port, so a loop around it can't spin. This one, for a port that can't tell when bytes
 	/// come, waits the whole time.
