@@ -66,6 +66,11 @@ Cluster::~Cluster() {
 }
 
 void Cluster::destroy() {
+	// DeluQ patch 0179 begin: not waited for, as the card may be slow and this may be the audio routine
+	if (type == Type::SAMPLE && audioFileManager.leaveClusterToItsRead(*this)) {
+		return;
+	}
+	// DeluQ patch 0179 end
 	this->~Cluster(); // Removes reasons, and / or from stealable list
 	delugeDealloc(this);
 }
@@ -243,6 +248,12 @@ bool Cluster::mayBeStolen(void* thingNotToStealFrom) {
 	if (numReasonsToBeLoaded) {
 		return false;
 	}
+
+	// DeluQ patch 0179 begin: nor while a read writes into it, or if it was left to its read, which hasn't been finished off
+	if (type == Type::SAMPLE && (sample == nullptr || audioFileManager.isClusterBeingWritten(this))) {
+		return false;
+	}
+	// DeluQ patch 0179 end
 
 	if (!thingNotToStealFrom) {
 		return true;
