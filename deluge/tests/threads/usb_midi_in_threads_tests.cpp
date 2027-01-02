@@ -6,9 +6,13 @@
 #include "usb_midi_out.h"
 #include <algorithm>
 #include <atomic>
+#include <array>
 #include <chrono>
+#include <fcntl.h>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 /// A Midihub port whose keyboard sends 0, 1, 2 ... 127, 0 ... for as long as it is plugged in. Locked: the writer's
@@ -44,6 +48,22 @@ public:
 
 private:
 	Keyboard& k_;
+};
+
+/// A port whose input is a pipe's reading end, which the writer asks with poll(), as it asks a card's.
+class PipePort : public surface::MidiPort {
+public:
+	explicit PipePort(int file) : file_(file) {}
+	size_t read(std::span<uint8_t> into) override {
+		ssize_t const n = ::read(file_, into.data(), into.size());
+		return n > 0 ? size_t(n) : 0;
+	}
+	int inputFile() const override { return file_; }
+	size_t write(std::span<uint8_t const> bytes) override { return bytes.size(); }
+	bool outputEmpty() override { return true; }
+
+private:
+	int file_;
 };
 } // namespace
 
@@ -109,4 +129,54 @@ TEST(UsbMidiInThreads, InputTakenOnTheFirmwareThreadIsInOrderAcrossReplugs) {
 	CHECK(founds > 2);
 	CHECK(connectionsRead >= 2); // in order across a replug, not merely nothing taken
 
+}
+
+// Two ports asked with one poll(): what is sent to each, on another thread than the writer's, arrives whole and in order
+// on its own slot.
+TEST(UsbMidiInThreads, PortsAskedTogetherEachGiveAllTheyWereSent) {
+	constexpr int kBytes = 1000;
+	std::array<std::array<int, 2>, 2> pipes{};
+	for (auto& ends : pipes) {
+		CHECK_EQUAL(0, pipe2(ends.data(), O_NONBLOCK));
+	}
+	usb_midi::Out out({.list =
+	                       [] {
+		                       return std::vector<usb_midi::PortInfo>{
+		                           {.address = "hw:1,0,0", .name = "Box 1", .usbId = "1234:0001"},
+		                           {.address = "hw:1,0,1", .name = "Box 2", .usbId = "1234:0001", .subdevice = 1}};
+	                       },
+	                   .open = [&](usb_midi::PortInfo const& port) -> std::unique_ptr<surface::MidiPort> {
+		                   return std::make_unique<PipePort>(pipes[size_t(port.subdevice)][0]);
+	                   },
+	                   .log = [](std::string const&) {},
+	                   .lookEverySeconds = 0.01});
+	out.start();
+	std::array<int, 2> sent{};
+	std::array<int, 2> taken{};
+	auto const until = std::chrono::steady_clock::now() + std::chrono::seconds(20); // far more than it needs
+	while ((taken[0] < kBytes || taken[1] < kBytes) && std::chrono::steady_clock::now() < until) {
+		usb_midi::Event event{};
+		while (out.nextEvent(event)) {
+		}
+		for (size_t port = 0; port < 2; port++) {
+			uint8_t const next = uint8_t((sent[port] + int(port)) & 0x7F); // port 2 counts from 1
+			if (sent[port] < kBytes && ::write(pipes[port][1], &next, 1) == 1) {
+				sent[port]++;
+			}
+			std::array<uint8_t, 64> chunk{};
+			size_t const n = out.takeInput(int(port), chunk);
+			for (size_t i = 0; i < n; i++) {
+				LONGS_EQUAL((taken[port] + int(port)) & 0x7F, chunk[i]);
+				taken[port]++;
+			}
+		}
+		std::this_thread::sleep_for(std::chrono::microseconds(50));
+	}
+	out.stop();
+	for (auto const& ends : pipes) {
+		close(ends[0]);
+		close(ends[1]);
+	}
+	LONGS_EQUAL(kBytes, taken[0]);
+	LONGS_EQUAL(kBytes, taken[1]);
 }

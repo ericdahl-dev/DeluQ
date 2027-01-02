@@ -24,6 +24,10 @@ constexpr int kDetachWaitPasses = 200;
 void install(usb_midi::Out& out);
 /// The tasks stopped, and every port the engine had detached: it sends to none. As install().
 void uninstall();
+/// At the end, the main loop having ended, before what the engine queued is sent: each key still down on a port is let
+/// go in the engine, and its sustain pedal up, as when a port goes, so a synth that a track plays gets its own note off
+/// too. Firmware thread.
+void letGo();
 /// What the task does, once: the events taken, playback watched.
 void service();
 

@@ -3,12 +3,14 @@
 // surface::MidiPort), and the times are seconds the test makes up.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_out.h"
+#include <array>
 #include <chrono>
 #include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 using usb_midi::Event;
@@ -23,6 +25,8 @@ struct Wire {
 	size_t takes = 1 << 20;     ///< How many bytes the port takes at most, per write
 	bool closed = false;        ///< The port was closed
 	std::deque<uint8_t> incoming; ///< Bytes the far end has sent (a keyboard), not read yet (USB MIDI in, v6gzc943)
+	int file = -1;                ///< The port's file for poll() (a pipe's reading end), or -1: it has none
+	int reads = 0;                ///< Times the port was read
 };
 
 class FakePort : public surface::MidiPort {
@@ -30,7 +34,9 @@ public:
 	explicit FakePort(std::shared_ptr<Wire> wire) : wire_(std::move(wire)) {}
 	~FakePort() override { wire_->closed = true; }
 	/// As a non-blocking rawmidi read: what has arrived, at most into.size(), 0 if nothing.
+	int inputFile() const override { return wire_->file; }
 	size_t read(std::span<uint8_t> into) override {
+		wire_->reads++;
 		size_t n = 0;
 		while (n < into.size() && !wire_->incoming.empty()) {
 			into[n++] = wire_->incoming.front();
@@ -895,4 +901,63 @@ TEST(UsbMidiOut, AFullInputRingLeavesTheRestInThePort) {
 		got.insert(got.end(), more.begin(), more.end());
 	}
 	CHECK(got == sent);
+}
+
+// A device that only sends and one that only receives can have one name, and the engine knows a port by its name. The
+// one that can be played to is used, as before inputs alone were listed, wherever it is in the list.
+TEST(UsbMidiOut, OfTwoPortsOfOneNameTheOneWithAnOutputIsUsed) {
+	Plugs plugs;
+	PortInfo const in{.address = "hw:1,0,0", .name = "Box MIDI 1", .usbId = "1234:0001", .hasOutput = false};
+	PortInfo const both{.address = "hw:1,1,0", .name = "Box MIDI 1", .usbId = "1234:0001"};
+	plugs.there = {in, both};
+	std::vector<std::string> opened;
+	auto options = plugs.options();
+	options.open = [&, open = options.open](PortInfo const& port) {
+		opened.push_back(port.address);
+		return open(port);
+	};
+	Out out(options);
+	out.pump(0.0);
+	CHECK_EQUAL(1u, opened.size());
+	STRCMP_EQUAL("hw:1,1,0", opened[0].c_str());
+}
+
+// With several ports in, one call asks them all whether anything came: an idle port isn't read, and one with bytes is
+// read in the same pass. A port with no file to ask is read each pass, and so is one that hung up, to find that out.
+TEST(UsbMidiOut, OnlyPortsWithSomethingToReadAreRead) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('B'), midihub('C')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	Wire& a = plugs.wire("Midihub MH-24V00BD A");
+	Wire& b = plugs.wire("Midihub MH-24V00BD B");
+	Wire& c = plugs.wire("Midihub MH-24V00BD C"); // no file
+	int pipeA[2];
+	int pipeB[2];
+	CHECK_EQUAL(0, pipe(pipeA));
+	CHECK_EQUAL(0, pipe(pipeB));
+	a.file = pipeA[0];
+	b.file = pipeB[0];
+	a.reads = b.reads = c.reads = 0;
+	for (int pass = 1; pass <= 10; pass++) {
+		out.pump(0.0005 * pass);
+	}
+	CHECK_EQUAL(0, a.reads);
+	CHECK_EQUAL(0, b.reads);
+	CHECK(c.reads >= 10);
+
+	b.incoming = {0x90, 60, 100};
+	CHECK_EQUAL(1, write(pipeB[1], "x", 1)); // its file says so
+	out.pump(0.006);
+	std::array<uint8_t, 8> got{};
+	CHECK_EQUAL(3u, out.takeInput(1, got));
+	CHECK_EQUAL(0, a.reads);
+
+	close(pipeA[1]); // hung up
+	out.pump(0.007);
+	CHECK(a.reads > 0);
+	for (int const file : {pipeA[0], pipeB[0], pipeB[1]}) {
+		close(file);
+	}
 }

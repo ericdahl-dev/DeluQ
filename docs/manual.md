@@ -2762,8 +2762,9 @@ port: MIDI tracks and MIDI clock. For playing and recording from a keyboard, see
 
 ### Which ports show up
 
-Every USB MIDI port the board has, except the Push 2's own two, is a MIDI output, 6 at a time. Each port is a
-device of its own, named as the board names it (`amidi -l` on the board lists them). The Blokas Midihub shows up as four:
+Every USB MIDI port with an output that the board has, except the Push 2's own two, is a MIDI output, 6 at a time. Each
+port is a device of its own, named as the board names it (`amidi -l` on the board lists them). The Blokas Midihub shows
+up as four:
 
 | Port | Name in DeluQ |
 |---|---|
@@ -2848,11 +2849,11 @@ handling does all of it: what works on a Deluge with a USB keyboard should work 
 
 ### Which ports
 
-Ports with both an in and an out are read: the Midihub's four (A to D), and any other USB MIDI port like them except the
-Push 2's. **Any of A to D works**: route the keyboard to whichever one your Midihub preset sends it to. Each port is a
-device of its own in the engine, named as in [Which ports show up](#which-ports-show-up). A device with only a MIDI
-input (no output) isn't read yet. A port whose input won't open is used for MIDI out alone; the log says
-`<name>: opened for output only, no MIDI in from it` once.
+Every USB MIDI port with an input is read, except the Push 2's: the Midihub's four (A to D), and also a device that only
+sends, with no MIDI out of its own (some keyboards, pedals and controllers; not yet tried on the board). **Any of A to D
+works**: route the keyboard to whichever one your Midihub preset sends it to. Each port is a device of its own in the
+engine, named as in [Which ports show up](#which-ports-show-up). It counts as one of the 6 ports; where more
+are found at once, those with an output get a place first. A port whose input won't open is used for MIDI out alone; the log says `<name>: opened for output only, no MIDI in from it` once.
 
 The Push 2 is never MIDI in. Its pads, buttons and encoders play the Deluge's front panel, as before, and never reach the
 engine as notes or CCs from a MIDI device.
@@ -2908,6 +2909,10 @@ back in, the Deluge ignores the echo at the start, but route the Midihub so that
 When a port goes (the Midihub unplugged), the engine is given a note off for each key still down on it, and the sustain
 pedal up, before the port is let go. Nothing stays held, and a note being recorded ends where the cable was pulled. A
 Deluge leaves such a note held.
+
+The same happens when the engine service stops (a restart, a deploy, a shutdown) while you hold a key or the pedal: a
+synth that you play through a MIDI track gets the key's own note off and the pedal up, and then All Notes Off as before.
+So it goes quiet even if it ignores All Notes Off. Tested on a PC, not yet tried on the board.
 
 ## Bounce: a song to a WAV file
 
@@ -3218,7 +3223,7 @@ tracks as notes with a plugin.
 | A deploy replaces the card. What is only there goes into the shared folder first ([what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card)). Songs, sounds, samples, note patterns, MIDI presets, device definitions and DX7 banks come back from the shared folder, and the [settings](#the-deluges-settings) stay. | zrpaae49 |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
-| Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
+| A USB MIDI device that only sends (no MIDI out of its own) is read too, but that hasn't been tried on the board with a real one. | r7x3v8iq |
 
 ## Troubleshooting
 

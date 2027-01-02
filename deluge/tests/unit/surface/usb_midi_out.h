@@ -17,7 +17,8 @@
 // pump() is one turn of both, on the caller's thread, for the tests. At the end, drain() writes out what waits.
 //
 // Slots: as many as the engine has hosted USB devices. A port plugged back gets its old slot; a new port gets one never
-// used, else the slot of the port that went longest ago. Two ports of one name: only the first is used.
+// used, else the slot of the port that went longest ago. Two ports of one name: only the first is used. Of the ports found
+// at once, those with an output come first; one with an input alone (a keyboard that only sends) is a port all the same.
 //
 // Notes left sounding, as far as all notes off (CC123) can stop them (a synth that ignores CC123 keeps them):
 // - A port found (at the start, or plugged back) gets CC123 on all 16 channels before anything else.
@@ -29,9 +30,10 @@
 //
 // Shared with USB MIDI in (Dex v6gzc943): the port list, the names, the slots and the found/gone events. The writer
 // also reads each port it has (in and out are one port) into the slot's input ring, for the engine's side to take
-// (takeInput()). The writer is the input rings' only producer: it reads a port on each pass, and once more just before
-// it gives the port back, so what a port sent before it went comes ahead of its gone event. Nothing from an earlier
-// connection follows a found one, and a full input ring leaves the rest in the port, unread. The finder never reads.
+// (takeInput()). The writer is the input rings' only producer: it reads each port that has something on
+// each pass, and once more just before it gives the port back, so what a port sent before it went comes ahead of its
+// gone event. Nothing from an earlier connection follows a found one, and a full input ring leaves the rest in the
+// port, unread. The finder never reads.
 #pragma once
 #include "midi_port.h"
 #include <array>
@@ -58,6 +60,7 @@ struct PortInfo {
 	std::string name;    ///< Its subdevice's name, e.g. "Midihub MH-24V00BD C": stable across replugs and renumbering
 	std::string usbId;   ///< The card's USB "vendor:product", e.g. "16d0:0c9c"; empty if it isn't a USB device
 	int subdevice = 0;   ///< Its number on the card's rawmidi device
+	bool hasOutput = true; ///< False for a device that only sends (some keyboards, pedals): read, and played to in vain
 };
 
 /// Whether a port is one of the Push 2's (its Live Port or its User Port), which the surface runner has, not this.
@@ -273,6 +276,9 @@ private:
 	void writerPass();
 	void takeHandoffs();
 	void writeOut(int slot);
+	/// The slots whose port to read in this pass: those with something to read, asked with one poll() that doesn't wait, as
+	/// reading each idle port at each pass is a system call a port, thousands a second.
+	std::bitset<kSlots> portsToRead() const;
 	void readIn(int slot); ///< USB MIDI in: what the port sent, into its input ring, as much as there is room for now
 	void giveBack(int slot);
 	void notice(std::string const& line);

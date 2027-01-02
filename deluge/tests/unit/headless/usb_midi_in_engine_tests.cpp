@@ -15,6 +15,7 @@
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
 #include "model/clip/instrument_clip.h"
+#include "model/instrument/midi_instrument.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "model/voice/voice.h"
@@ -44,6 +45,7 @@ using Bytes = std::vector<uint8_t>;
 /// A port's far end: what the keyboard has sent, not read yet, and whether it is unplugged.
 struct Wire {
 	std::deque<uint8_t> incoming;
+	Bytes sent; ///< What the port was given
 	bool gone = false;
 	bool closed = false; ///< The writer let the port go
 };
@@ -59,7 +61,13 @@ public:
 		}
 		return n;
 	}
-	size_t write(std::span<uint8_t const> bytes) override { return wire_->gone ? 0 : bytes.size(); }
+	size_t write(std::span<uint8_t const> bytes) override {
+		if (wire_->gone) {
+			return 0;
+		}
+		wire_->sent.insert(wire_->sent.end(), bytes.begin(), bytes.end());
+		return bytes.size();
+	}
 	bool outputEmpty() override { return true; }
 	bool gone() override { return wire_->gone; }
 
@@ -177,6 +185,17 @@ struct KeyboardWorld {
 			midiEngine.checkIncomingUsbMidi();
 		}
 		usb_midi_link::service();
+	}
+	/// The engine stops, as Instance::stop() stops it: the keys let go, then what the engine queued sent.
+	void stop() {
+		usb_midi_link::letGo();
+		{
+			CriticalSectionGuard guard;
+			midiEngine.flushAllQueuedMIDI(guard);
+		}
+		usb_midi_link::service();
+		now += 0.001;
+		out->pump(now);
 	}
 	/// A second on: the writer looks for ports again, and the firmware takes what it found or lost.
 	void look() {
@@ -478,6 +497,40 @@ TEST(UsbMidiInInTheFirmware, UnpluggedWhileRecordingEndsTheRecordedNote) {
 	// clip's end or wherever the song stopped.
 	int32_t const length = row->notes.getElement(0)->length;
 	LONGS_EQUAL(8, length);
+}
+
+// The engine stops with a key and the pedal down, the keyboard playing a MIDI track: the synth on the other port gets the
+// key's own note off and the pedal up, as it would if the player let go. (All notes off alone, which follows at the stop, is
+// ignored by some synths.)
+TEST(UsbMidiInInTheFirmware, StoppedWithAKeyAndThePedalDownTheSynthGetsTheirRelease) {
+	KeyboardWorld w;
+	w.followAnyDeviceOnChannel1();
+	InstrumentClip* const clip = w.world->addMidiClip();
+	static_cast<MIDIInstrument*>(clip->output)->setChannel(4);
+	w.world->song->setCurrentClip(clip);
+	w.play('A', {0xB0, 0x40, 0x7F, 0x90, 0x3C, 0x64});
+	w.deliver();
+	Bytes& sent = w.wire(nameOf('B')).sent;
+	auto const got = [&](Bytes const& bytes) { return !std::ranges::search(sent, bytes).empty(); };
+	sent.clear();
+	w.stop();
+	CHECK(got({0x84, 0x3C}));
+	CHECK(got({0xB4, 0x40, 0x00}));
+}
+
+// A Start that comes as the engine stops isn't followed: nothing plays again after the stop.
+TEST(UsbMidiInInTheFirmware, AStartThatWaitsAtTheStopPlaysNothing) {
+	KeyboardWorld w;
+	w.followAnyDeviceOnChannel1();
+	playbackHandler.midiInClockEnabled = true;
+	w.play('A', {0x90, 0x3C, 0x64});
+	w.deliver();
+	w.play('A', {0xFA, 0xF8});
+	w.now += 0.001;
+	w.out->pump(w.now);
+	w.stop();
+	CHECK_FALSE(holdsANote(*w.world->synth));
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
 }
 
 // The Push 2's ports are the surface's: listed with the Midihub's, they get no hosted device, nothing is read from

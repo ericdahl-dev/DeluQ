@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <poll.h>
 
 namespace usb_midi {
 namespace {
@@ -250,7 +251,9 @@ bool Out::held(int slot, uint8_t channel, uint8_t note) const {
 // The finder's side.
 
 void Out::look() {
-	std::vector<PortInfo> const there = options_.list ? options_.list() : std::vector<PortInfo>{};
+	std::vector<PortInfo> there = options_.list ? options_.list() : std::vector<PortInfo>{};
+	// Those that can be played to first: they get the slots, and the name where two ports share one.
+	std::stable_partition(there.begin(), there.end(), [](PortInfo const& p) { return p.hasOutput; });
 	// An open port no longer listed at its address has gone, written to or not: unplugged, or plugged back between two
 	// looks at another address (the card renumbered), which leaves the handle open on the old one stale. The writer is
 	// asked for it back.
@@ -439,7 +442,10 @@ void Out::takeHandoffs() {
 
 void Out::giveBack(int slot) {
 	Writer& writer = writers_[slot];
-	readIn(slot); // USB MIDI in: what it sent before it went, ahead of its gone event (here, the writer's thread)
+	// USB MIDI in: what it sent before it went, ahead of its gone event (here, the writer's thread). Nothing is read if this
+	// connection's start still waits for room in the input ring (inMarkerWaiting), full of an earlier connection's bytes:
+	// the engine's side couldn't tell the two apart, and it has played nothing of this one, so no note of it is held.
+	readIn(slot);
 	Returned const back{.slot = slot, .port = writer.port};
 	returned_.push(std::span<Returned const>(&back, 1)); // always fits: one per slot at most
 	writer.port = nullptr;
@@ -455,9 +461,12 @@ void Out::giveBack(int slot) {
 void Out::writerPass() {
 	stats_.passes.fetch_add(1, std::memory_order_relaxed);
 	takeHandoffs();
+	std::bitset<kSlots> const toRead = portsToRead();
 	for (int slot = 0; slot < kSlots; slot++) {
 		if (writers_[slot].port != nullptr) {
-			readIn(slot);
+			if (toRead.test(size_t(slot))) {
+				readIn(slot);
+			}
 			writeOut(slot);
 			if (writers_[slot].port->gone()) {
 				giveBack(slot);
@@ -483,6 +492,29 @@ void Out::pump(double now) {
 		writerPass();
 		takeBack();
 	}
+}
+
+std::bitset<kSlots> Out::portsToRead() const {
+	std::bitset<kSlots> toRead;
+	std::array<pollfd, kSlots> files{};
+	std::array<size_t, kSlots> slots{};
+	nfds_t count = 0;
+	for (size_t slot = 0; slot < kSlots; slot++) {
+		surface::MidiPort const* const port = writers_[slot].port;
+		int const file = port != nullptr ? port->inputFile() : -1;
+		if (file < 0) {
+			toRead.set(slot, port != nullptr);
+			continue;
+		}
+		files[count] = {.fd = file, .events = POLLIN, .revents = 0};
+		slots[count++] = slot;
+	}
+	// One port alone is read: asking first would cost as much. Nor is anything lost if poll() fails: all are read.
+	bool const asked = count > 1 && ::poll(files.data(), count, 0) >= 0;
+	for (nfds_t i = 0; i < count; i++) {
+		toRead.set(slots[i], !asked || files[i].revents != 0); // also hung up: the read finds that out
+	}
+	return toRead;
 }
 
 void Out::readIn(int slot) {
