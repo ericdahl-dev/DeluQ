@@ -17,6 +17,8 @@ struct Rounds {
 	int64_t ticks = 0;
 	/// What isn't in the loop, or not as the clip plays it, a sentence each without a full stop. Empty: it plays as its loop does.
 	std::vector<std::string> notes;
+	bool ducked = false;
+	bool ducksOthers = false;
 };
 
 /// The longest a loop gets to come round, in bars of the song, if the clip itself isn't longer.

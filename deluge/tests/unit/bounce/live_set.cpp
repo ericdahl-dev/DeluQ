@@ -127,6 +127,26 @@ LiveSet liveSetOf(ClipLoops const& loops, bool kitsAreGroups) {
 		return std::any_of(loops.clips.begin(), loops.clips.end(), [&](ClipLoop const& clip) {
 			return clip.column == column && clip.section == place.first && clip.inSection == place.second && which(clip); });
 	};
+	// A loop that plays on keeps its ducking even when the clip that ducks it changes.
+	for (auto const& [place, scene] : sceneOf) {
+		if (place.second == 1) {
+			continue;
+		}
+		auto const first = std::pair{place.first, 1};
+		auto const sends = [](ClipLoop const& clip) { return clip.ducksOthers; };
+		auto const hasClip = [](ClipLoop const&) { return true; };
+		for (TrackOfClips const& source : loops.tracks) {
+			if (!isIn(source.column, place, hasClip) || !(isIn(source.column, first, sends) || isIn(source.column, place, sends))) {
+				continue;
+			}
+			for (TrackOfClips const& track : loops.tracks) {
+				if (!isIn(track.column, place, hasClip) && isIn(track.column, first, [](ClipLoop const& clip) { return clip.ducked && !clip.file.empty(); })) {
+					set.notes.push_back(set.scenes[scene].name + ": " + nameOf(track) + " plays on with the ducking of " + placeName(place.first, 1)
+					                    + ". It can't follow the new clip on " + nameOf(source) + ".");
+				}
+			}
+		}
+	}
 	auto const put = [&](LiveTrack& track, ClipLoop const& clip) {
 		uint64_t const sound = clip.frames * (clip.stereo ? 6 : 3);
 		LiveSlot& slot = track.slots[sceneOf.at({clip.section, clip.inSection})];
@@ -325,7 +345,7 @@ std::string returnsReport(ClipLoops const& loops, LiveSet const& set) {
 	         "    - At a scene's start it has the reverb of the round before in it already, and at a stop its tail is cut off.\n"
 	       + whatIsntThere(there);
 }
-/// What DeluQ can know of where the audio comes from: the files that the tracks play, and by their folder the ones that were recorded on it.
+/// The files named by the song, with recordings listed separately by folder.
 std::string samplesReport(ClipLoops const& loops) {
 	std::string text = "\nBEFORE YOU PASS IT ON\n";
 	if (loops.samples.empty()) {
@@ -335,20 +355,18 @@ std::string samplesReport(ClipLoops const& loops) {
 		std::string files;
 		for (SampleOfClips const& sample : loops.samples) {
 			if (isARecording(sample.file) == recorded) {
-				files += "    " + sample.file + ":";
-				char const* next = " ";
-				for (std::string const& track : sample.tracks) {
-					files += next + track;
-					next = "; ";
+				files += "    " + sample.file + ": ";
+				if (sample.column != 0) {
+					files += "column " + std::to_string(sample.column) + " " + sample.track + " ";
 				}
-				files += "\n";
+				files += sample.missing ? "(missing or can't be played)\n" : sample.played ? "(played)\n" : "(not played)\n";
 			}
 		}
 		return files;
 	};
 	if (std::string const files = list(false); !files.empty()) {
-		text += "  These tracks have audio made from files on the card. DeluQ can't know whose they are. The samples that come with a Deluge, and most sample\n"
-		        "  packs, may not be passed on as they are, and a drum by itself comes close to that: look at their terms first.\n" + files;
+		text += "  The song names these files. Check the terms before sharing factory samples or samples from a pack.\n"
+		        "  A drum in a file of its own can be close to the original sample.\n" + files;
 	}
 	if (std::string const files = list(true); !files.empty()) {
 		text += "  These were recorded on DeluQ or a Deluge, going by their folder. They are yours if what was recorded was:\n" + files;
