@@ -4177,7 +4177,35 @@ void NoteRow::setDrum(Drum* newDrum, Kit* kit, ModelStackWithNoteRow* modelStack
 	}
 }
 
-void NoteRow::rememberDrumName() {
+// DeluQ patch 0174 begin
+bool NoteRow::hasDrumNameToRemember() const {
+	if (drum == nullptr || drum->type != DrumType::SOUND || stringIsNumericChars(drum->drumName)) {
+		return false;
+	}
+	for (DrumName* known = firstOldDrumName; known != nullptr; known = known->next) {
+		if (deluge::string::caselessEquals(known->name.get(), drum->drumName)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+DrumName* NoteRow::makeDrumName(Drum const& drum) {
+	void* memory = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(DrumName));
+	if (memory == nullptr) {
+		return nullptr;
+	}
+	auto* made = new (memory) DrumName(drum.drumName);
+	if (made->name.isEmpty() && !drum.drumName.empty()) { // No memory for its text
+		made->~DrumName();
+		delugeDealloc(memory);
+		return nullptr;
+	}
+	return made;
+}
+// DeluQ patch 0174 end
+
+void NoteRow::rememberDrumName(DrumName* made) { // DeluQ patch 0174
 
 	if (drum && drum->type == DrumType::SOUND) {
 
@@ -4198,6 +4226,11 @@ void NoteRow::rememberDrumName() {
 			}
 
 			prevPointer = &((*prevPointer)->next);
+		}
+
+		if (made != nullptr) { // DeluQ patch 0174
+			*prevPointer = made;
+			return;
 		}
 
 		// If we're here, we're at the end of the list, didn't find an instance of the name, and want to add it

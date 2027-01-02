@@ -1,9 +1,13 @@
 // See filled_memory.h. HeadlessTests links with --wrap=<MemoryRegion::alloc()> (CMakeLists.txt), which every block of the
-// firmware's allocator comes from.
+// firmware's allocator comes from, and --wrap=<MemoryRegion::dealloc()>, where each goes back.
+// REFUSED_FROM=1 in the environment prints where each refused request came from, for addr2line.
 #include "filled_memory.h"
 #include "memory/general_memory_allocator.h"
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <execinfo.h>
 
 namespace {
 filled_memory::Fill now = filled_memory::Fill::nothing;
@@ -11,6 +15,7 @@ uint32_t noise = 0;
 bool counting = false;
 uint32_t requested = 0;
 uint32_t toGive = 0;
+bool noiseInFreed = false;
 
 void fillBlock(void* block, uint32_t size) {
 	if (now == filled_memory::Fill::zeros) {
@@ -42,6 +47,12 @@ filled_memory::RefusedAfter::RefusedAfter(uint32_t given) {
 filled_memory::RefusedAfter::~RefusedAfter() {
 	counting = false;
 }
+filled_memory::NoiseInWhatIsFreed::NoiseInWhatIsFreed() {
+	noiseInFreed = true;
+}
+filled_memory::NoiseInWhatIsFreed::~NoiseInWhatIsFreed() {
+	noiseInFreed = false;
+}
 uint32_t filled_memory::RefusedAfter::requests() {
 	return requested;
 }
@@ -57,6 +68,18 @@ void* __wrap__ZN12MemoryRegion5allocEjbPv(MemoryRegion* region, uint32_t size, b
 	}
 	return block;
 }
+void __real__ZN12MemoryRegion7deallocEPv(MemoryRegion* region, void* address);
+void __wrap__ZN12MemoryRegion7deallocEPv(MemoryRegion* region, void* address);
+void __wrap__ZN12MemoryRegion7deallocEPv(MemoryRegion* region, void* address) {
+	if (noiseInFreed) {
+		uint32_t const header = *(static_cast<uint32_t*>(address) - 1);
+		uint32_t const type = header & SPACE_TYPE_MASK;
+		if (type != SPACE_HEADER_EMPTY && type != SPACE_HEADER_STEALABLE) {
+			std::memset(address, 0xA5, header & SPACE_SIZE_MASK);
+		}
+	}
+	__real__ZN12MemoryRegion7deallocEPv(region, address);
+}
 void* __real__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
                                                     bool stealable, void* notFrom);
 void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
@@ -64,6 +87,16 @@ void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* all
 void* __wrap__ZN22GeneralMemoryAllocator5allocEjbbPv(GeneralMemoryAllocator* allocator, uint32_t size, bool onChip,
                                                     bool stealable, void* notFrom) {
 	if (counting && !stealable && requested++ >= toGive) {
+		static char const* const asked = std::getenv("REFUSED_FROM");
+		if (asked != nullptr && *asked != 0 && requested == toGive + 1) {
+			void* from[12];
+			int const depth = backtrace(from, 12);
+			printf("REFUSED %u:", toGive);
+			for (int i = 1; i < depth; i++) {
+				printf(" %p", from[i]);
+			}
+			printf("\n");
+		}
 		return nullptr;
 	}
 	return __real__ZN22GeneralMemoryAllocator5allocEjbbPv(allocator, size, onChip, stealable, notFrom);

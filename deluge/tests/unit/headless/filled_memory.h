@@ -29,4 +29,14 @@ public:
 	RefusedAfter& operator=(RefusedAfter const&) = delete;
 	[[nodiscard]] static uint32_t requests();
 };
+
+/// While it lives, memory the firmware gives back is filled with noise first, but for the sample clusters and the like: what still
+/// reads it, by an address it kept, doesn't find what was there.
+class NoiseInWhatIsFreed {
+public:
+	NoiseInWhatIsFreed();
+	~NoiseInWhatIsFreed();
+	NoiseInWhatIsFreed(NoiseInWhatIsFreed const&) = delete;
+	NoiseInWhatIsFreed& operator=(NoiseInWhatIsFreed const&) = delete;
+};
 } // namespace filled_memory

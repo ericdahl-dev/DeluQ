@@ -1493,7 +1493,11 @@ removeReasonsFromSamplesAndGetOut:
 	filePath.set(&dirToLoad);
 	int32_t dirWithSlashLength = filePath.getLength();
 	if (dirWithSlashLength) {
-		filePath.concatenateAtPos("/", dirWithSlashLength);
+		error = filePath.concatenateAtPos("/", dirWithSlashLength);
+		if (error != Error::NONE) { // DeluQ patch 0173
+			staticDIR.close();
+			goto removeReasonsFromSamplesAndGetOut;
+		}
 		dirWithSlashLength++;
 	}
 
@@ -1534,7 +1538,12 @@ removeReasonsFromSamplesAndGetOut:
 			}
 		}
 
-		filePath.concatenateAtPos(staticFNO.fname, dirWithSlashLength);
+		// DeluQ patch 0173: without memory for its name the file before was taken again in its place, and counted twice
+		error = filePath.concatenateAtPos(staticFNO.fname, dirWithSlashLength);
+		if (error != Error::NONE) {
+			staticDIR.close();
+			goto removeReasonsFromSamplesAndGetOut;
+		}
 
 		// We really want to be able to pass a file pointer in here
 		auto* newSample = static_cast<Sample*>(
@@ -2043,29 +2052,123 @@ void giveTakesTheirOwnNotes(Sample** samples, FolderSample const* about, int32_t
 }
 
 /// Kit folder import: loads a drum's other takes (`takes.members[1]` onwards) into its zone's variant slots and,
-/// if they're tagged with velocities, sets them up as velocity layers. Each take's temporary loading reason is
-/// removed, whether or not there was room for it.
-void loadTakesIntoVariants(MultisampleRange* range, SampleGroup& takes, bool reversed) {
+/// if they're tagged with velocities, sets them up as velocity layers.
+/// DeluQ patch 0173: false if there is no memory for one. The caller gives up on the folder then, and lets go of its samples
+[[nodiscard]] bool loadTakesIntoVariants(MultisampleRange* range, const SampleGroup& takes, bool reversed) {
 	for (int32_t m = 1; m < takes.count; m++) {
 		SampleHolderForVoice* holder = range->ensureAlternateHolder(range->rrCount);
 		if (holder == nullptr) {
-			// Out of memory: drop this take and the rest, keeping the slots that did load in step with their tags.
-			for (int32_t d = m; d < takes.count; d++) {
-				takes.members[d]->removeReason("E395");
-			}
-			takes.count = m;
-			break;
+			return false;
 		}
 		range->rrCount++;
 
 		Sample* take = takes.members[m];
 		holder->filePath.set(&take->filePath);
 		holder->setAudioFile(take, reversed, true);
-		take->removeReason("E395"); // Remove that temporary reason we added above
 	}
 
 	applyVelocityTags(range, takes);
+	return true;
 }
+
+// DeluQ patch 0173 begin
+/// Kit folder import: what the kit's one drum needs for the folder's first sample, made while the drum still has all that it had.
+struct FirstDrumToBe {
+	MultiRangeArray ranges; ///< If it has none yet, or none for samples: those that it will have. Then, those that it had
+	MultisampleRange takes; ///< The first sample's other takes, in the variant slots of a zone of their own
+	std::string name;       ///< The name that it will have, or, once it has that, the one that it had
+
+	FirstDrumToBe() = default;
+	FirstDrumToBe(FirstDrumToBe const&) = delete;
+	FirstDrumToBe& operator=(FirstDrumToBe const&) = delete;
+	~FirstDrumToBe() {
+		for (int32_t i = 0; i < ranges.getNumElements(); i++) {
+			ranges.getElement(i)->~MultiRange(); // The array doesn't
+		}
+	}
+
+	/// Whether there was memory for ranges as Source::setOscType() and getOrCreateFirstRange() would make them.
+	[[nodiscard]] bool makeRangesFor(Source& source) {
+		int32_t const had = source.ranges.getNumElements();
+		if (had != 0 && source.ranges.elementSize == sizeof(MultisampleRange)) {
+			return true;
+		}
+		int32_t const num = std::max<int32_t>(had, 1);
+		if (ranges.insertAtIndex(0, num) != Error::NONE) {
+			return false;
+		}
+		for (int32_t i = 0; i < num; i++) {
+			auto* range = new (ranges.getElementAddress(i)) MultisampleRange();
+			range->topNote = i < had ? source.ranges.getElement(i)->topNote : 32767;
+		}
+		return true;
+	}
+	/// Gives the source those ranges, if it needed any. Can't fail.
+	void giveRangesTo(Source& source) {
+		if (ranges.getNumElements() != 0) {
+			MultisampleRange::clearAuditionSlot();
+			source.ranges.swapStateWith(&ranges);
+			std::swap(source.ranges.elementSize, ranges.elementSize);
+			if (soundEditor.currentMultiRangeIndex >= 0
+			    && soundEditor.currentMultiRangeIndex < source.ranges.getNumElements()) {
+				soundEditor.currentMultiRange = source.ranges.getElement(soundEditor.currentMultiRangeIndex);
+			}
+		}
+	}
+	/// Gives the zone, which has no variants, the other takes. Can't fail.
+	void giveTakesTo(MultisampleRange& range) {
+		if (takes.rrCount != 0) {
+			std::swap(range.alternates, takes.alternates);
+			std::swap(range.rrCount, takes.rrCount);
+			std::swap(range.rrMode, takes.rrMode);
+			range.rrIndex = 0;
+			range.lastResolvedSlotIndex = 0;
+		}
+	}
+};
+
+/// Kit folder import: the name of the drum made from a sample and its other takes, which no drum of the kit has yet.
+Error nameDrumFromSample(Kit* kit, Sample* sample, int32_t numTakes, int32_t prefixAndDirLength, std::string& name) {
+	String newName;
+	Error error;
+	char const* filePathChars = sample->filePath.get();
+	char const* fileName = getFileNameFromEndOfPath(filePathChars);
+	// The prefix every file in the folder shares, which the drum names leave out
+	int32_t prefixLength = prefixAndDirLength - (int32_t)(fileName - filePathChars);
+	char takeName[kMaxSampleTakeNameLength + 1];
+	int32_t takeNameLength = getSampleTakeName(fileName, takeName, sizeof(takeName));
+	if (numTakes > 1 && takeNameLength > 0) {
+		// Named after the drum rather than its first take. Leave the shared prefix out too, unless that's
+		// all the name is - as it is when the folder holds just this drum's takes.
+		bool startsWithPrefix =
+		    prefixLength > 0 && prefixLength < takeNameLength && strncmp(takeName, fileName, prefixLength) == 0;
+		error = newName.set(startsWithPrefix ? &takeName[prefixLength] : takeName);
+	}
+	else {
+		error = newName.set(&filePathChars[prefixAndDirLength]);
+		if (error == Error::NONE) {
+			char const* newNameChars = newName.get();
+			char const* dotAddress = strrchr(newNameChars, '.');
+			if (dotAddress) {
+				int32_t dotPos = (uintptr_t)dotAddress - (uintptr_t)newNameChars;
+				error = newName.shorten(dotPos);
+			}
+		}
+	}
+	if (error == Error::NONE && kit->getDrumFromName(newName.get())) {
+		error = kit->makeDrumNameUnique(&newName, 2);
+	}
+	if (error != Error::NONE) {
+		return error;
+	}
+	try {
+		name = newName.get();
+	} catch (deluge::exception) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	return Error::NONE;
+}
+// DeluQ patch 0173 end
 
 /// Finalizes the currently-buffered group into one MultisampleRange (+ alternates for any extra
 /// members), now that `finalTopNote` - the true boundary against the *next* distinct group,
@@ -2404,184 +2507,155 @@ doReturnFalse:
 
 	Kit* kit = getCurrentKit();
 	SoundDrum* firstDrum = (SoundDrum*)soundEditor.currentSound;
+	Source* firstSource = &firstDrum->sources[0];
 
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
-	{
-		ModelStackWithThreeMainThings* modelStack = soundEditor.getCurrentModelStack(modelStackMemory);
 
-		// One row per drum. Samples that are takes of the same drum - their names match once take tags ("rr1",
-		// "var1") and velocity tags ("vel40") are taken out - go into that row's variant slots, as a synth's folder
-		// import does for samples on the same note.
-		int32_t numTakes;
-		for (int32_t s = 0; s < numSamples; s += numTakes) {
+	// DeluQ patch 0173 begin: all that can fail comes first, with the kit's own drum as it was, and is undone if anything does
+	FirstDrumToBe firstDrumToBe;
+	SampleGroup firstTakes;
+	PatchingReservation patching; // For the new drums' rows, in NoteRow::setDrum(). Without it their cables were left idle
+	auto const giveUp = [&] {
+		// The new drums are those after the first (canImportWholeKit())
+		while (firstDrum->next != nullptr) {
+			auto* drum = static_cast<SoundDrum*>(firstDrum->next);
+			kit->removeDrum(drum);
+			currentSong->deleteBackedUpParamManagersForModControllable(drum);
+			void* toDealloc = dynamic_cast<void*>(drum);
+			drum->~SoundDrum();
+			delugeDealloc(toDealloc);
+		}
+		if (firstTakes.count != 0) {
+			firstDrum->drumName.swap(firstDrumToBe.name);
+		}
+		delugeDealloc(about);
+		display->removeWorkingAnimation();
+		dropFolderSamples(sortArea, numSamples); // And says so
+		return false;
+	};
 
-			numTakes = gatherTakes(sortArea, about, s, numSamples);
-			SampleGroup takes;
-			for (int32_t m = 0; m < numTakes; m++) {
-				takes.members[m] = sortArea[s + m];
-				char const* takeName = getFileNameFromEndOfPath(takes.members[m]->filePath.get());
-				takes.hasVelocity[m] = tryParseVelocityFromFilename(takeName, &takes.velocities[m]);
+	// One row per drum. Samples that are takes of the same drum - their names match once take tags ("rr1",
+	// "var1") and velocity tags ("vel40") are taken out - go into that row's variant slots, as a synth's folder
+	// import does for samples on the same note.
+	int32_t numTakes;
+	for (int32_t s = 0; s < numSamples; s += numTakes) {
+
+		numTakes = gatherTakes(sortArea, about, s, numSamples);
+		SampleGroup takes;
+		for (int32_t m = 0; m < numTakes; m++) {
+			takes.members[m] = sortArea[s + m];
+			char const* takeName = getFileNameFromEndOfPath(takes.members[m]->filePath.get());
+			takes.hasVelocity[m] = tryParseVelocityFromFilename(takeName, &takes.velocities[m]);
+		}
+		takes.count = numTakes;
+
+		Sample* thisSample = sortArea[s];
+
+		// If the first sample, it's for the drum there is
+		if (s == 0) {
+			if (!firstDrumToBe.makeRangesFor(*firstSource)
+			    || !loadTakesIntoVariants(&firstDrumToBe.takes, takes, firstSource->sampleControls.isCurrentlyReversed())
+			    || nameDrumFromSample(kit, thisSample, numTakes, prefixAndDirLength, firstDrumToBe.name)
+			           != Error::NONE) {
+				return giveUp();
 			}
-			takes.count = numTakes;
-
-			Sample* thisSample = sortArea[s];
-
-			SoundDrum* drum;
-			Source* source;
-			MultiRange* range;
-
-			// If the first sample...
-			if (s == 0) {
-
-				drum = firstDrum;
-				source = &drum->sources[0];
-
-				// Ensure osc type is "sample". For the later drums, calling setupAsSample() does this same thing.
-				// Done before fetching the range: changing type rebuilds every range at a new address.
-				if (soundEditor.currentSource->oscType != OscType::SAMPLE) {
-					soundEditor.currentSound->killAllVoices();
-					soundEditor.currentSource->setOscType(OscType::SAMPLE);
-				}
-
-				range = source->getOrCreateFirstRange();
-				if (!range) {
-getOut:
-					delugeDealloc(about);
-					staticDIR.close();
-					display->displayError(Error::INSUFFICIENT_RAM);
-					goto doReturnFalse;
-				}
-
-				ParamCollectionSummary* summary = modelStack->paramManager->getPatchedParamSetSummary();
-				ParamSet* paramSet = (ParamSet*)summary->paramCollection;
-				int32_t paramId = params::LOCAL_OSC_A_VOLUME + soundEditor.currentSourceIndex;
-				ModelStackWithAutoParam* modelStackWithParam =
-				    modelStack->addParam(paramSet, summary, paramId, &paramSet->params[paramId]);
-
-				// Reset osc volume, if it's not automated
-				if (!modelStackWithParam->autoParam->isAutomated()) {
-					modelStackWithParam->autoParam->setCurrentValueWithNoReversionOrRecording(modelStackWithParam,
-					                                                                          2147483647);
-					//((ParamManagerBase*)soundEditor.currentParamManager)->setPatchedParamValue(params::LOCAL_OSC_A_VOLUME
-					//+ soundEditor.currentSourceIndex, 2147483647, 0xFFFFFFFF, 0, firstDrum, currentSong,
-					// getCurrentClip(), false);
-				}
-
-				drum->killAllVoices();
-
-				// This drum is reused for the first sample of the new kit. Any round-robin variants it had
-				// would otherwise stay, and it would alternate between the new sample and them.
-				if (source->hasMultisampleRanges()) {
-					static_cast<MultisampleRange*>(range)->clearAllAlternates(*drum);
-				}
-			}
-
-			// Or, for subsequent samples...
-			else {
-
-				// Make the Drum and its ParamManager
-
-				ParamManagerForTimeline paramManager;
-				Error error = paramManager.setupWithPatching();
-				if (error != Error::NONE) {
-					goto getOut;
-				}
-
-				drum = SoundDrum::make(); // DeluQ patch 0149
-				if (!drum) {
-					goto getOut;
-				}
-				source = &drum->sources[0];
-
-				range = source->getOrCreateFirstRange();
-				if (!range) {
-					void* toDealloc = dynamic_cast<void*>(drum); // DeluQ patch 0149
-					drum->~SoundDrum();
-					delugeDealloc(toDealloc);
-					goto getOut;
-				}
-
-				Sound::initParams(&paramManager);
-
-				kit->addDrum(drum);
-				drum->setupAsSample(&paramManager);
-				drum->nameIsDiscardable = true;
-				currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true);
-			}
-
-			AudioFileHolder* holder = range->getAudioFileHolder();
-			holder->setAudioFile(nullptr);
-			holder->filePath.set(&thisSample->filePath);
-			holder->setAudioFile(thisSample, source->sampleControls.isCurrentlyReversed(), true);
-
-			if (numTakes > 1 && source->hasMultisampleRanges()) {
-				loadTakesIntoVariants(static_cast<MultisampleRange*>(range), takes,
-				                      source->sampleControls.isCurrentlyReversed());
-			}
-			else {
-				for (int32_t m = 1; m < numTakes; m++) {
-					takes.members[m]->removeReason("E395");
-				}
-			}
-
-			autoDetectSideChainSending(drum, source, thisSample->filePath.get());
-
-			String newName;
-			Error error;
-			char const* filePathChars = thisSample->filePath.get();
-			char const* fileName = getFileNameFromEndOfPath(filePathChars);
-			// The prefix every file in the folder shares, which the drum names leave out
-			int32_t prefixLength = prefixAndDirLength - (int32_t)(fileName - filePathChars);
-			char takeName[kMaxSampleTakeNameLength + 1];
-			int32_t takeNameLength = getSampleTakeName(fileName, takeName, sizeof(takeName));
-			if (numTakes > 1 && takeNameLength > 0) {
-				// Named after the drum rather than its first take. Leave the shared prefix out too, unless that's
-				// all the name is - as it is when the folder holds just this drum's takes.
-				bool startsWithPrefix =
-				    prefixLength > 0 && prefixLength < takeNameLength && strncmp(takeName, fileName, prefixLength) == 0;
-				error = newName.set(startsWithPrefix ? &takeName[prefixLength] : takeName);
-			}
-			else {
-				error = newName.set(&filePathChars[prefixAndDirLength]);
-				if (error == Error::NONE) {
-					char const* newNameChars = newName.get();
-					char const* dotAddress = strrchr(newNameChars, '.');
-					if (dotAddress) {
-						int32_t dotPos = (uintptr_t)dotAddress - (uintptr_t)newNameChars;
-						newName.shorten(dotPos);
-					}
-				}
-			}
-			if (error == Error::NONE) {
-
-				if (kit->getDrumFromName(newName.get())) {
-					error = kit->makeDrumNameUnique(&newName, 2);
-					if (error != Error::NONE) {
-						goto skipNameStuff;
-					}
-				}
-
-				try { // DeluQ patch 0149: a long name asks for memory, and throws without
-					drum->drumName = newName.get();
-				} catch (deluge::exception) {
-				}
-			}
-skipNameStuff:
-
-			source->repeatMode =
-			    (thisSample->getLengthInMSec() < 2002) ? SampleRepeatMode::ONCE : SampleRepeatMode::CUT;
-
-#if ALPHA_OR_BETA_VERSION
-			if (thisSample->numReasonsToBeLoaded <= 0) {
-				FREEZE_WITH_ERROR("E217"); // I put this here to try and catch an E004 Luc got
-			}
-#endif
-			thisSample->removeReason("E395");
+			firstDrum->drumName.swap(firstDrumToBe.name); // Now, as the other drums' names are to differ from it
+			firstTakes = takes;
+			continue;
 		}
 
-		delugeDealloc(about);
-		delugeDealloc(sortArea);
+		// Or, for subsequent samples, make the Drum and its ParamManager
+		ParamManagerForTimeline paramManager;
+		if (paramManager.setupWithPatching() != Error::NONE) {
+			return giveUp();
+		}
+
+		SoundDrum* drum = SoundDrum::make(); // DeluQ patch 0149
+		if (!drum) {
+			return giveUp();
+		}
+		Sound::initParams(&paramManager);
+		kit->addDrum(drum); // From here on giveUp() sees to it
+		drum->setupAsSample(&paramManager);
+		drum->nameIsDiscardable = true;
+
+		Source* source = &drum->sources[0];
+		auto* range = static_cast<MultisampleRange*>(source->getOrCreateFirstRange());
+		if (!range || !patching.add(paramManager.getPatchCableSet())
+		    || !currentSong->backUpParamManager(drum, getCurrentClip(), &paramManager, true)) {
+			return giveUp();
+		}
+
+		range->sampleHolder.filePath.set(&thisSample->filePath);
+		range->sampleHolder.setAudioFile(thisSample, source->sampleControls.isCurrentlyReversed(), true);
+
+		std::string name;
+		if (!loadTakesIntoVariants(range, takes, source->sampleControls.isCurrentlyReversed())
+		    || nameDrumFromSample(kit, thisSample, numTakes, prefixAndDirLength, name) != Error::NONE) {
+			return giveUp();
+		}
+		drum->drumName.swap(name);
+
+		autoDetectSideChainSending(drum, source, thisSample->filePath.get());
+		source->repeatMode = (thisSample->getLengthInMSec() < 2002) ? SampleRepeatMode::ONCE : SampleRepeatMode::CUT;
 	}
+
+	// And room for a row for each drum
+	int32_t numRows = getCurrentInstrumentClip()->noteRows.getNumElements();
+	for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
+		numRows++;
+	}
+	NoteRowVector::Room room;
+	if (!room.make(numRows)) {
+		return giveUp();
+	}
+
+	// Nothing can fail any more: the first sample goes into the kit's own drum
+	ModelStackWithThreeMainThings* modelStackWithThreeMainThings = soundEditor.getCurrentModelStack(modelStackMemory);
+	if (firstTakes.count != 0) {
+		firstDrum->killAllVoices();
+		firstDrumToBe.giveRangesTo(*firstSource);
+		firstSource->setOscType(OscType::SAMPLE);
+		auto* range = static_cast<MultisampleRange*>(firstSource->ranges.getElement(0));
+
+		ParamCollectionSummary* summary = modelStackWithThreeMainThings->paramManager->getPatchedParamSetSummary();
+		ParamSet* paramSet = (ParamSet*)summary->paramCollection;
+		int32_t paramId = params::LOCAL_OSC_A_VOLUME + soundEditor.currentSourceIndex;
+		ModelStackWithAutoParam* modelStackWithParam =
+		    modelStackWithThreeMainThings->addParam(paramSet, summary, paramId, &paramSet->params[paramId]);
+
+		// Reset osc volume, if it's not automated
+		if (!modelStackWithParam->autoParam->isAutomated()) {
+			modelStackWithParam->autoParam->setCurrentValueWithNoReversionOrRecording(modelStackWithParam, 2147483647);
+		}
+
+		// Any round-robin variants it had would otherwise stay, and it would alternate between the new sample and them.
+		range->clearAllAlternates(*firstDrum);
+
+		Sample* thisSample = firstTakes.members[0];
+		AudioFileHolder* holder = range->getAudioFileHolder();
+		holder->setAudioFile(nullptr);
+		holder->filePath.set(&thisSample->filePath);
+		holder->setAudioFile(thisSample, firstSource->sampleControls.isCurrentlyReversed(), true);
+		firstDrumToBe.giveTakesTo(*range);
+
+		autoDetectSideChainSending(firstDrum, firstSource, thisSample->filePath.get());
+		firstSource->repeatMode =
+		    (thisSample->getLengthInMSec() < 2002) ? SampleRepeatMode::ONCE : SampleRepeatMode::CUT;
+	}
+
+	for (int32_t s = 0; s < numSamples; s++) {
+#if ALPHA_OR_BETA_VERSION
+		if (sortArea[s]->numReasonsToBeLoaded <= 0) {
+			FREEZE_WITH_ERROR("E217"); // I put this here to try and catch an E004 Luc got
+		}
+#endif
+		sortArea[s]->removeReason("E395"); // Remove that temporary reason added as the folder was read in
+	}
+	delugeDealloc(about);
+	delugeDealloc(sortArea);
+	getCurrentInstrumentClip()->moveRowsInto(room);
+	// DeluQ patch 0173 end
 
 	// Make NoteRows for all these new Drums
 	getCurrentKit()->resetDrumTempValues();
