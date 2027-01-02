@@ -1553,6 +1553,12 @@ bool AudioFileManager::loadEnqueuedClusterNow(Cluster& cluster) {
 
 	// If the SD interrupt has already got to it, it won't be long
 	if (beingRead) {
+		// DeluQ patch 0178 begin: on a slow card it is, so the audio routine runs meanwhile, guarded as in loadCluster(): a
+		// reason of our own, and no other Cluster loaded at once inside this one's wait
+		clusterBeingLoaded = &cluster;
+		minNumReasonsForClusterBeingLoaded = 2;
+		cluster.addReason();
+		// DeluQ patch 0178 end
 		while (true) {
 			{
 				CriticalSectionGuard guard;
@@ -1561,8 +1567,18 @@ bool AudioFileManager::loadEnqueuedClusterNow(Cluster& cluster) {
 				}
 			}
 			sd_async_check_timeout();
+			// DeluQ patch 0178 begin: the audio routine alone. What routineForSD() runs besides could use the card
+			if (!sdRoutineLock) {
+				sdRoutineLock = true;
+				AudioEngine::runRoutine();
+				sdRoutineLock = false;
+			}
+			// DeluQ patch 0178 end
 		}
 		finishClusterReads();
+		// DeluQ patch 0178: it is converted, or back in the queue. The caller's reason still holds it
+		clusterBeingLoaded = nullptr;
+		removeReasonFromCluster(cluster, "E034");
 		return cluster.loaded;
 	}
 
