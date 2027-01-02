@@ -8,7 +8,7 @@ cd "$(dirname "$0")" || exit 1
 failed=0
 export BOARD=arduino@board.test
 T=$(mktemp -d)
-mkdir -p "$T/bin"
+mkdir -p "$T/bin" "$T/home/deluge-run"
 # bench-run.sh's results go here, not into the repo.
 export BENCH_DATA=$T/data
 # The stand-in ssh: -n reads no input. A command for the board is logged; one that asks systemctl runs, with the
@@ -22,11 +22,11 @@ case "\$1" in arduino@*) ;; *) echo "\$*" >> "$T/devvm.log"; exit 0 ;; esac
 shift
 echo "\$*" >> "$T/board.log"
 case "\$*" in
-*systemctl*) PATH=$T/sys:\$PATH sh -c "\$*" ;;
+*systemctl*) HOME=$T/home PATH=$T/sys:\$PATH sh -c "\$*" ;;
 *'df -Pm'*) echo 1000 ;;
 *'df -Pk'*) echo 1000000 ;;
 *board.lock*)
-	[ -e "$T/hang" ] && { touch "$T/running"; sleep 30; }
+	[ -e "$T/hang" ] && { echo \$\$ > "$T/running"; exec sleep 30; }
 	exit \$(cat "$T/run-rc" 2>/dev/null || echo 0) ;;
 esac
 exit 0
@@ -43,7 +43,8 @@ s=\$(cat "$T/engine" 2>/dev/null || echo inactive)
 case "\$1" in
 is-active) echo "\$s"; [ "\$s" = active ] ;;
 stop) [ -e "$T/engine" ] && echo inactive > "$T/engine" ;;
-start) [ -e "$T/engine" ] && echo active > "$T/engine" ;;
+start) flock -n "$T/home/deluge-run/.board.lock" true || echo "started while locked" >> "$T/board.log"
+	[ -e "$T/engine" ] && echo active > "$T/engine" ;;
 esac
 EOF
 printf '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n' > "$T/sys/sudo"
@@ -76,6 +77,7 @@ board_build() {
 }
 for s in "headless-run.sh -sg HeadlessBoot" "engine-run.sh 5" suites-run.sh bench-run.sh; do board_build "$s"; done
 
+SUITES_TIMEOUT=321 HEADLESS_RETRY_DELAY=7 expect suites-limits "suites-run.sh" 0 'SUITES_TIMEOUT=321' 'HEADLESS_RETRY_DELAY=7'
 expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
 	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=auto HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \
 	'timeout -s KILL 150 \./HeadlessTests -v -sg HeadlessBoot' 'tar -xzmf - &&.*ulimit -c 0 && .*\} &&[[:space:]]+env HOME=/tmp' \
@@ -215,7 +217,7 @@ unset BENCH_PAUSE_ENGINE
 pause bench-engine-inactive "inactive" 0 "bench-run.sh"
 rm -f "$T/engine" "$T/run-rc"
 # The run: bench-board.sh, short and tuned by default, its time limit from the mode, into a folder for the results.
-expect bench-native "bench-run.sh" 0 \
+expect bench-native "bench-run.sh" 0 'BOARD_KILL_AFTER=60' \
 	'cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 60 1800 env HOME=/tmp MODE=short BENCH_TUNE=1 COMMIT=[0-9a-f]* OUT=uno-q-[0-9]*-short sh bench-board\.sh'
 grep -q "results: $T/data/uno-q-[0-9]*-short" "$T/out.txt" || { echo "FAIL bench-native: doesn't say where the results went"; failed=1; }
 BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
@@ -409,6 +411,27 @@ gone() {
 	done
 	return 1
 }
+# TERM to the background launcher alone, with the lock still held briefly after ssh exits.
+bad=""
+echo active > "$T/engine"; rm -f "$T/running" "$T/board.log"; touch "$T/hang"
+PATH=$T/bin:$PATH setsid sh suites-run.sh </dev/null > "$T/out.txt" 2>&1 &
+pid=$!
+i=0; while [ ! -s "$T/running" ] && [ $i -lt 60 ]; do sleep 0.05; i=$((i + 1)); done
+if [ -s "$T/running" ]; then
+	child=$(cat "$T/running")
+	exec 8>"$T/home/deluge-run/.board.lock"; flock 8
+	kill -TERM "$pid"
+	gone "$child" 2 || { bad="ssh survived TERM to the launcher"; kill -TERM "$child"; }
+	i=0; while ! grep -q "waiting for the board's lock" "$T/out.txt" && [ $i -lt 20 ]; do sleep 0.05; i=$((i + 1)); done
+	flock -u 8; exec 8>&-
+	wait "$pid"; rc=$?
+	[ "$rc" = 143 ] || bad="$bad; exit $rc"
+	grep -q 'started while locked' "$T/board.log" && bad="$bad; started while locked"
+	grep -q "waiting for the board's lock" "$T/out.txt" || bad="$bad; no wait message"
+	[ "$(cat "$T/engine")" = active ] || bad="$bad; service left stopped"
+else bad="ssh never ran"; kill -KILL -"$pid" 2>/dev/null; fi
+check pause-term-launcher "$bad"
+rm -f "$T/hang"
 bad=""
 [ -n "$G" ] || bad="no BOARD_RUN_GUARD in board-pause.sh"
 # The ssh drops: its stand-in (the remote shell's parent) is killed while the run sleeps; the run and its children go,
@@ -426,6 +449,34 @@ if [ -s "$T/pid" ] && [ -s "$T/child" ]; then
 	kill -KILL "$(cat "$T/pid")" "$(cat "$T/child")" 2>/dev/null
 else bad="$bad; the guarded command never started"; kill -KILL $sshd 2>/dev/null; fi
 check guard-ssh-drop "$bad"
+# TERM ends flock. Its exit must not cancel the watcher's KILL of a stubborn grandchild.
+bad=""
+cat > "$T/stubborn" <<EOF
+trap 'echo TERM > "$T/term"' TERM
+echo \$\$ > "$T/stubborn.pid"
+while :; do sleep 1; done
+EOF
+# A slow process scan must not stretch a grace period into many polls.
+cat > "$T/bin/pkill" <<EOF
+#!/bin/sh
+[ "\$1" != -0 ] || sleep 4
+exec $(command -v pkill) "\$@"
+EOF
+chmod +x "$T/bin/pkill"
+PATH=$T/bin:$PATH sh -c 'sh -c "$1" & wait' _ "$G board_run_guard flock $T/lock timeout -s KILL 15 sh $T/stubborn" \
+	</dev/null >/dev/null 2>&1 &
+sshd=$!
+i=0; while [ ! -s "$T/stubborn.pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+kill -KILL "$sshd"; wait "$sshd" 2>/dev/null
+if [ -s "$T/stubborn.pid" ]; then
+	child=$(cat "$T/stubborn.pid")
+	group=$(ps -o pgid= -p "$child" | tr -d ' ')
+	flock -w 5 "$T/lock" true || bad="lock still held after 5 s"
+	[ -s "$T/term" ] || bad="$bad; TERM never reached the test"
+	gone "$child" 1 || bad="$bad; no KILL after TERM"
+	[ -z "$bad" ] || kill -KILL -"$group" 2>/dev/null
+else bad="test never started"; fi
+check guard-stubborn "$bad"
 # With the ssh there, the run is left alone: its exit status and its input go through, and it ends when it ends.
 bad=""
 [ -n "$G" ] || bad="no BOARD_RUN_GUARD in board-pause.sh"
@@ -433,6 +484,9 @@ sh -c "$G board_run_guard sh -c 'exit 3'" < /dev/null > /dev/null 2>&1; rc=$?
 [ $rc = 3 ] || bad="$bad; exit $rc, not the run's 3"
 out=$(echo through | sh -c "$G board_run_guard cat" 2>&1)
 [ "$out" = through ] || bad="$bad; input not passed to the run (got '$out')"
+# A background job inherits ignored INT unless the guard restores it.
+sh -c "$G board_run_guard sh -c 'trap \"exit 130\" INT; kill -INT \$\$; exit 0'" </dev/null 2>/dev/null; rc=$?
+[ "$rc" = 130 ] || bad="$bad; guarded shell ignored INT (exit $rc)"
 check guard-run-untouched "$bad"
 # Without BOARD, and without ~/.config/deluq/board, a run script says how to set it and goes nowhere; with the file, BOARD is
 # its first line; the environment wins over the file.
