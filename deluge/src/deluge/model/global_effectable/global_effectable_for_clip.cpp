@@ -298,6 +298,7 @@ void GlobalEffectableForClip::stopSkippingRendering(ParamManager* paramManager) 
 		    paramNeutralValues[params::GLOBAL_MOD_FX_RATE],
 		    cableToExpParamShortcut(paramManager->getUnpatchedValueForRender(params::UNPATCHED_MOD_FX_RATE)));
 		modfx.tickLFO(timeOff, modFXRate);
+		clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
 
 		if (AudioEngine::sizeLastSideChainHit != 0) {
 			sidechain.registerHitRetrospectively(AudioEngine::sizeLastSideChainHit,

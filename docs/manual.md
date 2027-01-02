@@ -2080,6 +2080,9 @@ hold. A sound that has one of these patched to something, and a volume release l
 part from 16 to 20 kHz is about 2 dB louder. The firmware no longer runs a filter that has nothing to do, and even wide
 open it took off a little there.
 
+**A track with its bass or treble turned** starts each time without what its EQ last held. While a synth, a drum, a kit or an audio track was
+silent its EQ stood still, and the next note came with a thump left from the one before. You hear it where the bass frequency is turned far down.
+
 **A mono, legato or auto synth with a ladder low-pass** (12 dB, 24 dB or drive) keeps its filter right when a new note takes over
 from one that still sounds. Before, one of the filter's inner settings was lost at that moment, until the cutoff or
 the resonance next moved, so a resonant sound was a few dB off in places from its second note on. A song with such a sound changes.

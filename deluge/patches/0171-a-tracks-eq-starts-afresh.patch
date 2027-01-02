@@ -1,0 +1,47 @@
+Subject: A track's EQ starts to sound again without what it last held
+Purpose: While nothing of a synth, a drum, a kit or an audio track sounds, its EQ stands still. It held the lows of what went through it last,
+  and the next note began with them: a thump, with the bass turned and its frequency far down. The same goes for what the treble is
+  taken from. Now it lets go of both as the track is rendered again after a silence. Its settings stay
+Why not host-side: the EQ and its state are the firmware's own, inside its render of a track
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main does the same, by reading
+Files: none
+Ticket: jj8dd3jc
+Test: InstrumentTests, EQTail (deluge/tests/unit/instruments/eq_tail_tests.cpp)
+
+diff --git a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+index d557f1e1d87a064c4f002c7d337786451d8f11aa..6145a9e4973d3b13ce5a275a792198bcf24789d0 100644
+--- a/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
++++ b/deluge/src/deluge/model/global_effectable/global_effectable_for_clip.cpp
+@@ -298,6 +298,7 @@ void GlobalEffectableForClip::stopSkippingRendering(ParamManager* paramManager)
+ 		    paramNeutralValues[params::GLOBAL_MOD_FX_RATE],
+ 		    cableToExpParamShortcut(paramManager->getUnpatchedValueForRender(params::UNPATCHED_MOD_FX_RATE)));
+ 		modfx.tickLFO(timeOff, modFXRate);
++		clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
+ 
+ 		if (AudioEngine::sizeLastSideChainHit != 0) {
+ 			sidechain.registerHitRetrospectively(AudioEngine::sizeLastSideChainHit,
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.h b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.h
+index c88e4e373e4b950f35f6d04730e047596a7d908b..07497e81f4557401228962cb43e73d300fc253a2 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.h
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.h
+@@ -184,6 +184,8 @@ public:
+ 	int32_t bassOnlyL;
+ 	int32_t withoutTrebleR;
+ 	int32_t bassOnlyR;
++	/// DeluQ patch 0171: lets go of what the EQ holds of the signal so far, for a caller that has left it standing still
++	void clearEQ() { withoutTrebleL = bassOnlyL = withoutTrebleR = bassOnlyR = 0; }
+ 
+ 	// Delay
+ 	Delay delay;
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 0f7f172c5f5925ebb8a4a5068dc81c20239a876c..e7bd2440180ac9d065f0a19013bd633616ffdb16 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3240,6 +3240,7 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
+ 
+ 		// If rendering was actually stopped for any length of time...
+ 		if (modFXTimeOff) {
++			clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
+ 
+ 			// Do LFO
+ 			globalLFO1.tick(AudioEngine::audioSampleTimer - timeStartedSkippingRenderingLFO,

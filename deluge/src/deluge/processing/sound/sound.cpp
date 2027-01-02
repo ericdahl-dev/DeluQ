@@ -3246,6 +3246,7 @@ void Sound::stopSkippingRendering(ArpeggiatorSettings* arpSettings) {
 
 		// If rendering was actually stopped for any length of time...
 		if (modFXTimeOff) {
+			clearEQ(); // DeluQ patch 0171: it stood still, holding something long gone
 
 			// Do LFO
 			globalLFO1.tick(AudioEngine::audioSampleTimer - timeStartedSkippingRenderingLFO,

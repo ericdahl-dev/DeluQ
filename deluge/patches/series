@@ -148,6 +148,7 @@
 0168-keys-held-as-the-arp-is-switched.patch
 0169-a-synths-decimation-lets-go.patch
 0170-a-drums-compressor-lets-go-in-a-rest.patch
+0171-a-tracks-eq-starts-afresh.patch
 0176-a-cable-made-anew-is-used.patch
 0178-audio-while-a-cluster-is-waited-for.patch
 0179-a-cluster-let-go-of-is-left-to-its-read.patch
