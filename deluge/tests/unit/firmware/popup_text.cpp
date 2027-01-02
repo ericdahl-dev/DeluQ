@@ -1,6 +1,6 @@
 #include "popup_text.h"
 #include <algorithm>
-#include <bit>
+#include <cstring>
 
 namespace popup_text {
 
@@ -22,40 +22,19 @@ void State::append(std::string_view more) {
 	text[had + fits] = 0;
 }
 
-// No fences and no plain data, so ThreadSanitizer follows it too: a reader that took in a word of state n, stored after
-// begun_ said n, sees begun_ say at least n.
 void Slot::put(State const& state) {
+	State const last = read(); // the writer's own, so nothing overtakes it
 	State next = state;
-	next.changes = last_.changes;
-	using Words = std::array<uint32_t, kWords>;
-	static_assert(sizeof(State) == sizeof(Words));
-	if (std::bit_cast<Words>(next) == std::bit_cast<Words>(last_)) {
+	next.changes = last.changes;
+	if (std::memcmp(&next, &last, sizeof(State)) == 0) {
 		return;
 	}
 	next.changes++;
-	last_ = next;
-	begun_.store(next.changes, std::memory_order_relaxed);
-	Words const words = std::bit_cast<Words>(next);
-	Copy& copy = copies_[next.changes % 2];
-	for (size_t i = 0; i < kWords; i++) {
-		copy[i].store(words[i], std::memory_order_release);
-	}
-	whole_.store(next.changes, std::memory_order_release);
+	last_.put(next);
 }
 
 State Slot::read() const {
-	std::array<uint32_t, kWords> words{};
-	while (true) {
-		uint32_t const number = whole_.load(std::memory_order_acquire);
-		Copy const& copy = copies_[number % 2];
-		for (size_t i = 0; i < kWords; i++) {
-			words[i] = copy[i].load(std::memory_order_acquire);
-		}
-		// The writer's next state goes to the other copy; only the one after that is written over this one.
-		if (begun_.load(std::memory_order_relaxed) - number < 2) {
-			return std::bit_cast<State>(words);
-		}
-	}
+	return last_.read().value_or(State{});
 }
 
 Slot& slot() {

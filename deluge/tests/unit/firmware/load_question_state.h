@@ -1,11 +1,11 @@
 // The question before a song is loaded over work that isn't saved, as the surface shows it (load_question.h asks it;
-// docs/ux/push-everyday.md, section 5). The firmware's thread writes it; any thread reads it, at any time, whole. The
-// writer never waits.
+// docs/ux/push-everyday.md, section 5). The firmware's thread writes it; any thread reads it, at any time, whole. Neither
+// waits (latest_slot.h).
 //
 // Standard C++ only, no firmware: the drawing threads' code needn't know the firmware's headers.
 #pragma once
+#include "latest_slot.h"
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -56,51 +56,22 @@ struct State {
 		std::strncpy(out.data(), text != nullptr ? text : "", kBytes - 1);
 	}
 };
-static_assert(std::has_unique_object_representations_v<State> && sizeof(State) % sizeof(uint32_t) == 0);
+static_assert(std::has_unique_object_representations_v<State>);
 
 namespace detail {
-constexpr size_t kWords = sizeof(State) / sizeof(uint32_t);
-/// Odd while the writer is in it.
-inline std::atomic<uint32_t> writes{0};
-inline std::array<std::atomic<uint32_t>, kWords> words{};
+inline latest::Slot<State> last;
 } // namespace detail
-
-/// The firmware's thread.
-inline void say(State const& state) {
-	std::array<uint32_t, detail::kWords> now{};
-	std::memcpy(now.data(), &state, sizeof(State));
-	bool same = true;
-	for (size_t i = 0; i < detail::kWords; i++) {
-		same = same && detail::words[i].load(std::memory_order_relaxed) == now[i];
-	}
-	if (same) {
-		return;
-	}
-	uint32_t const at = detail::writes.load(std::memory_order_relaxed); // the only writer
-	detail::writes.store(at + 1, std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_release); // no word is seen before that it is odd
-	for (size_t i = 0; i < detail::kWords; i++) {
-		detail::words[i].store(now[i], std::memory_order_relaxed);
-	}
-	detail::writes.store(at + 2, std::memory_order_release);
-}
 
 /// Any thread: the last state said, whole.
 inline State said() {
-	std::array<uint32_t, detail::kWords> now{};
-	for (;;) {
-		uint32_t const before = detail::writes.load(std::memory_order_acquire);
-		for (size_t i = 0; i < detail::kWords; i++) {
-			now[i] = detail::words[i].load(std::memory_order_relaxed);
-		}
-		std::atomic_thread_fence(std::memory_order_acquire); // the words were read before the second look
-		if ((before & 1u) == 0 && detail::writes.load(std::memory_order_relaxed) == before) {
-			break;
-		}
+	return detail::last.read().value_or(State{});
+}
+
+/// The firmware's thread.
+inline void say(State const& state) {
+	if (state != said()) {
+		detail::last.put(state);
 	}
-	State state;
-	std::memcpy(&state, now.data(), sizeof(State));
-	return state;
 }
 
 } // namespace load_question

@@ -4,8 +4,8 @@
 //
 // A task on the firmware's own scheduler collects it, ten times a second, at the lowest priority. That is the
 // firmware's thread, which renders the audio too, so collecting allocates nothing, takes no lock and waits for nobody:
-// bounded copies into a fixed-size struct, published under a sequence lock (one writer that never waits, readers that
-// retry). No firmware headers: the HDMI kiosk and SurfaceTests use Status too.
+// bounded copies into a fixed-size struct, published through a latest-value slot (latest_slot.h). No firmware
+// headers: the HDMI kiosk and SurfaceTests use Status too.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -326,8 +326,8 @@ void uninstall();
 /// page turn's volume). Only on the firmware's thread.
 void publishNow();
 
-/// From any thread: the state last published. False, leaving status as it was, if none has been since install(), or it
-/// was being written each time this tried.
+/// From any thread: the state last published. False, leaving status as it was, if none has been since install(), or newer
+/// ones overtook it each time this tried.
 bool read(Status& status);
 
 } // namespace engine_status
