@@ -10,11 +10,13 @@
 // on the firmware's thread, inside the calls it makes (kick(), busy(), checkTimeout()), which deliver a finished read
 // (done) and hand out the next (next), as the interrupt would: so the callbacks never run alongside the firmware's
 // code, and the firmware's thread never waits on the card for them. One read at a time, as on the Deluge.
+//
+// Nor do the calls here wait for the thread: there is no lock between the two, which it could be put off its core with.
 #pragma once
+#include "sleeping_state.h"
 #include <atomic>
-#include <condition_variable>
+#include <cstdint>
 #include <functional>
-#include <mutex>
 #include <thread>
 
 extern "C" {
@@ -64,16 +66,17 @@ private:
 	SdAsyncDoneFn done_ = nullptr;
 	int pauseCount_ = 0;
 	State state_ = State::kIdle; ///< The firmware thread's own
-	SdAsyncRead current_{};      ///< The read in progress, the firmware thread's own
 
-	// Between the firmware's thread and the reader's.
-	std::mutex mutex_;
-	std::condition_variable wake_;
-	bool requested_ = false; ///< A read for the thread: current_, copied into request_
-	SdAsyncRead request_{};
-	bool stopping_ = false;
-	std::atomic<bool> finished_{false}; ///< Released by the reader's thread once the read is in the buffer
-	int result_ = 0;                    ///< Written before finished_ is released
+	// Between the firmware's thread and the reader's: who has the read and its result.
+	enum class HandOver : uint32_t {
+		kNone,     ///< The firmware's: nothing to read
+		kAsked,    ///< The reader's: current_ is to be read
+		kDone,     ///< The firmware's: the read is in its buffer, or has failed, as result_ says
+		kStopping, ///< The reader's thread is to end
+	};
+	SleepingState<HandOver> handOver_{HandOver::kNone};
+	SdAsyncRead current_{}; ///< The read in progress
+	int result_ = 0;
 	std::atomic<void (*)()> asItGoesToSleep_{nullptr};
 	std::thread thread_;
 };

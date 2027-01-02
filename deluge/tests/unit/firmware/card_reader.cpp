@@ -8,11 +8,8 @@ CardReader::CardReader(ReadSectors read, std::function<void()> onStart)
 }
 
 CardReader::~CardReader() {
-	{
-		std::lock_guard lock(mutex_);
-		stopping_ = true;
-	}
-	wake_.notify_one();
+	handOver_.set(HandOver::kStopping);
+	handOver_.wake();
 	if (thread_.joinable()) {
 		thread_.join();
 	}
@@ -59,10 +56,10 @@ void CardReader::recover() {
 }
 
 void CardReader::poll() {
-	if (state_ != State::kReading || !finished_.load(std::memory_order_acquire)) {
+	if (state_ != State::kReading || handOver_.get() != HandOver::kDone) {
 		return;
 	}
-	finished_.store(false, std::memory_order_relaxed);
+	handOver_.set(HandOver::kNone);
 	if (result_ != 0) {
 		state_ = State::kFailed;
 		done_(current_.user, result_);
@@ -79,12 +76,8 @@ void CardReader::startNext() {
 		return;
 	}
 	state_ = State::kReading;
-	{
-		std::lock_guard lock(mutex_);
-		request_ = current_;
-		requested_ = true;
-	}
-	wake_.notify_one();
+	handOver_.set(HandOver::kAsked);
+	handOver_.wake();
 }
 
 void CardReader::run() {
@@ -92,21 +85,19 @@ void CardReader::run() {
 		onStart_();
 	}
 	while (true) {
-		SdAsyncRead read{};
-		{
-			std::unique_lock lock(mutex_);
-			if (auto* const call = asItGoesToSleep_.load(); call != nullptr && !requested_ && !stopping_) {
+		HandOver const now = handOver_.get();
+		if (now == HandOver::kStopping) {
+			return; // A read handed over but not started stays unread: the firmware is going
+		}
+		if (now != HandOver::kAsked) {
+			if (auto* const call = asItGoesToSleep_.load(); call != nullptr) {
 				call();
 			}
-			wake_.wait(lock, [this] { return requested_ || stopping_; });
-			if (stopping_) {
-				return; // A read handed over but not started stays unread: the firmware is going
-			}
-			requested_ = false;
-			read = request_;
+			handOver_.sleepWhile(now);
+			continue;
 		}
-		result_ = read_(read.buff, read.sector, read.count);
-		finished_.store(true, std::memory_order_release);
+		result_ = read_(current_.buff, current_.sector, current_.count);
+		handOver_.change(HandOver::kAsked, HandOver::kDone); // but not if it is stopping
 	}
 }
 

@@ -4,7 +4,7 @@
 // No lock: the thread, put off its core while it held one, would keep the firmware's thread waiting with no limit, and a voice
 // is cut. One atomic state says whose the rest is: the firmware's thread's, but for asked, when it is the thread's.
 #pragma once
-#include <atomic>
+#include "sleeping_state.h"
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -52,14 +52,11 @@ public:
 	bool watched();
 
 private:
-	enum State : uint32_t { kIdle, kAsked, kEnded, kStopping };
+	enum class State : uint32_t { kIdle, kAsked, kEnded, kStopping };
 	void work();
-	/// Sleeps until the state is another than this one, for `limit` at most if there is one. May return sooner.
-	void sleepWhile(State state, std::chrono::nanoseconds const* limit = nullptr);
-	void wake();
 	std::function<bool(Transfer const&)> const run_;
 	std::function<void()> const onStart_;
-	std::atomic<uint32_t> state_{kIdle}; ///< A State; the kernel's futex sleeps on it
+	SleepingState<State> state_{State::kIdle};
 	Transfer transfer_{};
 	bool ok_ = false;
 	std::function<void(Step)> watch_;
