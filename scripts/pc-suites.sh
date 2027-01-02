@@ -6,8 +6,8 @@
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
 #   RenderSpike    built, not run: its blank synth renders through Supersaw::render, whose source (supersaw.cpp) is
 #                  ARM-only and built only for the A9, so on x86 it stops at the unbuilt function.
-#   HeadlessTests  run in parts, at the same time as each other and as the other suites, and checked to have run every
-#                  test between them. The parts run shuffled (CppUTest's -s), all with one seed, new for each run (HEADLESS_SEED
+#   HeadlessTests  run in parts, at the same time as each other and as the other suites, but for one of tests that go by
+#                  the clock, which runs when the rest is done; and checked to have run every test between them. The parts run shuffled (CppUTest's -s), all with one seed, new for each run (HEADLESS_SEED
 #                  sets it, to repeat a run), so that tests which only pass in their usual order show up. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
 #                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
 #                  Its timing tests want real-time rights: run the container with --cap-add SYS_NICE --ulimit rtprio=95.
@@ -170,7 +170,13 @@ run() {
 	# A run of no tests (all filtered out, say) is no pass.
 	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)'; then verdict=PASS
 	else verdict="FAIL (exit $rc)"; : > "$BUILD/result-$name.failed"; fi
+	# A test of real time that the machine held off too long to check anything says so. Said in the summary, and no pass
+	# for the part that has the machine to itself, so that nothing goes unchecked before a merge.
+	unchecked=$(grep -a '^NOT CHECKED: ' "$out" | sed 's/^/  - /')
+	if [ -n "$unchecked" ] && [ "$name" = "HeadlessTests-$HEADLESS_ALONE" ]; then
+		verdict="FAIL (not all checked)"; : > "$BUILD/result-$name.failed"; fi
 	report $name "- $name: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
+	[ -z "$unchecked" ] || report $name "$unchecked"
 	[ "$verdict" = PASS ] || {
 		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1)"
 		[ -z "${repeat:-}" ] || echo "    $repeat"
@@ -186,26 +192,33 @@ show() {
 }
 
 # HeadlessTests' parts, each a process of its own at the same time as the others. Most of its time is spent waiting (for
-# the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these two, and a last
+# the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these, and the third
 # part with every group not named here, so a new group runs without being added. all_ran checks that no test was lost
 # between them. SongWaitPresses waits for songs' loops to end, 80 s of it, so it is with the first. (Four parts, with the
 # others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
 HEADLESS_1="ScrollCommand SongWaitPresses"
 HEADLESS_2="DamagedInTheMiddle SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
-HEADLESS_PARTS="1 2 3"
+HEADLESS_PARTS="1 2 3 4"
+# The groups whose tests hold something to some milliseconds, or a second, by the clock. They run last, with nothing beside
+# them: GitHub's runners have 4 CPUs, which the suites all at once fill for their first minute or so, and then an ordinary thread
+# was held off for 20 ms and the disk took 40 ms for a flush, against 1 ms and 0.3 ms later on (2027-01-02, both platforms).
+# Until then such a test failed in 8 of some 320 jobs in four days, in code that the change didn't touch.
+HEADLESS_ALONE=4
+HEADLESS_4="HeadlessTime LoadWait SurfaceRunner SurfaceRunnerMidi SurfaceRunnerReplug HeadlessCleanStop FirmwareFreeze OwnCardReads"
 # Where the time goes, a group alone (seconds: a PC / armhf under qemu, both on omarchy-black2, 2026-12-28): PowerCut 174 / 200,
 # LoadQuestion 37 / 38, ShareSyncEngine 15 / 34, LoadWait 25 / 25, SongReadBeside 22 / 22, DamagedSong 19 / 21, LoadWaitFill
-# 17 / 16. With them in the last part, it took 587 s under qemu there, and 434 to 469 s on a PC, against the limit: part 1 is
+# 17 / 16. With them in the third part, it took 587 s under qemu there, and 434 to 469 s on a PC, against the limit: part 1 is
 # mostly waiting (SongWaitPresses), so it takes the loads, and PowerCut goes to part 2. A group named here is moved from the
-# last part, which a new group lands in, so look at its time (the summary has each part's) when the parts grow.
-HEADLESS_1="$HEADLESS_1 LoadQuestion LoadWait LoadWaitFill SongReadBeside DamagedSong"
+# third part, which a new group lands in, so look at its time (the summary has each part's) when the parts grow.
+HEADLESS_1="$HEADLESS_1 LoadQuestion LoadWaitFill SongReadBeside DamagedSong"
 HEADLESS_2="$HEADLESS_2 PowerCut"
 # headless_groups <part>: its groups, one a line.
 headless_groups() {
 	case $1 in
 	1) printf '%s\n' $HEADLESS_1 ;; 2) printf '%s\n' $HEADLESS_2 ;;
+	4) printf '%s\n' $HEADLESS_4 ;;
 	*) "$(exe HeadlessTests)" -lg 2> /dev/null | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+$' | sort -u |
-		grep -vxF "$(printf '%s\n' $HEADLESS_1 $HEADLESS_2)" ;;
+		grep -vxF "$(printf '%s\n' $HEADLESS_1 $HEADLESS_2 $HEADLESS_4)" ;;
 	esac
 }
 # headless <part>: runs it, with a card image of its own (the tests write to it).
@@ -273,12 +286,8 @@ card() {
 card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
 card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
 
-# TEMPORARY (timed-tests): what the machine does meanwhile
-[ -x "$BUILD/host-probe" ] || gcc -O1 -w -o "$BUILD/host-probe" scripts/host-probe.c -lpthread
-"$BUILD/host-probe" 20 "$BUILD"
-( "$BUILD/host-probe" 0 "$BUILD" & echo $! > "$BUILD/probe.pid" ) # not this shell's own, so wait doesn't wait for it
-# Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
-if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
+# Everything at once: HeadlessTests' parts but one, and the others in two rows, one after another in each.
+if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do [ $p = $HEADLESS_ALONE ] || headless $p & done; fi
 {
 	run InstrumentTests InstrumentTests "" -- --
 	run SurfaceTests SurfaceTests "" -- --
@@ -308,9 +317,7 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 	fi
 } &
 wait
-kill "$(cat "$BUILD/probe.pid")"
-"$BUILD/host-probe" 20 "$BUILD"
-for p in 1 2 3; do grep -aE "took [0-9.]+ ms|worst gap between|a slow card:|ran [0-9]+ times in 10|^TEST\((LoadWait|OwnCardReads)" "$BUILD/suite-HeadlessTests-$p.txt" | sed "s/^/PROBE /"; done
+[ $has_card = 0 ] || headless $HEADLESS_ALONE
 
 show SurfaceTests
 show ParameterTests

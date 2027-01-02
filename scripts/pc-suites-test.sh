@@ -13,6 +13,8 @@
 # - HeadlessTests' parts run shuffled (CppUTest's -s), all with one seed that is new for each run, set by HEADLESS_SEED to
 #   repeat a run, and named in the summary with the command that repeats it, in a failed part's lines too. Shuffling adds
 #   no run: the same parts, the other runs not shuffled.
+# - The part whose tests go by the clock runs when all the rest is done. What such a test says it couldn't check, as the
+#   machine was too busy, is in the summary; in that part it fails the run.
 # - A run that hangs is stopped at its time limit, and the summary names the test it was in.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
@@ -72,6 +74,7 @@ while IFS=. read -r g t; do
 	echo "\$g.\$t" >> "$T/headless-ran"; n=\$((n + 1))
 	echo "TEST(\$g, \$t)"
 	[ "\$t" != Hangs ] || exec sleep 30
+	[ "\$t" != Busy ] || echo "NOT CHECKED: \$g.\$t: the machine was busy"
 	[ "\$t" != Fails ] || { bad=1; echo "x.cpp:1: error: Failure in TEST(\$g, \$t)"; }
 done < "$T/tests"
 all=\$(grep -c . "$T/tests")
@@ -155,24 +158,25 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-# (They run at once, so in any order; HeadlessTests is its three parts, Streaming32K, Takes32K and Card32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K Takes32K Card32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
+# (They run at once, so in any order; HeadlessTests is its four parts, Streaming32K, Takes32K and Card32K.)
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 HeadlessTests-4 Streaming32K Takes32K Card32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
-check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 6 ]'
-# Shuffled: the parts (their own card images, card-1 to card-3) all run with -s and one seed, the runs on the 32 KiB cards
+check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 4 parts" "$T/pc/summary.md"'
+check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 7 ]'
+# Shuffled: the parts (their own card images, card-1 to card-4) all run with -s and one seed, the runs on the 32 KiB cards
 # not, and no run is added. The seed is new for each run, and HEADLESS_SEED sets it. Seeds are as CppUTest takes them
 # (a number above 0); anything else stops the run before it builds.
-seeds() { grep -E '^HeadlessTests card=[^ ]*/card-[123]\.img ' "$T/runs" | sed -nE 's/.* -s ([0-9]+)( .*)?$/\1/p' | sort -u; }
-check parts-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img .* -s [0-9]+( |\$)" "$T/runs")" = 3 ]'
+seeds() { grep -E '^HeadlessTests card=[^ ]*/card-[1234]\.img ' "$T/runs" | sed -nE 's/.* -s ([0-9]+)( .*)?$/\1/p' | sort -u; }
+check parts-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[1234]\.img .* -s [0-9]+( |\$)" "$T/runs")" = 4 ]'
 check parts-share-one-seed '[ "$(seeds | wc -l)" = 1 ]'
 check other-runs-not-shuffled '! grep -E "card32k" "$T/runs" | grep -q -- " -s [0-9]"'
-check shuffling-adds-no-run '[ "$(grep -c "^HeadlessTests" "$T/runs")" = 6 ]'
+check shuffling-adds-no-run '[ "$(grep -c "^HeadlessTests" "$T/runs")" = 7 ]'
+check the-clocks-part-runs-last 'tail -1 "$T/runs" | grep -q "/card-4.img .*-sg HeadlessTime"'
 first=$(seeds)
 pc again
 check seed-new-each-run '[ -n "$(seeds)" ] && [ "$(seeds)" != "$first" ]'
@@ -199,6 +203,12 @@ check a-failing-part-in-summary 'grep -q "^- HeadlessTests-1: FAIL (exit 1)" "$T
 # A failed part names its seed, and the command that runs it again.
 check a-failing-part-names-seed-and-command 'grep -q "seed 777" "$T/part-fails/summary.md" &&
 	grep -q "Repeat: HEADLESS_SEED=777 sh scripts/pc-suites.sh" "$T/part-fails/summary.md"'
+cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Busy >> "$T/tests"
+pc busy
+check what-was-not-checked-is-said 'grep -A1 "^- HeadlessTests-1: PASS" "$T/busy/summary.md" | grep -q "^  - NOT CHECKED: ScrollCommand.Busy: the machine was busy"'
+cp "$T/tests.good" "$T/tests"; echo HeadlessTime.Busy >> "$T/tests"
+pc alone-busy
+check not-checked-alone-either-fails '[ -e "$T/alone-busy/result-HeadlessTests-4.failed" ] && grep -A1 "^- HeadlessTests-4: FAIL (not all checked)" "$T/alone-busy/summary.md" | grep -q "NOT CHECKED: HeadlessTime.Busy"'
 cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Hangs >> "$T/tests"
 check a-hang-fails '! LIMIT=1 BUILD="$T/hangs" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(ScrollCommand, Hangs)" "$T/hangs/summary.md"'
@@ -231,7 +241,7 @@ TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
 # The armhf run keeps the usual order: under qemu it is there for the ARM build, and a shuffled one failed in CI in ways the
 # same seed didn't repeat. HEADLESS_SEED shuffles it all the same.
-check armhf-not-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[123]\.img " "$T/runs")" = 3 ] && [ -z "$(seeds)" ]'
+check armhf-not-shuffled '[ "$(grep -cE "^HeadlessTests card=[^ ]*/card-[1234]\.img " "$T/runs")" = 4 ] && [ -z "$(seeds)" ]'
 check armhf-says-usual-order 'grep -q "in their usual order" "$T/armhf/summary.md" && ! grep -qi "seed [0-9]" "$T/armhf/summary.md"'
 HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake pc armhf-seeded
 check armhf-shuffled-when-asked '[ "$(seeds)" = 4242 ] && grep -q "HEADLESS_SEED=4242 TOOLCHAIN=/src/cross/armhf.cmake sh" "$T/armhf-seeded/summary.md"'

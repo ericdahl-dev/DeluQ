@@ -128,10 +128,10 @@ TEST(HeadlessTime, TheHostClockNeverGoesBackAndKeepsTheMonotonicClocksTime) {
 }
 
 // delayMS() on the real host clock (host_time.cpp): never early, and late only by as long as the machine holds this
-// thread off. It reads the clock until the time has come, so what it takes by itself is its thread's CPU time: that is held
-// to 11 ms, and not the clock's time, which on a busy machine was over that five times running. The best of five, since
-// a virtual machine's CPU time may count what its host took. None takes the 2 s that upstream's own waits when its
-// thread is held off as it should end (Dex r9n03gd8; host_time_tests.cpp makes that happen).
+// thread off. It reads the clock until the time has come, so in a wait that wasn't held off the thread was on the CPU all
+// along: only such waits are held to their time, the best of five of them. On a machine so busy that there aren't five in
+// 500, it isn't checked, and says so: no pass for pc-suites.sh, which runs it with nothing beside it. None takes the 2 s that upstream's own waits
+// when its thread is held off as it should end (Dex r9n03gd8; host_time_tests.cpp makes that happen).
 TEST(HeadlessTime, DelayMSWaitsItsTime) {
 	bootOnce();
 	auto const cpuNanoseconds = [] {
@@ -139,19 +139,31 @@ TEST(HeadlessTime, DelayMSWaitsItsTime) {
 		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &at);
 		return (uint64_t)at.tv_sec * 1000000000ULL + (uint64_t)at.tv_nsec;
 	};
-	double leastCpu = 1e9;
-	for (int i = 0; i < 5; i++) {
-		const uint64_t cpuFrom = cpuNanoseconds();
+	constexpr int kWanted = 5;
+	double shortest = 1e9;
+	int waits = 0;
+	int undisturbed = 0;
+	for (; undisturbed < kWanted && waits < 500; waits++) {
 		const uint64_t from = monotonicNanoseconds();
+		const uint64_t cpuFrom = cpuNanoseconds();
 		delayMS(10);
-		const double took = (double)(monotonicNanoseconds() - from) / 1e6;
 		const double cpu = (double)(cpuNanoseconds() - cpuFrom) / 1e6;
-		printf("delayMS(10) took %.3f ms, %.3f ms of them on the CPU\n", took, cpu);
+		const double took = (double)(monotonicNanoseconds() - from) / 1e6;
 		CHECK(took >= 9.99); // the ARM counter and the monotonic clock may differ by 0.1%
 		CHECK(took < 1000);
-		leastCpu = std::min(leastCpu, cpu);
+		if (took - cpu < 0.5) {
+			undisturbed++;
+			shortest = std::min(shortest, took);
+		}
 	}
-	CHECK(leastCpu < 11);
+	printf("delayMS(10) %d times, %d of them on the CPU all along: the shortest of these took %.3f ms\n", waits, undisturbed,
+	       undisturbed > 0 ? shortest : 0.0);
+	if (undisturbed < kWanted) {
+		printf("NOT CHECKED: HeadlessTime.DelayMSWaitsItsTime: this machine held its thread off in %d of %d waits\n",
+		       waits - undisturbed, waits);
+		return;
+	}
+	CHECK(shortest < 11);
 }
 
 // The firmware's scheduler runs its tasks, the audio routine among them, while the sound card (HEADLESS_AUDIO, e.g.

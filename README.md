@@ -202,9 +202,11 @@ so a build that took them from anywhere else would miss on nearly every compile.
 - HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
   would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
   gets real-time rights for the timing tests.
-  It runs in three parts at once, by test group, each with a card image of its own, and the other suites run beside
-  them: most of its time is spent waiting. The script checks that the parts ran every test the program lists. A new
-  test group needs no change: it runs in the last part, and the summary has each part's time (they were balanced on 2026-12-28; look at them as groups are added). To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
+  It runs in four parts, by test group, each with a card image of its own. Three run at once, with the other suites
+  beside them: most of their time is spent waiting. The fourth, the groups whose tests hold something to some
+  milliseconds by the clock, runs when the rest is done. A test there that says `NOT CHECKED`, as the machine held it off
+  all the same, fails the run. The script checks that the parts ran every test the program lists. A new
+  test group needs no change: it runs in the third part, and the summary has each part's time (they were balanced on 2026-12-28; look at them as groups are added). To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
   The parts run shuffled (CppUTest's `-s`), all with one seed that is new for each run. The summary names it and the
   command that runs the same order again (`HEADLESS_SEED=<seed> sh scripts/pc-suites.sh`), and so does a failed part.
   The armhf run under qemu keeps the usual order, unless `HEADLESS_SEED` is set.
