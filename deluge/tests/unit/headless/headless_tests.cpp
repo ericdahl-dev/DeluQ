@@ -725,11 +725,16 @@ TEST(SurfaceRunner, ASlowPush2DisplayNeverHoldsUpThePump) {
 		              return std::make_unique<CountingPort>(pumps);
 	              }});
 	std::array<uint8_t, 768> image{};
-	image[0] = 1;
-	enqueueOLEDFrame(image.data());
-	// Three frames' worth. The wait ends by itself: the sink gives up if the pumps stop.
+	// Three frames' worth, with a new picture every 10 pumps, so that some come while a frame is sent. The wait ends by
+	// itself: the sink gives up if the pumps stop.
 	auto const end = std::chrono::steady_clock::now() + 4 * SlowDisplaySink::kGivesUp;
+	uint64_t nextPicture = 0;
 	while (pumps.count < 4 * SlowDisplaySink::kPumps && heldUp == 0 && std::chrono::steady_clock::now() < end) {
+		if (pumps.count >= nextPicture) {
+			nextPicture = pumps.count + 10;
+			image[0]++;
+			enqueueOLEDFrame(image.data());
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	}
 	over = true;
@@ -739,6 +744,7 @@ TEST(SurfaceRunner, ASlowPush2DisplayNeverHoldsUpThePump) {
 	CHECK(stats.pushFound);
 	CHECK_EQUAL(0, heldUp);
 	CHECK(stats.framesSent >= 2);
+	CHECK(stats.framesReplaced >= 1);
 	CHECK_TEXT(pumps.counted, "this kernel doesn't count how long it holds a thread off (schedstat)");
 	CHECK(pumps.worstGap < 0.05);
 }
