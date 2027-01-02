@@ -1,6 +1,8 @@
 # The five suites cross-built for armhf (the UNO Q's build: cross/Dockerfile's deluge-cross, cross/armhf.cmake, cross/board-build.cmake),
 # on a GitHub-hosted runner, then run under qemu-user. A break that only shows in the cross build stops here, not on
 # the board. README.md, "CI".
+# On two runners, each with half of the suites: under qemu they want more CPU than one runner has. Both build everything, which
+# takes less than handing a build over, since nearly all of it comes from the compiler cache.
 name: armhf-cross
 
 on:
@@ -16,7 +18,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  armhf-cross:
+  armhf-half:
+    strategy:
+      fail-fast: false # the other half's failures are wanted too
+      matrix:
+        half: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -79,10 +85,11 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: cat deluge/build-armhf/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
 
-      # Even when the build fails. What this run used is kept, and saved if enough of it is new: scripts/ccache-trim.sh.
+      # Even when the build fails. What this run used is kept, and saved if enough of it is new: scripts/ccache-trim.sh. By
+      # one half: both hold the same.
       - name: Trim the compiler cache
         id: trim
-        if: always() && steps.build.outcome != 'skipped'
+        if: always() && steps.build.outcome != 'skipped' && matrix.half == 1
         env:
           EVENT: ${{ github.event_name }}
         run: |
@@ -110,9 +117,24 @@ jobs:
         run: |
           docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
             -e TOOLCHAIN=/src/cross/armhf.cmake -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_BASEDIR=/src \
-            -e CCACHE_MAXSIZE=2G -e SUMMARY=/src/deluge/build-armhf/summary-qemu.md \
+            -e CCACHE_MAXSIZE=2G -e SUMMARY=/src/deluge/build-armhf/summary-qemu.md -e HALF=${{ matrix.half }} \
             -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-cross sh scripts/pc-suites.sh
 
       - name: qemu results to the job summary
         if: always() && steps.qemu.outcome != 'skipped'
         run: cat deluge/build-armhf/summary-qemu.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
+
+  # The required check, by its name: passes only if both halves did. Always runs, since a skipped job counts as passed.
+  armhf-cross:
+    needs: armhf-half
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Both halves passed
+        env:
+          HALVES: ${{ needs.armhf-half.result }}
+        run: |
+          echo "The halves: $HALVES"
+          [ "$HALVES" = success ]

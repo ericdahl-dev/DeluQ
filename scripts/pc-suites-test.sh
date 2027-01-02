@@ -14,7 +14,9 @@
 #   repeat a run, and named in the summary with the command that repeats it, in a failed part's lines too. Shuffling adds
 #   no run: the same parts, the other runs not shuffled.
 # - Five runs at a time, never more, and the next starts as soon as one ends; each run that writes to a card image has its own.
-# - A run that hangs is stopped at its time limit, and the summary names the test it was in.
+# - A run that hangs is stopped at its time limit, and the summary names the test it was in, and for how long.
+# - HALF=1 and HALF=2 run, between them, what a whole run does, each thing once; each shows its own only. CI's qemu runs are
+#   halved so, and the required check, armhf-cross, passes only if both halves did.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
@@ -215,6 +217,8 @@ check a-failing-part-names-seed-and-command 'grep -q "seed 777" "$T/part-fails/s
 cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Hangs >> "$T/tests"
 check a-hang-fails '! LIMIT=1 BUILD="$T/hangs" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(ScrollCommand, Hangs)" "$T/hangs/summary.md"'
+# The stand-in's other tests print no time of their own, so all of the second was the one that hung.
+check a-hang-says-how-long 'grep -q "in TEST(ScrollCommand, Hangs), for the last 1 s" "$T/hangs/summary.md"'
 : > "$T/tests"
 check no-list-fails '! BUILD="$T/no-list" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 mv "$T/tests.good" "$T/tests"
@@ -256,6 +260,27 @@ check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
 check armhf-runs-all-ten '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort -u | tr "\n" " ")" = "BounceTests HeadlessTests InstrumentTests ParameterTests RenderSpike ShareSyncTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+
+# In halves, as CI runs it: together what the whole runs, no more and no less. Suites and parts by name and arguments.
+ran() { sed -E 's/card=[^ ]*//; s/ -s [0-9]+//' "$T/runs" | LC_ALL=C sort; }
+named() { sed -nE 's/^- ([A-Za-z0-9-]+): .*/\1/p' "$T/$1/summary.md" | grep -vx Build | LC_ALL=C sort; }
+for tc in "" /src/cross/armhf.cmake; do
+	n=half${tc:+-armhf}
+	TOOLCHAIN=$tc pc $n-whole; ran > "$T/whole.runs"; named $n-whole > "$T/whole.names"
+	HALF=1 TOOLCHAIN=$tc pc $n-1; rc1=$?; ran > "$T/1.runs"
+	HALF=2 TOOLCHAIN=$tc pc $n-2; rc2=$?; ran > "$T/2.runs"
+	# The stand-in has no tests for Takes32K and Card32K to run, which is a FAIL: the first half's, and not the second's.
+	check $n-a-failure-is-its-own-halfs '[ $rc1 != 0 ] && [ $rc2 = 0 ] && grep -q "^- Takes32K: FAIL" "$T/$n-1/summary.md"'
+	check $n-both-run-some '[ "$(wc -l < "$T/1.runs")" -gt 3 ] && [ "$(wc -l < "$T/2.runs")" -gt 3 ]'
+	check $n-same-runs 'cat "$T/1.runs" "$T/2.runs" | LC_ALL=C sort | cmp - "$T/whole.runs"'
+	check $n-same-names '{ named $n-1; named $n-2; } | LC_ALL=C sort | cmp - "$T/whole.names"'
+done
+check half-must-be-1-or-2 '! HALF=3 BUILD="$T/half-bad" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+AW=$PWD/../.github/workflows/armhf-cross.yml
+check workflow-runs-both-halves 'grep -q "half: \[1, 2\]" "$AW" && grep -q -e "-e HALF=" "$AW"'
+# The required check must fail unless both halves passed: a job that is skipped counts as passed.
+check workflow-armhf-cross-needs-the-halves 'sed -n "/^  armhf-cross:/,\$p" "$AW" > "$T/last" && grep -q "needs: armhf-half" "$T/last" &&
+	grep -q "if: always()" "$T/last" && grep -qF "needs.armhf-half.result" "$T/last"'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'

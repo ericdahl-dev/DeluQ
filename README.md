@@ -234,7 +234,9 @@ cross-built with the deployed build's optimization (`cross/board-build.cmake`) a
 on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
-to the job summary. `RUN=0` builds without running.
+to the job summary. `RUN=0` builds without running. Two runners each run half of the suites (`HALF`, in the script; its
+test checks that the halves are the whole), since under qemu they want more CPU than one has. The required check,
+`armhf-cross`, is a last job that passes only if both halves did.
 
 ### CI: manual
 

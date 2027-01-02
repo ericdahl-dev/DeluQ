@@ -40,6 +40,7 @@
 #   printed in the summary with the command that repeats the run, and in a failed part's lines; with TOOLCHAIN set
 #   the default is the usual order, not shuffled).
 #   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 480, 960 with TOOLCHAIN).
+#   HALF (1 or 2: run that half of the suites only, for two machines to share the work, as CI's qemu runs do; default all).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
@@ -53,6 +54,7 @@ SUITES=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && ($5 == "run" ||
 # CI; not a suite, and not run (it plays until it is stopped). deluq-bounce: the bounce's program (bounce.sh runs it).
 # VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
 TARGETS=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && $5 != "-" && !($5 == "run32" && arm != "") { print $2 }' suites.txt))
+case ${HALF:-} in '' | 1 | 2) ;; *) echo "HALF must be 1 or 2, not '$HALF'" >&2; exit 2 ;; esac
 failed=0
 # The shuffle seed of HeadlessTests' parts: HEADLESS_SEED, or a new one. REPEAT is the command that runs the same order again.
 if [ -n "${HEADLESS_SEED:-}" ]; then
@@ -155,6 +157,9 @@ exe() {
 if [ -n "${TOOLCHAIN:-}" ]; then LIMIT=${LIMIT:-960}; else LIMIT=${LIMIT:-480}; fi
 # report <name> <line>: a line for the summary, kept for show.
 report() { printf '%s\n' "$2" >> "$BUILD/result-$1.md"; }
+# in_last <output>: how many seconds a stopped run was in its last test: the limit less what -v says the others took. Near
+# the limit, it hung; a few seconds, and the whole run was slow.
+in_last() { grep -aoE -- '- [0-9]+ ms$' "$1" | awk -v l="$LIMIT" '{ ms += $2 } END { printf "%d", l - ms / 1000 }'; }
 # run <name> <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or
 # SectionReorder's "Passed N ..."), and the note. A FAIL also leaves result-<name>.failed.
 run() {
@@ -172,14 +177,25 @@ run() {
 	else verdict="FAIL (exit $rc)"; : > "$BUILD/result-$name.failed"; fi
 	report $name "- $name: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
 	[ "$verdict" = PASS ] || {
-		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1)"
+		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1), for the last $(in_last "$out") s"
 		[ -z "${repeat:-}" ] || echo "    $repeat"
 		grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /'
 		echo '```'; grep -vE '^$' "$out" | tail -15 | cut -c1-200; echo '```'
 	} >> "$BUILD/result-$name.md"
 }
-# show <name>: that run's lines, in the summary. One with none didn't finish, which is no pass.
+# mine <run>: whether this run of the script does it: everything, or with HALF set, what that half does. The second half is
+# all that the first isn't, so a new suite is in one of them. Each has some of what needs a CPU most under qemu.
+HALF_1="HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Card32K Takes32K"
+mine() {
+	case "${HALF:-all} $HALF_1 " in
+	all*) return 0 ;;
+	*" $1 "*) [ "$HALF" = 1 ] ;;
+	*) [ "$HALF" = 2 ] ;;
+	esac
+}
+# show <name>: that run's lines, in the summary, if it is this half's. One with none didn't finish, which is no pass.
 show() {
+	mine $1 || return 0
 	if [ -s "$BUILD/result-$1.md" ]; then while IFS= read -r l; do say "$l"; done < "$BUILD/result-$1.md"
 	else say "- $1: FAIL (it left no result)"; failed=1; fi
 	[ ! -e "$BUILD/result-$1.failed" ] || failed=1
@@ -254,6 +270,7 @@ if [ "${RUN:-1}" = 0 ]; then
 	exit $failed
 fi
 
+[ -z "${HALF:-}" ] || say "Half $HALF of 2 of the suites; the rest run in the other."
 if [ -n "$SEED" ]; then
 	say "HeadlessTests' parts run shuffled (CppUTest -s), seed $SEED. To run the same order again: $REPEAT"
 else
@@ -282,6 +299,7 @@ on_32k() {
 }
 # suite <name>: one run of QUEUE.
 suite() {
+	mine $1 || return 0
 	case $1 in
 	HeadlessTests-*) headless ${1#HeadlessTests-} ;;
 	Streaming32K) on_32k $1 "HeadlessTests' sample tests on a card of 32 KiB clusters." $(groups $STREAMING_32K) ;;
@@ -321,10 +339,12 @@ show SurfaceTests
 show ParameterTests
 show InstrumentTests
 if [ -n "${TOOLCHAIN:-}" ]; then show RenderSpike
+elif ! mine RenderSpike; then :
 elif [ -x "$(exe RenderSpike)" ]; then
 	say "- RenderSpike: BUILT, not run on a PC: its synth renders through Supersaw::render, which is ARM-only (supersaw.cpp, built for the A9). Runs on the board."
 else say "- RenderSpike: FAIL (not built)"; failed=1; fi
-if [ $has_card = 1 ]; then
+if ! mine HeadlessTests; then :
+elif [ $has_card = 1 ]; then
 	rt=""; r=$(ulimit -r); [ "$r" = unlimited ] || [ "$r" -ge 80 ] 2> /dev/null || rt=" No real-time rights here (ulimit -r $r): its timing tests may fail."
 	all_ran "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt"
 	show HeadlessTests
