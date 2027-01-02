@@ -24,36 +24,40 @@ jobs:
           persist-credentials: false
           fetch-depth: 2 # scripts/ci-scope.sh compares the merge with its base
 
+      # Several at the same time (scripts/at-once.sh), the longest first.
       - name: Scripts' tests
         run: |
-          sh scripts/upstream-sync-test.sh
-          sh scripts/engine-patches-test.sh
-          sh scripts/upstream-sync-ci-test.sh
+          sh scripts/at-once-test.sh
+          sh scripts/at-once.sh << 'EOF'
+          # The design rules' tests (docs/ux): each imports the renderers beside it, so from that folder, as a module
+          # (-I would drop the folder from the import path). Found in no workflow until 2026-12-26.
+          cd docs/ux && python3 -B -m unittest discover -p '*_test.py'
+          python3 -I scripts/clip-compare.py --selftest
+          python3 -I scripts/beside-engine-test.py
+          python3 -I scripts/fm18p-bank-presets-test.py
+          sh suites-board-test.sh
+          sh board-setup-test.sh
           sh scripts/pc-suites-test.sh
+          sh scripts/engine-patches-test.sh
+          python3 -I scripts/hardware-compare-test.py
+          sh scripts/upstream-sync-test.sh
+          sh scripts/upstream-sync-ci-test.sh
+          sh share-board-test.sh
           sh scripts/ccache-trim-test.sh
           sh scripts/ci-scope-test.sh
           sh scripts/fm18p-presets-test.sh
-          sh suites-board-test.sh
           sh scripts/suites-manifest-test.sh
           sh scripts/hdmi-shot-test.sh
-          sh share-board-test.sh
-          sh board-setup-test.sh
           sh scripts/bounce-test.sh
           sh scripts/pad-latency-board-test.sh
           sh scripts/stall-probe-test.sh
           sh scripts/hosted-armhf-test.sh
           python3 -I scripts/bench-summary-test.py
-          python3 -I scripts/beside-engine-test.py
-          python3 -I scripts/fm18p-bank-presets-test.py
           python3 -I scripts/drum-presets.py --check
           python3 -I scripts/rxl-presets.py --check
           python3 -I scripts/m24-presets.py --check
-          python3 -I scripts/hardware-compare-test.py
-          python3 -I scripts/clip-compare.py --selftest
           python3 -B scripts/hdmi_grab_test.py
-          # The design rules' tests (docs/ux): each imports the renderers beside it, so from that folder, as a module
-          # (-I would drop the folder from the import path). Found in no workflow until 2026-12-26.
-          (cd docs/ux && python3 -B -m unittest discover -p '*_test.py')
+          EOF
 
       # docs/benchmarks/voices.md's tables are generated from the saved results (Dex hfb41yd4): they must match.
       - name: Benchmark tables match their results
@@ -104,14 +108,12 @@ jobs:
       # card images too (the deploy's, the card image's, its settings', the swap's): they need mkfs.fat and mtools.
       - name: Board scripts' tests
         if: steps.scope.outputs.suites != 'skip'
+        # Each in a container of its own, several at the same time (scripts/at-once.sh), the longest first.
         run: |
-          rc=0
-          for t in board-scripts-test.sh hdmi-kiosk-test.sh hdmi-kiosk-board-test.sh board-tuning-test.sh \
-            scripts/card-image-test.sh scripts/card-settings-test.sh scripts/card-swap-test.sh; do
-            echo "== $t"
-            docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src deluge-host sh "$t" || rc=1
-          done
-          exit $rc
+          for t in hdmi-kiosk-test.sh hdmi-kiosk-board-test.sh board-tuning-test.sh board-scripts-test.sh \
+            scripts/card-settings-test.sh scripts/card-swap-test.sh scripts/card-image-test.sh; do
+            echo "docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v '$PWD:/src' -w /src deluge-host sh $t"
+          done | sh scripts/at-once.sh
 
       # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh
       # (scripts/pc-suites.sh puts them in build-deps, and builds from there either way).
