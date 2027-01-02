@@ -91,7 +91,8 @@ private:
 
 struct Loaded {
 	std::string file;
-	std::vector<double> heard;
+	std::vector<double> heard; ///< left
+	std::vector<double> right;
 };
 /// The song, loaded in memory filled with this: the file that a save then writes, and what it plays.
 Loaded loadedIn(Memory fill, std::string const& song, double seconds) {
@@ -107,6 +108,7 @@ Loaded loadedIn(Memory fill, std::string const& song, double seconds) {
 	Playing playing;
 	playing.render(seconds);
 	loaded.heard = playing.heard.left;
+	loaded.right = playing.heard.right;
 	return loaded;
 }
 /// The lines that differ, for a failing test's message.
@@ -167,6 +169,73 @@ TEST(UnsetSongValues, AReverbDuckedByHandWithNoTimes) {
 		return;
 	}
 	isTheSameInAnyMemory({.songTags = "<reverb><compressor volume=\"1073741824\" /></reverb>\n"});
+}
+// Dex 4z1zi3ft: nor does a song take from the one loaded before it what its own file doesn't say of the reverb and its ducking
+namespace {
+/// Every value of the reverb, none of them a new song's. It ducks by hand, and is soon back up.
+constexpr char const* kEveryReverbValue =
+    "<reverb roomSize=\"1900000000\" dampening=\"200000000\" width=\"200000000\" hpf=\"1500000000\" lpf=\"300000000\" "
+    "pan=\"300000000\" model=\"2\"><compressor attack=\"1308976\" release=\"11232\" volume=\"2040109442\" shape=\"1500000000\" "
+    "syncLevel=\"7\" /></reverb>\n";
+/// Every value again, and each another one. A song that left one out could hand on that of the song before it.
+constexpr char const* kOtherReverbValues =
+    "<reverb roomSize=\"1000000000\" dampening=\"1500000000\" width=\"2000000000\" hpf=\"0\" lpf=\"2000000000\" pan=\"0\" "
+    "model=\"1\"><compressor attack=\"200000\" release=\"3000\" volume=\"-21474836\" shape=\"-601295438\" syncLevel=\"6\" />"
+    "</reverb>\n";
+
+/// The song, loaded after this one has played and its last dip is over: where a dip stands is kept over a load.
+Loaded loadedAfter(std::string const& before, std::string const& song) {
+	loadedIn(Memory::nothing, before, 1);
+	{
+		Playing silence;
+		silence.stop();
+		silence.render(2);
+	}
+	CHECK(AudioEngine::reverbSidechain.status == EnvelopeStage::OFF);
+	return loadedIn(Memory::nothing, song, 1);
+}
+void isTheSameAfterAnySong(std::string const& reverb) {
+	std::string const song = leastSaid({.songTags = reverb});
+	Loaded const afterPlain = loadedAfter(leastSaid({.songTags = kOtherReverbValues}), song);
+	Loaded const afterDucked = loadedAfter(leastSaid({.songTags = kEveryReverbValue}), song);
+	std::string const saved = differences(afterPlain.file, afterDucked.file);
+	CHECK_TEXT(saved.empty(), (reverb + "saved after a plain song, and after a ducked one:\n" + saved).c_str());
+	CHECK(std::ranges::max(afterPlain.heard) > 0.01);
+	CHECK_TEXT(afterPlain.heard == afterDucked.heard && afterPlain.right == afterDucked.right,
+	           (reverb + "sounds different after a ducked song").c_str());
+}
+} // namespace
+TEST(UnsetSongValues, AReverbIsNotTheLastSongs) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	isTheSameAfterAnySong("");
+	isTheSameAfterAnySong("<reverb model=\"1\" />\n");
+	isTheSameAfterAnySong("<reverb><compressor volume=\"1073741824\" /></reverb>\n");
+}
+TEST(UnsetSongValues, NoValueOfAReverbIsTheLastSongs) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	std::string const all = kEveryReverbValue;
+	for (char const* const name :
+	     {"roomSize", "dampening", "width", "hpf", "lpf", "pan", "model", "attack", "release", "volume", "shape", "syncLevel"}) {
+		size_t const from = all.find(std::string(name) + "=\"");
+		size_t const value = all.find('"', from) + 1;
+		isTheSameAfterAnySong(all.substr(0, from) + all.substr(all.find('"', value) + 1));
+	}
+}
+// The values of a Deluge just switched on: what its first, blank song starts with
+TEST(UnsetSongValues, AReverbWithNoDuckingDucksAsANewSongs) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	std::string const saved = loadedAfter(leastSaid({.songTags = kEveryReverbValue}), leastSaid({})).file;
+	for (char const* const value : {"attack=\"327244\"", "release=\"936\"", "volume=\"-21474836\"", "shape=\"-601295438\""}) {
+		size_t const ducking = saved.find("<compressor", saved.find("<reverb"));
+		CHECK(ducking != std::string::npos);
+		CHECK_TEXT(saved.substr(ducking, saved.find("/>", ducking) - ducking).find(value) != std::string::npos, value);
+	}
 }
 TEST(UnsetSongValues, ClipsWithNoLength) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
