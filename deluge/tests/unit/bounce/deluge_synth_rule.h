@@ -212,8 +212,11 @@ public:
 		if (!zero((*sound)["sideChainSend"]) && (isMovedBy("compressor") || isMovedBy("sidechain"))) {
 			against("the ducking by its own notes"); // The plugin makes hits in time with the song for that, too
 		}
+		bool const isNewer = isOneOf((*sound)["mode"], {"va", "physical"}); // refused already, and their modulators have settings of their own
 		for (Element const& part : sound->inside) {
-			partOf(part);
+			if (!(isNewer && part.name.starts_with("modulator"))) {
+				partOf(part);
+			}
 		}
 		morph(*sound, *params);
 		openLowpass(*sound, *params);

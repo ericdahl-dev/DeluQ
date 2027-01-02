@@ -91,6 +91,8 @@ TEST(DelugeSynthRule, whatTheOlderEngineLacksIsAudio) {
 	IS_AUDIO("its oscillator (supersaw)", "type=\"saw\"", "type=\"supersaw\"");
 	IS_AUDIO("its synth mode", "mode=\"subtractive\"", "mode=\"va\"");
 	IS_AUDIO("its synth mode", "mode=\"subtractive\"", "mode=\"physical\"");
+	std::string const warped = replaced(kSaw, "<unison", "<modulator1 transpose=\"0\" warp=\"bar\" ratio=\"150\" detune=\"10\" /><unison");
+	STRCMP_EQUAL("its synth mode", whyNot(replaced(warped, "mode=\"subtractive\"", "mode=\"va\"")).c_str()); // and nothing more about the same
 	IS_AUDIO("its lowpass gate", "lpfMode=\"24dB\"", "lpfMode=\"LPG\"");
 	IS_AUDIO("its modulation effect", "modFXType=\"none\"", "modFXType=\"trio\"");
 	IS_AUDIO("its stereo width", "maxVoices", "stereoWidth=\"25\" maxVoices");

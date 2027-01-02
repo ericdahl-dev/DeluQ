@@ -542,7 +542,7 @@ TEST(LiveNotes, WhatDelugeSynthMayPlayOtherwiseIsAudioWithTheReason) {
 	for (std::string const mode : {"va", "physical"}) {
 		std::string const song = sine(row(57, note(0, 48)), mode);
 		STRCMP_EQUAL_TEXT("AudioTrack", setOf(song).at("LiveSet/Tracks").inside.at(0).name.c_str(), mode.c_str());
-		reports("    - audio, since DelugeSynth may not play its synth mode");
+		reports("    - audio, since DelugeSynth may not play its synth mode as DeluQ does\n");
 	}
 	std::string effect = plain;
 	replace(effect, "modFXType=\"none\"", "modFXType=\"dimension\"", effect.find("<sound "));
