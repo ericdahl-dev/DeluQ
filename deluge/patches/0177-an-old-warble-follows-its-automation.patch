@@ -1,0 +1,301 @@
+Subject: A song's old warbler LFO is made up for along its automation
+Purpose: A song saved before the WARBLER LFO swung further has the depth of its cables turned down as it loads, by how fast the LFO runs, and
+  for a unipolar cable the knob it goes to is moved to make up for it. Two things went wrong with automation. A knob that sweeps, whose
+  new curve takes in the depth's, held still and then jumped wherever the depth jumped (or the other way round): the sweep now goes on
+  up to the tick before the jump. And an LFO whose rate is automated was turned down by the one rate it had as the song was saved, in
+  every part of the clip: each part now goes by its own rate, so the depth, and the knob of a unipolar cable, get automation where the
+  rate has it, with three more points along a ramp. Without automation of those nothing changes. A rate that a cable moves still counts
+  at its knob
+Why not host-side: the song is converted inside the engine's loader
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same lines, by reading
+Files: none
+Ticket: ehzbfj0n
+Test: InstrumentTests, WarbleLoadTests (deluge/tests/unit/instruments/warble_load_tests.cpp): AKnobSweepsOnUpToAStepOfAUnipolarDepth,
+  AKnobMakesUpForASweptDepthUpToItsOwnStep, AnAutomatedKnobFollowsUnipolarDepthAutomation, AnAutomatedRateScalesEachPartByItsOwn,
+  ASweptRateScalesAlongTheSweep, AnAutomatedRateMovesAUnipolarCablesKnobInEachPart, ADepthGetsNoAutomationItDoesntNeed
+
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+index 039d941db8b7abc83041d2902370672e68e90a01..2783a0b875e7396b0b11309bff461073fe493915 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+@@ -953,7 +953,10 @@ PLACE_SDRAM_TEXT warble::Rescaled PatchCableSet::rescaledWarbleDepth(ParamDescri
+ }
+ 
+ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager,
+-                                                       int32_t effectiveLength) {
++                                                       int32_t effectiveLength,
++                                                       std::span<const unipolar::Node> scaleNodes) {
++	// DeluQ patch 0177: where the curves wrap, or 0: a backed up ParamManager has no clip, and so no loop
++	const int32_t wrapsAt = effectiveLength > 0 && effectiveLength < kMaxSequenceLength ? effectiveLength : 0;
+ 	if (effectiveLength <= 0) {
+ 		effectiveLength = kMaxSequenceLength;
+ 	}
+@@ -964,6 +967,14 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
+ 		}
+ 		ParamDescriptor destination = cable.destinationParamDescriptor;
+ 		auto rescaled = [&](int32_t amount) { return rescaledWarbleDepth(destination, cable.polarity, amount, scale); };
++		// DeluQ patch 0177: and as automated, by the scale at that position
++		auto rescaledAt = [&](int32_t amount, int32_t pos) {
++			double there =
++			    scaleNodes.empty()
++			        ? scale
++			        : static_cast<double>(unipolar::valueAt(scaleNodes, 0, pos, effectiveLength)) / warble::kScaleOne;
++			return rescaledWarbleDepth(destination, cable.polarity, amount, there);
++		};
+ 
+ 		// Nodes hold offsets from the clip value, so everything is read before any of it is written
+ 		AutoParam& depth = cable.param;
+@@ -971,11 +982,17 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
+ 		copyNodes(depth, depthNodes);
+ 		int32_t depthCurrent = depth.getCurrentValue();
+ 		int32_t depthClip = depth.getClipValue();
++		// DeluQ patch 0177: a depth of 0, and one that isn't scaled, have nothing to follow the scale with
++		const bool follows = (!depthNodes.empty() || depthCurrent != 0)
++		                     && (cable.polarity != Polarity::UNIPOLAR || hasKnob(destination));
++		const std::span<const unipolar::Node> scaleCurve = follows ? scaleNodes : std::span<const unipolar::Node>{};
+ 		depth.setClipValueKeepingCurve(rescaled(depthClip).amount);
+ 		depth.setCurrentValueBasicForSetup(rescaled(depthCurrent).amount);
+-		for (unipolar::Node const& node : depthNodes) {
+-			depth.setNodeAtPos(node.pos, rescaled(node.value).amount, node.interpolated);
+-		}
++		// DeluQ patch 0177: with a node wherever the scale has one too
++		unipolar::forEachJoinedNode({depthNodes, scaleCurve}, wrapsAt, [&](int32_t pos, bool interpolated) {
++			int32_t amount = unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength);
++			depth.setNodeAtPos(pos, rescaledAt(amount, pos).amount, interpolated);
++		});
+ 
+ 		if (cable.polarity != Polarity::UNIPOLAR || !hasKnob(destination)) {
+ 			continue;
+@@ -983,7 +1000,7 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
+ 		int32_t p = destination.getJustTheParam();
+ 		PatchedParamSet& patched = *paramManager.getPatchedParamSet();
+ 		AutoParam& knob = patched.params[p];
+-		if (depthNodes.empty()) {
++		if (depthNodes.empty() && scaleCurve.empty()) { // DeluQ patch 0177: the scale's curve
+ 			knob.shiftValues(rescaled(depthCurrent).knobShift);
+ 			continue;
+ 		}
+@@ -995,19 +1012,13 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
+ 		auto shifted = [&](int32_t knobValue, int32_t depthValue) {
+ 			return ClipParamValue::resolve(int64_t{knobValue} + rescaled(depthValue).knobShift);
+ 		};
+-		auto setNode = [&](int32_t pos) {
+-			knob.setNodeAtPos(pos,
+-			                  shifted(unipolar::valueAt(knobNodes, knobCurrent, pos, effectiveLength),
+-			                          unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength)),
+-			                  unipolar::interpolatedAt(knobNodes, depthNodes, pos));
+-		};
+ 		knob.setClipValueKeepingCurve(shifted(knob.getClipValue(), depthClip));
+-		for (unipolar::Node const& node : knobNodes) {
+-			setNode(node.pos);
+-		}
+-		for (unipolar::Node const& node : depthNodes) {
+-			setNode(node.pos);
+-		}
++		// DeluQ patch 0177: and the scale, with a ramp kept up to where another curve jumps
++		unipolar::forEachJoinedNode({knobNodes, depthNodes, scaleCurve}, wrapsAt, [&](int32_t pos, bool interpolated) {
++			int32_t amount = unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength);
++			int64_t value = unipolar::valueAt(knobNodes, knobCurrent, pos, effectiveLength);
++			knob.setNodeAtPos(pos, ClipParamValue::resolve(value + rescaledAt(amount, pos).knobShift), interpolated);
++		});
+ 		// Only now: without nodes, this would set the clip value
+ 		if (knob.isAutomated()) {
+ 			knob.setCurrentValueBasicForSetup(shifted(knobCurrent, depthCurrent));
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.h b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+index 7808054c6e6ab517f17482db16edece54e9ad831..4a9fc3b5062dd2b0e13cbf0f2dae0286024e8b5c 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.h
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+@@ -19,10 +19,12 @@
+ #include "definitions_cxx.hpp"
+ #include "modulation/params/param_collection.h"
+ #include "modulation/patch/patch_cable.h"
++#include "modulation/patch/unipolar_cable.h" // DeluQ patch 0177
+ #include "modulation/warble_compat.h"
+ #include <algorithm>
+ #include <array>
+ #include <optional>
++#include <span> // DeluQ patch 0177
+ 
+ class Song;
+ struct PatchCablePresetValues;
+@@ -238,7 +240,10 @@ public:
+ 	/// unipolar cable whose depth another controls is left as it was, as its centre moves with that depth.
+ 	/// Call once, after convertLegacyUnipolarCables().
+ 	/// @param effectiveLength the loop length the automation wraps at
+-	void scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager, int32_t effectiveLength);
++	/// @param scaleNodes DeluQ patch 0177: the scale's curve, in units of warble::kScaleOne, if the warble's rate is
++	/// automated. The depths and knobs follow it, and scale is then only for the values they have without automation
++	void scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager, int32_t effectiveLength,
++	                       std::span<const deluge::modulation::unipolar::Node> scaleNodes = {});
+ 	void deleteAllAutomation(Action* action, ModelStackWithParamCollection* modelStack) override;
+ 	void nudgeNonInterpolatingNodesAtPos(int32_t pos, int32_t offset, int32_t lengthBeforeLoop, Action* action,
+ 	                                     ModelStackWithParamCollection* modelStack) override;
+diff --git a/deluge/src/deluge/modulation/patch/unipolar_cable.h b/deluge/src/deluge/modulation/patch/unipolar_cable.h
+index addb60a1c56e6a145237abf7f602d15ea3ee9278..d61e92337dda97d178a47f7554e59953cb84100e 100644
+--- a/deluge/src/deluge/modulation/patch/unipolar_cable.h
++++ b/deluge/src/deluge/modulation/patch/unipolar_cable.h
+@@ -21,6 +21,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdint>
++#include <initializer_list> // DeluQ patch 0177
+ #include <limits>
+ #include <span>
+ 
+@@ -139,6 +140,30 @@ inline bool interpolatedAt(std::span<const Node> a, std::span<const Node> b, int
+ 	return (nodeA == nullptr || nodeA->interpolated) && (nodeB == nullptr || nodeB->interpolated);
+ }
+ 
++/// DeluQ patch 0177: calls setNode(pos, interpolated) for each node of a curve made from these: one wherever any of
++/// them has one, in no particular order and maybe more than once. Where one jumps while another ramps, the ramp goes on
++/// up to the tick before, which gets a node too: without it the whole segment would hold still, and then jump.
++/// @param length where the curves wrap, or 0 if that isn't known: then nothing is added before a jump at 0
++template <class SetNode>
++void forEachJoinedNode(std::initializer_list<std::span<const Node>> curves, int32_t length, SetNode setNode) {
++	auto any = [&](auto const& test) { return std::any_of(curves.begin(), curves.end(), test); };
++	for (std::span<const Node> curve : curves) {
++		for (Node const& node : curve) {
++			const int32_t pos = node.pos;
++			const bool jumps = any([&](std::span<const Node> c) {
++				Node const* at = detail::nodeAt(c, pos);
++				return at != nullptr && !at->interpolated;
++			});
++			const int32_t before = (pos > 0 ? pos : length) - 1;
++			if (jumps && before >= 0 && any([&](std::span<const Node> c) { return detail::rampsInto(c, pos); })
++			    && !any([&](std::span<const Node> c) { return detail::nodeAt(c, before) != nullptr; })) {
++				setNode(before, true);
++			}
++			setNode(pos, !jumps);
++		}
++	}
++}
++
+ /// Converts a legacy unipolar cable's amount automation for a linear param, following the knob's automation.
+ /// Emits emit(pos, value, interpolated) once per output node, in no particular order, at every position either input
+ /// has a node. Exact when only one input is automated. Where both ramp across a segment the product is a curve,
+diff --git a/deluge/src/deluge/modulation/warble_compat.h b/deluge/src/deluge/modulation/warble_compat.h
+index 32d541ceb859ac17a025ecbe80453f7461f5dc09..c916294140a4880f81a84a40dc60bfcdf65fde30 100644
+--- a/deluge/src/deluge/modulation/warble_compat.h
++++ b/deluge/src/deluge/modulation/warble_compat.h
+@@ -60,6 +60,9 @@ inline double depthScale(uint32_t phaseIncrement) {
+ 	return below->scale + fraction * (above->scale - below->scale);
+ }
+ 
++/// DeluQ patch 0177: a scale of 1.0 as a node of a scale's curve holds it
++constexpr int32_t kScaleOne = 1 << 30;
++
+ struct Rescaled {
+ 	int32_t amount;
+ 	/// How far to move the destination's knob to make up for the smaller offset a unipolar cable then adds
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index e9639aa22f7da44a29cdf5e6ff361a31be189be5..4b8f0e81568df76620cf8cccb0b4795c3ca086ab 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -72,6 +72,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <bits/ranges_algo.h>
++#include <cmath> // DeluQ patch 0177
+ #include <limits>
+ #include <ranges>
+ 
+@@ -515,19 +516,68 @@ PLACE_SDRAM_TEXT std::array<double, LFO_COUNT> Sound::legacyWarbleScales(std::sp
+ 	return scales;
+ }
+ 
++// DeluQ patch 0177: how far an old warble swung goes by its rate, so an automated rate gives the scale a curve
++PLACE_SDRAM_TEXT deluge::vector<deluge::modulation::unipolar::Node>
++Sound::legacyWarbleScaleCurve(int32_t lfo, ParamManager& paramManager, int32_t effectiveLength) const {
++	deluge::vector<deluge::modulation::unipolar::Node> scales;
++	AutoParam const& rate = paramManager.getPatchedParamSet()->params[kLFOParams[lfo].rate];
++	// A synced LFO doesn't go by its rate knob
++	if ((legacyConversions & (1 << lfo)) == 0 || lfoConfig[lfo].syncLevel != SYNC_LEVEL_NONE || !rate.isAutomated()) {
++		return scales;
++	}
++	auto scaleOf = [&](int64_t rateKnob) {
++		std::array<int32_t, LFO_COUNT> rateKnobs{};
++		rateKnobs[lfo] = static_cast<int32_t>(rateKnob);
++		return static_cast<int32_t>(
++		    std::lround(legacyWarbleScales(rateKnobs, 0)[lfo] * deluge::modulation::warble::kScaleOne));
++	};
++	const bool wraps = effectiveLength > 0 && effectiveLength < kMaxSequenceLength;
++	bool changes = false;
++	const int32_t count = rate.nodeCount();
++	for (int32_t i = 0; i < count; i++) {
++		const ParamNode* node = rate.nodeAt(i);
++		const ParamNode* previous = rate.nodeAt(i > 0 ? i - 1 : count - 1);
++		const int64_t from = rate.getNodeValue(previous);
++		const int64_t to = rate.getNodeValue(node);
++		changes = changes || from != to;
++		const int64_t start = int64_t{previous->pos} - (i > 0 ? 0 : effectiveLength);
++		const int64_t span = node->pos - start;
++		// The scale bends along a ramp, so that gets three more nodes, at the quarters
++		if (node->interpolated && from != to && span >= 4 && (i > 0 || wraps)) {
++			for (int32_t quarter = 1; quarter < 4; quarter++) {
++				int64_t pos = start + span * quarter / 4;
++				pos += pos < 0 ? effectiveLength : 0;
++				scales.push_back({static_cast<int32_t>(pos), scaleOf(from + (to - from) * quarter / 4), true});
++			}
++		}
++		scales.push_back({node->pos, scaleOf(to), node->interpolated});
++	}
++	if (!changes && scales.front().value == scaleOf(rate.getCurrentValue())) {
++		scales.clear();
++	}
++	// The quarters of the ramp round the loop's end come first and belong last
++	std::sort(scales.begin(), scales.end(), [](auto const& a, auto const& b) { return a.pos < b.pos; });
++	return scales;
++}
++
+ PLACE_SDRAM_TEXT void Sound::convertLegacyParams(ParamManager& paramManager, uint32_t tickInverse,
+                                                  int32_t effectiveLength) {
+ 	// All the scales before any scaling, which can move another LFO's rate knob. An automated rate counts at its value
+ 	// when loaded
++	// DeluQ patch 0177: but only for a depth's value without automation: with it, the depth follows the rate
++	std::array<deluge::vector<deluge::modulation::unipolar::Node>, LFO_COUNT> scaleCurves;
++	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
++		scaleCurves[lfo] = legacyWarbleScaleCurve(lfo, paramManager, effectiveLength);
++	}
+ 	std::array<int32_t, LFO_COUNT> rateKnobs{};
+ 	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
+ 		rateKnobs[lfo] = paramManager.getPatchedParamSet()->params[kLFOParams[lfo].rate].getCurrentValue();
+ 	}
+ 	const std::array<double, LFO_COUNT> scales = legacyWarbleScales(rateKnobs, tickInverse);
+ 	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
+-		if (scales[lfo] != 1.0) {
++		if (scales[lfo] != 1.0 || !scaleCurves[lfo].empty()) { // DeluQ patch 0177: the curves
+ 			paramManager.getPatchCableSet()->scaleWarbleDepths(kLFOParams[lfo].source, scales[lfo], paramManager,
+-			                                                   effectiveLength);
++			                                                   effectiveLength, scaleCurves[lfo]);
+ 		}
+ 	}
+ 	ModControllableAudio::convertLegacyParams(paramManager, tickInverse, effectiveLength);
+diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
+index f8426978ea6e677781dc69f0683752ef2a6346ed..01c84294f9450950fcf7b141cc6eb2781acf4915 100644
+--- a/deluge/src/deluge/processing/sound/sound.h
++++ b/deluge/src/deluge/processing/sound/sound.h
+@@ -33,11 +33,13 @@
+ #include "modulation/params/param_set.h"
+ #include "modulation/patch/patcher.h"
+ #include "modulation/patch/polarity.h"
++#include "modulation/patch/unipolar_cable.h" // DeluQ patch 0177
+ #include "modulation/sidechain/sidechain.h"
+ #include "processing/engines/audio_engine.h"
+ #include "processing/sound/effects_plan.h"
+ #include "processing/sound/sound_template.h"
+ #include "processing/source.h"
++#include "util/containers.h" // DeluQ patch 0177
+ #include "util/misc.h"
+ #include <array>
+ #include <bitset>
+@@ -445,6 +447,10 @@ public:
+ 	/// @param rateKnobs each LFO's rate param, by LFO_ID
+ 	std::array<double, LFO_COUNT> legacyWarbleScales(std::span<const int32_t, LFO_COUNT> rateKnobs,
+ 	                                                 uint32_t tickInverse) const;
++	/// DeluQ patch 0177: the curve of an old warble's scale (in units of warble::kScaleOne), if its rate is automated
++	/// and that matters; else empty
++	deluge::vector<deluge::modulation::unipolar::Node> legacyWarbleScaleCurve(int32_t lfo, ParamManager& paramManager,
++	                                                                          int32_t effectiveLength) const;
+ 	/// Scales the depths of the old warbles' cables too
+ 	void convertLegacyParams(ParamManager& paramManager, uint32_t tickInverse, int32_t effectiveLength) final;
+ 	void convertLegacyPresets(uint32_t tickInverse) final;

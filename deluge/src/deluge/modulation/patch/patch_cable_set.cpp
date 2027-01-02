@@ -971,7 +971,10 @@ PLACE_SDRAM_TEXT warble::Rescaled PatchCableSet::rescaledWarbleDepth(ParamDescri
 }
 
 PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, double scale, ParamManager& paramManager,
-                                                       int32_t effectiveLength) {
+                                                       int32_t effectiveLength,
+                                                       std::span<const unipolar::Node> scaleNodes) {
+	// DeluQ patch 0177: where the curves wrap, or 0: a backed up ParamManager has no clip, and so no loop
+	const int32_t wrapsAt = effectiveLength > 0 && effectiveLength < kMaxSequenceLength ? effectiveLength : 0;
 	if (effectiveLength <= 0) {
 		effectiveLength = kMaxSequenceLength;
 	}
@@ -982,6 +985,14 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
 		}
 		ParamDescriptor destination = cable.destinationParamDescriptor;
 		auto rescaled = [&](int32_t amount) { return rescaledWarbleDepth(destination, cable.polarity, amount, scale); };
+		// DeluQ patch 0177: and as automated, by the scale at that position
+		auto rescaledAt = [&](int32_t amount, int32_t pos) {
+			double there =
+			    scaleNodes.empty()
+			        ? scale
+			        : static_cast<double>(unipolar::valueAt(scaleNodes, 0, pos, effectiveLength)) / warble::kScaleOne;
+			return rescaledWarbleDepth(destination, cable.polarity, amount, there);
+		};
 
 		// Nodes hold offsets from the clip value, so everything is read before any of it is written
 		AutoParam& depth = cable.param;
@@ -989,11 +1000,17 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
 		copyNodes(depth, depthNodes);
 		int32_t depthCurrent = depth.getCurrentValue();
 		int32_t depthClip = depth.getClipValue();
+		// DeluQ patch 0177: a depth of 0, and one that isn't scaled, have nothing to follow the scale with
+		const bool follows = (!depthNodes.empty() || depthCurrent != 0)
+		                     && (cable.polarity != Polarity::UNIPOLAR || hasKnob(destination));
+		const std::span<const unipolar::Node> scaleCurve = follows ? scaleNodes : std::span<const unipolar::Node>{};
 		depth.setClipValueKeepingCurve(rescaled(depthClip).amount);
 		depth.setCurrentValueBasicForSetup(rescaled(depthCurrent).amount);
-		for (unipolar::Node const& node : depthNodes) {
-			depth.setNodeAtPos(node.pos, rescaled(node.value).amount, node.interpolated);
-		}
+		// DeluQ patch 0177: with a node wherever the scale has one too
+		unipolar::forEachJoinedNode({depthNodes, scaleCurve}, wrapsAt, [&](int32_t pos, bool interpolated) {
+			int32_t amount = unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength);
+			depth.setNodeAtPos(pos, rescaledAt(amount, pos).amount, interpolated);
+		});
 
 		if (cable.polarity != Polarity::UNIPOLAR || !hasKnob(destination)) {
 			continue;
@@ -1001,7 +1018,7 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
 		int32_t p = destination.getJustTheParam();
 		PatchedParamSet& patched = *paramManager.getPatchedParamSet();
 		AutoParam& knob = patched.params[p];
-		if (depthNodes.empty()) {
+		if (depthNodes.empty() && scaleCurve.empty()) { // DeluQ patch 0177: the scale's curve
 			knob.shiftValues(rescaled(depthCurrent).knobShift);
 			continue;
 		}
@@ -1013,19 +1030,13 @@ PLACE_SDRAM_TEXT void PatchCableSet::scaleWarbleDepths(PatchSource source, doubl
 		auto shifted = [&](int32_t knobValue, int32_t depthValue) {
 			return ClipParamValue::resolve(int64_t{knobValue} + rescaled(depthValue).knobShift);
 		};
-		auto setNode = [&](int32_t pos) {
-			knob.setNodeAtPos(pos,
-			                  shifted(unipolar::valueAt(knobNodes, knobCurrent, pos, effectiveLength),
-			                          unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength)),
-			                  unipolar::interpolatedAt(knobNodes, depthNodes, pos));
-		};
 		knob.setClipValueKeepingCurve(shifted(knob.getClipValue(), depthClip));
-		for (unipolar::Node const& node : knobNodes) {
-			setNode(node.pos);
-		}
-		for (unipolar::Node const& node : depthNodes) {
-			setNode(node.pos);
-		}
+		// DeluQ patch 0177: and the scale, with a ramp kept up to where another curve jumps
+		unipolar::forEachJoinedNode({knobNodes, depthNodes, scaleCurve}, wrapsAt, [&](int32_t pos, bool interpolated) {
+			int32_t amount = unipolar::valueAt(depthNodes, depthCurrent, pos, effectiveLength);
+			int64_t value = unipolar::valueAt(knobNodes, knobCurrent, pos, effectiveLength);
+			knob.setNodeAtPos(pos, ClipParamValue::resolve(value + rescaledAt(amount, pos).knobShift), interpolated);
+		});
 		// Only now: without nodes, this would set the clip value
 		if (knob.isAutomated()) {
 			knob.setCurrentValueBasicForSetup(shifted(knobCurrent, depthCurrent));

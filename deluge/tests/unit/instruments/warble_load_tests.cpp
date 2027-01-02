@@ -165,6 +165,29 @@ public:
 	void quarterLfo1() { manager.getPatchCableSet()->scaleWarbleDepths(PatchSource::LFO_GLOBAL_1, 0.25, manager, 96); }
 };
 
+// What a parameter plays at a tick of a loop of 96, between its nodes too.
+int32_t valueOf(AutoParam const& param, int32_t pos) {
+	std::vector<Node> nodes;
+	for (int32_t i = 0; i < param.nodeCount(); ++i) {
+		const ParamNode* node = param.nodeAt(i);
+		nodes.push_back({node->pos, param.getNodeValue(node), node->interpolated});
+	}
+	return deluge::modulation::unipolar::valueAt(nodes, param.getCurrentValue(), pos, 96);
+}
+
+// The automation of a rate knob, by what the knob shows.
+void automateRate(ParamManager& manager, std::vector<Node> const& knobs) {
+	for (Node const& node : knobs) {
+		const int32_t value = getParamFromUserValue(params::GLOBAL_LFO_FREQ_1, node.value);
+		addNodes(manager.getPatchedParamSet()->params[params::GLOBAL_LFO_FREQ_1],
+		         {{node.pos, value, node.interpolated}});
+	}
+}
+
+bool isMarkedAutomated(ParamCollectionSummary const& summary, int32_t index) {
+	return (summary.whichParamsAreAutomated[index >> 5] >> (index & 31) & 1) != 0;
+}
+
 } // namespace
 
 TEST_GROUP(WarbleLoadTests){};
@@ -304,7 +327,8 @@ TEST(WarbleLoadTests, AKnobFollowsUnipolarDepthAutomation) {
 	CHECK((automated[params::LOCAL_LPF_FREQ >> 5] >> (params::LOCAL_LPF_FREQ & 31) & 1) != 0);
 }
 
-// The knob gets a node wherever either has one, stepping where either steps, and stops at the end of its range.
+// The knob gets a node wherever either has one, stepping where either steps, and stops at the end of its range. Where
+// the other ramps into a step, it gets one on the tick before too.
 TEST(WarbleLoadTests, AnAutomatedKnobFollowsUnipolarDepthAutomation) {
 	Cables cables;
 	AutoParam& depth = cables.add(PatchSource::LFO_GLOBAL_1, params::LOCAL_LPF_FREQ, 1 << 26, Polarity::UNIPOLAR).param;
@@ -313,13 +337,44 @@ TEST(WarbleLoadTests, AnAutomatedKnobFollowsUnipolarDepthAutomation) {
 	knob.setCurrentValueBasicForSetup(-(1 << 30));
 	addNodes(knob, {{24, 7 << 28, true}, {72, 0, true}});
 	cables.quarterLfo1();
-	// Before the shift the knob is at 7 << 27 at 0 and 48, half way along each ramp
+	// Before the shift the knob is at 7 << 27 at 0 and 48, half way along each ramp. It ramps up to the tick before
+	// each of the depth's steps, where it is 23/48 of the way down from 7 << 28, or up to it
 	checkNodes({{0, (7 << 27) + (3 << 27), false},
 	            {24, std::numeric_limits<int32_t>::max(), true},
+	            {47, 1381324118, true},
 	            {48, (7 << 27) + (3 << 26), false},
-	            {72, 3 << 26, true}},
+	            {72, 3 << 26, true},
+	            {95, 1101703850, true}},
 	           knob);
 	CHECK_EQUAL(-(1 << 30) + (3 << 25), knob.getClipValue());
+}
+
+// A knob's sweep stays a sweep while the depth jumps: it was 1 << 27 half way up, and a depth of 1 << 28 moves it by 3
+// << 27.
+TEST(WarbleLoadTests, AKnobSweepsOnUpToAStepOfAUnipolarDepth) {
+	Cables cables;
+	AutoParam& depth = cables.add(PatchSource::LFO_GLOBAL_1, params::LOCAL_LPF_FREQ, 1 << 28, Polarity::UNIPOLAR).param;
+	addNodes(depth, {{0, 1 << 28, false}, {48, 0, false}});
+	AutoParam& knob = cables.knob(params::LOCAL_LPF_FREQ);
+	addNodes(knob, {{0, 0, false}, {48, 1 << 28, true}});
+	cables.quarterLfo1();
+	LONGS_EQUAL(3 << 27, valueOf(knob, 0));
+	DOUBLES_EQUAL((1 << 27) + (3 << 27), valueOf(knob, 24), 1 << 23);
+	DOUBLES_EQUAL((1 << 28) + (3 << 27), valueOf(knob, 47), 1 << 23);
+	LONGS_EQUAL(1 << 28, valueOf(knob, 48));
+}
+
+// And the other way round: the depth sweeps, with the knob moving to make up for it, while the knob jumps.
+TEST(WarbleLoadTests, AKnobMakesUpForASweptDepthUpToItsOwnStep) {
+	Cables cables;
+	AutoParam& depth = cables.add(PatchSource::LFO_GLOBAL_1, params::LOCAL_LPF_FREQ, 0, Polarity::UNIPOLAR).param;
+	addNodes(depth, {{0, 0, false}, {48, 1 << 28, true}});
+	AutoParam& knob = cables.knob(params::LOCAL_LPF_FREQ);
+	addNodes(knob, {{0, 0, false}, {48, -(1 << 28), false}});
+	cables.quarterLfo1();
+	DOUBLES_EQUAL(3 << 26, valueOf(knob, 24), 1 << 23);
+	DOUBLES_EQUAL(3 << 27, valueOf(knob, 47), 1 << 24);
+	LONGS_EQUAL((3 << 27) - (1 << 28), valueOf(knob, 48));
 }
 
 TEST(WarbleLoadTests, UnipolarCablesWithoutAKnobAreLeftAlone) {
@@ -423,6 +478,84 @@ TEST(WarbleLoadTests, EachClipScalesByItsOwnRate) {
 	CHECK_EQUAL(0, first.clipValue.getOffset());
 	CHECK(first.clipValue.isBoundTo(loaded.synth()->getPresetPatchCableValues().find(routeId(kLfo1, kLpf))));
 	CHECK(loaded.synth()->isBoundToPresetValues(&loaded.synthParams(1)));
+}
+
+// How deep an old warble was goes by how fast it ran, so each part of a clip whose rate is automated is scaled by the
+// rate there, whichever of them the song was saved in.
+TEST(WarbleLoadTests, AnAutomatedRateScalesEachPartByItsOwn) {
+	for (int32_t saved_at : {25, 40}) {
+		Instruments world;
+		ParamManager& manager = world.synth_clip->paramManager;
+		addWarble(*world.synth, manager);
+		automateRate(manager, {{0, 25, false}, {48, 40, false}});
+		turn(manager, params::GLOBAL_LFO_FREQ_1, saved_at);
+
+		const Loaded loaded(saveOld(*world.song));
+		ParamManager& params = loaded.synthParams();
+		AutoParam const& amount = cable(params, kLfo1, kLpf).param;
+		DOUBLES_EQUAL(scaledDepth(kIncrement25), valueOf(amount, 0), 256);
+		DOUBLES_EQUAL(scaledDepth(kIncrement25), valueOf(amount, 47), 256);
+		DOUBLES_EQUAL(scaledDepth(kIncrement40), valueOf(amount, 48), 256);
+		// And it plays
+		const uint8_t c = params.getPatchCableSet()->getPatchCableIndex(kLfo1, toParam(kLpf));
+		CHECK(isMarkedAutomated(*params.getPatchCableSetSummary(), c));
+
+		const Loaded again(loaded.saveAgain());
+		AutoParam const& same = cable(again.synthParams(), kLfo1, kLpf).param;
+		DOUBLES_EQUAL(valueOf(amount, 0), valueOf(same, 0), 1);
+		DOUBLES_EQUAL(valueOf(amount, 48), valueOf(same, 48), 1);
+	}
+}
+
+// Through knob 25, 30 and 35 on its way, where the scale bends.
+TEST(WarbleLoadTests, ASweptRateScalesAlongTheSweep) {
+	Instruments world;
+	ParamManager& manager = world.synth_clip->paramManager;
+	addWarble(*world.synth, manager);
+	automateRate(manager, {{0, 20, false}, {80, 40, true}});
+
+	const Loaded loaded(saveOld(*world.song));
+	AutoParam const& amount = cable(loaded.synthParams(), kLfo1, kLpf).param;
+	DOUBLES_EQUAL(scaledDepth(kIncrement25), valueOf(amount, 20), kDepth / 100);
+	DOUBLES_EQUAL(scaledDepth(kIncrement30), valueOf(amount, 40), kDepth / 100);
+	DOUBLES_EQUAL(scaledDepth(kIncrement35), valueOf(amount, 60), kDepth / 100);
+	DOUBLES_EQUAL(scaledDepth(kIncrement40), valueOf(amount, 80), kDepth / 100);
+}
+
+// The knob a unipolar cable goes to makes up for the depth of each part.
+TEST(WarbleLoadTests, AnAutomatedRateMovesAUnipolarCablesKnobInEachPart) {
+	Instruments world;
+	ParamManager& manager = world.synth_clip->paramManager;
+	addWarble(*world.synth, manager, Polarity::UNIPOLAR);
+	turnPreset(*world.synth, manager, kLpf, 10);
+	automateRate(manager, {{0, 25, false}, {48, 40, false}});
+
+	const Loaded loaded(saveOld(*world.song));
+	AutoParam const& lpf = loaded.synthParams().getPatchedParamSet()->params[kLpf];
+	const int32_t before = getParamFromUserValue(kLpf, 10);
+	// Its centre adds half its reach, 2 for 1 in the knob's units
+	DOUBLES_EQUAL(double{2} * (kDepth - scaledDepth(kIncrement25)), double(valueOf(lpf, 47)) - before, 1024);
+	DOUBLES_EQUAL(double{2} * (kDepth - scaledDepth(kIncrement40)), double(valueOf(lpf, 48)) - before, 1024);
+	CHECK(isMarkedAutomated(*loaded.synthParams().getPatchedParamSetSummary(), kLpf));
+}
+
+// A synced warble doesn't go by its rate knob, a new one isn't scaled, and one whose automated rate stays put needs no
+// automation of its depth.
+TEST(WarbleLoadTests, ADepthGetsNoAutomationItDoesntNeed) {
+	for (int32_t kind = 0; kind < 3; ++kind) {
+		Instruments world;
+		ParamManager& manager = world.synth_clip->paramManager;
+		addWarble(*world.synth, manager);
+		automateRate(manager, {{0, kind == 2 ? 30 : 25, false}, {48, kind == 2 ? 30 : 40, false}});
+		if (kind == 0) {
+			world.synth->lfoConfig[LFO1_ID].syncLevel = SYNC_LEVEL_16TH;
+		}
+		const Loaded loaded(kind == 1 ? save(*world.song) : saveOld(*world.song));
+		CHECK_FALSE(cable(loaded.synthParams(), kLfo1, kLpf).param.isAutomated());
+		if (kind != 0) {
+			LONGS_EQUAL(kind == 1 ? kDepth : scaledDepth(kIncrement30), depth(loaded.synthParams()));
+		}
+	}
 }
 
 TEST(WarbleLoadTests, EachLfoScalesByItsOwnRate) {

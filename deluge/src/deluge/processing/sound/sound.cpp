@@ -72,6 +72,7 @@
 #include <algorithm>
 #include <array>
 #include <bits/ranges_algo.h>
+#include <cmath> // DeluQ patch 0177
 #include <limits>
 #include <ranges>
 
@@ -515,19 +516,68 @@ PLACE_SDRAM_TEXT std::array<double, LFO_COUNT> Sound::legacyWarbleScales(std::sp
 	return scales;
 }
 
+// DeluQ patch 0177: how far an old warble swung goes by its rate, so an automated rate gives the scale a curve
+PLACE_SDRAM_TEXT deluge::vector<deluge::modulation::unipolar::Node>
+Sound::legacyWarbleScaleCurve(int32_t lfo, ParamManager& paramManager, int32_t effectiveLength) const {
+	deluge::vector<deluge::modulation::unipolar::Node> scales;
+	AutoParam const& rate = paramManager.getPatchedParamSet()->params[kLFOParams[lfo].rate];
+	// A synced LFO doesn't go by its rate knob
+	if ((legacyConversions & (1 << lfo)) == 0 || lfoConfig[lfo].syncLevel != SYNC_LEVEL_NONE || !rate.isAutomated()) {
+		return scales;
+	}
+	auto scaleOf = [&](int64_t rateKnob) {
+		std::array<int32_t, LFO_COUNT> rateKnobs{};
+		rateKnobs[lfo] = static_cast<int32_t>(rateKnob);
+		return static_cast<int32_t>(
+		    std::lround(legacyWarbleScales(rateKnobs, 0)[lfo] * deluge::modulation::warble::kScaleOne));
+	};
+	const bool wraps = effectiveLength > 0 && effectiveLength < kMaxSequenceLength;
+	bool changes = false;
+	const int32_t count = rate.nodeCount();
+	for (int32_t i = 0; i < count; i++) {
+		const ParamNode* node = rate.nodeAt(i);
+		const ParamNode* previous = rate.nodeAt(i > 0 ? i - 1 : count - 1);
+		const int64_t from = rate.getNodeValue(previous);
+		const int64_t to = rate.getNodeValue(node);
+		changes = changes || from != to;
+		const int64_t start = int64_t{previous->pos} - (i > 0 ? 0 : effectiveLength);
+		const int64_t span = node->pos - start;
+		// The scale bends along a ramp, so that gets three more nodes, at the quarters
+		if (node->interpolated && from != to && span >= 4 && (i > 0 || wraps)) {
+			for (int32_t quarter = 1; quarter < 4; quarter++) {
+				int64_t pos = start + span * quarter / 4;
+				pos += pos < 0 ? effectiveLength : 0;
+				scales.push_back({static_cast<int32_t>(pos), scaleOf(from + (to - from) * quarter / 4), true});
+			}
+		}
+		scales.push_back({node->pos, scaleOf(to), node->interpolated});
+	}
+	if (!changes && scales.front().value == scaleOf(rate.getCurrentValue())) {
+		scales.clear();
+	}
+	// The quarters of the ramp round the loop's end come first and belong last
+	std::sort(scales.begin(), scales.end(), [](auto const& a, auto const& b) { return a.pos < b.pos; });
+	return scales;
+}
+
 PLACE_SDRAM_TEXT void Sound::convertLegacyParams(ParamManager& paramManager, uint32_t tickInverse,
                                                  int32_t effectiveLength) {
 	// All the scales before any scaling, which can move another LFO's rate knob. An automated rate counts at its value
 	// when loaded
+	// DeluQ patch 0177: but only for a depth's value without automation: with it, the depth follows the rate
+	std::array<deluge::vector<deluge::modulation::unipolar::Node>, LFO_COUNT> scaleCurves;
+	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
+		scaleCurves[lfo] = legacyWarbleScaleCurve(lfo, paramManager, effectiveLength);
+	}
 	std::array<int32_t, LFO_COUNT> rateKnobs{};
 	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
 		rateKnobs[lfo] = paramManager.getPatchedParamSet()->params[kLFOParams[lfo].rate].getCurrentValue();
 	}
 	const std::array<double, LFO_COUNT> scales = legacyWarbleScales(rateKnobs, tickInverse);
 	for (int32_t lfo = 0; lfo < LFO_COUNT; lfo++) {
-		if (scales[lfo] != 1.0) {
+		if (scales[lfo] != 1.0 || !scaleCurves[lfo].empty()) { // DeluQ patch 0177: the curves
 			paramManager.getPatchCableSet()->scaleWarbleDepths(kLFOParams[lfo].source, scales[lfo], paramManager,
-			                                                   effectiveLength);
+			                                                   effectiveLength, scaleCurves[lfo]);
 		}
 	}
 	ModControllableAudio::convertLegacyParams(paramManager, tickInverse, effectiveLength);
