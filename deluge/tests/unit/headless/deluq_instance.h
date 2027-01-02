@@ -8,7 +8,8 @@
 //
 // While it runs:
 // - A sound card that isn't there is waited for (sound_card_keeper.h): the firmware runs on without sound, the Push 2
-//   and the HDMI screen work, and the song starts playing once the card is found; the same if the card goes away. An
+//   and the HDMI screen work, their timers by the host's clock (no_card_timer.h), and the song starts playing once the card
+//   is found; the same if the card goes away. An
 //   instance that must have its card (HeadlessPlayback's) doesn't run without one.
 // - The Push 2 is looked for again every second while it isn't there (surface_runner.h, lookAgainSeconds).
 // - Every logEverySeconds one status line goes to the log: the underruns, the worst audio routine call and the audio

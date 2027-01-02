@@ -17,6 +17,7 @@
 #include "model/song/song.h"
 #include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
+#include "no_card_timer.h"
 #include "note_repeat_engine.h"
 #include "share_sync_engine.h"
 #include "song_clock.h"
@@ -468,7 +469,7 @@ host_main::AudioRoutineTiming Instance::addTiming() {
 
 void Instance::count() {
 	if (playStarted_) {
-		uint32_t const sample = AudioEngine::audioSampleTimer;
+		uint32_t const sample = no_card_timer::rendered();
 		report_.rendered += uint32_t(sample - lastSample_); // the timer wraps (27 hours at 44.1 kHz)
 		lastSample_ = sample;
 	}
@@ -514,6 +515,7 @@ void Instance::housekeeping(When when) {
 	}
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	no_card_timer::tick(cardPlaying); // the firmware's UI timers go on without one
 	showWrongRate(cardPlaying);
 	track_outputs::follow(host_audio::trackPairs()); // before the first render for a card just opened
 	cardFilled_ = cardFilled_ && cardPlaying && keeper_.opens() == filledAtOpen_; // a card opened again starts empty too
@@ -546,7 +548,7 @@ void Instance::housekeeping(When when) {
 			}
 			playbackHandler.setupPlaybackUsingInternalClock();
 		}
-		lastSample_ = AudioEngine::audioSampleTimer;
+		lastSample_ = no_card_timer::rendered();
 		host_main::resetAudioRoutineTiming();
 		playStarted_ = true;
 		playStartedAt_ = now;
@@ -571,7 +573,7 @@ void Instance::housekeeping(When when) {
 	count();
 	if (when == When::betweenSlices) {
 		share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
-		host_main::hurry(share_sync_engine::busy());
+		host_main::hurry(share_sync_engine::busy() || !cardPlaying); // without a card its timers move only here
 	}
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
@@ -680,6 +682,7 @@ Report const& Instance::stop() {
 		count();
 	}
 	report_.soundCardOpens = config_.waitForSoundCard ? keeper_.opens() : cardOpen_ ? 1 : 0;
+	no_card_timer::tick(true); // the time from here to another instance is nobody's
 	keeper_.stop();
 	share_sync_engine::finishWaiting(); // a save just made reaches the share before the engine goes
 	if (cardOpen_) {

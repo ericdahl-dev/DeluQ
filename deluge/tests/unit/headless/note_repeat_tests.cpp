@@ -9,6 +9,7 @@
 #include "boot_once.h"
 #include "headless_song.h"
 #include "instruments.h"
+#include "no_card_timer.h"
 #include "note_repeat.h"
 #include "note_repeat_engine.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
@@ -29,6 +30,7 @@
 #include "processing/engines/audio_engine.h"
 #include "storage/flash_storage.h"
 #include "push_on_link.h"
+#include "simulated_time.h"
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -576,6 +578,34 @@ TEST(NoteRepeatInTheFirmware, WithTheSongStoppedRepeatsRunFromThePressAtItsTempo
 	advance(kSixteenth - 20 * kStep); // Before the release a tick (276 samples) ahead of the repeat
 	CHECK_EQUAL(90, soundingVelocity());
 	advance(30 * kStep);
+	CHECK_EQUAL(50, soundingVelocity());
+	send({0x80, kPad, 0});
+	checkNothingIsHeld();
+}
+
+// With no sound card the firmware's timer goes on by the host's clock (no_card_timer.h), and nothing is rendered: no voice would
+// ever end, so a minute of repeats would all sound at once when a card is there. They wait for it.
+TEST(NoteRepeatInTheFirmware, WithTheSongStoppedRepeatsWaitForASoundCard) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	tap(56);
+	SimulatedTime time([] {});
+	no_card_timer::tick(false);
+	advance(500);
+	send({0x90, kPad, 90});
+	send({0xA0, kPad, 50});
+	uint32_t const from = AudioEngine::audioSampleTimer;
+	for (int i = 0; i < 100; i++) {
+		time.spend(0.01);
+		no_card_timer::tick(false);
+		note_repeat::poll();
+	}
+	CHECK(AudioEngine::audioSampleTimer - from > 2 * kSixteenth);
+	CHECK_EQUAL(90, soundingVelocity()); // the press still
+	no_card_timer::tick(true);
+	advance(kSixteenth + 10 * kStep);
 	CHECK_EQUAL(50, soundingVelocity());
 	send({0x80, kPad, 0});
 	checkNothingIsHeld();
