@@ -250,6 +250,7 @@ set(headless_host_SOURCES
   host_hardware.cpp
   host_flash.cpp
   host_card.cpp
+  own_transfers.cpp
   note_repeat_engine.cpp
   pic_pads.cpp
   scroll_command_engine.cpp
