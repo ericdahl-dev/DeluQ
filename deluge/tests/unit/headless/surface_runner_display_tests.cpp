@@ -88,6 +88,17 @@ std::vector<uint64_t> waitForFrames(display_pin::HashingSink const& sink, size_t
 	}
 	return sink.frames();
 }
+
+// The Push can finish first. The mirror counts pictures across runner starts.
+bool waitForMirror(surface::hdmi::SharedMirror const& mirror, surface::hdmi::MirrorSnapshot& shown, uint64_t frames) {
+	for (int i = 0; i < 2000; i++) {
+		if (surface::hdmi::readMirror(mirror, shown) && shown.frames >= frames) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return false;
+}
 } // namespace
 
 TEST_GROUP(SurfaceRunnerDisplay){};
@@ -164,6 +175,10 @@ TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBring
 	              .openPush2Display = [&sink] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(sink)); },
 	              .push2Midi = true,
 	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedPlayedPort(port)); }});
+	surface::hdmi::MirrorSnapshot shown;
+	auto const mirror = surface::hdmi::MappedMirror::open();
+	CHECK(mirror != nullptr);
+	CHECK(waitForMirror(mirror->shared(), shown, 0));
 	enqueueOLEDFrame(pin.image.data());
 	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
 
@@ -171,10 +186,7 @@ TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBring
 	auto frames = waitForFrames(sink, 2);
 	CHECK_EQUAL(2, frames.size());
 	CHECK(frames[1] != pin.wire);
-	surface::hdmi::MirrorSnapshot shown;
-	auto const mirror = surface::hdmi::MappedMirror::open();
-	CHECK(mirror != nullptr);
-	CHECK(surface::hdmi::readMirror(mirror->shared(), shown));
+	CHECK(waitForMirror(mirror->shared(), shown, shown.frames + 2));
 	std::vector<uint8_t> pixels;
 	for (uint16_t const pixel : shown.pixels) {
 		pixels.push_back(static_cast<uint8_t>(pixel));
@@ -298,6 +310,10 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	              .push2Midi = true,
 	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedKeepingPort(port)); },
 	              .wav = &recorder});
+	surface::hdmi::MirrorSnapshot shown;
+	auto const mirror = surface::hdmi::MappedMirror::open();
+	CHECK(mirror != nullptr);
+	CHECK(waitForMirror(mirror->shared(), shown, 0));
 	enqueueOLEDFrame(pin.image.data());
 	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
 	size_t const beforeCombo = port.sentSize();
@@ -306,10 +322,7 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	CHECK(frames.size() >= 2);
 	LONGS_EQUAL(1, recorder.starts.load());
 	CHECK(frames[1] != pin.wire);
-	surface::hdmi::MirrorSnapshot shown;
-	auto const mirror = surface::hdmi::MappedMirror::open();
-	CHECK(mirror != nullptr);
-	CHECK(surface::hdmi::readMirror(mirror->shared(), shown));
+	CHECK(waitForMirror(mirror->shared(), shown, shown.frames + 2));
 	// The tag's red outline, top left: RED 0xFACA, red and blue swapped into the display's own order.
 	LONGS_EQUAL(0x52DF, shown.pixels[0]);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
@@ -402,6 +415,7 @@ TEST(SurfaceRunnerDisplay, AStalledDiskNeverHoldsUpTheRunnerWhileATakeIsSaved) {
 	              .wav = &control});
 	enqueueOLEDFrame(pin.image.data());
 	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
+	CHECK(waitForTopLeft(0)); // A previous runner may have left a red tag.
 	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
 	CHECK(waitForTopLeft(0x52DF)); // recording: the red outline
 	std::vector<int32_t> const period(32 * master_record::kCardChannels, 0x100);
