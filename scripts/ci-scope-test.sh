@@ -79,6 +79,7 @@ for w in pc-suites armhf-cross; do
 	# (The job summary's steps run always, and pass with nothing to show.)
 	open=$(awk '
 		function done() { if (asked && step != "" && !gated) print step }
+		/^  [a-z-]+:$/ { done(); asked = 0; step = "" } # another job: armhf-cross, which only looks at how the halves ended
 		/^      - / { done(); if (scope) asked = 1; scope = 0; step = $0; gated = 0 }
 		/^        id: scope$/ { scope = 1 }
 		/^        if: .*(steps\.scope\.outputs\.suites != .skip.|\.outcome != .skipped.|steps\.trim\.outputs\.save == .true.)/ || /GITHUB_STEP_SUMMARY.*\|\| true/ { gated = 1 }
