@@ -19,9 +19,12 @@ setup() {
 	T=$(mktemp -d)
 	S=$T/deluge-run/suites
 	mkdir -p "$S/recorded" "$S/old_files" "$T/bin"
+	# No 20 s sleeps even against the old script.
+	printf '#!/bin/sh\n[ "$1" = 20 ] || exec /bin/sleep "$@"\n' > "$T/bin/sleep"; chmod +x "$T/bin/sleep"
 	cp "$MANIFEST" "$S/suites.txt"
 	# What suites-run.sh ships beside the card images: the groups to run again on the card of 32 KiB clusters.
 	printf 'SampleStreaming\nAudioClip\n' > "$S/groups-streaming32k.txt"
+	echo original > "$S/card.img"
 	echo a card of 32 KiB clusters > "$S/card32k.img"
 	printf 'SavedMidway\nFailedTake\n' > "$S/groups-takes32k.txt"
 	printf 'KitSongSwap\nTakes\n' > "$S/groups-card32k.txt"
@@ -29,6 +32,29 @@ setup() {
 		cat > "$S/$t" <<EOF
 #!/bin/sh
 echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
+if [ "$t" = HeadlessTests ]; then
+	if [ -n "\$SAMPLES" ]; then
+		cat "\$HEADLESS_CARD" >> "$T/cards"
+		echo changed > "\$HEADLESS_CARD"
+		case "\$*" in
+		-v) echo "firmware thread NOT real-time (1): on a busy host the audio routine may be held off"
+		    echo "TEST(CommandPath, AVolumeTurnedWhileTheCardIsBusy)"
+		    echo "storage: Device or resource busy"
+		    echo "host_audio: passed over: Other USB: Device or resource busy" ;;
+		*SampleStreaming*) reason="host_audio: open hw:1: Device or resource busy" ;;
+		*SavedMidway*) reason="host_audio: USB Audio: Device or resource busy" ;;
+		*KitSongSwap*) reason="sound card (any USB interface) not there (USB Audio: Device or resource busy)" ;;
+		esac
+		if [ -n "\$reason" ] && [ ! -e "$T/\$2-\$3" ]; then
+			touch "$T/\$2-\$3"; echo "\$reason"; exit 1
+		fi
+	fi
+	if [ -n "\$HANG" ]; then
+		trap '' TERM HUP INT
+		echo "\$\$ \$PPID" > "$T/test"
+		exec sleep 12
+	fi
+fi
 if [ "\${SLOW:-}" = $t ]; then echo "TEST(Slow, one) starts"; sleep 5; fi
 if [ "\${ZERO:-}" = $t ]; then echo "OK (0 tests, 0 ran, 0 checks, 0 ignored, 0 filtered out, 0 ms)"
 else echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"; fi
@@ -42,7 +68,9 @@ EOF
 # the board's arduino) and every other ulimit the real one.
 run() {
 	r=$1; shift
-	HOME=$T PATH=$T/bin:$PATH RECORDED=/r OLD_FILES=/o HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh -c '
+	HOME=$T PATH=$T/bin:$PATH RECORDED=/r OLD_FILES=/o HEADLESS_RETRY_DELAY=0 HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 env --default-signal=INT "$@" sh -c '
+		echo $$ > "$HOME/runner"
+		exec 9>"$HOME/lock"; flock 9
 		rtprio=$1; script=$2; shift 2
 		ulimit() { if [ "$*" = -r ]; then echo "$rtprio"; else command ulimit "$@"; fi; }
 		. "$script"' sh "$r" "$SCRIPT" > "$T/out.txt" 2>&1
@@ -55,8 +83,8 @@ for t in $BOARD_SUITES; do
 	grep -q "^$t " "$T/ran.log" 2>/dev/null || fail "$t didn't run"
 done
 grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
-grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=auto HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
-	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
+grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=auto HEADLESS_CARD=$S/card-.*\.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
+	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, auto, a copy of $S/card.img or the env's seconds"
 # The card of 32 KiB clusters: the groups noRealCard() tests need run again on it, as pc-suites.sh's Streaming32K,
 # Takes32K and Card32K do. On the card of 512-byte clusters those tests return early and count as passed (Dex fcf8cb8r).
 for n in Streaming32K:SampleStreaming:AudioClip Takes32K:SavedMidway:FailedTake Card32K:KitSongSwap:Takes; do
@@ -116,10 +144,97 @@ grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/Instrum
 	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"
 grep -q -- "-v $S/old_files:/o:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
 	fail "InstrumentTests' docker run doesn't mount the old files at OLD_FILES"
-grep -q -- "--ulimit rtprio=95 --ulimit memlock=-1 .*-e HEADLESS_CARD=/run/card.img .* deluge-armhf timeout -s KILL 30 /run/HeadlessTests -v" \
+grep -q -- "--ulimit rtprio=95 --ulimit memlock=-1 .*-e HEADLESS_CARD=/run/card-.*\.img .* deluge-armhf timeout -s KILL 30 /run/HeadlessTests -v" \
 	"$T/docker.log" 2>/dev/null || fail "HeadlessTests' docker run lost its real-time rights, card or timeout"
 [ $failed = 0 ] && echo "PASS $case"
 [ $failed_before = 0 ] || failed=1
 rm -rf "$T"
 
+# Only ALSA's EBUSY, including auto selection and HeadlessPlayback's whyNot, earns another try.
+case=busy; failed_before=$failed; failed=0; setup
+run 95 env SAMPLES=1
+[ "$(grep -c '^HeadlessTests args=-v HOME' "$T/ran.log")" = 1 ] || fail "retried the warning or test name"
+[ "$(grep -c '^HeadlessTests ' "$T/ran.log")" = 7 ] || fail "expected one run and three pairs"
+for name in Streaming32K Takes32K Card32K; do
+	grep -q 'Device or resource busy' "$S/suite-$name-1.txt" && grep -q '^OK' "$S/suite-$name-2.txt" ||
+		fail "$name lost a try's output"
+	grep -q "^$name: PASS" "$T/out.txt" || fail "$name didn't report the last try"
+done
+[ "$(cat "$S/card.img")" = original ] && [ "$(cat "$S/card32k.img")" = "a card of 32 KiB clusters" ] &&
+	[ "$(grep -c '^a card of 32' "$T/cards")" = 6 ] || fail "reused or wrote a shipped image"
+[ "$(find "$S" -name '*.img' | wc -l)" = 2 ] || fail "left a copy behind"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
+# The same budget covers pure suites and the wait before a retry.
+for case in deadline-pure deadline-delay; do
+	failed_before=$failed; failed=0; setup
+	if [ "$case" = deadline-pure ]; then
+		run 95 env SLOW=SurfaceTests SUITES_TIMEOUT=1; rc=$?
+		grep -q '^ParameterTests: NOT RUN' "$T/out.txt" || fail "started the next suite"
+	else
+		run 95 env SAMPLES=1 SUITES_TIMEOUT=1 HEADLESS_RETRY_DELAY=4; rc=$?
+		grep -q 'retrying in 4 s' "$T/out.txt" && [ ! -e "$S/suite-Streaming32K-2.txt" ] || fail "missed the retry wait"
+	fi
+	[ "$rc" = 124 ] && grep -q '^Card32K: NOT RUN' "$T/out.txt" || fail "no deadline failure (exit $rc)"
+	[ $failed = 0 ] && echo "PASS $case"
+	[ $failed_before = 0 ] || failed=1
+	rm -rf "$T"
+done
+
+# The runner holds fd 9 as under flock. The test ignores TERM in timeout's process group.
+for stop in TERM INT HUP parent deadline docker; do
+	case=stop-$stop; failed_before=$failed; failed=0; setup
+	d=0; total=30
+	if [ "$stop" = docker ]; then
+		d=1
+		# The daemon's child lives outside docker run's process group.
+		cat > "$T/bin/docker" <<EOF
+#!/bin/sh
+case "\$1" in
+run)
+	case "\$*" in *HeadlessTests*)
+		while [ "\$#" -gt 0 ] && [ "\$1" != --name ]; do shift; done
+		echo "\$2" > "$T/name"
+		setsid sleep 12 & echo "\$! 0" > "$T/test"; wait ;;
+	*) echo "OK (1 tests, 1 ran)" ;; esac ;;
+rm) [ "\$*" = "rm -f \$(cat "$T/name")" ] && kill -KILL "\$(cut -d' ' -f1 "$T/test")" ;;
+esac
+EOF
+	fi
+	[ "$stop" != deadline ] || total=1
+	run 95 env DELUGE_DOCKER=$d HANG=1 SUITES_TIMEOUT=$total &
+	parent=$!
+	i=0; while [ ! -s "$T/test" ] && [ $i -lt 60 ]; do sleep 0.05; i=$((i + 1)); done
+	if [ -s "$T/test" ]; then
+		read testpid group < "$T/test"
+		runner=$(cat "$T/runner")
+		case $stop in
+		parent) kill -KILL "$parent"; wait "$parent" 2>/dev/null ;;
+		deadline) : ;;
+		docker) kill -TERM "$runner" ;;
+		*) kill -"$stop" "$runner" ;;
+		esac
+		if ! flock -w 3 "$T/lock" true; then
+			fail "lock held"
+			[ "$group" = 0 ] || kill -KILL -"$group" 2>/dev/null
+			kill -KILL "$runner" 2>/dev/null
+		fi
+		if [ -r "/proc/$testpid/stat" ] && [ "$(awk '{print $3}' "/proc/$testpid/stat")" != Z ]; then
+			fail "test survived"; kill -KILL "$testpid" 2>/dev/null
+		fi
+		[ "$stop" = parent ] || { wait "$parent" 2>/dev/null && fail "exited 0"; }
+		if [ "$stop" = deadline ]; then
+			grep -q 'total limit of 1 s' "$T/out.txt" || fail "didn't say time was up"
+			for name in Streaming32K Takes32K Card32K; do
+				grep -q "^$name: NOT RUN" "$T/out.txt" || fail "$name not named"
+			done
+		fi
+		[ "$(find "$S" -name '*.img' | wc -l)" = 2 ] || fail "left a copy behind"
+	else fail "test didn't start"; kill -KILL "$parent" 2>/dev/null; fi
+	[ $failed = 0 ] && echo "PASS $case"
+	[ $failed_before = 0 ] || failed=1
+	rm -rf "$T"
+done
 exit $failed

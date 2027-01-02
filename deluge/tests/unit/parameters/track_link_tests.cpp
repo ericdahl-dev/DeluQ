@@ -3649,6 +3649,101 @@ TEST(TrackLinkTests, UndoingAnEditWhichDeletedAUnipolarRouteToASilentLevelIsHear
 	CHECK(cables.getDestinationForParam(params::LOCAL_NOISE_VOLUME) != nullptr);
 }
 
+namespace {
+// Of a level at its minimum only a unipolar cable is heard, so whether the cable is used goes by its polarity, and not
+// only by its source's default one. The world's clips with their noise level there.
+constexpr int32_t kSilentLevelRoute = routeId(PatchSource::LFO_GLOBAL_2, params::LOCAL_NOISE_VOLUME);
+class SilentLevelWorld : public LinkedWorld {
+public:
+	SilentLevelWorld() {
+		CHECK(PatchCable::getDefaultPolarity(PatchSource::LFO_GLOBAL_2) == Polarity::BIPOLAR);
+		for (InstrumentClip* clip : clips()) {
+			clip->paramManager.getPatchedParamSet()->params[params::LOCAL_NOISE_VOLUME].setCurrentValueBasicForSetup(
+			    std::numeric_limits<int32_t>::min());
+		}
+	}
+	// A unipolar cable from a linked edit in the menu, in every clip, used in each of them.
+	void linkUnipolar() {
+		{
+			Output::CreatedRoutePolarity menu(Polarity::UNIPOLAR);
+			CHECK(setLinked(kSilentLevelRoute, kStrength) == Error::NONE);
+		}
+		sound.setupPatchingForAllParamManagers(&song);
+		for (InstrumentClip* clip : clips()) {
+			checkHeard(*clip);
+		}
+		forgetUndo();
+	}
+	static void checkHeard(InstrumentClip& clip) {
+		CHECK(hasRoute(clip.paramManager, kSilentLevelRoute));
+		CHECK(polarity(clip.paramManager, kSilentLevelRoute) == Polarity::UNIPOLAR);
+		CHECK_EQUAL(kStrength, cables(clip.paramManager).getClipValueStorage(kSilentLevelRoute)->getValue());
+		CHECK(cables(clip.paramManager).doesParamHaveSomethingPatchedToIt(params::LOCAL_NOISE_VOLUME));
+		CHECK(cables(clip.paramManager).getDestinationForParam(params::LOCAL_NOISE_VOLUME) != nullptr);
+	}
+};
+} // namespace
+
+// With Track Link on: undo gives each clip its cable back, used as it was before the clear.
+TEST(TrackLinkTests, UndoingALinkedClearOfAUnipolarRouteToASilentLevelIsHeard) {
+	SilentLevelWorld world;
+	world.linkUnipolar();
+	CHECK(world.setLinked(kSilentLevelRoute, 0) == Error::NONE);
+	for (InstrumentClip* clip : world.clips()) {
+		CHECK_FALSE(LinkedWorld::hasRoute(clip->paramManager, kSilentLevelRoute));
+	}
+	LinkedWorld::undo();
+	for (InstrumentClip* clip : world.clips()) {
+		SilentLevelWorld::checkHeard(*clip);
+	}
+}
+
+// A unipolar cable which a linked edit makes is used in every clip at once.
+TEST(TrackLinkTests, AUnipolarRouteALinkedEditCreatesToASilentLevelIsHeard) {
+	SilentLevelWorld world;
+	{
+		Output::CreatedRoutePolarity menu(Polarity::UNIPOLAR);
+		CHECK(world.setLinked(kSilentLevelRoute, kStrength) == Error::NONE);
+	}
+	for (InstrumentClip* clip : world.clips()) {
+		SilentLevelWorld::checkHeard(*clip);
+	}
+}
+
+// A unipolar cable which a reset makes again is used, and so is the one its redo makes.
+TEST(TrackLinkTests, AUnipolarRouteAResetRecreatesToASilentLevelIsHeard) {
+	SilentLevelWorld world;
+	world.linkUnipolar();
+	world.output.setTrackLink(false);
+	world.deleteRoute(world.b, kSilentLevelRoute);
+	CHECK(resetClip(world, world.b) != nullptr);
+	SilentLevelWorld::checkHeard(world.b);
+}
+TEST(TrackLinkTests, AUnipolarRouteAResetsRedoRecreatesToASilentLevelIsHeard) {
+	SilentLevelWorld world;
+	world.linkUnipolar();
+	world.output.setTrackLink(false);
+	world.deleteRoute(world.b, kSilentLevelRoute);
+	CHECK(resetClip(world, world.b) != nullptr);
+	LinkedWorld::undo();
+	CHECK_FALSE(LinkedWorld::hasRoute(world.b.paramManager, kSilentLevelRoute));
+	LinkedWorld::redo();
+	SilentLevelWorld::checkHeard(world.b);
+}
+
+// A unipolar cable which a preset save gives to the clips lacking it is used in them.
+TEST(TrackLinkTests, AUnipolarRouteAPresetSaveCreatesToASilentLevelIsHeard) {
+	SilentLevelWorld world;
+	world.addRoute(world.a, kSilentLevelRoute, kStrength);
+	LinkedWorld::setPolarity(world.a.paramManager, kSilentLevelRoute, Polarity::UNIPOLAR);
+	PresetSaveValues saved;
+	DiscardingJsonSerializer writer;
+	LinkedWorld::cables(world.a.paramManager).writePatchCablesToFile(writer, false);
+	CHECK(world.output.captureSavedPreset(&world.song, &world.a, saved) == Error::NONE);
+	SilentLevelWorld::checkHeard(world.b);
+	SilentLevelWorld::checkHeard(world.c);
+}
+
 // A reset which neither deletes nor recreates a route needs no memory to rebuild patching, so with only enough for its
 // undo record it resets a clip with an unchanged route as it does one without.
 TEST(TrackLinkTests, AResetChangingNoRouteNeedsNoPatchingMemory) {

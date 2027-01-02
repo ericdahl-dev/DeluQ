@@ -54,6 +54,8 @@ struct ClipLoop {
 	bool stereo = false;
 	int32_t peak = 0;      ///< Of the 32-bit full scale
 	std::vector<std::string> notes; ///< What the loop doesn't have as the clip plays it, or why there is no file
+	bool ducked = false;
+	bool ducksOthers = false;
 	std::string missing;   ///< Why it sounded and has no file; empty if all is well
 	bool clipped = false;  ///< It is louder than its file can hold, somewhere
 	/// The clip as notes for the DeluQ plugin, or why it can't be (track_notes.h). Null: not looked at, as in an export that is all audio.
@@ -69,10 +71,14 @@ struct TrackOfClips {
 	bool kitEffects = false;
 	int drumsElsewhere = 0;    ///< A kit's that play another instrument, over MIDI or a gate
 };
-/// A file on the card that a track plays: a sample, or a wavetable.
+/// A sample or wavetable named by the song, once per track or drum.
 struct SampleOfClips {
 	std::string file;
-	std::vector<std::string> tracks; ///< Whose: "BASS", or "DRUMS, KICK"
+	int column;
+	int drum;
+	std::string track;
+	bool missing;
+	bool played = false;
 };
 struct SectionOfClips {
 	int section = 0;

@@ -496,6 +496,30 @@ TEST(ClipLoops, WhatIsOnInTheSongDoesntMatter) {
 	tellsNothing(all.clips[1]);
 }
 
+// A file from its first frame, with opposite levels at the ends. Compare the join with the same restart in the song.
+TEST(ClipLoops, AHardRestartAddsNoClick) {
+	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok);
+	f_mkdir("SAMPLES");
+	auto const wav = sampled_song::wavFile(1, [](double t, int side) { return (side ? -0.3 : 0.4) * std::cos(2 * M_PI * 55.5 * t); }, {.channels = 2});
+	sampled_song::writeCardFile("SAMPLES/RESTART.WAV", wav.data(), wav.size());
+	std::string const song = SongFile(240).audioClip("SAMPLES/RESTART.WAV", 0, 44100, 384).text();
+	auto const heard = audio(loop(song));
+	auto const full = played(song, 6, "01 AUDIO1.WAV");
+	UNSIGNED_LONGS_EQUAL(44100, heard.left.size());
+	LONGS_EQUAL(2, heard.channels);
+	auto const check = [&](auto const& loop, auto const& track) {
+		size_t const start = 4 * loop.size();
+		CHECK(loop.size() >= kSeam && track.size() >= start + kSeam);
+		CHECK(std::abs(track[start] - track[start - 1]) > kSounds);
+		for (size_t i = 0; i < kSeam; i++) {
+			LONGS_EQUAL(track[start + i], loop[i]);
+			LONGS_EQUAL(track[start - 1 - i], loop[loop.size() - 1 - i]);
+		}
+	};
+	check(heard.left, full.left);
+	check(heard.right, full.right);
+}
+
 TEST(ClipLoops, AudioClipsAndKitsLoopToo) {
 	CHECK(bounce::run(options(SongFile(480).synth(kSine, "", row(69, note(0, 48))).text())).ok); // makes the card that the sample goes to
 	f_mkdir("SAMPLES");

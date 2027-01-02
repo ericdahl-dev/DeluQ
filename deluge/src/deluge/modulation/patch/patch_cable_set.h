@@ -145,6 +145,11 @@ public:
 	// Delete a route and recalculate patching to its destination, for undoing the route's creation.
 	// False if the route is still there, without memory to rebuild the patching.
 	bool deleteRoute(ModelStackWithParamCollection const* modelStack, int32_t paramId);
+	// DeluQ patch 0176: gives a route the set has its polarity, and works out again which cables are used, which goes by
+	// it too: a level or feedback at its minimum is only heard with a unipolar cable. This can move the cables, so find
+	// the route's AutoParam and clip value again. The caller's stack stays as it is. Without memory to rebuild the
+	// patching, which a set a PatchingReservation holds has, the patching stays as it was.
+	void setRoutePolarity(ModelStackWithParamCollection const* modelStack, int32_t paramId, Polarity polarity);
 	bool patchCableIsUsable(uint8_t c, ModelStackWithThreeMainThings const* modelStack);
 	int32_t getModifiedPatchCableAmount(int32_t c, int32_t p) const;
 	// Bring the strengths and routes rendering uses up to date: one compare while no value has changed outside

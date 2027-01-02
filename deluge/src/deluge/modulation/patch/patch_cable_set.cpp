@@ -764,6 +764,24 @@ PLACE_SDRAM_TEXT bool PatchCableSet::deleteRoute(ModelStackWithParamCollection c
 	return true;
 }
 
+// DeluQ patch 0176
+PLACE_SDRAM_TEXT void PatchCableSet::setRoutePolarity(ModelStackWithParamCollection const* modelStack, int32_t paramId,
+                                                      Polarity polarity) {
+	PatchSource source = PatchSource::NOT_AVAILABLE;
+	ParamDescriptor destination;
+	dissectParamId(paramId, &destination, &source);
+	uint8_t c = getPatchCableIndex(source, destination);
+	if (c == 255 || patchCables[c].polarity == polarity) {
+		return;
+	}
+	patchCables[c].polarity = polarity;
+	// Patching writes further fields, such as a param ID, onto the stack it's given, so give it a full-sized copy.
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	copyModelStack(memory.data(), modelStack, sizeof(ModelStackWithParamCollection));
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+	setupPatching(reinterpret_cast<ModelStackWithParamCollection*>(memory.data()), true);
+}
+
 PLACE_SDRAM_TEXT bool PatchCableSet::deletePatchCable(ModelStackWithParamCollection const* modelStack, uint8_t c) {
 	if (c >= numPatchCables) {
 		return true; // Could probably happen. (Still?)

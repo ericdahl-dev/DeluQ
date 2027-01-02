@@ -65,11 +65,12 @@ fi
 scp -q deluge/$B/stripped/VoiceBench scripts/bench-board.sh scripts/bench-protocol.sh $BOARD:deluge-run/bench/
 
 # deluq-engine.service, if active, steps aside until this ends (BENCH_PAUSE_ENGINE=1 only: board-pause.sh).
-[ "${BENCH_PAUSE_ENGINE:-0}" = 1 ] && board_pause
+if [ "${BENCH_PAUSE_ENGINE:-0}" = 1 ]; then board_pause; else board_traps; fi
 
 # timeout's TERM lets bench-board.sh put the board back; KILL only 60 s later: putting back takes 10 s and more.
 out=uno-q-$(date +%Y%m%d)-$BENCH_MODE
-ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}mkdir -p ~/deluge-run/bench/$out && cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 60 $BENCH_TIMEOUT env HOME=/tmp MODE=$BENCH_MODE BENCH_TUNE=$BENCH_TUNE COMMIT=$COMMIT OUT=$out sh bench-board.sh" || status=$?
+ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}BOARD_KILL_AFTER=60; mkdir -p ~/deluge-run/bench/$out && cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 60 $BENCH_TIMEOUT env HOME=/tmp MODE=$BENCH_MODE BENCH_TUNE=$BENCH_TUNE COMMIT=$COMMIT OUT=$out sh bench-board.sh" &
+board_wait || status=$?
 DATA=${BENCH_DATA:-docs/benchmarks/data}
 mkdir -p "$DATA/$out"
 scp -q "$BOARD:deluge-run/bench/$out/*" "$DATA/$out/" || true
