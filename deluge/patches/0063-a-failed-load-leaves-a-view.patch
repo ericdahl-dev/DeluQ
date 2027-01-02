@@ -57,10 +57,10 @@ index 79485fe2b14c0e191621c01f4bd217cf512b4288..2c36d48dcaf01746e8dd8edabcd60be5
  		display->removeWorkingAnimation();
  		currentUIMode = UI_MODE_NONE;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index ce5988ef66024602ae196a9b9978ff8ec1d81101..0be7996d5c5dfbe05a0a291fa8c7fc719378a121 100644
+index 88660b831365cd116b109c64fdcf960754ff53e0..833fe5020e78c0da926775c64ecfd141af2feb79 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3483,9 +3483,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
+@@ -3502,9 +3502,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
  	setBPM(newBPM, shouldLogAction);
  }
  

@@ -16,7 +16,7 @@ Test: HeadlessTests, AudioClipRecording.OneLaunchedAsATrackIsSoloedWaitsForTheSo
   (deluge/tests/unit/headless/audio_clip_recording_tests.cpp). Each fails without its part of the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 0be7996d5c5dfbe05a0a291fa8c7fc719378a121..dee63e6b83001f9da10825dccc1c2f8c04fc9b8e 100644
+index 833fe5020e78c0da926775c64ecfd141af2feb79..97231154e1638ed1db3045752ae1ba26490020ef 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -6146,6 +6146,12 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove

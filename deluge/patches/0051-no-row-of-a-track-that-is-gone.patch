@@ -30,10 +30,10 @@ index 46f0fef77b22c82e9b8972b1583fafab847c0b9c..153dc78f7181b486adf032fa85e290b9
  	if (currentClip && song->inClipMinderViewOnLoad) {
  		if (currentClip->onAutomationClipView) {
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 14fdb7b36b36f836ceeb9c549deceb94013fbf4d..43c1c45e6441601c2a361816114458ee9a1a656c 100644
+index bfd3ed4661f40a66917080799fbf2c77bf23eb9c..99581eeec1023b465685fc273d0c47e114bdb6f6 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -572,6 +572,20 @@ void ArrangerView::focusRegained() {
+@@ -577,6 +577,20 @@ void ArrangerView::focusRegained() {
  	}
  }
  
@@ -55,7 +55,7 @@ index 14fdb7b36b36f836ceeb9c549deceb94013fbf4d..43c1c45e6441601c2a361816114458ee
  	// DeluQ patch 0036: the track whose audition pad is held. Only its address: it may be gone
  	Output const* const held =
 diff --git a/deluge/src/deluge/gui/views/arranger_view.h b/deluge/src/deluge/gui/views/arranger_view.h
-index 1f28ecf979e5b340e38dac62c03396daa1698362..2fdd2ff9fbd4fca6468ceb871576f206d5640e32 100644
+index 7f046c695af94c760ec95eba0ed145c3053be6d8..75259444ed361616c55bf12c4fec9fb6721dfbe7 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.h
 +++ b/deluge/src/deluge/gui/views/arranger_view.h
 @@ -54,6 +54,10 @@ public:
@@ -100,10 +100,10 @@ index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..1177a1c9af7878dcc34c67f387742f53
  					uiNeedsRendering(currentUI);
  				}
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 66c3721c6add06f02681320e0a7937776b99ecb2..5a980c8f3ea38c303805821cff5bca7803e5dd89 100644
+index bf6ef83c18d22e2e662aa2f4682cc6d77239cbad..48462cafb61f83e904ca89f17b76e243e3ba7832 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3715,6 +3715,10 @@ int32_t Song::removeOutputFromMainList(
+@@ -3734,6 +3734,10 @@ int32_t Song::removeOutputFromMainList(
  	}
  
  allDone:
@@ -114,7 +114,7 @@ index 66c3721c6add06f02681320e0a7937776b99ecb2..5a980c8f3ea38c303805821cff5bca78
  	return outputIndex;
  }
  
-@@ -3856,6 +3860,11 @@ traverseClips:
+@@ -3874,6 +3878,11 @@ traverseClips:
  
  	retargetRecordingFromReferences(oldOutput, newOutput);
  
@@ -126,7 +126,7 @@ index 66c3721c6add06f02681320e0a7937776b99ecb2..5a980c8f3ea38c303805821cff5bca78
  	// Properly do away with the oldInstrument
  	deleteOrAddToHibernationListOutput(oldOutput);
  
-@@ -5829,6 +5838,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+@@ -5830,6 +5839,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
  	newOutput->next = oldOutput->next;
  	*prevPointer = newOutput;
  	trackStateChanged(); // Tracks renumbered

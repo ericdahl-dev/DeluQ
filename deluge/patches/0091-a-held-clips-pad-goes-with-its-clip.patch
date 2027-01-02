@@ -14,7 +14,7 @@ Test: HeadlessTests, OpenClipView (deluge/tests/unit/headless/open_clip_view_tes
 
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index a37cbcd43181d8a94afb2e86c7434beef37df6bf..db58ab7832b040ab1cb8eee55f01f8d26c190bfa 100644
+index 14b364449258eb0bb60bbd8ffac3933a195af5e6..01f4c9fc687a238a96d097caaf86f41ba8061784 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -6006,6 +6006,17 @@ void Song::removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAbove

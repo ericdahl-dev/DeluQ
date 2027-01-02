@@ -11,10 +11,10 @@ Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_te
   ARecordingThatBeginsAsAClipOpensLeavesItTheCurrentOne. Crashes without the patch
 
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 555fe5f0053eb83a821a4e0e026b83214349c96d..12e6e5b34097b183fb9feea0247d1529299b6625 100644
+index d450579b6f8cac9e315d09bf0b9078fb77731d8d..e186352aa7cd0fc971bf64a999a293b7298f2d2d 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -1137,7 +1137,11 @@ Error Clip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int3
+@@ -1138,7 +1138,11 @@ Error Clip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int3
  
  	// if we're not in a clip level view, set to the clip that's starting linear recording
  	// todo: this should probably only happen if a single clip is recording linearly, but that's not tracked

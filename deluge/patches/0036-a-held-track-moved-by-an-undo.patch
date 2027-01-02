@@ -14,10 +14,10 @@ Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held
   (crashes without the patch) and taken off the screen (the mode stays without the patch)
 
 diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
-index 866374c2757be42b20b30d3d7ab9920e0ddde49d..84577c29bbe91d4185a49637b53a3dcbca4e28a3 100644
+index 8aaea0b2f316688eeedf6f462153d147e322dcb3..a5c4cb8c18485c65b95df9300b97da0482fde45f 100644
 --- a/deluge/src/deluge/gui/views/arranger_view.cpp
 +++ b/deluge/src/deluge/gui/views/arranger_view.cpp
-@@ -570,6 +570,10 @@ void ArrangerView::focusRegained() {
+@@ -575,6 +575,10 @@ void ArrangerView::focusRegained() {
  }
  
  void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
@@ -28,7 +28,7 @@ index 866374c2757be42b20b30d3d7ab9920e0ddde49d..84577c29bbe91d4185a49637b53a3dcb
  	// First, clear out the Outputs onscreen
  	memset(outputsOnScreen, 0, sizeof(outputsOnScreen));
  
-@@ -586,6 +590,22 @@ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
+@@ -591,6 +595,22 @@ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
  		output = output->next;
  	}
  
