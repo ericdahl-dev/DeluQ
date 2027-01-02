@@ -24,6 +24,7 @@ void CardReader::init(SdAsyncNextFn next, SdAsyncDoneFn done) {
 }
 
 void CardReader::kick() {
+	lookedBefore_ = false;
 	poll();
 	if (state_ == State::kIdle) {
 		startNext();
@@ -45,8 +46,18 @@ void CardReader::resume() {
 	}
 }
 
-void CardReader::checkTimeout() {
-	poll();
+bool CardReader::checkTimeout() {
+	// The read under way, unless poll() finds it done: the one it then starts hasn't been looked for yet.
+	bool const sameRead = state_ == State::kReading && handOver_.get() != HandOver::kDone;
+	if (!sameRead) {
+		lookedBefore_ = false;
+		poll();
+		return false;
+	}
+	bool const waitedFor = lookedBefore_ && !saidWaitedFor_;
+	lookedBefore_ = true;
+	saidWaitedFor_ = saidWaitedFor_ || waitedFor;
+	return waitedFor;
 }
 
 void CardReader::recover() {
@@ -76,6 +87,7 @@ void CardReader::startNext() {
 		return;
 	}
 	state_ = State::kReading;
+	saidWaitedFor_ = false;
 	handOver_.set(HandOver::kAsked);
 	handOver_.wake();
 }

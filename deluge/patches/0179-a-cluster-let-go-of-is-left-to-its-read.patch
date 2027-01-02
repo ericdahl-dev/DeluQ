@@ -1,0 +1,114 @@
+Subject: A sample cluster let go of while it is being read is left to its read, not waited for
+Purpose: A cluster that nothing wanted any more, destroyed while it was being read, was waited for in ~Cluster(), in
+  AudioFileManager::forgetClusterRead(), in a loop without the audio routine. On the Deluge that is the rest of a DMA read. Here it is
+  as long as the disk takes. Clusters are destroyed with their sample, which the allocator may steal whole, in the render too, when it
+  asks for memory for a clip's next cluster and there is none left: there the sound stopped until the card had read. The allocator
+  could also take the memory of the cluster being read itself, as it lay beside something to be stolen, though a comment said it
+  couldn't. Now Cluster::destroy() leaves such a cluster to its read: it belongs to no sample from then on, and finishClusterRead(),
+  on the firmware's thread and never in the render, frees it once the read has ended. And Cluster::mayBeStolen() says no for a
+  cluster that is being read, or was left so and isn't freed yet, so the allocator takes something else, or fails as it does when
+  nothing is left. It costs one cluster's memory for as long as one read. No saved song changes; which cached cluster is stolen when
+  memory is full may differ, as it does by the card's speed
+Why not host-side: the cluster's owner, the allocator's question and the list of reads are all inside the firmware
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same code, by reading; on a Deluge the wait
+  is the rest of one DMA read
+Files: none
+Ticket: bjfrpl2d
+Test: HeadlessTests, ClusterForget (deluge/tests/unit/headless/cluster_forget_tests.cpp)
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.cpp b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+index abc3bad2c6132b60ce60d082c27a2017ceee25fe..10cec116d3b7150d6e93777c3476ab919f6bc513 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.cpp
+@@ -1450,6 +1450,17 @@ void AudioFileManager::forgetClusterRead(Cluster const* cluster) {
+ 	}
+ }
+ 
++// DeluQ patch 0179 begin
++bool AudioFileManager::leaveClusterToItsRead(Cluster& cluster) {
++	CriticalSectionGuard guard;
++	if (!isClusterBeingWritten(&cluster)) {
++		return false;
++	}
++	cluster.sample = nullptr;
++	return true;
++}
++// DeluQ patch 0179 end
++
+ void AudioFileManager::finishClusterReads() {
+ 	while (true) {
+ 		ClusterRead read{};
+@@ -1468,6 +1479,12 @@ void AudioFileManager::finishClusterReads() {
+ }
+ 
+ void AudioFileManager::finishClusterRead(Cluster& cluster, int32_t error) {
++	// DeluQ patch 0179 begin: nothing wanted it any more while it was being read, and its Sample may be gone
++	if (cluster.sample == nullptr) {
++		cluster.destroy();
++		return;
++	}
++	// DeluQ patch 0179 end
+ 	bool unloadable = cluster.unloadable || cluster.sample->unloadable;
+ 
+ 	// Converting the data (finishLoadingCluster()) runs the audio routine, which can add and drop reasons on this
+@@ -1619,10 +1636,11 @@ void AudioFileManager::removeReasonFromCluster(Cluster& cluster, char const* err
+ 			// Tell its Cluster to forget it exists
+ 			cluster.sample->clusters.getElement(cluster.clusterIndex)->cluster = NULL;
+ 
+-			delete &cluster; // It contains nothing, so completely recycle it
++			cluster.destroy(); // It contains nothing, so completely recycle it. DeluQ patch 0179: after its read, if any
+ 		}
+ 
+-		// DMA may still be writing into it, so it can't be stolen yet. finishClusterRead() will file it away.
++		// DeluQ patch 0179: DMA may still be writing into it: Cluster::mayBeStolen() says no for as long as it is, though it
++		// has no reasons and is beside what may be stolen. finishClusterRead() will file it away.
+ 		else if (beingRead) {}
+ 
+ 		else {
+diff --git a/deluge/src/deluge/storage/audio/audio_file_manager.h b/deluge/src/deluge/storage/audio/audio_file_manager.h
+index 80024bd2ecd1a3c9fda659e75dfbaf622730584c..efff98a444d0472a160e6d884e967d3d2bfd4088 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_manager.h
++++ b/deluge/src/deluge/storage/audio/audio_file_manager.h
+@@ -152,6 +152,13 @@ public:
+ 	/// @brief Makes sure the SD interrupt is done with @p cluster, and won't hand it back to finish loading, so it can
+ 	/// be deleted. Waits if it's being read right now. ~Cluster() calls this.
+ 	void forgetClusterRead(Cluster const* cluster);
++	// DeluQ patch 0179 begin
++	/// Whether a read is writing into @p cluster right now, so its memory mustn't go to anything else.
++	[[nodiscard]] bool isClusterBeingWritten(Cluster const* cluster) const { return clusterBeingRead_ == cluster; }
++	/// For a Cluster that nothing wants any more. If a read is writing into it right now, leaves it to that read, and
++	/// returns true: it then belongs to no Sample, and finishClusterRead() destroys it.
++	bool leaveClusterToItsRead(Cluster& cluster);
++	// DeluQ patch 0179 end
+ 	/// If songname isn't supplied the file is placed in the main recording folder and named as samples/folder/REC###.
+ 	/// If song and channel are supplied then it's placed in samples/folder/song/channel_###
+ 	Error getUnusedAudioRecordingFilePath(String& filePath, String* tempFilePathForRecording,
+diff --git a/deluge/src/deluge/storage/cluster/cluster.cpp b/deluge/src/deluge/storage/cluster/cluster.cpp
+index 1d1b94af328081a1036976003e07a8d6c0374025..62093c74ff1596871753e1a95386548ca7710fa9 100644
+--- a/deluge/src/deluge/storage/cluster/cluster.cpp
++++ b/deluge/src/deluge/storage/cluster/cluster.cpp
+@@ -66,6 +66,11 @@ Cluster::~Cluster() {
+ }
+ 
+ void Cluster::destroy() {
++	// DeluQ patch 0179 begin: not waited for, as the card may be slow and this may be the audio routine
++	if (type == Type::SAMPLE && audioFileManager.leaveClusterToItsRead(*this)) {
++		return;
++	}
++	// DeluQ patch 0179 end
+ 	this->~Cluster(); // Removes reasons, and / or from stealable list
+ 	delugeDealloc(this);
+ }
+@@ -244,6 +249,12 @@ bool Cluster::mayBeStolen(void* thingNotToStealFrom) {
+ 		return false;
+ 	}
+ 
++	// DeluQ patch 0179 begin: nor while a read writes into it, or if it was left to its read, which hasn't been finished off
++	if (type == Type::SAMPLE && (sample == nullptr || audioFileManager.isClusterBeingWritten(this))) {
++		return false;
++	}
++	// DeluQ patch 0179 end
++
+ 	if (!thingNotToStealFrom) {
+ 		return true;
+ 	}

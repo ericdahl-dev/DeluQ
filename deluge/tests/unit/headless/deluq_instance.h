@@ -27,6 +27,7 @@
 #include "free_room.h"
 #include "master_record.h"
 #include "pad_latency_run.h"
+#include "read_times.h"
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
 #include "usb_midi_out.h"
@@ -116,6 +117,8 @@ struct Config {
 	/// The sound card's ALSA buffer in frames, and why a setting for it was refused (host_audio::cardFramesFrom()).
 	unsigned cardFrames = host_audio::kCardFrames;
 	std::string cardFramesRefused;
+	/// Time each read of a sample cluster, for the status line (read_times.h): a measurement.
+	bool timeCardReads = false;
 
 	/// For a developer: how many pretend pad hits to time from the Push 2's MIDI port to the sound card (pad_latency_run.h,
 	/// docs/benchmarks/pad-latency.md), and the instance then stops. It plays the measurement's own song, from a card that has
@@ -129,7 +132,7 @@ struct Config {
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
 	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never),
-	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce; on unless 0), DELUQ_CARD_FRAMES (cardFrames; 128, or 96 or 64 for a test), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce; on unless 0), DELUQ_CARD_FRAMES (cardFrames; 128, or 96 or 64 for a test), DELUQ_CARD_READS (timeCardReads; off unless 1), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -278,6 +281,7 @@ struct Figures {
 	std::string wrongRate{};                    ///< What is wrong with the card's rate (host_audio::wrongRate()), if anything
 	unsigned cardFrames = 0;                    ///< The sound card's buffer (host_audio::cardFrames()); 0: nothing said of it
 	host_audio::CardWatch::Figures cardWatch{}; ///< How near the card came to running dry in this period (card_watch.h)
+	std::optional<host_card::ReadTimes::Figures> cardReads{}; ///< The card's reads of sample clusters in this period, if timed
 	command_times::Times commands{};     ///< Since the program started (command_times.h)
 	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
@@ -291,7 +295,9 @@ struct Figures {
 /// to the sound card's output, once it is known: "; output latency 6.1 ms (7.0 at most), sound card clock +12.3 ppm". Then, if
 /// the card plays at the wrong rate, the words the HDMI screen has: "; SOUND CARD: EVO4 plays 9.8 % slow: replug it". Then how near the
 /// card came to running dry in the period: "; card buffer 128 frames, longest wait 0.98 ms (0 over 1.45 ms, 0 over 2.18),
-/// at least 205 frames left". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
+/// at least 205 frames left". Then, only if they are timed (DELUQ_CARD_READS=1), how long the card took over the sample clusters
+/// it read in the period: "; 412 card reads, mean 0.31 ms, longest 4.20 ms (12 up to 0.1 ms, 399 up to 0.5, 1 up to 5), 2 waited
+/// for". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
 /// "; the longest a command held the engine's thread: volume 90 us (1234, mean 41 us), scroll 800 us (12, mean 500 us), a
 /// run 130 us (1200, mean 60 us)", a run being all those done in one go (command_path_engine.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
 /// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).

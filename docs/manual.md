@@ -288,6 +288,12 @@ the EVO 4 then took a tenth of its frames too few ([the card's buffer](benchmark
 minute and goes back to 128 by itself (tested with a pretend card, not yet on the board). `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`. `DELUQ_LOCK_MEMORY=touched` there keeps every page
 of the engine's memory in memory once it is used, and `DELUQ_LOCK_MEMORY=1` reads all of it in ahead as well; off unless set, and not yet tried on the board.
+`DELUQ_CARD_READS=1` there has each status line say how long the card took over the pieces of samples it read since the line before:
+`; 412 card reads, mean 0.31 ms, longest 4.20 ms (12 up to 0.1 ms, 399 up to 0.5, 1 up to 5), 2 waited for`. Each count in the brackets
+leaves out those before it. **waited for** counts the reads whose end the engine stood waiting for: a piece wanted at once, as when a clip's
+view opens, while the sound goes on, or one given up while it was read, while no sound is rendered. Loading and saving files, which
+wait for the card too, aren't in it. A piece that the board still has in its memory counts as a read, a very short one. Off unless set, and not yet tried on
+the board.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
