@@ -20,6 +20,8 @@ bool flushHere();
 void setBeforeOwnTransfer(std::function<void()> before);
 /// The same, called once each is done and before the firmware's thread is told so. In place of the one above, if that is set.
 void setAsOwnTransferEnds(std::function<void()> ends);
+/// The card reader's (sample clusters): CardReader::setAsItGoesToSleep().
+void setAsCardReaderGoesToSleep(void (*call)());
 /// While one is set, a read of the firmware's own that takes in a sector it says yes to fails, as on a card with a bad
 /// spot. Null: as ever.
 void setBadSectors(std::function<bool(uint64_t sector)> bad);

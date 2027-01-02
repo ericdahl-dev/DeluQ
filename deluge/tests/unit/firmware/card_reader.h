@@ -46,6 +46,10 @@ public:
 	void checkTimeout();
 	void recover();
 
+	/// For tests, from any thread: called on the reader's thread each time it has found nothing to read and is about to
+	/// sleep; it sleeps when this returns. Null: none.
+	void setAsItGoesToSleep(void (*call)()) { asItGoesToSleep_ = call; }
+
 private:
 	enum class State { kIdle, kReading, kFailed };
 
@@ -70,6 +74,7 @@ private:
 	bool stopping_ = false;
 	std::atomic<bool> finished_{false}; ///< Released by the reader's thread once the read is in the buffer
 	int result_ = 0;                    ///< Written before finished_ is released
+	std::atomic<void (*)()> asItGoesToSleep_{nullptr};
 	std::thread thread_;
 };
 

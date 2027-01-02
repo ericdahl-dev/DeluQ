@@ -95,6 +95,9 @@ void CardReader::run() {
 		SdAsyncRead read{};
 		{
 			std::unique_lock lock(mutex_);
+			if (auto* const call = asItGoesToSleep_.load(); call != nullptr && !requested_ && !stopping_) {
+				call();
+			}
 			wake_.wait(lock, [this] { return requested_ || stopping_; });
 			if (stopping_) {
 				return; // A read handed over but not started stays unread: the firmware is going
