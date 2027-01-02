@@ -82,7 +82,7 @@ struct HeldSynth {
 		ParamManagerForTimeline synthParams;
 		synth = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &synthParams));
 		CHECK(synth != nullptr);
-		synth->setupAsBlankSynth(&synthParams);
+		synth->setupAsNewSynth(&synthParams);
 		void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
 		CHECK(memory != nullptr);
 		clip = new (memory) InstrumentClip(currentSong);

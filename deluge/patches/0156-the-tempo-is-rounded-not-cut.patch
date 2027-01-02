@@ -10,10 +10,10 @@ Ticket: none (found by the wild session, pull request 432)
 Test: HeadlessTests, TempoKept (deluge/tests/unit/headless/tempo_kept_tests.cpp): both tests. They fail without the patch
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 40e042f4951a4929219586b9243fbe2e7cb4c976..3589f02b32341993749a07833dbbaed01300da4e 100644
+index 02f7c93a22d97a9bf6cc91eedab2d3c264ef24f2..eb30ffeba7c3c4a24758cb7121c07616da48720d 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -3483,7 +3483,9 @@ void Song::setBPM(float tempoBPM, bool shouldLogAction) {
+@@ -3504,7 +3504,9 @@ void Song::setBPM(float tempoBPM, bool shouldLogAction) {
  	    setupModelStackWithSongAsTimelineCounter(modelStackMemory);
  	auto tempoParam = getModelStackWithParam(modelStackWithThreeMainThings, params::UnpatchedGlobal::UNPATCHED_TEMPO);
  	// record it with accuracy of .01. Max tempo is about 20 000bpm so this should fit fine

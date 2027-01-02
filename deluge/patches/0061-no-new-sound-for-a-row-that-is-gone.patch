@@ -1,8 +1,9 @@
 Subject: A new sound asked for a kit's row that is gone from under the pad held is for none
-Purpose: With a row's audition pad held, Record, Load, Kit, Synth, MIDI or CV give the row another drum. The row is looked
-  for again by its place on the screen, and may be gone: scrolled away, or deleted. The firmware then froze (E379) or used
-  a null one (found by the stress test, scripts/stress.sh). Now nothing happens. The model-stack lookups, including
-  the one Record uses before checking for a missing row, pass a defined ID of zero when there is no row.
+Purpose: With a row's audition pad held, Record, Load, Kit, Synth, MIDI or CV give the row another drum (Shift and Synth
+  a list to choose it from). The row is looked for again by its place on the screen, and may be gone: scrolled away, or
+  deleted. The firmware then froze (E379) or used a null one (found by the stress test, scripts/stress.sh), and the list
+  made a row somewhere. Now nothing happens. The model-stack lookups, including the one Record uses before checking for a
+  missing row, pass a defined ID of zero when there is no row.
 Why not host-side: the rows, and what a button does with one, are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
@@ -11,10 +12,10 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ANewSoundForARowThatIsGoneIsForNone, including the missing row's ID before pressing Record.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index a9af58db10607baa994220a0f2ff40d6cb04988e..ffd661fe1b15dd8428cd14132fe89a8f5f93a5ab 100644
+index b135dca5ff6402d3070186c7edbe45c1f762a811..c9232f1e27fdc5c5bdf031cef3483977ba5c3eb5 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -409,6 +409,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+@@ -410,6 +410,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
  				ModelStackWithNoteRow* modelStackWithNoteRow =
  				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, modelStack);
  
@@ -25,7 +26,7 @@ index a9af58db10607baa994220a0f2ff40d6cb04988e..ffd661fe1b15dd8428cd14132fe89a8f
  				NoteRow* noteRow = modelStackWithNoteRow->getNoteRow();
  				if (noteRow->drum) {
  					noteRow->drum->drumWontBeRenderedForAWhile();
-@@ -508,6 +512,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+@@ -509,6 +513,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
  				int32_t noteRowIndex;
  				NoteRow* noteRow =
  				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
@@ -36,7 +37,18 @@ index a9af58db10607baa994220a0f2ff40d6cb04988e..ffd661fe1b15dd8428cd14132fe89a8f
  				cancelAllAuditioning();
  				if (noteRow->drum) {
  					noteRow->drum->drumWontBeRenderedForAWhile();
-@@ -1038,6 +1046,10 @@ ramError:
+@@ -1030,6 +1038,10 @@ void InstrumentClipView::selectSynthTypeForAuditionedNoteRow() {
+ 	}
+ 	else {
+ 		cutAuditionedNotesToOne();
++		// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
++		if (getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong) == nullptr) {
++			return;
++		}
+ 		selectSynthType.kit_row_y = lastAuditionedYDisplay;
+ 		cancelAllAuditioning();
+ 	}
+@@ -1106,6 +1118,10 @@ ramError:
  	else {
  		cutAuditionedNotesToOne();
  		noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);

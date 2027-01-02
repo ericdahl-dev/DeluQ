@@ -121,7 +121,7 @@ index 0ee930ca1b968c25060822c1078eac2eda3724db..97017c8c065b1360be0de2eb8fd30ba5
  
  				if (targetOutput->type == OutputType::KIT) {
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index 1cbf01ef85934e8016d98f47437b32da0aed8167..9946e8ca371754945e6d8b2fcef326ca3adfe952 100644
+index 8d8965f08c0b5a73deb7ad4be00523ddec6a02ef..c35ec5050f2126449cb1a187d512d329321a17b3 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
 @@ -2727,7 +2727,14 @@ gotAnInstrument:
@@ -301,10 +301,10 @@ index 4c6b6025fe329b1656a3d9fc00cc9ab4bef0f744..0b61c9c4afb7112b705bd0d7a90039bd
  	                      bool shouldDeleteEmptyNoteRowsAtEndOfList = false, bool shouldRetainLinksToSounds = false,
  	                      bool keepNoteRowsWithMIDIInput = true, bool shouldGrabMidiCommands = false,
 diff --git a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
-index a3bbeea269403f72b82e3d001c57d1dae7dfe37f..60851a050c7203b3a03e7a9f154039012347b2cf 100644
+index 3fba9822c792e0a86480b9e4b9ab5c5ffa259480..3477572fa561841bbe3f6288e0273114e0bc5a4c 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
-@@ -239,17 +239,23 @@ gotError:
+@@ -245,17 +245,23 @@ gotError:
  		//  This is how we feed a ParamManager into the replaceInstrument() function
  		currentSong->backUpParamManager((ModControllableAudio*)newInstrument->toModControllable(), nullptr,
  		                                &newParamManager, true);

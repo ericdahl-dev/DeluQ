@@ -150,7 +150,7 @@ def file_name(number, count, record):
     return "%0*d %s.XML" % (max(2, len(str(count))), number, safe_name(record))
 
 
-# The same text as the factory presets' (scripts/fm18p-presets.py). The volume a new Deluge synth has (40 of 50), centered,
+# The same text as the factory presets' (scripts/fm18p-presets.py). The volume a new Deluge synth had until upstream #5583 (40 of 50), centered,
 # every effect off; a param that isn't here loads at the Deluge's default. "mode" comes first, then "hostedEngine", which
 # makes the engine that "hostedRecord" is for. The oscillators, the envelope and the FM amounts do nothing in the hosted
 # engine: they are what a real Deluge plays instead, one plain sine.

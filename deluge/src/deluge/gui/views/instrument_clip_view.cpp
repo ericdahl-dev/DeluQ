@@ -21,6 +21,7 @@
 #include "fatfs.hpp"
 #include "gui/colour/colour.h"
 #include "gui/context_menu/select_scale.h"
+#include "gui/context_menu/select_synth_type.h"
 #include "gui/context_menu/stem_export/cancel_stem_export.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/colour.h"
@@ -564,8 +565,13 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 				handleInstrumentChange(OutputType::SYNTH);
 			}
 			else if (currentUIMode == UI_MODE_ADDING_DRUM_NOTEROW || currentUIMode == UI_MODE_AUDITIONING) {
-				// hook to load synth preset
-				createDrumForAuditionedNoteRow(DrumType::SOUND);
+				if (Buttons::isShiftButtonPressed()) {
+					selectSynthTypeForAuditionedNoteRow();
+				}
+				else {
+					// hook to load synth preset
+					createDrumForAuditionedNoteRow(DrumType::SOUND);
+				}
 			}
 		}
 	}
@@ -1000,11 +1006,91 @@ bool InstrumentClipView::handleInstrumentChange(OutputType outputType) {
 		            == RuntimeFeatureStateToggle::On);
 	}
 
-	if (!isMIDIorCV && (is_fm || Buttons::isShiftButtonPressed())) {
-		return createNewInstrument(outputType, is_fm);
+	if (is_fm) {
+		return createNewInstrument(outputType, {.is_dx = true});
+	}
+	if (outputType == OutputType::SYNTH && Buttons::isShiftButtonPressed()) {
+		using deluge::gui::context_menu::selectSynthType;
+		if (mayChangeOutputTypeTo(outputType) && selectSynthType.setupAndCheckAvailability()) {
+			selectSynthType.kit_row_y = kNoSelection;
+			openUI(&selectSynthType);
+		}
+		return false; // Nothing has changed yet
+	}
+	if (!isMIDIorCV && Buttons::isShiftButtonPressed()) {
+		return createNewInstrument(outputType);
 	}
 	else {
 		return changeOutputType(outputType);
+	}
+}
+
+void InstrumentClipView::selectSynthTypeForAuditionedNoteRow() {
+	if (getCurrentOutputType() != OutputType::KIT
+	    || (playbackHandler.isEitherClockActive() && playbackHandler.ticksLeftInCountIn)) {
+		return;
+	}
+	using deluge::gui::context_menu::selectSynthType;
+	if (currentUIMode == UI_MODE_ADDING_DRUM_NOTEROW) {
+		currentUIMode = UI_MODE_NONE;
+		selectSynthType.kit_row_y = yDisplayOfNewNoteRow;
+		uiNeedsRendering(this, 0, 1 << yDisplayOfNewNoteRow);
+	}
+	else {
+		cutAuditionedNotesToOne();
+		// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
+		if (getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong) == nullptr) {
+			return;
+		}
+		selectSynthType.kit_row_y = lastAuditionedYDisplay;
+		cancelAllAuditioning();
+	}
+	if (selectSynthType.setupAndCheckAvailability()) {
+		display->cancelPopup(); // The auditioned drum's name
+		openUI(&selectSynthType);
+	}
+}
+
+void InstrumentClipView::createSynthForKitRow(int32_t yDisplay, deluge::SynthType synthType) {
+	actionLogger.deleteAllLogs(); // Can't undo past this!
+
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(modelStackMemory);
+	int32_t noteRowIndex;
+	NoteRow* noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(yDisplay, currentSong, &noteRowIndex);
+	// DeluQ patch 0149: whether the row is made for the synth, and below the others
+	InstrumentClip* const clip = getCurrentInstrumentClip();
+	bool const madeRow = noteRow == nullptr;
+	bool const madeAtStart = madeRow && yDisplay < -clip->yScroll;
+	if (noteRow == nullptr) {
+		noteRow = getOrCreateEmptyNoteRowForKit(modelStack, yDisplay, &noteRowIndex);
+		if (noteRow == nullptr) {
+			display->displayError(Error::INSUFFICIENT_RAM);
+			return;
+		}
+	}
+	else if (noteRow->drum != nullptr) {
+		noteRow->drum->drumWontBeRenderedForAWhile();
+	}
+
+	SoundDrum* drum = createSoundDrum(modelStack->addNoteRow(noteRowIndex, noteRow), "SYN", synthType);
+	uiNeedsRendering(this, 0, 1 << yDisplay);
+	if (drum == nullptr) {
+		// DeluQ patch 0149: and no row is left for a synth that isn't there
+		if (madeRow) {
+			clip->deleteNoteRow(modelStack, noteRowIndex);
+			if (madeAtStart) {
+				clip->yScroll--;
+				clip->colourOffset++;
+			}
+			recalculateColours();
+			uiNeedsRendering(this);
+		}
+		return;
+	}
+	display->displayPopup(drum->getDrumName().c_str());
+	if (synthType.is_dx && soundEditor.setup(getCurrentInstrumentClip(), &dxMenu, 0, SoundEditor::KitTarget::DRUM)) {
+		openUI(&soundEditor); // pick a patch, as a new DX7 synth clip does
 	}
 }
 
@@ -1882,8 +1968,8 @@ bool InstrumentClipView::lengthenToWholeBars() {
 	return true;
 }
 
-bool InstrumentClipView::createNewInstrument(OutputType newOutputType, bool is_dx) {
-	if (InstrumentClipMinder::createNewInstrument(newOutputType, is_dx)) {
+bool InstrumentClipView::createNewInstrument(OutputType newOutputType, deluge::SynthType synthType) {
+	if (InstrumentClipMinder::createNewInstrument(newOutputType, synthType)) {
 		recalculateColours();
 		uiNeedsRendering(getRootUI());
 
@@ -6084,21 +6170,10 @@ void InstrumentClipView::cancelAllAuditioning() {
 	}
 }
 
-bool InstrumentClipView::setUpDrumCreator(ModelStackWithNoteRow* modelStack, bool doRecording) {
-
-	D_PRINTLN("enterDrumCreator");
-
-	char const* prefix;
+SoundDrum* InstrumentClipView::createSoundDrum(ModelStackWithNoteRow* modelStack, char const* namePrefix,
+                                               std::optional<deluge::SynthType> synthType) {
 	String soundName;
-
-	if (doRecording) {
-		prefix = "TEM"; // Means "temp". Actual "REC" name is set in audioRecorder
-	}
-	else {
-		prefix = "U";
-	}
-
-	soundName.set(prefix);
+	soundName.set(namePrefix);
 
 	// safe since we can't get here without being in a kit
 	Kit* kit = getCurrentKit();
@@ -6107,7 +6182,7 @@ bool InstrumentClipView::setUpDrumCreator(ModelStackWithNoteRow* modelStack, boo
 	if (error != Error::NONE) {
 doDisplayError:
 		display->displayError(error);
-		return false;
+		return nullptr;
 	}
 
 	ParamManagerForTimeline paramManager;
@@ -6122,7 +6197,12 @@ doDisplayError:
 		error = Error::INSUFFICIENT_RAM;
 		goto doDisplayError;
 	}
-	newDrum->setupAsSample(&paramManager);
+	if (synthType) {
+		newDrum->setupAsNewSynthType(*synthType, modelStack->song, &paramManager);
+	}
+	else {
+		newDrum->setupAsSample(&paramManager);
+	}
 
 	// DeluQ patch 0149
 	if (!modelStack->song->backUpParamManager(newDrum, modelStack->song->getCurrentClip(), &paramManager, true)) {
@@ -6143,6 +6223,17 @@ doDisplayError:
 	kit->beenEdited();
 
 	setSelectedDrum(newDrum); // Does this really need to render?
+	return newDrum;
+}
+
+bool InstrumentClipView::setUpDrumCreator(ModelStackWithNoteRow* modelStack, bool doRecording) {
+
+	D_PRINTLN("enterDrumCreator");
+
+	// "TEM" means "temp". Actual "REC" name is set in audioRecorder
+	if (createSoundDrum(modelStack, doRecording ? "TEM" : "U") == nullptr) {
+		return false;
+	}
 
 	// This operation targets the new drum, even with Affect Entire on
 	if (!soundEditor.setup(getCurrentInstrumentClip(), &menu_item::file0SelectorMenu, 0,

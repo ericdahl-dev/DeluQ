@@ -473,8 +473,8 @@ TEST(Dx7Bank, EveryPartOfABanksVoicesIsReadFromItsOwnBits) {
 	STRCMP_EQUAL("", wrong.c_str());
 }
 
-// Heard: a voice whose LFO bends its pitch, at sensitivity 3, has its vibrato. (At a depth that engine patch 0015 isn't
-// needed for.)
+// Heard: a voice whose LFO bends its pitch, at sensitivity 3, has its vibrato. (At a depth
+// that never overflowed: Dx7Vibrato, below.)
 TEST(Dx7Bank, AVoicesVibratoIsHeard) {
 	if (noCard()) {
 		return;
@@ -513,7 +513,7 @@ TEST(Dx7Bank, AVoicesRightScalingDepthIsHeard) {
 
 // A DX7's vibrato at every depth, from a preset or a bank: the engine's product of depth and fade-in passes 2^31 from
 // depth 50 up. The board's build took it for a negative number, so that above 50 the vibrato shrank again, a third of it
-// at 75 and none at 99 (engine patch 0015).
+// at 75 and none at 99 (once engine patch 0015, in the firmware itself since upstream's #5580).
 TEST_GROUP(Dx7Vibrato){};
 
 TEST(Dx7Vibrato, APresetsVibratoFollowsItsDepth) {
