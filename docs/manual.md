@@ -384,6 +384,12 @@ That holds too while a song you loaded waits for the playing one's loop to end: 
 starts at the loop's end. (Before, the engine didn't look for the card in that wait, and only Play got out of it. Passes
 the engine's tests; not yet tried on the board.)
 
+What the Push 2 and the HDMI screen show goes on as with a sound card: popups go away by themselves, lights blink, the pads
+get their colors back after a song is loaded, and a button held is told from one tapped. (Before, all of these stood still
+until a card was there.) Play pressed with no card turns the song on, but it waits at its start, silent, and plays
+from there once a card is there, as before. With the song stopped, Note Repeat's repeats wait for the card too, and so does a
+stem export that isn't rendered offline. (Passes the engine's tests; not yet tried on the board.)
+
 Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
 plugged back in the sound came back within a few seconds. The log then read `sound card hw:EVO4 gone` and `found after
 10 s`, with 2 underruns around the unplug, which is expected. Booting with no EVO 4 plugged in has not been tried.

@@ -252,6 +252,7 @@ set(headless_host_SOURCES
   host_card.cpp
   own_transfers.cpp
   note_repeat_engine.cpp
+  no_card_timer.cpp
   pic_pads.cpp
   scroll_command_engine.cpp
   quantize_command_engine.cpp

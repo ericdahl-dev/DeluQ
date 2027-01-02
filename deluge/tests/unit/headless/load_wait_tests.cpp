@@ -261,7 +261,7 @@ TEST(LoadWait, HazeInTheWaitIsTheOldSongs) {
 	instance.stop();
 }
 
-// The sound card is unplugged while the next song waits, and the engine's time stands still with it: that song could never
+// The sound card is unplugged while the next song waits, and the playing one stands still with it: the next could never
 // start. The card is looked for all the same, and once it is back the song starts.
 TEST(LoadWait, ACardThatGoesAwayInTheWaitIsFoundAgain) {
 	if (!card) {
@@ -270,15 +270,22 @@ TEST(LoadWait, ACardThatGoesAwayInTheWaitIsFoundAgain) {
 	sound = true;
 	deluq::Instance instance(config());
 	bool closed = false;
+	uint32_t closedAt = 0;
+	uint32_t without = 0;
 	playIntoTheWait(instance, [&](double waited) {
 		if (opens == 1) {
 			there = false;
 		}
-		closed = closed || !open;
+		if (!open) {
+			closedAt = closed ? closedAt : AudioEngine::audioSampleTimer;
+			closed = true;
+			without = AudioEngine::audioSampleTimer - closedAt;
+		}
 		there = there || waited > 0.8;
 	});
 	CHECK(closed);
 	CHECK(opens >= 3); // not there twice, and then it was
+	CHECK(int32_t(without) > 128); // the UI's timers went on meanwhile (no_card_timer.h), by more than the ring holds
 	CHECK_FALSE(watch.tooLong);
 	CHECK(watch.over);
 	STRCMP_EQUAL("WAITB", currentSong->name.get());
