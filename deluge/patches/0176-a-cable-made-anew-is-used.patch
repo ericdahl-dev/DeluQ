@@ -1,0 +1,196 @@
+Subject: A cable that an undo, a linked edit, a reset or a preset save makes is used at once
+Purpose: Which cables are used goes by their polarity too: of a level or a feedback at its minimum only a unipolar cable is heard.
+  Where a cable was made with its source's default polarity and then given its own, which cables are used wasn't worked out again: it
+  was in the menu and silent, in every note, until something else set the patching up. So it was with Track Link on, after undoing the
+  clearing of such a cable, and for one a linked edit, a reset to the preset (its undo and redo too) or a preset save gives to clips
+  lacking it. Patch 0141 cured the undo with Track Link off. Now one function gives a cable its polarity and sets the patching up
+  again. Only edits call it: loading, playing and launching don't, so no saved song changes
+Why not host-side: the cables are made inside the firmware's own undo records, linked edits, reset and preset save
+Upstream: not proposed (for Eric to raise): SynthstromAudible/DelugeFirmware's main has the same code, by reading
+Files: none
+Ticket: ehzbfj0n
+Test: ParameterTests, TrackLinkTests: UndoingALinkedClearOfAUnipolarRouteToASilentLevelIsHeard,
+  AUnipolarRouteALinkedEditCreatesToASilentLevelIsHeard, AUnipolarRouteAResetRecreatesToASilentLevelIsHeard,
+  AUnipolarRouteAResetsRedoRecreatesToASilentLevelIsHeard, AUnipolarRouteAPresetSaveCreatesToASilentLevelIsHeard
+
+diff --git a/deluge/src/deluge/model/output_preset.cpp b/deluge/src/deluge/model/output_preset.cpp
+index 2e0f1eb18f1e349dd19a97df05af7710e8a765be..78ffccb03f14b0f9b74928b646fcff93a781d4e1 100644
+--- a/deluge/src/deluge/model/output_preset.cpp
++++ b/deluge/src/deluge/model/output_preset.cpp
+@@ -40,10 +40,7 @@ namespace {
+ PLACE_SDRAM_TEXT Error materializePresetParameter(Output* output, Song* song, ModControllable* owner, Kind kind,
+                                                   int32_t id, int32_t baseline,
+                                                   std::optional<Polarity> polarity = std::nullopt) {
+-	PatchSource source = PatchSource::NOT_AVAILABLE;
+-	ParamDescriptor destination;
+-	PatchCableSet::dissectParamId(id, &destination, &source);
+-	if (kind == Kind::PATCH_CABLE) {
++	if (kind == Kind::PATCH_CABLE) { // DeluQ patch 0176: the route's source and destination aren't needed here
+ 		// Creating a route fails only at the cable limit. Check every manager first, so a failure creates none.
+ 		Error error = visitOutputParameters(
+ 		    output, song, owner, kind, id,
+@@ -84,9 +81,8 @@ PLACE_SDRAM_TEXT Error materializePresetParameter(Output* output, Song* song, Mo
+ 			    stack->paramCollection->getClipValueStorage(id)->setValue(baseline);
+ 			    if (polarity.has_value()) {
+ 				    auto* cables = static_cast<PatchCableSet*>(stack->paramCollection);
+-				    uint8_t c = cables->getPatchCableIndex(source, destination);
+-				    // Setting the polarity updates what rendering reads, so no patching setup is needed.
+-				    cables->patchCables[c].polarity = *polarity;
++				    // DeluQ patch 0176: sets the patching up again, with the memory the save reserved for the route.
++				    cables->setRoutePolarity(stack, id, *polarity);
+ 			    }
+ 		    }
+ 		    return Error::NONE;
+diff --git a/deluge/src/deluge/model/output_track_link.cpp b/deluge/src/deluge/model/output_track_link.cpp
+index 72e48ac51ef693a6dbf8c95d223770f8e2035a47..9290b4ee8a563d43985d0726fe9d782fecd1a73c 100644
+--- a/deluge/src/deluge/model/output_track_link.cpp
++++ b/deluge/src/deluge/model/output_track_link.cpp
+@@ -433,9 +433,9 @@ private:
+ 			    }
+ 			    uint8_t c = cables->getPatchCableIndex(source, destination);
+ 			    if (c != 255 && cables->patchCables[c].polarity != state->polarity) {
+-				    // Setting the polarity updates what rendering reads, so no patching setup is needed, but an active
+-				    // clip's sound recalculates its patching to the route.
+-				    cables->patchCables[c].polarity = state->polarity;
++				    // DeluQ patch 0176: sets the patching up again. An active clip's sound recalculates its patching to
++				    // the route.
++				    cables->setRoutePolarity(stack, id, state->polarity);
+ 				    patching_changed = true;
+ 			    }
+ 			    return Error::NONE;
+@@ -595,15 +595,15 @@ PLACE_SDRAM_TEXT bool bindUnboundPresetValues(Output* output, Song* song, ModCon
+ 	    true);
+ 	return error == Error::NONE;
+ }
+-// Gives a route its polarity, if the set has it and its source has one. Setting it updates what rendering reads, so no
+-// patching setup is needed.
+-PLACE_SDRAM_TEXT void setRoutePolarity(PatchCableSet* cables, int32_t id, Polarity polarity) {
++// Gives a route its polarity, if the set has it and its source has one.
++// DeluQ patch 0176: sets the patching up again, with the memory the edit reserved for the route.
++PLACE_SDRAM_TEXT void setRoutePolarity(ModelStackWithParamId* stack, int32_t id, Polarity polarity) {
+ 	PatchSource source = PatchSource::NOT_AVAILABLE;
+ 	ParamDescriptor destination;
+ 	PatchCableSet::dissectParamId(id, &destination, &source);
+-	uint8_t c = cables->getPatchCableIndex(source, destination);
+-	if (c != 255 && PatchCable::hasPolarity(source)) {
+-		cables->patchCables[c].polarity = polarity;
++	if (PatchCable::hasPolarity(source)) {
++		// DeluQ patch 0176
++		static_cast<PatchCableSet*>(stack->paramCollection)->setRoutePolarity(stack, id, polarity);
+ 	}
+ }
+ 
+@@ -664,7 +664,7 @@ PLACE_SDRAM_TEXT Error materializeOutputParameter(Output* output, Song* song, Mo
+ 			    collection->getClipValueStorage(id)->setValue(baseline);
+ 			    created = true;
+ 			    if (kind == Kind::PATCH_CABLE && polarity.has_value()) {
+-				    setRoutePolarity(static_cast<PatchCableSet*>(collection), id, *polarity);
++				    setRoutePolarity(stack, id, *polarity); // DeluQ patch 0176
+ 			    }
+ 		    }
+ 		    return Error::NONE;
+diff --git a/deluge/src/deluge/modulation/params/param_manager.cpp b/deluge/src/deluge/modulation/params/param_manager.cpp
+index edaf57e3e3cdefa96df7548adde390f79a268d42..972998c4c78f7d107b24cb84b7c0929b210caacc 100644
+--- a/deluge/src/deluge/modulation/params/param_manager.cpp
++++ b/deluge/src/deluge/modulation/params/param_manager.cpp
+@@ -803,7 +803,7 @@ public:
+ 				    && collection->getAutoParamFromId(stack, true)->autoParam == nullptr) {
+ 					return Error::INSUFFICIENT_RAM;
+ 				}
+-				setPolarity(static_cast<PatchCableSet*>(collection), stack->paramId);
++				setPolarity(stack); // DeluQ patch 0176
+ 			}
+ 			return Error::NONE;
+ 		}
+@@ -827,7 +827,9 @@ public:
+ 		ClipParamValue* scalar = collection->getClipValueStorage(param_stack->paramId);
+ 		scalar->setValue(scalar->getPresetValue());
+ 		if (cable) {
+-			setPolarity(static_cast<PatchCableSet*>(collection), param_stack->paramId);
++			// DeluQ patch 0176: that can move the cables, so find the route's again
++			setPolarity(param_stack);
++			param_stack = collection->getAutoParamFromId(stack, false);
+ 		}
+ 		notifyResetValue(collection, param_stack, 0, false);
+ 		return Error::NONE;
+@@ -844,7 +846,7 @@ public:
+ 		applied_ = true;
+ 		if (cables != nullptr) {
+ 			// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+-			setPolarity(cables, reinterpret_cast<ModelStackWithParamId const*>(model_stack_memory_.data())->paramId);
++			setPolarity(reinterpret_cast<ModelStackWithParamId const*>(model_stack_memory_.data())); // DeluQ patch 0176
+ 		}
+ 	}
+ 
+@@ -896,11 +898,12 @@ private:
+ 		}
+ 		return missing == 0 || ccs->params.reserve(missing);
+ 	}
+-	PLACE_SDRAM_TEXT void setPolarity(PatchCableSet* cables, int32_t id) const {
+-		PatchCable* cable = findRouteCable(cables, id);
++	// DeluQ patch 0176: sets the patching up again, which can move the cables
++	PLACE_SDRAM_TEXT void setPolarity(ModelStackWithParamId const* stack) const {
++		auto* cables = static_cast<PatchCableSet*>(stack->paramCollection);
++		PatchCable* cable = findRouteCable(cables, stack->paramId);
+ 		if (cable != nullptr && PatchCable::hasPolarity(cable->from)) {
+-			// Setting the polarity updates what rendering reads, so no patching setup is needed.
+-			cable->polarity = polarity_;
++			cables->setRoutePolarity(stack, stack->paramId, polarity_);
+ 		}
+ 	}
+ 
+@@ -1035,6 +1038,9 @@ PLACE_SDRAM_TEXT Error resetParameterValue(ParamCollection* collection, ParamCol
+ 	changed = true;
+ 	if (!existed) {
+ 		createdResetEntry(action, collection, id);
++		// DeluQ patch 0176: giving the route its polarity can move the cables, so find the route's again
++		stack = collection->getAutoParamFromId(model_stack->addParamCollectionAndId(collection, summary, id), false);
++		scalar = collection->getClipValueStorage(id);
+ 	}
+ 	int32_t old_value = existed ? stack->autoParam->getCurrentValue() : 0;
+ 	bool automated = stack->autoParam->isAutomated();
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+index 039d941db8b7abc83041d2902370672e68e90a01..080fb86e506cbe5888880aa32d53ca587022452a 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+@@ -764,6 +764,24 @@ PLACE_SDRAM_TEXT bool PatchCableSet::deleteRoute(ModelStackWithParamCollection c
+ 	return true;
+ }
+ 
++// DeluQ patch 0176
++PLACE_SDRAM_TEXT void PatchCableSet::setRoutePolarity(ModelStackWithParamCollection const* modelStack, int32_t paramId,
++                                                      Polarity polarity) {
++	PatchSource source = PatchSource::NOT_AVAILABLE;
++	ParamDescriptor destination;
++	dissectParamId(paramId, &destination, &source);
++	uint8_t c = getPatchCableIndex(source, destination);
++	if (c == 255 || patchCables[c].polarity == polarity) {
++		return;
++	}
++	patchCables[c].polarity = polarity;
++	// Patching writes further fields, such as a param ID, onto the stack it's given, so give it a full-sized copy.
++	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
++	copyModelStack(memory.data(), modelStack, sizeof(ModelStackWithParamCollection));
++	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
++	setupPatching(reinterpret_cast<ModelStackWithParamCollection*>(memory.data()), true);
++}
++
+ PLACE_SDRAM_TEXT bool PatchCableSet::deletePatchCable(ModelStackWithParamCollection const* modelStack, uint8_t c) {
+ 	if (c >= numPatchCables) {
+ 		return true; // Could probably happen. (Still?)
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.h b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+index 7808054c6e6ab517f17482db16edece54e9ad831..37556c6ec9e75fba60527bd94e6e356510f5a975 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.h
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+@@ -143,6 +143,11 @@ public:
+ 	// Delete a route and recalculate patching to its destination, for undoing the route's creation.
+ 	// False if the route is still there, without memory to rebuild the patching.
+ 	bool deleteRoute(ModelStackWithParamCollection const* modelStack, int32_t paramId);
++	// DeluQ patch 0176: gives a route the set has its polarity, and works out again which cables are used, which goes by
++	// it too: a level or feedback at its minimum is only heard with a unipolar cable. This can move the cables, so find
++	// the route's AutoParam and clip value again. The caller's stack stays as it is. Without memory to rebuild the
++	// patching, which a set a PatchingReservation holds has, the patching stays as it was.
++	void setRoutePolarity(ModelStackWithParamCollection const* modelStack, int32_t paramId, Polarity polarity);
+ 	bool patchCableIsUsable(uint8_t c, ModelStackWithThreeMainThings const* modelStack);
+ 	int32_t getModifiedPatchCableAmount(int32_t c, int32_t p) const;
+ 	// Bring the strengths and routes rendering uses up to date: one compare while no value has changed outside

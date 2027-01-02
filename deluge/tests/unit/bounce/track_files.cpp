@@ -14,6 +14,9 @@ struct Track {
 	std::string name;
 	std::string file;
 	std::unique_ptr<TrackWav> wav;
+	int column = 0;
+	int drum = 0;
+	std::set<std::string, std::less<>> samples;
 	size_t drums = 0; ///< A kit's: so many tracks after it
 };
 } // namespace
@@ -27,8 +30,8 @@ struct TrackFiles::State {
 
 TrackFiles::TrackFiles(ExportFolder& folder) : state_(std::make_unique<State>()) {
 	State& state = *state_;
-	auto const add = [&](std::string const& name, std::string const& file) {
-		state.all.push_back({name, file + ".WAV", std::make_unique<TrackWav>(folder.files(), folder.pathOf(file + ".WAV"))});
+	auto const add = [&](std::string const& name, std::string const& file, int column = 0, int drum = 0) {
+		state.all.push_back({name, file + ".WAV", std::make_unique<TrackWav>(folder.files(), folder.pathOf(file + ".WAV")), column, drum});
 	};
 	std::vector<TrackTap::Source> sources;
 	for (Column const& column : columns()) {
@@ -38,18 +41,19 @@ TrackFiles::TrackFiles(ExportFolder& folder) : state_(std::make_unique<State>())
 		std::string const name = column.output->name.get();
 		std::vector<DrumOfKit> const drums = column.drums();
 		sources.push_back({column.output});
-		add(name, column.fileName());
+		add(name, column.fileName(), column.number);
 		state.all.back().drums = drums.size();
 		for (DrumOfKit const& drum : drums) {
 			sources.push_back({column.output, drum.drum});
-			add(name + ", " + drum.name, column.fileName() + " " + drum.fileName());
+			add(name + ", " + drum.name, column.fileName() + " " + drum.fileName(), column.number, drum.number);
 		}
 	}
 	state.kits.emplace(sources);
 	add("REVERB", "REVERB");
 	add("HAZE", "HAZE");
-	state.tap.emplace(sources, [&state](size_t which, StereoSample const* frames, size_t count) {
+	state.tap.emplace(sources, [&state](size_t which, StereoSample const* frames, size_t count, TrackTap::Samples const& samples) {
 		state.all[which].wav->write(frames, count);
+		samples.addTo(state.all[which].samples);
 		state.kits->hear(which, frames, count);
 	});
 }
@@ -102,7 +106,7 @@ std::string TrackFiles::finish(uint64_t frames, bool diedAway) {
 		state.told.push_back({.name = track.name, .file = there ? track.file : "", .stereo = wav.stereo(), .peak = wav.peak(),
 		                      .clipped = wav.clipped(), .missing = wav.failed(),
 		                      .cutOff = !diedAway && there && wav.soundsUntil() + TrackWav::kBlock >= frames,
-		                      .wholeKit = there && track.drums > 0});
+		                      .wholeKit = there && track.drums > 0, .column = track.column, .drum = track.drum, .samples = track.samples});
 	}
 	if (files == 0) {
 		auto const failed = std::find_if(state.told.begin(), state.told.end(), [](auto const& track) { return !track.missing.empty(); });
