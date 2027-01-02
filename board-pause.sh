@@ -15,33 +15,66 @@ board_paused=0
 # kept the board's lock until it ended (HEADLESS_TIMEOUT, 150 s), so the service only got the board back then. Each run
 # script puts this in front of its command for the board and runs the part that takes the lock as
 #   board_run_guard flock ~/deluge-run/.board.lock ...
-# It runs that in a session of its own (setsid), its input passed on, and waits for it, exiting with its status. A
-# watcher checks every second that the ssh session's process (the remote shell's parent, $PPID) is still there; when it
-# is gone, every process in that session gets TERM, and KILL if it is still there 60 s later (pkill -s: the session, not
-# the process group, since timeout puts itself and the test in a group of its own). Most runs end at once, and the lock is
-# free for the service board_resume starts again; bench-board.sh takes 10 s and more to put the board back as it was. The
-# watcher's output goes nowhere, so it never keeps the ssh open.
-BOARD_RUN_GUARD='board_run_guard() { _bp=$PPID; exec 3<&0; setsid "$@" 0<&3 3<&- & _bc=$!; exec 3<&-; '\
-'( while [ -d /proc/$_bp ]; do sleep 1; done; pkill -TERM -s $_bc; _bi=0; while [ $_bi -lt 60 ] && pkill -0 -s $_bc; do sleep 1; _bi=$((_bi + 1)); done; pkill -KILL -s $_bc ) < /dev/null > /dev/null 2>&1 & '\
-'_bw=$!; wait $_bc; _br=$?; kill $_bw 2> /dev/null; return $_br; }; '
+# timeout changes process groups, so signal the whole session. Once the watcher starts
+# stopping it, ignore the cancellation from wait: TERM takes out flock before its children.
+# bench-board.sh needs longer to restore the board. One sleep bounds the grace period.
+BOARD_RUN_GUARD='board_run_guard() {
+	_bp=$PPID
+	exec 3<&0
+	setsid env --default-signal=INT "$@" 0<&3 3<&- & _bc=$!
+	exec 3<&-
+	(
+		while read -r _pid _comm _state _parent _rest < /proc/$$/stat && [ "$_parent" = "$_bp" ]; do sleep 1; done
+		trap "" TERM
+		pkill -TERM -s "$_bc"
+		sleep "${BOARD_KILL_AFTER:-2}"
+		pkill -KILL -s "$_bc"
+	) </dev/null >/dev/null 2>&1 &
+	_bw=$!
+	wait "$_bc"; _br=$?
+	kill "$_bw" 2>/dev/null
+	return "$_br"
+}; '
+
+# wait runs the signal traps at once. In a background pipeline $! is the ssh.
+board_ssh=
+board_wait() {
+	board_ssh=$!
+	board_rc=0
+	wait "$board_ssh" || board_rc=$?
+	board_ssh=
+	return "$board_rc"
+}
 
 # board_resume: the service started again, if board_pause stopped it. The EXIT trap; the script's exit status stays.
 board_resume() {
+	if [ -n "$board_ssh" ]; then
+		kill -TERM "$board_ssh" 2>/dev/null || :
+		wait "$board_ssh" 2>/dev/null || :
+	fi
 	[ "$board_paused" = 1 ] || return 0
 	board_paused=0
-	if ssh -n $BOARD_PAUSE_HOST "sudo -n systemctl start $BOARD_PAUSE_UNIT"; then
+	if ssh -n $BOARD_PAUSE_HOST "flock -n ~/deluge-run/.board.lock true || {
+		echo \"waiting for the board's lock before starting $BOARD_PAUSE_UNIT\" >&2
+		flock ~/deluge-run/.board.lock true || exit 1
+	}
+	sudo -n systemctl start $BOARD_PAUSE_UNIT"; then
 		echo "started $BOARD_PAUSE_UNIT again on the board" >&2
 	else
 		echo "couldn't start $BOARD_PAUSE_UNIT again: ssh $BOARD_PAUSE_HOST sudo systemctl start $BOARD_PAUSE_UNIT" >&2
 	fi
 }
 
-# board_pause: stops the service if it is active, and sets the traps that start it again.
-board_pause() {
+board_traps() {
 	trap board_resume EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
 	trap 'exit 129' HUP
+}
+
+# Pause the service only if active.
+board_pause() {
+	board_traps
 	said=$(ssh -n $BOARD_PAUSE_HOST "case \$(systemctl is-active $BOARD_PAUSE_UNIT 2> /dev/null) in active|activating)
 		sudo -n systemctl stop $BOARD_PAUSE_UNIT && echo stopped || echo \"couldn't stop $BOARD_PAUSE_UNIT (sudo -n)\" ;; esac") ||
 		said="couldn't ask the board whether $BOARD_PAUSE_UNIT is active"

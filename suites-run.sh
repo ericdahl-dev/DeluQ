@@ -1,23 +1,21 @@
 #!/bin/sh
-# Every test executable from one configure: cross-build SurfaceTests, ParameterTests, InstrumentTests, RenderSpike and
-# HeadlessTests for the UNO Q in one devvm build folder (deluge/build-cross-all, cross/board-build.cmake, with the audio engine and the main
-# loop on), strip them, copy them to the board under ~/deluge-run/suites/ with the card image and the instrument tests'
-# recorded values and old files, and run each suite there (suites-board.sh), one summary line per suite, each suite's output in
-# suite-<name>.txt beside it. The board is shared: the copy and the run wait for its lock, ~/deluge-run/.board.lock. ninja -k 0 builds all it can and reports every link error; any error stops the script before anything is
-# copied, so an executable that one build folder silently can't link shows up here.
-# Nothing is copied unless the filesystem holding ~/deluge-run on the board (its own /home/arduino mount, not the nearly
-# full root) has BOARD_MIN_FREE_MB free; the copy is about 83 MB. The suites write only there. They run directly on the
-# board (its armhf libraries, and real-time rights from /etc/security/limits.d); DELUGE_DOCKER=1 runs them in the
-# deluge-armhf container instead.
+# Cross-build the suites in suites.txt for the UNO Q, strip them and ship them with suites-board.sh.
+# One devvm build (deluge/build-cross-all, cross/board-build.cmake). ninja -k 0 reports every link error.
+# The copy and run wait for ~/deluge-run/.board.lock. Each suite gets one summary line and a log in
+# ~/deluge-run/suites/suite-<name>.txt (suite-<name>-<try>.txt for HeadlessTests and its groups).
+# Check free space on ~/deluge-run's mount. Allow 256 MiB for the shipped images, 192 MiB for one
+# working copy, plus the executables, recorded values, old files and output.
 # The devvm needs dosfstools and mtools (mkfs.fat, mcopy), as headless-run.sh does.
-# Two card images go: card.img, whose 512-byte clusters HeadlessTests runs on, and card32k.img (FAT16, 32 KiB clusters, as a
+# Each try uses a fresh copy of card.img (512-byte clusters) or card32k.img (FAT16, 32 KiB clusters, as a
 # real card has), where HeadlessTests runs again the groups with a test that needs such a card (noRealCard(), sampled_song.h:
 # it returns early on the first and counts as passed), as pc-suites.sh's Streaming32K, Takes32K and Card32K do. The groups are in
 # scripts/card32k-groups.sh, shipped as groups-streaming32k.txt, groups-takes32k.txt and groups-card32k.txt.
 # The suites are listed in suites.txt, which is copied to the board with suites-board.sh.
-# Usage: ./suites-run.sh   Env: HEADLESS_AUDIO (the sound card, default auto), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (each HeadlessTests run's limit, default 600 s: it took 167 s on the board on 2026-12-21, and
-#   the suite has grown since; a run stopped at its limit says so, with the test it was in),
-#   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
+# Usage: ./suites-run.sh
+# HEADLESS_AUDIO (default auto), HEADLESS_SECONDS (10), HEADLESS_PLAY_SECONDS (60)
+# HEADLESS_TIMEOUT (600 s per HeadlessTests try), HEADLESS_RETRY_DELAY (20 s after a busy card, four tries at most)
+# SUITES_TIMEOUT (1800 s for all suites on the board, including retries)
+# BOARD_MIN_FREE_MB (600), DELUGE_DOCKER (1 runs the suites in deluge-armhf)
 set -e
 cd "$(dirname "$0")"
 . ./board-env.sh
@@ -26,7 +24,11 @@ B=build-cross-all
 # The board's suites are the lines of suites.txt (its column 4 isn't -): their ninja targets, and where each builds under $B.
 TARGETS=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $2 }' suites.txt))
 EXECUTABLES=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $3 }' suites.txt))
-BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-150}
+BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-600}
+SUITES_TIMEOUT=${SUITES_TIMEOUT:-1800}
+HEADLESS_RETRY_DELAY=${HEADLESS_RETRY_DELAY:-20}
+case $SUITES_TIMEOUT in 0*|*[!0-9]*) echo "SUITES_TIMEOUT must be a positive whole number of seconds"; exit 1 ;; esac
+case $HEADLESS_RETRY_DELAY in *[!0-9]*) echo "HEADLESS_RETRY_DELAY must be whole seconds"; exit 1 ;; esac
 # Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
 RECORDED=/home/arduino/deluge-run/suites/recorded
 # The same for the files old firmware saved, which its mod FX level tests load.
@@ -57,4 +59,5 @@ tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img ca
 	recorded old_files -C "$PWD" suites-board.sh suites.txt |
 	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED OLD_FILES=$OLD_FILES DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
 		HEADLESS_AUDIO=$HEADLESS_AUDIO HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
-		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-600} sh ./suites-board.sh'"
+		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-600} SUITES_TIMEOUT=$SUITES_TIMEOUT HEADLESS_RETRY_DELAY=$HEADLESS_RETRY_DELAY sh ./suites-board.sh'" &
+board_wait
