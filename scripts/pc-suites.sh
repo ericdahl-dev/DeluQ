@@ -274,10 +274,9 @@ card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
 card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
 
 # TEMPORARY (timed-tests): what the machine does meanwhile
-PROBECC=gcc; command -v gcc > /dev/null || PROBECC=clang
-$PROBECC -O1 -w -o "$BUILD/host-probe" scripts/host-probe.c -lpthread || echo "no probe"
+[ -x "$BUILD/host-probe" ] || gcc -O1 -w -o "$BUILD/host-probe" scripts/host-probe.c -lpthread
 "$BUILD/host-probe" 20 "$BUILD"
-"$BUILD/host-probe" 0 "$BUILD" & probe=$!
+( "$BUILD/host-probe" 0 "$BUILD" & echo $! > "$BUILD/probe.pid" ) # not this shell's own, so wait doesn't wait for it
 # Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
 if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 {
@@ -308,9 +307,8 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 		run SmallPointerTests SmallPointerTests "" -- --
 	fi
 } &
-suites=$!
-for j in $(jobs -p); do [ $j = $probe ] || wait $j; done
-kill $probe
+wait
+kill "$(cat "$BUILD/probe.pid")"
 "$BUILD/host-probe" 20 "$BUILD"
 for p in 1 2 3; do grep -aE "took [0-9.]+ ms|worst gap between|a slow card:|ran [0-9]+ times in 10|^TEST\((LoadWait|OwnCardReads)" "$BUILD/suite-HeadlessTests-$p.txt" | sed "s/^/PROBE /"; done
 
